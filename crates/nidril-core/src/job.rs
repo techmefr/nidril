@@ -30,7 +30,11 @@ pub struct IllegalTransition {
 
 impl fmt::Display for IllegalTransition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "illegal job transition: {:?} -> {:?}", self.from, self.to)
+        write!(
+            f,
+            "illegal job transition: {:?} -> {:?}",
+            self.from, self.to
+        )
     }
 }
 impl std::error::Error for IllegalTransition {}

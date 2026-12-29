@@ -220,6 +220,39 @@ pub fn status(root: &Path) -> Result<Status> {
     })
 }
 
+/// Something an interrupted mutation left behind. Nothing is removed here: an
+/// operator checks the actual state first.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Leftover {
+    Lock,
+    PointerTemp(String),
+    Staging(String),
+}
+
+pub fn leftovers(root: &Path) -> Result<Vec<Leftover>> {
+    let root = open_root(root)?;
+    let mut found = Vec::new();
+    if exists(&root.join(".nidril-lock"))? {
+        found.push(Leftover::Lock);
+    }
+    for name in [".current.new", ".previous.new"] {
+        if exists(&root.join(name))? {
+            found.push(Leftover::PointerTemp(name.into()));
+        }
+    }
+    let releases = root.join("releases");
+    if exists(&releases)? {
+        for item in fs::read_dir(releases)? {
+            let name = item?.file_name().to_string_lossy().into_owned();
+            if name.starts_with(".stage-") {
+                found.push(Leftover::Staging(name));
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
 fn sync_dir(path: &Path) -> Result<()> {
     File::open(path)?.sync_all()
 }

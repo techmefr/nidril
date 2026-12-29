@@ -18,7 +18,8 @@ CREATE TABLE jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     target TEXT NOT NULL,
     idempotency_key TEXT NOT NULL UNIQUE,
-    state TEXT NOT NULL
+    state TEXT NOT NULL,
+    cancel_requested INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX one_active_job_per_target ON jobs (target)
     WHERE state IN ('running', 'unknown');
@@ -120,6 +121,34 @@ impl Store {
         let job = set(&tx, job, next)?;
         tx.commit()?;
         Ok(job)
+    }
+
+    /// Cancel now when nothing has started. Running work is only flagged: its
+    /// worker cancels at a safe point. A finished or doubtful job is refused.
+    pub fn request_cancel(&mut self, id: i64) -> Result<Job, StoreError> {
+        let tx = self.write()?;
+        let job = load(&tx, id)?;
+        let job = if job.state == JobState::Running {
+            tx.execute("UPDATE jobs SET cancel_requested = 1 WHERE id = ?1", [id])?;
+            job
+        } else {
+            let next = job.state.advance(JobState::Cancelled)?;
+            set(&tx, job, next)?
+        };
+        tx.commit()?;
+        Ok(job)
+    }
+
+    pub fn cancel_requested(&self, id: i64) -> Result<bool, StoreError> {
+        let flag = self
+            .connection
+            .query_row(
+                "SELECT cancel_requested FROM jobs WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        flag.ok_or(StoreError::UnknownJob(id))
     }
 
     /// Call once when the workers are known to be gone, such as at startup.

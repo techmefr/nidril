@@ -1,5 +1,6 @@
 //! Domain types. No transport, shell execution or filesystem I/O here.
 
+pub mod access;
 pub mod graph;
 pub mod job;
 pub mod variables;

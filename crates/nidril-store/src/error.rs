@@ -11,6 +11,8 @@ pub enum StoreError {
     TargetBusy(String),
     KeyReused(String),
     EmptyField,
+    /// A stored access rule that cannot be read back: nothing is assumed.
+    UnreadableRule,
 }
 
 impl fmt::Display for StoreError {
@@ -24,6 +26,7 @@ impl fmt::Display for StoreError {
             Self::TargetBusy(t) => write!(f, "another job is active or in doubt on {t}"),
             Self::KeyReused(k) => write!(f, "idempotency key reused for another target: {k}"),
             Self::EmptyField => f.write_str("target and key must not be empty"),
+            Self::UnreadableRule => f.write_str("unreadable access rule"),
         }
     }
 }

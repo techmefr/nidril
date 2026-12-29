@@ -1,0 +1,48 @@
+//! The controller and agent processes, and the few local commands their
+//! administrator needs. Nothing here opens a firewall or talks to anyone but
+//! the address it is given.
+
+mod agent;
+mod controller;
+mod files;
+
+use std::{env, error::Error, process::ExitCode};
+
+const USAGE: &str = "usage:
+  nidril-fleet controller-init <dir>
+  nidril-fleet controller-serve <dir> <listen-address>
+  nidril-fleet issue <controller-dir> <request-file> <agent> <out-certificate>
+  nidril-fleet submit <controller-dir> <agent> <key> <action>
+  nidril-fleet job <controller-dir> <id>
+  nidril-fleet agent-keys <dir>
+  nidril-fleet agent-run <dir> <controller-address> [<executor-socket>]";
+
+type Outcome = Result<(), Box<dyn Error>>;
+
+fn run(args: &[&str]) -> Outcome {
+    match args {
+        ["controller-init", dir] => controller::init(dir.as_ref()),
+        ["controller-serve", dir, listen] => controller::serve(dir.as_ref(), listen),
+        ["issue", dir, request, agent, out] => {
+            controller::issue(dir.as_ref(), request.as_ref(), agent, out.as_ref())
+        }
+        ["submit", dir, agent, key, action] => controller::submit(dir.as_ref(), agent, key, action),
+        ["job", dir, id] => controller::job(dir.as_ref(), id.parse()?),
+        ["agent-keys", dir] => agent::keys(dir.as_ref()),
+        ["agent-run", dir, address] => agent::run(dir.as_ref(), address, None),
+        ["agent-run", dir, address, socket] => agent::run(dir.as_ref(), address, Some(socket)),
+        _ => Err(USAGE.into()),
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

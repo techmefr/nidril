@@ -10,8 +10,8 @@ nidril-core = { path = "../nidril-core" }
 nidril-exec = { path = "../nidril-exec" }
 nidril-pki = { path = "../nidril-pki" }
 nidril-store = { path = "../nidril-store" }
+time = "0.3.45"
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 
 [dev-dependencies]
 nidril-static = { path = "../nidril-static" }
-time = "0.3.45"

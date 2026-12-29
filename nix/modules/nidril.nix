@@ -1,7 +1,21 @@
-# Opt-in local publisher only. No listener, timers, sudo rules, or firewall changes.
+# Everything is opt-in. No timers, sudo rules, or firewall changes.
 flake: { config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
+  hardening = {
+    NoNewPrivileges = true;
+    ProtectSystem = "strict";
+    ProtectHome = true;
+    PrivateTmp = true;
+    PrivateDevices = true;
+    ProtectKernelTunables = true;
+    ProtectKernelModules = true;
+    ProtectControlGroups = true;
+    RestrictSUIDSGID = true;
+    LockPersonality = true;
+    CapabilityBoundingSet = "";
+    UMask = "0027";
+  };
 in {
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -10,9 +24,115 @@ in {
       default = flake.packages.${pkgs.stdenv.hostPlatform.system}.nidril;
       description = "Nidril binary package.";
     };
+    controller = {
+      enable = lib.mkEnableOption "the Nidril controller";
+      listen = lib.mkOption {
+        type = lib.types.str;
+        default = "127.0.0.1:7443";
+        description = "Address to listen on. The firewall is never opened for you.";
+      };
+    };
+    agent = {
+      enable = lib.mkEnableOption "the Nidril agent";
+      controller = lib.mkOption {
+        type = lib.types.str;
+        default = "127.0.0.1:7443";
+        description = "Where the controller answers.";
+      };
+    };
+    executor = {
+      enable = lib.mkEnableOption "the Nidril executor, which acts for the local agent";
+      applications = lib.mkOption {
+        type = lib.types.attrsOf lib.types.path;
+        default = { };
+        example = { blog = "/var/lib/nidril"; };
+        description = "Applications it may act on, with their deployment roots.";
+      };
+    };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkMerge [
+  (lib.mkIf cfg.controller.enable {
+    users.groups.nidril-controller = { };
+    users.users.nidril-controller = {
+      isSystemUser = true;
+      group = "nidril-controller";
+    };
+    environment.systemPackages = [ cfg.package ];
+    systemd.services.nidril-controller = {
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network.target" ];
+      serviceConfig = hardening // {
+        User = "nidril-controller";
+        StateDirectory = "nidril-controller";
+        StateDirectoryMode = "0700";
+        ExecStartPre = "${cfg.package}/bin/nidril-fleet controller-init /var/lib/nidril-controller";
+        ExecStart = "${cfg.package}/bin/nidril-fleet controller-serve /var/lib/nidril-controller ${lib.escapeShellArg cfg.controller.listen}";
+        Restart = "on-failure";
+      };
+    };
+  })
+  (lib.mkIf cfg.agent.enable {
+    users.groups.nidril-agent = { };
+    users.users.nidril-agent = {
+      isSystemUser = true;
+      group = "nidril-agent";
+      extraGroups = lib.optional cfg.executor.enable "nidril-exec";
+    };
+    environment.systemPackages = [ cfg.package ];
+    systemd.services.nidril-agent-keys = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = hardening // {
+        Type = "oneshot";
+        User = "nidril-agent";
+        StateDirectory = "nidril-agent";
+        StateDirectoryMode = "0700";
+        ExecStart = "${cfg.package}/bin/nidril-fleet agent-keys /var/lib/nidril-agent";
+      };
+    };
+    # Starts once the administrator has put agent.crt and ca.crt in place.
+    systemd.services.nidril-agent = {
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network.target" "nidril-agent-keys.service" ];
+      requires = [ "nidril-agent-keys.service" ];
+      unitConfig.ConditionPathExists = "/var/lib/nidril-agent/agent.crt";
+      serviceConfig = hardening // {
+        User = "nidril-agent";
+        StateDirectory = "nidril-agent";
+        StateDirectoryMode = "0700";
+        ExecStart = "${cfg.package}/bin/nidril-fleet agent-run /var/lib/nidril-agent ${lib.escapeShellArg cfg.agent.controller}"
+          + lib.optionalString cfg.executor.enable " /run/nidril-executor/socket";
+        Restart = "on-failure";
+      };
+    };
+  })
+  (lib.mkIf cfg.executor.enable {
+    assertions = [{
+      assertion = cfg.enable && cfg.agent.enable && cfg.executor.applications != { };
+      message = "services.nidril.executor needs services.nidril.enable, agent.enable and at least one application.";
+    }];
+    users.groups.nidril-exec = { };
+    systemd.services.nidril-executor = {
+      wantedBy = [ "multi-user.target" ];
+      before = [ "nidril-agent.service" ];
+      path = [ pkgs.coreutils ];
+      script = ''
+        exec ${cfg.package}/bin/nidril-executor --allow-uid "$(id -u nidril-agent)" \
+          /run/nidril-executor/socket ${lib.escapeShellArgs
+            (lib.mapAttrsToList (name: root: "${name}=${toString root}") cfg.executor.applications)}
+      '';
+      serviceConfig = hardening // {
+        User = "nidril";
+        Group = "nidril-exec";
+        RuntimeDirectory = "nidril-executor";
+        RuntimeDirectoryMode = "0750";
+        ReadWritePaths = map toString (lib.attrValues cfg.executor.applications);
+        RestrictAddressFamilies = [ "AF_UNIX" ];
+        Restart = "on-failure";
+      };
+    };
+  })
+  (lib.mkIf cfg.enable {
     environment.systemPackages = [ cfg.package ];
     users.groups.nidril = {};
     users.users.nidril = {
@@ -25,5 +145,6 @@ in {
       "d /var/lib/nidril 0755 nidril nidril -"
       "d /var/lib/nidril/releases 0755 nidril nidril -"
     ];
-  };
+  })
+  ];
 }

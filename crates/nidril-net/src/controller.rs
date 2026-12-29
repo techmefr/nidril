@@ -120,9 +120,7 @@ impl Controller {
         certificate: &CertificateDer<'_>,
         agent: &str,
     ) -> Result<(), ControllerError> {
-        self.state()
-            .store
-            .enrol(&fingerprint(certificate), agent)?;
+        self.state().store.enrol(&fingerprint(certificate), agent)?;
         Ok(())
     }
 

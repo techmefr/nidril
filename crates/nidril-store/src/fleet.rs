@@ -50,7 +50,10 @@ const VERBS: [(Verb, &str); 7] = [
     (Verb::Grant, "grant"),
 ];
 
-fn word<T: Copy + PartialEq>(table: &[(T, &'static str)], value: T) -> Result<&'static str, StoreError> {
+fn word<T: Copy + PartialEq>(
+    table: &[(T, &'static str)],
+    value: T,
+) -> Result<&'static str, StoreError> {
     table
         .iter()
         .find_map(|(v, name)| (*v == value).then_some(*name))
@@ -113,9 +116,9 @@ impl Store {
     }
 
     pub fn place_of(&self, agent: &str) -> Result<Option<Place>, StoreError> {
-        let mut statement = self.connection.prepare(
-            "SELECT organisation, project, environment FROM places WHERE agent = ?1",
-        )?;
+        let mut statement = self
+            .connection
+            .prepare("SELECT organisation, project, environment FROM places WHERE agent = ?1")?;
         let mut rows = statement.query([agent])?;
         let place = rows.next()?.map(|row| {
             Ok::<_, rusqlite::Error>(Place {

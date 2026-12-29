@@ -62,42 +62,82 @@ impl Drop for Lab {
     }
 }
 
+fn rollback(application: &str, from: char) -> Action {
+    Action::Rollback {
+        application: application.into(),
+        from: revision(from),
+    }
+}
+
 #[test]
 fn status_reads_and_rollback_restores_a_declared_application() {
     let lab = Lab::new();
     let status = request(&lab.socket, &Action::Status("blog".into())).unwrap();
-    assert!(status
-        .unwrap()
-        .starts_with(&format!("current={}", revision('b'))));
+    assert!(status.unwrap().starts_with(&format!("current={}", revision('b'))));
     assert_eq!(lab.live(), "b");
-    let restored = request(&lab.socket, &Action::Rollback("blog".into())).unwrap();
-    assert!(restored
-        .unwrap()
-        .starts_with(&format!("current={}", revision('a'))));
+    let restored = request(&lab.socket, &rollback("blog", 'b')).unwrap();
+    assert!(restored.unwrap().starts_with(&format!("current={}", revision('a'))));
     assert_eq!(lab.live(), "a");
+}
+
+#[test]
+fn repeating_a_rollback_does_not_bring_the_bad_release_back() {
+    let lab = Lab::new();
+    request(&lab.socket, &rollback("blog", 'b')).unwrap().unwrap();
+    assert!(request(&lab.socket, &rollback("blog", 'b')).unwrap().is_err());
+    assert_eq!(lab.live(), "a");
+}
+
+#[test]
+fn a_request_whose_caller_left_is_not_executed() {
+    let lab = Lab::new();
+    let busy = UnixStream::connect(&lab.socket).unwrap();
+    let mut left = UnixStream::connect(&lab.socket).unwrap();
+    left.write_all(format!("{}\n", rollback("blog", 'b')).as_bytes())
+        .unwrap();
+    drop(left);
+    drop(busy);
+    let status = request(&lab.socket, &Action::Status("blog".into())).unwrap();
+    assert!(status.unwrap().starts_with(&format!("current={}", revision('b'))));
+    assert_eq!(lab.live(), "b");
 }
 
 #[test]
 fn anything_outside_the_list_or_the_perimeter_changes_nothing() {
     let lab = Lab::new();
     for line in [
-        "sh -c id\n",
-        "rollback ../deploy\n",
-        "rollback /etc\n",
-        "rollback blog; id\n",
-        "rollback blog",
+        "sh -c id\n".to_string(),
+        "rollback ../deploy\n".to_string(),
+        "rollback /etc\n".to_string(),
+        "rollback blog\n".to_string(),
+        format!("rollback blog {}; id\n", revision('b')),
     ] {
-        let mut reply = String::new();
-        if line.ends_with('\n') {
-            reply = lab.raw(line);
-            assert_eq!(reply, "failed\naction refused", "{line:?}");
-        }
-        assert!(!reply.starts_with("ok"));
+        assert_eq!(lab.raw(&line), "failed\naction refused", "{line:?}");
     }
+    let mut unterminated = UnixStream::connect(&lab.socket).unwrap();
+    unterminated
+        .write_all(rollback("blog", 'b').to_string().as_bytes())
+        .unwrap();
+    unterminated.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut reply = String::new();
+    unterminated.read_to_string(&mut reply).unwrap();
+    assert!(!reply.starts_with("ok"));
     assert!(!lab.raw(&"x".repeat(100)).starts_with("ok"));
-    let unknown = request(&lab.socket, &Action::Rollback("other".into())).unwrap();
+    let unknown = request(&lab.socket, &rollback("other", 'b')).unwrap();
     assert_eq!(unknown, Err("unknown application".into()));
     assert_eq!(lab.live(), "b");
+}
+
+#[test]
+fn a_socket_left_by_a_stopped_executor_is_replaced() {
+    let lab = Lab::new();
+    let path = lab.base.join("old.sock");
+    drop(bind(&path).unwrap());
+    assert!(bind(&path).is_ok());
+    let file = lab.base.join("plain");
+    fs::write(&file, "keep").unwrap();
+    assert!(bind(&file).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "keep");
 }
 
 #[test]
@@ -110,7 +150,7 @@ fn the_socket_is_closed_to_other_users_and_never_replaces_a_file() {
 
 #[test]
 fn an_unreachable_executor_is_reported_as_nothing_done() {
-    let action = Action::Rollback("blog".into());
+    let action = rollback("blog", 'b');
     let outcome = request(&PathBuf::from("/nonexistent/exec.sock"), &action);
     assert!(matches!(outcome, Err(RequestError::NotSent(_))));
 }

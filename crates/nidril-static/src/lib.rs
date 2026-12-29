@@ -257,6 +257,41 @@ fn sync_dir(path: &Path) -> Result<()> {
     File::open(path)?.sync_all()
 }
 
+fn already_exists() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "revision already exists; use rollback for an earlier release",
+    )
+}
+
+fn same_tree(a: &Path, b: &Path) -> Result<bool> {
+    let names = |dir: &Path| -> Result<Vec<_>> {
+        let mut names = fs::read_dir(dir)?
+            .map(|item| item.map(|i| i.file_name()))
+            .collect::<Result<Vec<_>>>()?;
+        names.sort();
+        Ok(names)
+    };
+    let list = names(a)?;
+    if list != names(b)? {
+        return Ok(false);
+    }
+    for name in list {
+        let (left, right) = (a.join(&name), b.join(&name));
+        let kind = fs::symlink_metadata(&left)?.file_type();
+        let other = fs::symlink_metadata(&right)?.file_type();
+        let same = if kind.is_dir() && other.is_dir() {
+            same_tree(&left, &right)?
+        } else {
+            kind.is_file() && other.is_file() && fs::read(&left)? == fs::read(&right)?
+        };
+        if !same {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn set_pointer(root: &Path, name: &str, rev: &Revision) -> Result<()> {
     let tmp = root.join(format!(".{name}.new"));
     symlink(Path::new("releases").join(rev.as_str()), &tmp)?;
@@ -299,11 +334,14 @@ pub fn deploy(root: &Path, source: &Path, revision: &Revision, policy: &Policy) 
         fs::create_dir(&releases)?;
     }
     let final_path = releases.join(revision.as_str());
-    if exists(&final_path)? {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "revision already exists; use rollback for an earlier release",
-        ));
+    if before.current.as_ref() == Some(revision) {
+        return Err(already_exists());
+    }
+    // Refuse before staging: a leftover pointer would strand the new release.
+    for name in [".current.new", ".previous.new"] {
+        if exists(&root.join(name))? {
+            return Err(invalid("interrupted activation; run doctor first"));
+        }
     }
     audit(&root, "deploy_requested", revision)?;
     let staging = releases.join(format!(".stage-{revision}"));
@@ -314,7 +352,16 @@ pub fn deploy(root: &Path, source: &Path, revision: &Revision, policy: &Policy) 
         if copied != planned || inspect(&staging, &Policy::default())? != planned {
             return Err(invalid("staged artifact differs from plan"));
         }
-        fs::rename(&staging, &final_path)?;
+        if exists(&final_path)? {
+            // Left by a failed activation, or an earlier release: take it up
+            // again only if it is byte for byte what would be published.
+            if !same_tree(&staging, &final_path)? {
+                return Err(already_exists());
+            }
+            fs::remove_dir_all(&staging)?;
+        } else {
+            fs::rename(&staging, &final_path)?;
+        }
         sync_dir(&releases)
     })();
     if let Err(e) = staged {
@@ -343,10 +390,23 @@ pub fn deploy(root: &Path, source: &Path, revision: &Revision, policy: &Policy) 
 /// Roll back to the exact previous release. Deliberately preserves the failed
 /// release for diagnosis and never touches databases or NixOS generations.
 pub fn rollback(root: &Path) -> Result<Status> {
+    roll_back(root, None)
+}
+
+/// Roll back only while `expected` is still the live revision, checked under
+/// the lock: repeating a rollback must not undo it.
+pub fn rollback_from(root: &Path, expected: &Revision) -> Result<Status> {
+    roll_back(root, Some(expected))
+}
+
+fn roll_back(root: &Path, expected: Option<&Revision>) -> Result<Status> {
     let root = open_root(root)?;
     let _lock = Lock::acquire(&root)?;
     let before = status(&root)?;
     let old = before.current.ok_or_else(|| invalid("no active release"))?;
+    if expected.is_some_and(|wanted| *wanted != old) {
+        return Err(invalid("live release is not the one to roll back"));
+    }
     let target = before
         .previous
         .ok_or_else(|| invalid("no rollback release"))?;

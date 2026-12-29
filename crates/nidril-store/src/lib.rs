@@ -117,6 +117,19 @@ impl Store {
         load(&self.connection, id)
     }
 
+    /// The job running on this target, if any.
+    pub fn running(&self, target: &str) -> Result<Option<Job>, StoreError> {
+        let id = self
+            .connection
+            .query_row(
+                "SELECT id FROM jobs WHERE target = ?1 AND state = ?2",
+                params![target, name(JobState::Running)],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?;
+        id.map(|id| self.job(id)).transpose()
+    }
+
     /// The oldest job waiting for this target.
     pub fn next_queued(&self, target: &str) -> Result<Option<Job>, StoreError> {
         let id = self

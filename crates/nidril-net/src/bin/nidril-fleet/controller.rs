@@ -125,6 +125,14 @@ fn record(store: &mut Store, verb: &str, target: &str, reference: &str) -> Outco
     Ok(())
 }
 
+/// Forget every certificate of an agent; the running service sees it at once.
+pub fn revoke(dir: &Path, agent: &str) -> Outcome {
+    let mut store = Store::open(&dir.join("state.db"))?;
+    record(&mut store, "revoke", agent, "")?;
+    Controller::new(store).revoke(agent)?;
+    Ok(())
+}
+
 pub fn submit(dir: &Path, agent: &str, key: &str, action: &str) -> Outcome {
     let mut store = Store::open(&dir.join("state.db"))?;
     record(&mut store, "submit", agent, &format!("{key}: {action}"))?;

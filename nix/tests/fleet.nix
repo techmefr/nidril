@@ -52,5 +52,10 @@ pkgs.testers.runNixOSTest {
     host.succeed("test \"$(stat -c %U:%a /var/lib/nidril-controller/ca.key)\" = nidril-controller:600")
     host.fail("runuser -u nobody -- test -r /run/nidril-executor/socket")
     host.succeed("journalctl -u nidril-executor | grep -q 'done: rollback blog'")
+
+    host.succeed(f"{admin} revoke {state} host")
+    late = host.succeed(f"{admin} submit {state} host r2 'status blog'").strip()
+    host.wait_until_succeeds("journalctl -u nidril-agent | grep -q 'controller refused: 403'", timeout=60)
+    host.succeed(f"{admin} job {state} {late} | grep -qx Queued")
   '';
 }

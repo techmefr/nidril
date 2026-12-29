@@ -13,6 +13,7 @@ const USAGE: &str = "usage:
   nidril-fleet controller-init <dir>
   nidril-fleet controller-serve <dir> <listen-address>
   nidril-fleet issue <controller-dir> <request-file> <agent> <out-certificate> [<days>]
+  nidril-fleet revoke <controller-dir> <agent>
   nidril-fleet submit <controller-dir> <agent> <key> <action>
   nidril-fleet job <controller-dir> <id>
   nidril-fleet agent-keys <dir>
@@ -34,6 +35,7 @@ fn run(args: &[&str]) -> Outcome {
             out.as_ref(),
             Some(days.parse()?),
         ),
+        ["revoke", dir, agent] => controller::revoke(dir.as_ref(), agent),
         ["submit", dir, agent, key, action] => controller::submit(dir.as_ref(), agent, key, action),
         ["job", dir, id] => controller::job(dir.as_ref(), id.parse()?),
         ["agent-keys", dir] => agent::keys(dir.as_ref()),

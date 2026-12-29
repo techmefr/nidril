@@ -50,12 +50,7 @@ pub struct Rule {
 
 impl Scope {
     fn fields(&self) -> [&Option<String>; 4] {
-        [
-            &self.project,
-            &self.environment,
-            &self.host,
-            &self.resource,
-        ]
+        [&self.project, &self.environment, &self.host, &self.resource]
     }
 
     fn contains(&self, object: &Object) -> bool {

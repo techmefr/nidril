@@ -8,7 +8,7 @@ rustPlatform.buildRustPackage {
   nativeBuildInputs = [ pkg-config ];
   buildInputs = [ sqlite ];
   # Build the AWS-LC sources pinned by Cargo.lock, not a system copy.
-  env.AWS_LC_SYS_USE_SYSTEM = "0";
+  preBuild = "export AWS_LC_SYS_USE_SYSTEM=0";
   cargoBuildFlags = [ "-p" "nidril" ];
   cargoTestFlags = [ "--workspace" ];
   meta = {

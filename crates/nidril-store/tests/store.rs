@@ -132,3 +132,44 @@ fn cancelling_waits_for_a_safe_point_once_running() {
     assert_eq!(store.advance(active, Cancelled).unwrap().state, Cancelled);
     assert!(store.request_cancel(active).is_err());
 }
+
+#[test]
+fn a_first_schema_is_migrated_without_losing_its_jobs() {
+    let lab = Lab::new();
+    let old = rusqlite::Connection::open(lab.0.join("state.db")).unwrap();
+    old.execute_batch(
+        "CREATE TABLE jobs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            target TEXT NOT NULL,
+            idempotency_key TEXT NOT NULL UNIQUE,
+            state TEXT NOT NULL,
+            cancel_requested INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE UNIQUE INDEX one_active_job_per_target ON jobs (target)
+            WHERE state IN ('running', 'unknown');
+        CREATE TABLE transitions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            job INTEGER NOT NULL REFERENCES jobs (id),
+            state TEXT NOT NULL,
+            at INTEGER NOT NULL DEFAULT (unixepoch())
+        );
+        INSERT INTO jobs (target, idempotency_key, state) VALUES ('site', 'a', 'queued');
+        PRAGMA user_version = 1;",
+    )
+    .unwrap();
+    drop(old);
+    let job = lab.open().job(1).unwrap();
+    assert_eq!((job.state, job.action.as_str()), (Queued, "diagnose"));
+    assert_eq!(lab.open().job(1).unwrap(), job);
+}
+
+#[test]
+fn a_key_cannot_be_reused_for_another_action() {
+    let lab = Lab::new();
+    let mut store = lab.open();
+    store.submit_action("site", "a", "status blog").unwrap();
+    assert!(matches!(
+        store.submit_action("site", "a", "rollback blog"),
+        Err(StoreError::KeyReused(_))
+    ));
+}

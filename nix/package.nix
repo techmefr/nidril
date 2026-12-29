@@ -9,7 +9,7 @@ rustPlatform.buildRustPackage {
   buildInputs = [ sqlite ];
   # Build the AWS-LC sources pinned by Cargo.lock, not a system copy.
   preBuild = "export AWS_LC_SYS_USE_SYSTEM=0";
-  cargoBuildFlags = [ "-p" "nidril" ];
+  cargoBuildFlags = [ "-p" "nidril" "-p" "nidril-exec" ];
   cargoTestFlags = [ "--workspace" ];
   meta = {
     description = "Local static publisher and foundation for NixOS orchestration";

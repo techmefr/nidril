@@ -24,6 +24,7 @@ pub enum ControllerError {
     Store(StoreError),
     /// The job does not belong to the agent reporting on it.
     NotYours,
+    UnknownAction,
 }
 
 impl fmt::Display for ControllerError {
@@ -31,6 +32,7 @@ impl fmt::Display for ControllerError {
         match self {
             Self::Store(e) => e.fmt(f),
             Self::NotYours => f.write_str("job belongs to another agent"),
+            Self::UnknownAction => f.write_str("unknown action"),
         }
     }
 }
@@ -89,8 +91,21 @@ impl Controller {
 
     /// Queue a diagnostic for an agent. The same key returns the same job.
     pub fn submit(&self, agent: &str, key: &str) -> Result<i64, ControllerError> {
+        self.submit_action(agent, key, "diagnose")
+    }
+
+    /// Queue one of the listed actions; anything else is refused here already.
+    pub fn submit_action(
+        &self,
+        agent: &str,
+        key: &str,
+        action: &str,
+    ) -> Result<i64, ControllerError> {
+        if action != "diagnose" && action.parse::<nidril_exec::Action>().is_err() {
+            return Err(ControllerError::UnknownAction);
+        }
         let mut state = self.state();
-        let submission = state.store.submit(agent, key)?;
+        let submission = state.store.submit_action(agent, key, action)?;
         let id = submission.job.id;
         if submission.created {
             state.store.advance(id, JobState::Planned)?;
@@ -112,13 +127,13 @@ impl Controller {
         self.state().agents.get(&fingerprint(certificate)).cloned()
     }
 
-    fn take(&self, agent: &str) -> Result<Option<i64>, ControllerError> {
+    fn take(&self, agent: &str) -> Result<Option<(i64, String)>, ControllerError> {
         let mut state = self.state();
         let Some(job) = state.store.next_queued(agent)? else {
             return Ok(None);
         };
         match state.store.advance(job.id, JobState::Running) {
-            Ok(job) => Ok(Some(job.id)),
+            Ok(job) => Ok(Some((job.id, job.action))),
             Err(StoreError::TargetBusy(_)) => Ok(None),
             Err(e) => Err(e.into()),
         }
@@ -201,8 +216,8 @@ impl Controller {
     fn poll(&self, stream: &mut Tls, agent: &str, wait: Duration) -> io::Result<()> {
         let started = Instant::now();
         loop {
-            if let Some(id) = self.take(agent).map_err(io::Error::other)? {
-                let sent = finish(stream, "200 OK", &format!("{id} diagnose"));
+            if let Some((id, action)) = self.take(agent).map_err(io::Error::other)? {
+                let sent = finish(stream, "200 OK", &format!("{id} {action}"));
                 if sent.is_err() {
                     // Delivery is in doubt: never hand the job out twice.
                     let _ = self.state().store.advance(id, JobState::Unknown);

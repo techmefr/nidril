@@ -11,7 +11,10 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
+
+const ADD_ACTION: &str =
+    "ALTER TABLE jobs ADD COLUMN action TEXT NOT NULL DEFAULT 'diagnose'";
 
 const SCHEMA: &str = "
 CREATE TABLE jobs (
@@ -37,6 +40,7 @@ pub struct Job {
     pub target: String,
     pub key: String,
     pub state: JobState,
+    pub action: String,
 }
 
 /// The job for a request, and whether this request created it.
@@ -69,7 +73,16 @@ impl Store {
 
     /// Record a request once: the same key returns the job it already made.
     pub fn submit(&mut self, target: &str, key: &str) -> Result<Submission, StoreError> {
-        if target.is_empty() || key.is_empty() {
+        self.submit_action(target, key, "diagnose")
+    }
+
+    pub fn submit_action(
+        &mut self,
+        target: &str,
+        key: &str,
+        action: &str,
+    ) -> Result<Submission, StoreError> {
+        if target.is_empty() || key.is_empty() || action.is_empty() {
             return Err(StoreError::EmptyField);
         }
         let tx = self.write()?;
@@ -85,8 +98,8 @@ impl Store {
             None => {
                 let state = name(JobState::Requested);
                 tx.execute(
-                    "INSERT INTO jobs (target, idempotency_key, state) VALUES (?1, ?2, ?3)",
-                    params![target, key, state],
+                    "INSERT INTO jobs (target, idempotency_key, state, action) VALUES (?1, ?2, ?3, ?4)",
+                    params![target, key, state, action],
                 )?;
                 let id = tx.last_insert_rowid();
                 record(&tx, id, state)?;
@@ -94,7 +107,7 @@ impl Store {
             }
         };
         let job = load(&tx, id)?;
-        if job.target != target {
+        if job.target != target || job.action != action {
             return Err(StoreError::KeyReused(key.into()));
         }
         tx.commit()?;
@@ -194,8 +207,12 @@ fn version(connection: &Connection) -> Result<i64, StoreError> {
 
 fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if version(&tx)? == 0 {
+    let from = version(&tx)?;
+    if from == 0 {
         tx.execute_batch(SCHEMA)?;
+    }
+    if from < 2 {
+        tx.execute_batch(ADD_ACTION)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;
@@ -205,23 +222,25 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
 fn load(connection: &Connection, id: i64) -> Result<Job, StoreError> {
     let row = connection
         .query_row(
-            "SELECT target, idempotency_key, state FROM jobs WHERE id = ?1",
+            "SELECT target, idempotency_key, state, action FROM jobs WHERE id = ?1",
             [id],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
                 ))
             },
         )
         .optional()?;
-    let (target, key, state) = row.ok_or(StoreError::UnknownJob(id))?;
+    let (target, key, state, action) = row.ok_or(StoreError::UnknownJob(id))?;
     Ok(Job {
         id,
         target,
         key,
         state: parse(&state)?,
+        action,
     })
 }
 

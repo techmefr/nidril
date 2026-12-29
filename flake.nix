@@ -9,7 +9,14 @@
   in {
     packages = forAllSystems (pkgs: {
       default = pkgs.callPackage ./nix/package.nix {};
-      nidril = self.packages.${pkgs.system}.default;
+      nidril = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+    });
+    checks = forAllSystems (pkgs: {
+      package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      module = import ./nix/tests/module.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
     });
     devShells = forAllSystems (pkgs: {
       default = pkgs.mkShell {

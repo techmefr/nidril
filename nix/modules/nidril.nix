@@ -7,7 +7,7 @@ in {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
     package = lib.mkOption {
       type = lib.types.package;
-      default = flake.packages.${pkgs.system}.nidril;
+      default = flake.packages.${pkgs.stdenv.hostPlatform.system}.nidril;
       description = "Nidril binary package.";
     };
   };

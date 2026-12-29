@@ -10,6 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - run: cargo +stable fmt --all --check
       - run: cargo +stable test --workspace --locked
       - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo +stable build --release --workspace --locked
@@ -30,3 +31,9 @@ jobs:
           target/release/nidril rollback "$tmp/deploy" --apply
           grep -q 'Test A' "$tmp/deploy/current/index.html"
           target/release/nidril status "$tmp/deploy"
+  nix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix flake check --print-build-logs --no-update-lock-file

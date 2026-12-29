@@ -203,7 +203,13 @@ impl Controller {
         agent: &str,
         expires_at: u64,
     ) -> Result<(), ControllerError> {
-        self.authorise(caller, Verb::Grant, agent, "agent", &format!("until {expires_at}"))?;
+        self.authorise(
+            caller,
+            Verb::Grant,
+            agent,
+            "agent",
+            &format!("until {expires_at}"),
+        )?;
         self.state()
             .store
             .enrol_until(&fingerprint(certificate), agent, expires_at)?;

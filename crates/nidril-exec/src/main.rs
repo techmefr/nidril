@@ -1,7 +1,8 @@
 use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
-const USAGE: &str = "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>...";
+const USAGE: &str =
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>...";
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (allowed, args) = match args {

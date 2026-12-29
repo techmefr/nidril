@@ -30,7 +30,10 @@ fn memory(name: &str) -> Option<String> {
 
 fn disk_free() -> Option<String> {
     let disk = rustix::fs::statvfs("/").ok()?;
-    let percent = disk.f_bavail.saturating_mul(100).checked_div(disk.f_blocks)?;
+    let percent = disk
+        .f_bavail
+        .saturating_mul(100)
+        .checked_div(disk.f_blocks)?;
     Some(percent.to_string())
 }
 

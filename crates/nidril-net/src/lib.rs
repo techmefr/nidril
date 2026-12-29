@@ -7,4 +7,4 @@ mod inventory;
 mod wire;
 
 pub use agent::{execute, Agent, AgentError, Refused};
-pub use controller::{Caller, Place, Seen, Controller, ControllerError};
+pub use controller::{Caller, Controller, ControllerError, Place, Seen};

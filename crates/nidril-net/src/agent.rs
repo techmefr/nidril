@@ -68,8 +68,8 @@ impl Agent {
         controller_name: &str,
         tls: ClientConfig,
     ) -> Result<Self, AgentError> {
-        let name = ServerName::try_from(controller_name.to_string())
-            .map_err(|_| AgentError::BadName)?;
+        let name =
+            ServerName::try_from(controller_name.to_string()).map_err(|_| AgentError::BadName)?;
         Ok(Self {
             address,
             name,
@@ -107,8 +107,8 @@ impl Agent {
         let socket = TcpStream::connect_timeout(&self.address, TIMEOUT)?;
         socket.set_read_timeout(Some(TIMEOUT))?;
         socket.set_write_timeout(Some(TIMEOUT))?;
-        let connection = ClientConnection::new(self.tls.clone(), self.name.clone())
-            .map_err(AgentError::Tls)?;
+        let connection =
+            ClientConnection::new(self.tls.clone(), self.name.clone()).map_err(AgentError::Tls)?;
         let mut stream = StreamOwned::new(connection, socket);
         wire::write(&mut stream, &format!("POST {path} HTTP/1.1"), body)?;
         let reply = wire::read(&mut stream)?;

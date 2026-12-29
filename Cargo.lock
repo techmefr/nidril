@@ -309,6 +309,18 @@ name = "nidril-core"
 version = "0.1.0"
 
 [[package]]
+name = "nidril-net"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "nidril-core",
+ "nidril-pki",
+ "nidril-store",
+ "rustls",
+ "time",
+]
+
+[[package]]
 name = "nidril-pki"
 version = "0.1.0"
 dependencies = [

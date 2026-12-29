@@ -5,6 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aws-lc-rs = "1.20.0"
 nidril-core = { path = "../nidril-core" }
 nidril-pki = { path = "../nidril-pki" }
 nidril-store = { path = "../nidril-store" }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+
+[dev-dependencies]
+time = "0.3.45"

@@ -71,7 +71,9 @@ impl Controller {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// A certificate from the authority is not enough: it must be registered.
@@ -169,7 +171,10 @@ impl Controller {
         let connection = ServerConnection::new(tls).map_err(io::Error::other)?;
         let mut stream = StreamOwned::new(connection, socket);
         let request = wire::read(&mut stream)?;
-        let peer = stream.conn.peer_certificates().and_then(|chain| chain.first());
+        let peer = stream
+            .conn
+            .peer_certificates()
+            .and_then(|chain| chain.first());
         let Some(agent) = self.agent_of(peer) else {
             return finish(&mut stream, "403 Forbidden", "");
         };

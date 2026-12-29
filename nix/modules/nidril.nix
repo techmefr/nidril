@@ -69,6 +69,8 @@ in {
         ExecStartPre = "${cfg.package}/bin/nidril-fleet controller-init /var/lib/nidril-controller";
         ExecStart = "${cfg.package}/bin/nidril-fleet controller-serve /var/lib/nidril-controller ${lib.escapeShellArg cfg.controller.listen}";
         Restart = "on-failure";
+        # Its own certificate is renewed at each start and lasts 90 days.
+        RuntimeMaxSec = "7d";
       };
     };
   })

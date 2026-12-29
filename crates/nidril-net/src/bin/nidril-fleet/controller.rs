@@ -11,6 +11,7 @@ use time::{Duration, OffsetDateTime};
 pub const NAME: &str = "nidril-controller";
 const AUTHORITY_DAYS: i64 = 825;
 const LEAF_DAYS: i64 = 90;
+const RENEW_DAYS: u64 = 30;
 
 fn validity(from: OffsetDateTime, days: i64) -> Validity {
     Validity {
@@ -72,22 +73,37 @@ pub fn serve(dir: &Path, listen: &str) -> Outcome {
         fs::read(dir.join("controller.crt"))?.into(),
         &keys,
     )?;
-    let controller = Arc::new(open(dir)?);
+    let day = 86_400;
+    let controller = Arc::new(open(dir)?.renewing(
+        authority(dir)?,
+        Wait::from_secs(LEAF_DAYS.unsigned_abs() * day),
+        Wait::from_secs(RENEW_DAYS * day),
+    ));
     let listener = TcpListener::bind(listen)?;
     controller.serve(listener, Arc::new(tls), Wait::from_secs(30))?;
     Ok(())
 }
 
 /// Sign an agent's request and enrol the certificate until it expires.
-pub fn issue(dir: &Path, request: &Path, agent: &str, out: &Path) -> Outcome {
+pub fn issue(
+    dir: &Path,
+    request: &Path,
+    agent: &str,
+    out: &Path,
+    days: Option<i64>,
+) -> Outcome {
+    let days = days.unwrap_or(LEAF_DAYS);
+    if !(1..=LEAF_DAYS).contains(&days) {
+        return Err(format!("a certificate lasts 1 to {LEAF_DAYS} days").into());
+    }
     let now = OffsetDateTime::now_utc();
     let certificate = authority(dir)?.issue(
         &fs::read(request)?,
         agent,
         Role::Agent,
-        validity(now, LEAF_DAYS),
+        validity(now, days),
     )?;
-    let expires = u64::try_from((now + Duration::days(LEAF_DAYS)).unix_timestamp())?;
+    let expires = u64::try_from((now + Duration::days(days)).unix_timestamp())?;
     let mut store = Store::open(&dir.join("state.db"))?;
     record(
         &mut store,

@@ -13,7 +13,7 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 const ADD_AUDIT: &str = "
 CREATE TABLE audit (
@@ -301,6 +301,9 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 5 {
         tx.execute_batch(fleet::ADD_EXPIRY)?;
+    }
+    if from < 6 {
+        tx.execute_batch(fleet::ADD_REPLACES)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

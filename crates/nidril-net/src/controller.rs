@@ -5,6 +5,7 @@ use nidril_core::{
     job::{JobState, Observation},
 };
 use nidril_exec::Action;
+use nidril_pki::{Authority, Role, Validity};
 use nidril_store::{Decision, Job, Store, StoreError};
 
 pub use nidril_store::Place;
@@ -80,6 +81,12 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
     }
 }
 
+struct Renewal {
+    authority: Authority,
+    lifetime: Duration,
+    window: Duration,
+}
+
 struct State {
     store: Store,
     outputs: BTreeMap<i64, String>,
@@ -89,6 +96,7 @@ pub struct Controller {
     state: Mutex<State>,
     open: AtomicUsize,
     polling: AtomicUsize,
+    renewal: Option<Renewal>,
 }
 
 /// A clock before 1970 reads as the far future: every dated right has expired.
@@ -112,7 +120,65 @@ impl Controller {
             }),
             open: AtomicUsize::new(0),
             polling: AtomicUsize::new(0),
+            renewal: None,
         }
+    }
+
+    /// Let agents replace a certificate that has less than `window` left by one
+    /// valid for `lifetime`.
+    pub fn renewing(mut self, authority: Authority, lifetime: Duration, window: Duration) -> Self {
+        self.renewal = Some(Renewal {
+            authority,
+            lifetime,
+            window,
+        });
+        self
+    }
+
+    fn due(&self, peer: &[u8]) -> bool {
+        let Some(renewal) = &self.renewal else {
+            return false;
+        };
+        let expiry = self.state().store.expiry_of(peer).ok().flatten();
+        expiry.is_some_and(|at| at.saturating_sub(now()) < renewal.window.as_secs())
+    }
+
+    /// Sign the agent's new key, under the name it is already enrolled with.
+    fn renew(&self, peer: &[u8], agent: &str, request: &str) -> Option<CertificateDer<'static>> {
+        if !self.due(peer) {
+            return None;
+        }
+        let renewal = self.renewal.as_ref()?;
+        let request = wire::from_hex(request)?;
+        let at = now();
+        let validity = Validity {
+            // Allow for a host whose clock is slightly behind.
+            from: time::OffsetDateTime::from_unix_timestamp(i64::try_from(at).ok()?).ok()?
+                - time::Duration::minutes(5),
+            lifetime: time::Duration::try_from(renewal.lifetime).ok()?
+                + time::Duration::minutes(5),
+        };
+        let certificate = renewal
+            .authority
+            .issue(&request, agent, Role::Agent, validity)
+            .ok()?;
+        let expires = at.saturating_add(renewal.lifetime.as_secs());
+        let mut state = self.state();
+        state
+            .store
+            .record_decision(&Decision {
+                actor: agent.into(),
+                verb: "renew".into(),
+                target: agent.into(),
+                resource: "agent".into(),
+                reference: format!("certificate until {expires}"),
+                allowed: true,
+                at: 0,
+            })
+            .ok()?;
+        let next = fingerprint(&certificate);
+        let done = state.store.renew(peer, &next, agent, expires).ok()?;
+        done.then_some(certificate)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -473,6 +539,10 @@ impl Controller {
         let Some(agent) = self.agent_of(&peer) else {
             return finish(&mut stream, "403 Forbidden", "");
         };
+        self.state()
+            .store
+            .settle(&peer)
+            .map_err(io::Error::other)?;
         let path = request
             .start
             .strip_prefix("POST ")
@@ -481,6 +551,14 @@ impl Controller {
         if path == "/poll" {
             self.doubt_unreported(&agent).map_err(io::Error::other)?;
             return self.poll(&mut stream, &peer, wait);
+        }
+        if path == "/renew" {
+            return match self.renew(&peer, &agent, &request.body) {
+                Some(certificate) => {
+                    finish(&mut stream, "200 OK", &wire::to_hex(certificate.as_ref()))
+                }
+                None => finish(&mut stream, "409 Conflict", ""),
+            };
         }
         let Some(id) = path
             .strip_prefix("/result/")
@@ -512,6 +590,10 @@ impl Controller {
                     let _ = self.state().store.advance(job.id, JobState::Unknown);
                 }
                 return sent;
+            }
+            // Work first: a renewal that keeps failing must not stop the jobs.
+            if self.due(peer) {
+                return finish(stream, "205 Reset Content", "");
             }
             if started.elapsed() >= wait {
                 return finish(stream, "204 No Content", "");
@@ -560,6 +642,31 @@ fn finish(stream: &mut Tls, status: &str, body: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_malformed_renewal_request_enrols_nothing() {
+        let path = std::env::temp_dir().join(format!("nidril-renew-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let at = time::OffsetDateTime::now_utc();
+        let authority = Authority::generate(Validity {
+            from: at,
+            lifetime: time::Duration::days(2),
+        })
+        .unwrap();
+        let day = Duration::from_secs(86_400);
+        let controller =
+            Controller::new(Store::open(&path).unwrap()).renewing(authority, day, day);
+        let certificate = CertificateDer::from(vec![4, 5, 6]);
+        let peer = fingerprint(&certificate);
+        controller
+            .enrol_until(&certificate, "lab", now() + 60)
+            .unwrap();
+        for request in ["", "zz", "abc", "00ff"] {
+            assert!(controller.renew(&peer, "lab", request).is_none());
+        }
+        assert!(controller.decisions().unwrap().is_empty());
+        std::fs::remove_file(&path).unwrap();
+    }
 
     #[test]
     fn a_revoked_certificate_is_handed_nothing_even_mid_poll() {

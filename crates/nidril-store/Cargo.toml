@@ -6,3 +6,4 @@ rust-version.workspace = true
 
 [dependencies]
 nidril-core = { path = "../nidril-core" }
+rusqlite = { version = "0.40.2", features = ["bundled"] }

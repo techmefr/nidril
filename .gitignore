@@ -6,3 +6,4 @@
 *.secret
 /nidril-state/
 /demo/
+web/report.json

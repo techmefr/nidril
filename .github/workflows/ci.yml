@@ -31,6 +31,12 @@ jobs:
           target/release/nidril rollback "$tmp/deploy" --apply
           grep -q 'Test A' "$tmp/deploy/current/index.html"
           target/release/nidril status "$tmp/deploy"
+          target/release/nidril report blog="$tmp/deploy" | python3 -m json.tool
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test web/test/*.test.mjs
   nix:
     runs-on: ubuntu-latest
     steps:

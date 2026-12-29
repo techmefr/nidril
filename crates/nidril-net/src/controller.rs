@@ -229,7 +229,13 @@ impl Controller {
     ) -> Result<(), ControllerError> {
         let job = self.state().store.job(id)?;
         let (_, resource) = need(&job.action)?;
-        self.authorise(caller, Verb::Approve, &job.target, &resource, &id.to_string())?;
+        self.authorise(
+            caller,
+            Verb::Approve,
+            &job.target,
+            &resource,
+            &id.to_string(),
+        )?;
         self.reconcile(id, observed)
     }
 

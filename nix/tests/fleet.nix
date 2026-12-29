@@ -41,7 +41,7 @@ pkgs.testers.runNixOSTest {
     host.wait_until_succeeds(f"{admin} job {state} {job} | grep -qx Succeeded", timeout=60)
     host.succeed("grep -qx A /var/lib/nidril/current/index.html")
 
-    host.succeed("test \\"$(stat -c %U:%a /var/lib/nidril-controller/ca.key)\\" = nidril-controller:600")
+    host.succeed("test \"$(stat -c %U:%a /var/lib/nidril-controller/ca.key)\" = nidril-controller:600")
     host.fail("runuser -u nobody -- test -r /run/nidril-executor/socket")
     host.succeed("journalctl -u nidril-executor | grep -q 'done: rollback blog'")
   '';

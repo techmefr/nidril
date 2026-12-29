@@ -1,5 +1,7 @@
 //! Domain types. No transport, shell execution or filesystem I/O here.
 
+pub mod job;
+
 use std::{fmt, str::FromStr};
 
 /// Full Git object ID; prevents ambiguous, mutable branch names and path traversal.

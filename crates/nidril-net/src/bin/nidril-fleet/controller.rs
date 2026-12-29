@@ -85,24 +85,14 @@ pub fn serve(dir: &Path, listen: &str) -> Outcome {
 }
 
 /// Sign an agent's request and enrol the certificate until it expires.
-pub fn issue(
-    dir: &Path,
-    request: &Path,
-    agent: &str,
-    out: &Path,
-    days: Option<i64>,
-) -> Outcome {
+pub fn issue(dir: &Path, request: &Path, agent: &str, out: &Path, days: Option<i64>) -> Outcome {
     let days = days.unwrap_or(LEAF_DAYS);
     if !(1..=LEAF_DAYS).contains(&days) {
         return Err(format!("a certificate lasts 1 to {LEAF_DAYS} days").into());
     }
     let now = OffsetDateTime::now_utc();
-    let certificate = authority(dir)?.issue(
-        &fs::read(request)?,
-        agent,
-        Role::Agent,
-        validity(now, days),
-    )?;
+    let certificate =
+        authority(dir)?.issue(&fs::read(request)?, agent, Role::Agent, validity(now, days))?;
     let expires = u64::try_from((now + Duration::days(days)).unix_timestamp())?;
     let mut store = Store::open(&dir.join("state.db"))?;
     record(

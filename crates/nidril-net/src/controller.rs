@@ -155,8 +155,7 @@ impl Controller {
             // Allow for a host whose clock is slightly behind.
             from: time::OffsetDateTime::from_unix_timestamp(i64::try_from(at).ok()?).ok()?
                 - time::Duration::minutes(5),
-            lifetime: time::Duration::try_from(renewal.lifetime).ok()?
-                + time::Duration::minutes(5),
+            lifetime: time::Duration::try_from(renewal.lifetime).ok()? + time::Duration::minutes(5),
         };
         let certificate = renewal
             .authority
@@ -539,10 +538,7 @@ impl Controller {
         let Some(agent) = self.agent_of(&peer) else {
             return finish(&mut stream, "403 Forbidden", "");
         };
-        self.state()
-            .store
-            .settle(&peer)
-            .map_err(io::Error::other)?;
+        self.state().store.settle(&peer).map_err(io::Error::other)?;
         let path = request
             .start
             .strip_prefix("POST ")
@@ -654,8 +650,7 @@ mod tests {
         })
         .unwrap();
         let day = Duration::from_secs(86_400);
-        let controller =
-            Controller::new(Store::open(&path).unwrap()).renewing(authority, day, day);
+        let controller = Controller::new(Store::open(&path).unwrap()).renewing(authority, day, day);
         let certificate = CertificateDer::from(vec![4, 5, 6]);
         let peer = fingerprint(&certificate);
         controller

@@ -68,8 +68,7 @@ pub fn execute(action: &str) -> Result<String, Refused> {
 }
 
 /// Keeps a renewed key and certificate, then says how to connect with them.
-type Adopt =
-    Box<dyn Fn(&Keys, &CertificateDer<'static>) -> io::Result<ClientConfig> + Send + Sync>;
+type Adopt = Box<dyn Fn(&Keys, &CertificateDer<'static>) -> io::Result<ClientConfig> + Send + Sync>;
 
 pub struct Agent {
     address: SocketAddr,

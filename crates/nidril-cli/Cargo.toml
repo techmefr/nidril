@@ -1,0 +1,9 @@
+[package]
+name = "nidril"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+nidril-core = { path = "../nidril-core" }
+nidril-static = { path = "../nidril-static" }

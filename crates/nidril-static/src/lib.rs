@@ -1,0 +1,236 @@
+//! Linux static artifact publisher. The deployment root belongs to one trusted
+//! Unix user; the build artifact must come from an isolated trusted producer.
+//! No root operations, no shell, no network, no remote access.
+#![cfg(unix)]
+
+use nidril_core::Revision;
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Write},
+    os::unix::{fs::{symlink, OpenOptionsExt}},
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+const MAX_FILES: u64 = 100_000;
+const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_DEPTH: usize = 64;
+type Result<T> = io::Result<T>;
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Inventory {
+    pub files: u64,
+    pub bytes: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Status {
+    pub current: Option<Revision>,
+    pub previous: Option<Revision>,
+}
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
+}
+fn exists(path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+fn real_dir(path: &Path) -> Result<()> {
+    if !fs::symlink_metadata(path)?.is_dir() {
+        return Err(invalid(format!("not a real directory: {}", path.display())));
+    }
+    Ok(())
+}
+fn check_index(path: &Path) -> Result<()> {
+    let m = fs::symlink_metadata(path.join("index.html"))?;
+    if !m.is_file() || m.len() == 0 {
+        return Err(invalid("release requires a nonempty regular index.html"));
+    }
+    Ok(())
+}
+
+/// Reject hidden files, symlinks, sockets and devices. Exclude only the root
+/// synthetic preview folder used by Gcompi (no contents are copied).
+fn visit(source: &Path, dest: Option<&Path>, depth: usize, total: &mut Inventory) -> Result<()> {
+    if depth > MAX_DEPTH { return Err(invalid("artifact nesting limit exceeded")); }
+    real_dir(source)?;
+    for item in fs::read_dir(source)? {
+        let item = item?;
+        let name = item.file_name();
+        let name_str = name.to_str().ok_or_else(|| invalid("non UTF-8 artifact path"))?;
+        let path = item.path();
+        let meta = fs::symlink_metadata(&path)?;
+        if depth == 0 && name_str == "preview" && meta.is_dir() { continue; }
+        if name_str.starts_with('.') {
+            return Err(invalid(format!("hidden artifact path: {name_str}")));
+        }
+        let target = dest.map(|d| d.join(&name));
+        if meta.is_dir() {
+            if let Some(t) = &target { fs::create_dir(t)?; }
+            visit(&path, target.as_deref(), depth + 1, total)?;
+        } else if meta.is_file() {
+            total.files = total.files.checked_add(1).ok_or_else(|| invalid("file count overflow"))?;
+            total.bytes = total.bytes.checked_add(meta.len()).ok_or_else(|| invalid("byte count overflow"))?;
+            if total.files > MAX_FILES || total.bytes > MAX_BYTES {
+                return Err(invalid("artifact size limit exceeded"));
+            }
+            if let Some(t) = target {
+                // Refuse existing destination paths; the staging directory is exclusively owned.
+                let mut input = File::open(&path)?;
+                let mut output = OpenOptions::new().write(true).create_new(true).mode(0o644).open(t)?;
+                let copied = io::copy(&mut input, &mut output)?;
+                if copied != meta.len() { return Err(invalid("artifact changed during copy")); }
+                output.sync_all()?;
+            }
+        } else {
+            return Err(invalid(format!("unsupported artifact entry: {}", path.display())));
+        }
+    }
+    if let Some(d) = dest { sync_dir(d)?; }
+    Ok(())
+}
+
+pub fn inspect(source: &Path) -> Result<Inventory> {
+    real_dir(source)?;
+    check_index(source)?;
+    let mut total = Inventory::default();
+    visit(source, None, 0, &mut total)?;
+    Ok(total)
+}
+
+/// Exclusive lock across all mutations; after process death the lock is left
+/// behind intentionally. An operator must reconcile before removing it.
+struct Lock(PathBuf);
+impl Lock {
+    fn acquire(root: &Path) -> Result<Self> {
+        let p = root.join(".nidril-lock");
+        OpenOptions::new().write(true).create_new(true).mode(0o600).open(&p)?;
+        Ok(Self(p))
+    }
+}
+impl Drop for Lock {
+    fn drop(&mut self) { let _ = fs::remove_file(&self.0); }
+}
+
+fn open_root(root: &Path) -> Result<PathBuf> {
+    real_dir(root)?;
+    let root = root.canonicalize()?;
+    let releases = root.join("releases");
+    if exists(&releases)? { real_dir(&releases)?; }
+    Ok(root)
+}
+
+fn read_pointer(root: &Path, name: &str) -> Result<Option<Revision>> {
+    let p = root.join(name);
+    if !exists(&p)? { return Ok(None); }
+    let link = fs::read_link(p)?;
+    let rev = link.file_name().and_then(|v| v.to_str())
+        .ok_or_else(|| invalid("invalid release pointer"))?
+        .parse::<Revision>().map_err(|e| invalid(e.to_string()))?;
+    if link != Path::new("releases").join(rev.as_str()) {
+        return Err(invalid("pointer must reference a local release"));
+    }
+    let release = root.join(&link);
+    real_dir(&root.join("releases"))?;
+    real_dir(&release)?;
+    check_index(&release)?;
+    Ok(Some(rev))
+}
+
+pub fn status(root: &Path) -> Result<Status> {
+    let root = open_root(root)?;
+    Ok(Status { current: read_pointer(&root, "current")?, previous: read_pointer(&root, "previous")? })
+}
+
+fn sync_dir(path: &Path) -> Result<()> { File::open(path)?.sync_all() }
+
+fn set_pointer(root: &Path, name: &str, rev: &Revision) -> Result<()> {
+    let tmp = root.join(format!(".{name}.new"));
+    symlink(Path::new("releases").join(rev.as_str()), &tmp)?;
+    let outcome = fs::rename(&tmp, root.join(name));
+    if outcome.is_err() { let _ = fs::remove_file(&tmp); }
+    outcome
+}
+
+fn audit(root: &Path, action: &str, rev: &Revision) -> Result<()> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let mut f = OpenOptions::new().create(true).append(true).mode(0o600)
+        .open(root.join("audit.log"))?;
+    // Only controlled action strings and validated revision; never dump environment.
+    writeln!(f, "{now}\t{action}\t{rev}")?;
+    f.sync_all()
+}
+
+/// Publish from a dedicated build directory. Never overwrite an immutable release.
+/// Fail-closed on preflight and audit errors. On errors after pointer activation,
+/// inspect actual status; an audit or fsync error may leave the new release active.
+pub fn deploy(root: &Path, source: &Path, revision: &Revision) -> Result<Status> {
+    let planned = inspect(source)?;
+    let root = open_root(root)?;
+    let source = source.canonicalize()?;
+    if root.starts_with(&source) || source.starts_with(&root) {
+        return Err(invalid("build and deployment roots must be disjoint"));
+    }
+    let _lock = Lock::acquire(&root)?;
+    let before = status(&root)?;
+    let releases = root.join("releases");
+    if !exists(&releases)? { fs::create_dir(&releases)?; }
+    let final_path = releases.join(revision.as_str());
+    if exists(&final_path)? {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "revision already exists; use rollback for an earlier release"));
+    }
+    audit(&root, "deploy_requested", revision)?;
+    let staging = releases.join(format!(".stage-{revision}"));
+    fs::create_dir(&staging)?;
+    let staged = (|| {
+        let mut copied = Inventory::default();
+        visit(&source, Some(&staging), 0, &mut copied)?;
+        if copied != planned || inspect(&staging)? != planned {
+            return Err(invalid("staged artifact differs from plan"));
+        }
+        fs::rename(&staging, &final_path)?;
+        sync_dir(&releases)
+    })();
+    if let Err(e) = staged {
+        let _ = fs::remove_dir_all(&staging);
+        let _ = audit(&root, "stage_failed", revision);
+        return Err(e);
+    }
+
+    if let Some(ref previous) = before.current {
+        set_pointer(&root, "previous", previous)?;
+        sync_dir(&root)?;
+    }
+    // Atomic visibility point: nginx resolves current, not the staging directory.
+    set_pointer(&root, "current", revision)?;
+    sync_dir(&root)?;
+    let after = status(&root)?;
+    if after.current.as_ref() != Some(revision) {
+        return Err(invalid("activation unconfirmed; reconcile release pointers"));
+    }
+    audit(&root, "deploy_activated", revision)?;
+    Ok(after)
+}
+
+/// Roll back to the exact previous release. Deliberately preserves the failed
+/// release for diagnosis and never touches databases or NixOS generations.
+pub fn rollback(root: &Path) -> Result<Status> {
+    let root = open_root(root)?;
+    let _lock = Lock::acquire(&root)?;
+    let before = status(&root)?;
+    let old = before.current.ok_or_else(|| invalid("no active release"))?;
+    let target = before.previous.ok_or_else(|| invalid("no rollback release"))?;
+    if old == target { return Err(invalid("rollback target equals current; reconcile pointers")); }
+    audit(&root, "rollback_requested", &target)?;
+    set_pointer(&root, "current", &target)?;
+    sync_dir(&root)?;
+    set_pointer(&root, "previous", &old)?;
+    sync_dir(&root)?;
+    let after = status(&root)?;
+    audit(&root, "rollback_activated", &target)?;
+    Ok(after)
+}

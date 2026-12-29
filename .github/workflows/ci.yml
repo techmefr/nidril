@@ -1,0 +1,32 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - run: cargo +stable test --workspace --locked
+      - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo +stable build --release --workspace --locked
+      - name: Smoke test
+        run: |
+          set -eu
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir "$tmp/deploy" "$tmp/dist"
+          printf '<h1>Test A</h1>' > "$tmp/dist/index.html"
+          a="$(printf 'a%.0s' {1..40})"
+          b="$(printf 'b%.0s' {1..40})"
+          target/release/nidril plan "$tmp/dist" "$a"
+          target/release/nidril deploy "$tmp/deploy" "$tmp/dist" "$a" --apply
+          printf '<h1>Test B</h1>' > "$tmp/dist/index.html"
+          target/release/nidril deploy "$tmp/deploy" "$tmp/dist" "$b" --apply
+          grep -q 'Test B' "$tmp/deploy/current/index.html"
+          target/release/nidril rollback "$tmp/deploy" --apply
+          grep -q 'Test A' "$tmp/deploy/current/index.html"
+          target/release/nidril status "$tmp/deploy"

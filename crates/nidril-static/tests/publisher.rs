@@ -1,0 +1,140 @@
+#![cfg(unix)]
+use nidril_core::Revision;
+use nidril_static::{deploy, inspect, rollback, status};
+use std::{
+    fs, os::unix::fs::symlink, path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+static ID: AtomicU64 = AtomicU64::new(0);
+
+struct Lab {
+    base: PathBuf,
+    root: PathBuf,
+    source: PathBuf,
+}
+impl Lab {
+    fn new() -> Self {
+        let base = std::env::temp_dir().join(format!(
+            "nidril-test-{}-{}",
+            std::process::id(), ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&base).unwrap();
+        let root = base.join("deploy");
+        let source = base.join("dist");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("index.html"), "first").unwrap();
+        Self { base, root, source }
+    }
+    fn rev(n: char) -> Revision { n.to_string().repeat(40).parse().unwrap() }
+    fn content(&self) -> String {
+        fs::read_to_string(self.root.join("current/index.html")).unwrap()
+    }
+}
+impl Drop for Lab {
+    fn drop(&mut self) { fs::remove_dir_all(&self.base).unwrap(); }
+}
+
+#[test]
+fn plan_is_read_only() {
+    let lab = Lab::new();
+    assert_eq!(inspect(&lab.source).unwrap().files, 1);
+    assert_eq!(fs::read_dir(&lab.root).unwrap().count(), 0);
+}
+
+#[test]
+fn publish_then_rollback_retains_both_versions() {
+    let lab = Lab::new();
+    let a = Lab::rev('a');
+    let b = Lab::rev('b');
+    assert_eq!(deploy(&lab.root, &lab.source, &a).unwrap().current, Some(a.clone()));
+    assert_eq!(lab.content(), "first");
+    fs::write(lab.source.join("index.html"), "second").unwrap();
+    let after = deploy(&lab.root, &lab.source, &b).unwrap();
+    assert_eq!(after.current, Some(b.clone()));
+    assert_eq!(after.previous, Some(a.clone()));
+    assert_eq!(lab.content(), "second");
+    let restored = rollback(&lab.root).unwrap();
+    assert_eq!(restored.current, Some(a));
+    assert_eq!(restored.previous, Some(b));
+    assert_eq!(lab.content(), "first");
+    assert!(fs::read_to_string(lab.root.join("audit.log")).unwrap().contains("rollback_activated"));
+}
+
+#[test]
+fn reject_duplicate_release_without_overwriting() {
+    let lab = Lab::new();
+    let a = Lab::rev('a');
+    deploy(&lab.root, &lab.source, &a).unwrap();
+    fs::write(lab.source.join("index.html"), "replacement").unwrap();
+    assert!(deploy(&lab.root, &lab.source, &a).is_err());
+    assert_eq!(lab.content(), "first");
+}
+
+#[test]
+fn invalid_artifact_preserves_current() {
+    let lab = Lab::new();
+    let a = Lab::rev('a');
+    deploy(&lab.root, &lab.source, &a).unwrap();
+    fs::remove_file(lab.source.join("index.html")).unwrap();
+    assert!(deploy(&lab.root, &lab.source, &Lab::rev('b')).is_err());
+    assert_eq!(lab.content(), "first");
+    assert_eq!(status(&lab.root).unwrap().current, Some(a));
+}
+
+#[test]
+fn reject_symlink_and_hidden_file() {
+    let lab = Lab::new();
+    symlink(lab.source.join("index.html"), lab.source.join("alias")).unwrap();
+    assert!(inspect(&lab.source).is_err());
+    fs::remove_file(lab.source.join("alias")).unwrap();
+    fs::write(lab.source.join(".env"), "test-placeholder").unwrap();
+    assert!(inspect(&lab.source).is_err());
+}
+
+#[test]
+fn exclude_synthetic_preview() {
+    let lab = Lab::new();
+    fs::create_dir(lab.source.join("preview")).unwrap();
+    fs::write(lab.source.join("preview/index.html"), "synthetic").unwrap();
+    fs::create_dir(lab.source.join("learn")).unwrap();
+    fs::write(lab.source.join("learn/index.html"), "course").unwrap();
+    assert_eq!(inspect(&lab.source).unwrap().files, 2);
+    deploy(&lab.root, &lab.source, &Lab::rev('a')).unwrap();
+    assert!(!lab.root.join("current/preview").exists());
+    assert!(lab.root.join("current/learn/index.html").exists());
+}
+
+#[test]
+fn stale_lock_refuses_second_mutation() {
+    let lab = Lab::new();
+    fs::write(lab.root.join(".nidril-lock"), "").unwrap();
+    assert!(deploy(&lab.root, &lab.source, &Lab::rev('a')).is_err());
+    assert!(!lab.root.join("current").exists());
+}
+
+#[test]
+fn invalid_pointer_is_not_followed() {
+    let lab = Lab::new();
+    symlink(&lab.source, lab.root.join("current")).unwrap();
+    assert!(status(&lab.root).is_err());
+    assert!(deploy(&lab.root, &lab.source, &Lab::rev('a')).is_err());
+}
+
+#[test]
+fn no_previous_release_no_rollback() {
+    let lab = Lab::new();
+    deploy(&lab.root, &lab.source, &Lab::rev('a')).unwrap();
+    assert!(rollback(&lab.root).is_err());
+    assert_eq!(lab.content(), "first");
+}
+
+#[test]
+fn do_not_deploy_from_within_root() {
+    let lab = Lab::new();
+    let nested = lab.root.join("dist");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("index.html"), "unsafe layout").unwrap();
+    assert!(deploy(&lab.root, &nested, &Lab::rev('a')).is_err());
+}

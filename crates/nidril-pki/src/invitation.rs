@@ -46,11 +46,7 @@ impl Invitations {
     }
 
     /// Give the agent name the invitation was made for, once.
-    pub fn redeem(
-        &mut self,
-        token: &str,
-        now: OffsetDateTime,
-    ) -> Result<String, InvitationError> {
+    pub fn redeem(&mut self, token: &str, now: OffsetDateTime) -> Result<String, InvitationError> {
         match self.open.remove(&hash(token)) {
             Some((agent, expires_at)) if now < expires_at => Ok(agent),
             _ => Err(InvitationError::Refused),

@@ -146,11 +146,9 @@ pub fn controller_tls(
     keys: &Keys,
 ) -> Result<ServerConfig, PkiError> {
     let provider = Arc::new(default_provider());
-    let verifier = WebPkiClientVerifier::builder_with_provider(
-        Arc::new(roots(authority)?),
-        provider.clone(),
-    )
-    .build()?;
+    let verifier =
+        WebPkiClientVerifier::builder_with_provider(Arc::new(roots(authority)?), provider.clone())
+            .build()?;
     Ok(ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_client_cert_verifier(verifier)
@@ -162,8 +160,10 @@ pub fn agent_tls(
     certificate: CertificateDer<'static>,
     keys: &Keys,
 ) -> Result<ClientConfig, PkiError> {
-    Ok(ClientConfig::builder_with_provider(Arc::new(default_provider()))
-        .with_protocol_versions(&[&rustls::version::TLS13])?
-        .with_root_certificates(roots(authority)?)
-        .with_client_auth_cert(vec![certificate], keys.private())?)
+    Ok(
+        ClientConfig::builder_with_provider(Arc::new(default_provider()))
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .with_root_certificates(roots(authority)?)
+            .with_client_auth_cert(vec![certificate], keys.private())?,
+    )
 }

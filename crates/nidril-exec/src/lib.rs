@@ -96,7 +96,8 @@ impl Executor {
             Action::Rollback(_) => nidril_static::rollback(root),
         }
         .map_err(|e| e.to_string())?;
-        let text = |r: Option<nidril_core::Revision>| r.map_or_else(|| "none".into(), |r| r.to_string());
+        let text =
+            |r: Option<nidril_core::Revision>| r.map_or_else(|| "none".into(), |r| r.to_string());
         Ok(format!(
             "current={} previous={}",
             text(status.current),

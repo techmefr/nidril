@@ -13,8 +13,7 @@ use std::{path::Path, time::Duration};
 
 pub const SCHEMA_VERSION: i64 = 2;
 
-const ADD_ACTION: &str =
-    "ALTER TABLE jobs ADD COLUMN action TEXT NOT NULL DEFAULT 'diagnose'";
+const ADD_ACTION: &str = "ALTER TABLE jobs ADD COLUMN action TEXT NOT NULL DEFAULT 'diagnose'";
 
 const SCHEMA: &str = "
 CREATE TABLE jobs (

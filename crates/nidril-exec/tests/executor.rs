@@ -66,10 +66,14 @@ impl Drop for Lab {
 fn status_reads_and_rollback_restores_a_declared_application() {
     let lab = Lab::new();
     let status = request(&lab.socket, &Action::Status("blog".into())).unwrap();
-    assert!(status.unwrap().starts_with(&format!("current={}", revision('b'))));
+    assert!(status
+        .unwrap()
+        .starts_with(&format!("current={}", revision('b'))));
     assert_eq!(lab.live(), "b");
     let restored = request(&lab.socket, &Action::Rollback("blog".into())).unwrap();
-    assert!(restored.unwrap().starts_with(&format!("current={}", revision('a'))));
+    assert!(restored
+        .unwrap()
+        .starts_with(&format!("current={}", revision('a'))));
     assert_eq!(lab.live(), "a");
 }
 

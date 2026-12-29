@@ -29,6 +29,8 @@ pkgs.testers.runNixOSTest {
     host.succeed("install -o nidril-agent -m 0600 /tmp/out/agent.crt /tmp/out/ca.crt /var/lib/nidril-agent/")
     host.succeed("systemctl start nidril-agent")
 
+    host.succeed("test \"$(ps -o user= -C nidril-executor)\" = nidril")
+
     nidril = "runuser -u nidril -- nidril"
     a = "a" * 40
     b = "b" * 40

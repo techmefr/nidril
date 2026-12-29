@@ -40,7 +40,10 @@ pub fn init(dir: &Path) -> Outcome {
     if !dir.join("ca.crt").exists() {
         let fresh = Authority::generate(validity(now, AUTHORITY_DAYS))?;
         create_private(&dir.join("ca.key"), &fresh.key_der())?;
-        replace(&dir.join("ca.from"), now.unix_timestamp().to_string().as_bytes())?;
+        replace(
+            &dir.join("ca.from"),
+            now.unix_timestamp().to_string().as_bytes(),
+        )?;
         replace(&dir.join("ca.crt"), &fresh.certificate())?;
     }
     let keys = match fs::read(dir.join("controller.key")) {
@@ -86,11 +89,19 @@ pub fn issue(dir: &Path, request: &Path, agent: &str, out: &Path) -> Outcome {
     )?;
     let expires = u64::try_from((now + Duration::days(LEAF_DAYS)).unix_timestamp())?;
     let mut store = Store::open(&dir.join("state.db"))?;
-    record(&mut store, "grant", agent, &format!("certificate until {expires}"))?;
+    record(
+        &mut store,
+        "grant",
+        agent,
+        &format!("certificate until {expires}"),
+    )?;
     let controller = Controller::new(store);
     controller.enrol_until(&certificate, agent, expires)?;
     replace(out, &certificate)?;
-    replace(&out.with_file_name("ca.crt"), &authority(dir)?.certificate())?;
+    replace(
+        &out.with_file_name("ca.crt"),
+        &authority(dir)?.certificate(),
+    )?;
     Ok(())
 }
 
@@ -111,7 +122,10 @@ fn record(store: &mut Store, verb: &str, target: &str, reference: &str) -> Outco
 pub fn submit(dir: &Path, agent: &str, key: &str, action: &str) -> Outcome {
     let mut store = Store::open(&dir.join("state.db"))?;
     record(&mut store, "submit", agent, &format!("{key}: {action}"))?;
-    println!("{}", Controller::new(store).submit_action(agent, key, action)?);
+    println!(
+        "{}",
+        Controller::new(store).submit_action(agent, key, action)?
+    );
     Ok(())
 }
 

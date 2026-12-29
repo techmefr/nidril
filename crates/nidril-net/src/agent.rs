@@ -133,7 +133,9 @@ impl Agent {
     }
 
     fn pending(&self) -> MutexGuard<'_, Option<(i64, bool, String)>> {
-        self.pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn flush(&self) -> Result<(), AgentError> {

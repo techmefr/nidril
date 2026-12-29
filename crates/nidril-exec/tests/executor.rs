@@ -73,18 +73,26 @@ fn rollback(application: &str, from: char) -> Action {
 fn status_reads_and_rollback_restores_a_declared_application() {
     let lab = Lab::new();
     let status = request(&lab.socket, &Action::Status("blog".into())).unwrap();
-    assert!(status.unwrap().starts_with(&format!("current={}", revision('b'))));
+    assert!(status
+        .unwrap()
+        .starts_with(&format!("current={}", revision('b'))));
     assert_eq!(lab.live(), "b");
     let restored = request(&lab.socket, &rollback("blog", 'b')).unwrap();
-    assert!(restored.unwrap().starts_with(&format!("current={}", revision('a'))));
+    assert!(restored
+        .unwrap()
+        .starts_with(&format!("current={}", revision('a'))));
     assert_eq!(lab.live(), "a");
 }
 
 #[test]
 fn repeating_a_rollback_does_not_bring_the_bad_release_back() {
     let lab = Lab::new();
-    request(&lab.socket, &rollback("blog", 'b')).unwrap().unwrap();
-    assert!(request(&lab.socket, &rollback("blog", 'b')).unwrap().is_err());
+    request(&lab.socket, &rollback("blog", 'b'))
+        .unwrap()
+        .unwrap();
+    assert!(request(&lab.socket, &rollback("blog", 'b'))
+        .unwrap()
+        .is_err());
     assert_eq!(lab.live(), "a");
 }
 
@@ -98,7 +106,9 @@ fn a_request_whose_caller_left_is_not_executed() {
     drop(left);
     drop(busy);
     let status = request(&lab.socket, &Action::Status("blog".into())).unwrap();
-    assert!(status.unwrap().starts_with(&format!("current={}", revision('b'))));
+    assert!(status
+        .unwrap()
+        .starts_with(&format!("current={}", revision('b'))));
     assert_eq!(lab.live(), "b");
 }
 

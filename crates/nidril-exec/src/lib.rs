@@ -25,7 +25,10 @@ pub enum Action {
     Status(String),
     /// Roll back only while `from` is still the live revision, so that a
     /// repeated request can never bring the bad release back.
-    Rollback { application: String, from: Revision },
+    Rollback {
+        application: String,
+        from: Revision,
+    },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -170,9 +173,7 @@ pub fn bind(path: &Path) -> io::Result<UnixListener> {
 
 fn is_stale(path: &Path) -> bool {
     let socket = fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket());
-    socket
-        && UnixStream::connect(path)
-            .is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused)
+    socket && UnixStream::connect(path).is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused)
 }
 
 #[derive(Debug)]

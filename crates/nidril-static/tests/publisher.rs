@@ -249,5 +249,9 @@ fn a_leftover_pointer_stops_a_deployment_before_any_release_is_written() {
     deploy(&lab.root, &lab.source, &Lab::rev('a'), &Policy::default()).unwrap();
     symlink("releases/none", lab.root.join(".current.new")).unwrap();
     assert!(deploy(&lab.root, &lab.source, &Lab::rev('b'), &Policy::default()).is_err());
-    assert!(!lab.root.join("releases").join(Lab::rev('b').to_string()).exists());
+    assert!(!lab
+        .root
+        .join("releases")
+        .join(Lab::rev('b').to_string())
+        .exists());
 }

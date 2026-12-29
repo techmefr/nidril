@@ -53,6 +53,16 @@ pkgs.testers.runNixOSTest {
     host.fail("runuser -u nobody -- test -r /run/nidril-executor/socket")
     host.succeed("journalctl -u nidril-executor | grep -q 'done: rollback blog'")
 
+    listing = host.succeed(f"{admin} agents {state}")
+    assert "host online" in listing and "memory_kb=" in listing and "disk_free_percent=" in listing, listing
+
+    host.succeed(f"{admin} place {state} host home site production")
+    host.fail(f"{admin} submit-as {state} ana host s1 'status blog'")
+    host.succeed(f"{admin} rule {state} ana allow read home site production host blog")
+    allowed = host.succeed(f"{admin} submit-as {state} ana host s2 'status blog'").strip()
+    host.wait_until_succeeds(f"{admin} job {state} {allowed} | grep -qx Succeeded", timeout=60)
+    host.fail(f"{admin} submit-as {state} ana host s3 'rollback blog {a}'")
+
     host.succeed(f"{admin} revoke {state} host")
     late = host.succeed(f"{admin} submit {state} host r2 'status blog'").strip()
     host.wait_until_succeeds("journalctl -u nidril-agent | grep -q 'controller refused: 403'", timeout=60)

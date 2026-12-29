@@ -439,3 +439,18 @@ fn a_job_is_not_handed_to_a_poll_its_agent_abandoned() {
     assert_eq!(lab.controller.job_state(id).unwrap(), JobState::Queued);
     assert_eq!(agent.run_once().unwrap(), Some(id));
 }
+
+#[test]
+fn a_call_leaves_a_heartbeat_with_the_inventory_and_revocation_removes_it() {
+    let lab = Lab::new();
+    let agent = lab.agent("lab");
+    assert!(lab.controller.agents().unwrap().is_empty());
+    assert_eq!(agent.run_once().unwrap(), None);
+    let seen = lab.controller.agents().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].agent, "lab");
+    assert!(seen[0].seen_at > 0);
+    assert!(seen[0].inventory.contains("os=linux\n"));
+    lab.controller.revoke("lab").unwrap();
+    assert!(lab.controller.agents().unwrap().is_empty());
+}

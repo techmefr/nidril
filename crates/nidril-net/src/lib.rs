@@ -3,7 +3,8 @@
 
 mod agent;
 mod controller;
+mod inventory;
 mod wire;
 
 pub use agent::{execute, Agent, AgentError, Refused};
-pub use controller::{Controller, ControllerError};
+pub use controller::{Caller, Place, Seen, Controller, ControllerError};

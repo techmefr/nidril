@@ -2,6 +2,7 @@
 //! administrator needs. Nothing here opens a firewall or talks to anyone but
 //! the address it is given.
 
+mod access;
 mod agent;
 mod controller;
 mod files;
@@ -16,6 +17,11 @@ const USAGE: &str = "usage:
   nidril-fleet revoke <controller-dir> <agent>
   nidril-fleet submit <controller-dir> <agent> <key> <action>
   nidril-fleet job <controller-dir> <id>
+  nidril-fleet agents <controller-dir>
+  nidril-fleet place <controller-dir> <agent> <organisation> <project> <environment>
+  nidril-fleet rule <controller-dir> <principal> <allow|deny> <verb> <organisation>
+                    [<project> [<environment> [<host> [<resource>]]]]
+  nidril-fleet submit-as <controller-dir> <principal> <agent> <key> <action>
   nidril-fleet agent-keys <dir>
   nidril-fleet agent-run <dir> <controller-address> [<executor-socket>]";
 
@@ -38,6 +44,16 @@ fn run(args: &[&str]) -> Outcome {
         ["revoke", dir, agent] => controller::revoke(dir.as_ref(), agent),
         ["submit", dir, agent, key, action] => controller::submit(dir.as_ref(), agent, key, action),
         ["job", dir, id] => controller::job(dir.as_ref(), id.parse()?),
+        ["agents", dir] => access::agents(dir.as_ref()),
+        ["place", dir, agent, organisation, project, env] => {
+            access::place(dir.as_ref(), agent, organisation, project, env)
+        }
+        ["rule", dir, principal, effect, verb, scope @ ..] => {
+            access::rule(dir.as_ref(), principal, effect, verb, scope)
+        }
+        ["submit-as", dir, principal, agent, key, action] => {
+            access::submit_as(dir.as_ref(), principal, agent, key, action)
+        }
         ["agent-keys", dir] => agent::keys(dir.as_ref()),
         ["agent-run", dir, address] => agent::run(dir.as_ref(), address, None),
         ["agent-run", dir, address, socket] => agent::run(dir.as_ref(), address, Some(socket)),

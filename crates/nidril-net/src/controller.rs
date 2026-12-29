@@ -1,4 +1,4 @@
-use crate::wire;
+use crate::{inventory, wire};
 use aws_lc_rs::digest::{digest, SHA256};
 use nidril_core::{
     access::{decide, may_add, Effect, Object, Rule, Verb},
@@ -8,7 +8,7 @@ use nidril_exec::Action;
 use nidril_pki::{Authority, Role, Validity};
 use nidril_store::{Decision, Job, Store, StoreError};
 
-pub use nidril_store::Place;
+pub use nidril_store::{Place, Seen};
 use rustls::{pki_types::CertificateDer, ServerConfig, ServerConnection, StreamOwned};
 use std::{
     collections::BTreeMap,
@@ -211,6 +211,11 @@ impl Controller {
     pub fn revoke(&self, agent: &str) -> Result<(), ControllerError> {
         self.state().store.revoke(agent)?;
         Ok(())
+    }
+
+    /// Every agent that has called, with when and what it reported.
+    pub fn agents(&self) -> Result<Vec<Seen>, ControllerError> {
+        Ok(self.state().store.heartbeats()?)
     }
 
     /// Queue a diagnostic for an agent. The same key returns the same job.
@@ -545,6 +550,11 @@ impl Controller {
             .and_then(|rest| rest.strip_suffix(" HTTP/1.1"))
             .unwrap_or("");
         if path == "/poll" {
+            let report = inventory::clean(&request.body);
+            self.state()
+                .store
+                .heartbeat(&agent, now(), &report)
+                .map_err(io::Error::other)?;
             self.doubt_unreported(&agent).map_err(io::Error::other)?;
             return self.poll(&mut stream, &peer, wait);
         }

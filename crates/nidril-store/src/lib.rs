@@ -105,6 +105,19 @@ impl Store {
         load(&self.connection, id)
     }
 
+    /// The oldest job waiting for this target.
+    pub fn next_queued(&self, target: &str) -> Result<Option<Job>, StoreError> {
+        let id = self
+            .connection
+            .query_row(
+                "SELECT id FROM jobs WHERE target = ?1 AND state = ?2 ORDER BY id LIMIT 1",
+                params![target, name(JobState::Queued)],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?;
+        id.map(|id| self.job(id)).transpose()
+    }
+
     pub fn advance(&mut self, id: i64, to: JobState) -> Result<Job, StoreError> {
         let tx = self.write()?;
         let job = load(&tx, id)?;

@@ -1,34 +1,59 @@
 use nidril_core::Revision;
-use nidril_static::{deploy, inspect, rollback, status, Status};
+use nidril_static::{deploy, inspect, rollback, status, Policy, Status};
 use std::{env, error::Error, path::Path, process::ExitCode};
 
 const HELP: &str = "Nidril 0.1 — local static publisher (preview)\n\
-    nidril plan <artifact-dir> <revision>\n\
-    nidril deploy <deployment-root> <artifact-dir> <revision> --apply\n\
+    nidril plan <artifact-dir> <revision> [--exclude <dir>]...\n\
+    nidril deploy <deployment-root> <artifact-dir> <revision> --apply [--exclude <dir>]...\n\
     nidril status <deployment-root>\n\
     nidril rollback <deployment-root> --apply\n\
+    --exclude leaves out a directory found at the artifact root.\n\
     Deployment root must already exist and belong to the dedicated Unix user.\n\
     No remote execution or production service is enabled.";
 
 fn show(s: Status) {
-    println!("current={}", s.current.map_or_else(|| "none".into(), |r| r.to_string()));
-    println!("previous={}", s.previous.map_or_else(|| "none".into(), |r| r.to_string()));
+    println!(
+        "current={}",
+        s.current.map_or_else(|| "none".into(), |r| r.to_string())
+    );
+    println!(
+        "previous={}",
+        s.previous.map_or_else(|| "none".into(), |r| r.to_string())
+    );
+}
+
+fn policy(options: &[String]) -> Result<Policy, Box<dyn Error>> {
+    let mut names = Vec::new();
+    for pair in options.chunks(2) {
+        match pair {
+            [flag, name] if flag == "--exclude" => names.push(name.clone()),
+            _ => return Err(HELP.into()),
+        }
+    }
+    Ok(Policy::excluding(names)?)
 }
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     match args {
         [cmd] if cmd == "--help" || cmd == "-h" => println!("{HELP}"),
         [cmd] if cmd == "--version" => println!("nidril {}", env!("CARGO_PKG_VERSION")),
-        [cmd, source, rev] if cmd == "plan" => {
+        [cmd, source, rev, options @ ..] if cmd == "plan" => {
             let rev: Revision = rev.parse()?;
-            let plan = inspect(Path::new(source))?;
-            println!("revision={rev}\nfiles={}\nbytes={}\nmode=read-only", plan.files, plan.bytes);
+            let plan = inspect(Path::new(source), &policy(options)?)?;
+            println!(
+                "revision={rev}\nfiles={}\nbytes={}\nmode=read-only",
+                plan.files, plan.bytes
+            );
         }
-        [cmd, root, source, rev, apply] if cmd == "deploy" && apply == "--apply" => {
-            show(deploy(Path::new(root), Path::new(source), &rev.parse::<Revision>()?)?);
+        [cmd, root, source, rev, apply, options @ ..] if cmd == "deploy" && apply == "--apply" => {
+            let rev = rev.parse::<Revision>()?;
+            let policy = policy(options)?;
+            show(deploy(Path::new(root), Path::new(source), &rev, &policy)?);
         }
         [cmd, root] if cmd == "status" => show(status(Path::new(root))?),
-        [cmd, root, apply] if cmd == "rollback" && apply == "--apply" => show(rollback(Path::new(root))?),
+        [cmd, root, apply] if cmd == "rollback" && apply == "--apply" => {
+            show(rollback(Path::new(root))?)
+        }
         _ => return Err(HELP.into()),
     }
     Ok(())
@@ -42,6 +67,9 @@ fn main() -> ExitCode {
     }
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => { eprintln!("nidril: {e}"); ExitCode::FAILURE }
+        Err(e) => {
+            eprintln!("nidril: {e}");
+            ExitCode::FAILURE
+        }
     }
 }

@@ -16,9 +16,9 @@ strictement nécessaires fournis uniquement à l'environnement de build :
 rev="$(git rev-parse HEAD)"
 npm ci
 CMS_REQUIRED=true npm run build
-nidril plan dist "$rev"
+nidril plan dist "$rev" --exclude preview
 # Racine de test dédiée, existante et contrôlée par le publisher
-nidril deploy /var/lib/nidril dist "$rev" --apply
+nidril deploy /var/lib/nidril dist "$rev" --apply --exclude preview
 nidril status /var/lib/nidril
 ```
 

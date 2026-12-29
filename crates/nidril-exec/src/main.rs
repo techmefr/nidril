@@ -1,9 +1,13 @@
 use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
-const USAGE: &str = "usage: nidril-executor <socket> <name>=<deployment-root>...";
+const USAGE: &str = "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>...";
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let (allowed, args) = match args {
+        [flag, uid, rest @ ..] if flag == "--allow-uid" => (Some(uid.parse::<u32>()?), rest),
+        _ => (None, args),
+    };
     let [socket, declarations @ ..] = args else {
         return Err(USAGE.into());
     };
@@ -17,7 +21,10 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             Ok((name.to_string(), PathBuf::from(root)))
         })
         .collect::<Result<Vec<_>, &str>>()?;
-    let executor = Executor::new(applications)?;
+    let mut executor = Executor::new(applications)?;
+    if let Some(uid) = allowed {
+        executor = executor.only_from(vec![uid]);
+    }
     executor.serve(bind(PathBuf::from(socket).as_path())?)?;
     Ok(())
 }

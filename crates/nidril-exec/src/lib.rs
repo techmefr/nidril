@@ -3,6 +3,7 @@
 //! path and no free-form command ever crosses the socket.
 
 use nidril_core::Revision;
+use rustix::net::sockopt::socket_peercred;
 use std::{
     collections::BTreeMap,
     fmt, fs,
@@ -77,6 +78,8 @@ impl fmt::Display for Action {
 /// The applications this host accepts to act on, and where each one lives.
 pub struct Executor {
     applications: BTreeMap<String, PathBuf>,
+    /// Users allowed to ask. `None` leaves it to the socket's permissions.
+    callers: Option<Vec<u32>>,
 }
 
 impl Executor {
@@ -88,7 +91,17 @@ impl Executor {
         let valid = applications
             .iter()
             .all(|(name, root)| is_name(name) && root.is_absolute());
-        valid.then_some(Self { applications }).ok_or(Refused)
+        let executor = Self {
+            applications,
+            callers: None,
+        };
+        valid.then_some(executor).ok_or(Refused)
+    }
+
+    /// Answer only these user ids, as the kernel reports them.
+    pub fn only_from(mut self, users: Vec<u32>) -> Self {
+        self.callers = Some(users);
+        self
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -114,6 +127,11 @@ impl Executor {
     }
 
     fn answer(&self, mut stream: UnixStream) -> io::Result<()> {
+        let caller = socket_peercred(&stream)?.uid.as_raw();
+        if self.callers.as_ref().is_some_and(|c| !c.contains(&caller)) {
+            eprintln!("caller uid={caller} refused");
+            return Ok(());
+        }
         stream.set_read_timeout(Some(TIMEOUT))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
         let mut line = String::new();
@@ -122,9 +140,20 @@ impl Executor {
             // Nobody is waiting any more: running it now would go unreported.
             return Ok(());
         }
+        // The service journal keeps who asked for what and how it ended. Only a
+        // parsed action is printed: raw input never reaches the log.
         let outcome = match line.strip_suffix('\n').map(Action::from_str) {
-            Some(Ok(action)) => self.execute(&action),
-            _ => Err(Refused.to_string()),
+            Some(Ok(action)) => {
+                eprintln!("caller uid={caller} asks: {action}");
+                let outcome = self.execute(&action);
+                let end = if outcome.is_ok() { "done" } else { "failed" };
+                eprintln!("caller uid={caller} {end}: {action}");
+                outcome
+            }
+            _ => {
+                eprintln!("caller uid={caller} sent an unknown request");
+                Err(Refused.to_string())
+            }
         };
         let reply = match outcome {
             Ok(output) => format!("ok\n{output}"),

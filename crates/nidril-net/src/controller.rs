@@ -579,6 +579,10 @@ impl Controller {
     fn hand_out(&self, stream: &mut Tls, peer: &[u8], wait: Duration) -> io::Result<()> {
         let started = Instant::now();
         loop {
+            // An agent that left, by restarting say, must not be handed work.
+            if abandoned(&stream.sock.socket) {
+                return Ok(());
+            }
             if let Some(job) = self.take(peer).map_err(io::Error::other)? {
                 let sent = finish(stream, "200 OK", &format!("{} {}", job.id, job.action));
                 if sent.is_err() {
@@ -597,6 +601,19 @@ impl Controller {
             thread::sleep(STEP);
         }
     }
+}
+
+/// A polling agent sends nothing more: anything to read, even the end of the
+/// stream, means it has gone.
+fn abandoned(socket: &TcpStream) -> bool {
+    if socket.set_nonblocking(true).is_err() {
+        return true;
+    }
+    let seen = socket.peek(&mut [0]);
+    if socket.set_nonblocking(false).is_err() {
+        return true;
+    }
+    !matches!(seen, Err(e) if e.kind() == io::ErrorKind::WouldBlock)
 }
 
 /// A socket whose reads share one deadline: a timeout per read would let a

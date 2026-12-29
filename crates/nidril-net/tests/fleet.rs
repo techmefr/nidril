@@ -406,3 +406,36 @@ fn an_expired_certificate_does_not_connect() {
     let agent = Agent::new(lab.address, NAME, tls).unwrap();
     assert!(matches!(agent.run_once(), Err(AgentError::Io(_))));
 }
+
+#[test]
+fn a_job_is_not_handed_to_a_poll_its_agent_abandoned() {
+    use std::io::Write;
+    let lab = Lab::new();
+    let keys = Keys::generate().unwrap();
+    let certificate = lab
+        .authority
+        .issue(
+            &keys.signing_request().unwrap(),
+            "lab",
+            Role::Agent,
+            validity(),
+        )
+        .unwrap();
+    lab.controller.enrol(&certificate, "lab").unwrap();
+    let tls = agent_tls(lab.authority.certificate(), certificate.clone(), &keys).unwrap();
+    let agent = Agent::new(lab.address, NAME, tls.clone()).unwrap();
+
+    let name = rustls::pki_types::ServerName::try_from(NAME).unwrap();
+    let connection = rustls::ClientConnection::new(Arc::new(tls), name).unwrap();
+    let socket = std::net::TcpStream::connect(lab.address).unwrap();
+    let mut poll = rustls::StreamOwned::new(connection, socket);
+    poll.write_all(b"POST /poll HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+        .unwrap();
+    poll.flush().unwrap();
+    drop(poll);
+
+    let id = lab.controller.submit("lab", "1").unwrap();
+    thread::sleep(Duration::from_millis(400));
+    assert_eq!(lab.controller.job_state(id).unwrap(), JobState::Queued);
+    assert_eq!(agent.run_once().unwrap(), Some(id));
+}

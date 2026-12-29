@@ -119,7 +119,16 @@ pub fn may_add(rules: &[Rule], granter: &str, new: &Rule, now: u64) -> bool {
                 .iter()
                 .filter(move |r| r.principal == granter && r.verb == verb && r.active(now))
         };
-        let denied = mine().any(|r| r.effect == Effect::Deny && r.scope.overlaps(&new.scope));
+        // A denial still to come counts too, if the new right would reach it.
+        let denied = rules.iter().any(|r| {
+            r.principal == granter
+                && r.verb == verb
+                && r.effect == Effect::Deny
+                && r.scope.overlaps(&new.scope)
+                && r.expires_at.is_none_or(|end| now < end)
+                && r.not_before
+                    .is_none_or(|start| new.expires_at.is_none_or(|end| start < end))
+        });
         !denied
             && mine().any(|r| {
                 r.effect == Effect::Allow

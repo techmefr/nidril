@@ -100,3 +100,20 @@ fn a_delegation_cannot_outlive_the_right_it_comes_from() {
     new.expires_at = Some(100);
     assert!(may_add(&rules, "lead", &new, 0));
 }
+
+#[test]
+fn a_delegation_cannot_outlast_a_denial_already_scheduled() {
+    let mut later = rule("lead", Effect::Deny, Verb::Deploy, None);
+    later.not_before = Some(100);
+    let rules = [
+        allow("lead", Verb::Grant, None),
+        allow("lead", Verb::Deploy, None),
+        later,
+    ];
+    let mut new = allow("dev", Verb::Deploy, None);
+    assert!(!may_add(&rules, "lead", &new, 0));
+    new.expires_at = Some(101);
+    assert!(!may_add(&rules, "lead", &new, 0));
+    new.expires_at = Some(100);
+    assert!(may_add(&rules, "lead", &new, 0));
+}

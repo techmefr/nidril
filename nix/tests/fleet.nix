@@ -63,6 +63,28 @@ pkgs.testers.runNixOSTest {
     host.wait_until_succeeds(f"{admin} job {state} {allowed} | grep -qx Succeeded", timeout=60)
     host.fail(f"{admin} submit-as {state} ana host s3 'rollback blog {a}'")
 
+    # The same things from an operator's own account, over the network.
+    ana = "runuser -u nobody -- nidril-fleet"
+    host.succeed("install -d -o nobody /tmp/ana")
+    host.succeed(f"{ana} operator-keys /tmp/ana")
+    host.succeed("install -m 0644 /tmp/ana/operator.csr /tmp/ana.csr")
+    host.succeed(f"{admin} operator-add {state} /tmp/ana.csr ana /tmp/out/operator.crt 1")
+    host.succeed("install -o nobody -m 0600 /tmp/out/operator.crt /tmp/out/ca.crt /tmp/ana/")
+
+    api = f"{ana} api /tmp/ana 127.0.0.1:7443"
+    assert '"principal":"ana"' in host.succeed(f"{api} me")
+    assert '"agent":"host"' in host.succeed(f"{api} agents")
+    submitted = host.succeed(
+        f"""{api} submit '{{"agent":"host","key":"n1","action":"status blog"}}'"""
+    )
+    number = submitted.split(":")[1].strip().rstrip("}")
+    host.wait_until_succeeds(
+        f"""{api} job '{{"id":{number}}}' | grep -q '"state":"succeeded"'""", timeout=60
+    )
+    host.fail(f"""{api} submit '{{"agent":"host","key":"n2","action":"rollback blog {a}"}}'""")
+    host.succeed(f"{admin} operator-revoke {state} ana")
+    host.fail(f"{api} me")
+
     host.succeed(f"{admin} revoke {state} host")
     late = host.succeed(f"{admin} submit {state} host r2 'status blog'").strip()
     host.wait_until_succeeds("journalctl -u nidril-agent | grep -q 'controller refused: 403'", timeout=60)

@@ -202,20 +202,32 @@ impl Agent {
     }
 
     fn send(&self, path: &str, body: &str) -> Result<(u16, String), AgentError> {
-        let socket = TcpStream::connect_timeout(&self.address, TIMEOUT)?;
-        socket.set_read_timeout(Some(TIMEOUT))?;
-        socket.set_write_timeout(Some(TIMEOUT))?;
         let tls = self.tls.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        let connection = ClientConnection::new(tls, self.name.clone()).map_err(AgentError::Tls)?;
-        let mut stream = StreamOwned::new(connection, socket);
-        wire::write(&mut stream, &format!("POST {path} HTTP/1.1"), body)?;
-        let reply = wire::read(&mut stream)?;
-        let status = reply
-            .start
-            .split_whitespace()
-            .nth(1)
-            .and_then(|code| code.parse().ok())
-            .ok_or(AgentError::BadReply)?;
-        Ok((status, reply.body))
+        exchange(self.address, &self.name, tls, path, body, wire::MAX_BODY)
     }
+}
+
+/// One request on one connection; the reply is at most `max` bytes of text.
+pub(crate) fn exchange(
+    address: SocketAddr,
+    name: &ServerName<'static>,
+    tls: Arc<ClientConfig>,
+    path: &str,
+    body: &str,
+    max: usize,
+) -> Result<(u16, String), AgentError> {
+    let socket = TcpStream::connect_timeout(&address, TIMEOUT)?;
+    socket.set_read_timeout(Some(TIMEOUT))?;
+    socket.set_write_timeout(Some(TIMEOUT))?;
+    let connection = ClientConnection::new(tls, name.clone()).map_err(AgentError::Tls)?;
+    let mut stream = StreamOwned::new(connection, socket);
+    wire::write(&mut stream, &format!("POST {path} HTTP/1.1"), body)?;
+    let reply = wire::read_at_most(&mut stream, max)?;
+    let status = reply
+        .start
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .ok_or(AgentError::BadReply)?;
+    Ok((status, reply.body))
 }

@@ -1,3 +1,5 @@
+mod api;
+
 use crate::{inventory, wire};
 use aws_lc_rs::digest::{digest, SHA256};
 use nidril_core::{
@@ -540,15 +542,22 @@ impl Controller {
             .and_then(|chain| chain.first())
             .map(fingerprint)
             .unwrap_or_default();
-        let Some(agent) = self.agent_of(&peer) else {
-            return finish(&mut stream, "403 Forbidden", "");
-        };
-        self.state().store.settle(&peer).map_err(io::Error::other)?;
         let path = request
             .start
             .strip_prefix("POST ")
             .and_then(|rest| rest.strip_suffix(" HTTP/1.1"))
             .unwrap_or("");
+        if let Some(call) = path.strip_prefix("/api/") {
+            let Some(principal) = self.operator_of(&peer) else {
+                return finish(&mut stream, "403 Forbidden", "");
+            };
+            let (status, body) = self.api(&principal, call, &request.body);
+            return finish(&mut stream, status, &body);
+        }
+        let Some(agent) = self.agent_of(&peer) else {
+            return finish(&mut stream, "403 Forbidden", "");
+        };
+        self.state().store.settle(&peer).map_err(io::Error::other)?;
         if path == "/poll" {
             let report = inventory::clean(&request.body);
             self.state()

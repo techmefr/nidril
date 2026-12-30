@@ -84,6 +84,7 @@ impl Keys {
 pub enum Role {
     Controller,
     Agent,
+    Operator,
 }
 
 #[derive(Clone, Copy)]
@@ -145,7 +146,7 @@ impl Authority {
         params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         params.extended_key_usages = vec![match role {
             Role::Controller => ExtendedKeyUsagePurpose::ServerAuth,
-            Role::Agent => ExtendedKeyUsagePurpose::ClientAuth,
+            Role::Agent | Role::Operator => ExtendedKeyUsagePurpose::ClientAuth,
         }];
         params.not_before = validity.from;
         params.not_after = validity.from + validity.lifetime;

@@ -4,7 +4,7 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 
 const MAX_HEAD: u64 = 4 * 1024;
-const MAX_BODY: usize = 8 * 1024;
+pub const MAX_BODY: usize = 8 * 1024;
 
 pub struct Message {
     pub start: String,
@@ -25,7 +25,11 @@ fn line(reader: &mut impl BufRead) -> io::Result<String> {
 }
 
 pub fn read(stream: &mut impl Read) -> io::Result<Message> {
-    let mut reader = BufReader::new(stream.take(MAX_HEAD + MAX_BODY as u64));
+    read_at_most(stream, MAX_BODY)
+}
+
+pub fn read_at_most(stream: &mut impl Read, max: usize) -> io::Result<Message> {
+    let mut reader = BufReader::new(stream.take(MAX_HEAD + max as u64));
     let start = line(&mut reader)?;
     let mut length = 0;
     loop {
@@ -39,7 +43,7 @@ pub fn read(stream: &mut impl Read) -> io::Result<Message> {
             }
         }
     }
-    if length > MAX_BODY {
+    if length > max {
         return Err(invalid("body too large"));
     }
     let mut body = vec![0; length];

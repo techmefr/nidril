@@ -43,6 +43,14 @@ CREATE TABLE heartbeats (
 );
 ";
 
+pub(crate) const ADD_OPERATORS: &str = "
+CREATE TABLE operators (
+    fingerprint BLOB PRIMARY KEY,
+    principal TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+";
+
 /// When an agent last called, and what it said its host was.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Seen {
@@ -127,6 +135,50 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// An operator's certificate, always with an end.
+    pub fn enrol_operator(
+        &mut self,
+        fingerprint: &[u8],
+        principal: &str,
+        expires_at: u64,
+    ) -> Result<(), StoreError> {
+        if fingerprint.is_empty() || principal.is_empty() {
+            return Err(StoreError::EmptyField);
+        }
+        self.connection.execute(
+            "INSERT OR REPLACE INTO operators (fingerprint, principal, expires_at)
+             VALUES (?1, ?2, ?3)",
+            params![fingerprint, principal, stored(Some(expires_at))?],
+        )?;
+        Ok(())
+    }
+
+    /// The operator this certificate stands for at `now`.
+    pub fn operator_at(&self, fingerprint: &[u8], now: u64) -> Result<Option<String>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT principal FROM operators WHERE fingerprint = ?1 AND expires_at > ?2",
+        )?;
+        let mut rows = statement.query(params![fingerprint, stored(Some(now))?])?;
+        Ok(rows.next()?.map(|row| row.get(0)).transpose()?)
+    }
+
+    pub fn revoke_operator(&mut self, principal: &str) -> Result<(), StoreError> {
+        self.connection
+            .execute("DELETE FROM operators WHERE principal = ?1", [principal])?;
+        Ok(())
+    }
+
+    /// Whether this agent was ever enrolled or heard from.
+    pub fn known(&self, agent: &str) -> Result<bool, StoreError> {
+        let count: i64 = self.connection.query_row(
+            "SELECT (SELECT COUNT(*) FROM enrolments WHERE agent = ?1)
+                  + (SELECT COUNT(*) FROM heartbeats WHERE agent = ?1)",
+            [agent],
+            |row| row.get(0),
+        )?;
+        Ok(count > 0)
     }
 
     /// The agent this certificate stands for at `now`.

@@ -26,7 +26,7 @@ pkgs.testers.runNixOSTest {
   # The units and accounts listed in docs/installation.md, and nothing more.
   testScript = ''
     def units(machine):
-        out = machine.succeed("systemctl list-unit-files --no-legend 'nidril*'; true")
+        out = machine.succeed("systemctl list-unit-files --no-legend 'nidril*' || true")
         return sorted(line.split()[0] for line in out.splitlines())
 
     def accounts(machine):

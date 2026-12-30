@@ -239,6 +239,17 @@ impl Store {
         ids.into_iter().map(|id| self.job(id)).collect()
     }
 
+    /// The newest jobs older than `before`, newest first.
+    pub fn jobs_before(&self, before: i64, limit: usize) -> Result<Vec<Job>, StoreError> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let ids = self
+            .connection
+            .prepare("SELECT id FROM jobs WHERE id < ?1 ORDER BY id DESC LIMIT ?2")?
+            .query_map([before, limit], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        ids.into_iter().map(|id| self.job(id)).collect()
+    }
+
     /// The job running on this target, if any.
     pub fn running(&self, target: &str) -> Result<Option<Job>, StoreError> {
         let id = self

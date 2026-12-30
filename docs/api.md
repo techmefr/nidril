@@ -5,7 +5,9 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 
 | Call | Body |
 | --- | --- |
-| `me`, `health`, `agents`, `jobs`, `rules`, `audit` | `{}` |
+| `me`, `health`, `agents`, `rules` | `{}` |
+| `jobs` | `{}` or `before`, `limit` (at most 100), `state`, `agent` |
+| `audit` | `{}` or `skip`, `limit` (at most 200), `actor`, `allowed` |
 | `job`, `cancel` | `{"id"}` |
 | `submit` | `{"agent","key","action"}` |
 | `approve` | `{"id","digest"}` |

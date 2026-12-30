@@ -11,7 +11,20 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
+
+const ADD_AUDIT: &str = "
+CREATE TABLE audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL DEFAULT (unixepoch()),
+    actor TEXT NOT NULL,
+    verb TEXT NOT NULL,
+    target TEXT NOT NULL,
+    resource TEXT NOT NULL,
+    reference TEXT NOT NULL,
+    allowed INTEGER NOT NULL
+);
+";
 
 const ADD_ACTION: &str = "ALTER TABLE jobs ADD COLUMN action TEXT NOT NULL DEFAULT 'diagnose'";
 
@@ -40,6 +53,18 @@ pub struct Job {
     pub key: String,
     pub state: JobState,
     pub action: String,
+}
+
+/// Who asked for what, and what was decided.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Decision {
+    pub actor: String,
+    pub verb: String,
+    pub target: String,
+    pub resource: String,
+    /// The request key, or the job acted on.
+    pub reference: String,
+    pub allowed: bool,
 }
 
 /// The job for a request, and whether this request created it.
@@ -206,6 +231,43 @@ impl Store {
         Ok(ids.len())
     }
 
+    pub fn record_decision(&mut self, decision: &Decision) -> Result<(), StoreError> {
+        self.connection.execute(
+            "INSERT INTO audit (actor, verb, target, resource, reference, allowed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                decision.actor,
+                decision.verb,
+                decision.target,
+                decision.resource,
+                decision.reference,
+                decision.allowed
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Every decision, oldest first.
+    pub fn decisions(&self) -> Result<Vec<Decision>, StoreError> {
+        let decisions = self
+            .connection
+            .prepare(
+                "SELECT actor, verb, target, resource, reference, allowed FROM audit ORDER BY id",
+            )?
+            .query_map([], |row| {
+                Ok(Decision {
+                    actor: row.get(0)?,
+                    verb: row.get(1)?,
+                    target: row.get(2)?,
+                    resource: row.get(3)?,
+                    reference: row.get(4)?,
+                    allowed: row.get(5)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(decisions)
+    }
+
     fn write(&mut self) -> Result<Transaction<'_>, StoreError> {
         Ok(self
             .connection
@@ -225,6 +287,9 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 2 {
         tx.execute_batch(ADD_ACTION)?;
+    }
+    if from < 3 {
+        tx.execute_batch(ADD_AUDIT)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

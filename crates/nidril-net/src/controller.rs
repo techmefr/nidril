@@ -1,7 +1,11 @@
 use crate::wire;
 use aws_lc_rs::digest::{digest, SHA256};
-use nidril_core::job::{JobState, Observation};
-use nidril_store::{Job, Store, StoreError};
+use nidril_core::{
+    access::{decide, Object, Rule, Verb},
+    job::{JobState, Observation},
+};
+use nidril_exec::Action;
+use nidril_store::{Decision, Job, Store, StoreError};
 use rustls::{pki_types::CertificateDer, ServerConfig, ServerConnection, StreamOwned};
 use std::{
     collections::BTreeMap,
@@ -31,6 +35,8 @@ pub enum ControllerError {
     UnknownAction,
     /// The job was never handed out, or is already settled differently.
     NotExpected,
+    /// No rule lets this principal do this here.
+    Refused,
 }
 
 impl fmt::Display for ControllerError {
@@ -40,6 +46,7 @@ impl fmt::Display for ControllerError {
             Self::NotYours => f.write_str("job belongs to another agent"),
             Self::UnknownAction => f.write_str("unknown action"),
             Self::NotExpected => f.write_str("no report is expected for this job"),
+            Self::Refused => f.write_str("not allowed"),
         }
     }
 }
@@ -51,10 +58,39 @@ impl From<StoreError> for ControllerError {
     }
 }
 
+/// Where an agent's host belongs, for the access rules.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Place {
+    pub organisation: String,
+    pub project: String,
+    pub environment: String,
+}
+
+/// An operator, the rules in force and the current time.
+#[derive(Clone, Copy, Debug)]
+pub struct Caller<'a> {
+    pub principal: &'a str,
+    pub rules: &'a [Rule],
+    pub now: u64,
+}
+
+/// The verb a queued action needs, and the resource it touches.
+fn need(action: &str) -> Result<(Verb, String), ControllerError> {
+    if action == "diagnose" {
+        return Ok((Verb::Read, "host".into()));
+    }
+    match action.parse::<Action>() {
+        Ok(Action::Status(application)) => Ok((Verb::Read, application)),
+        Ok(Action::Rollback { application, .. }) => Ok((Verb::Rollback, application)),
+        Err(_) => Err(ControllerError::UnknownAction),
+    }
+}
+
 struct State {
     store: Store,
     agents: BTreeMap<Vec<u8>, String>,
     outputs: BTreeMap<i64, String>,
+    places: BTreeMap<String, Place>,
 }
 
 pub struct Controller {
@@ -75,6 +111,7 @@ impl Controller {
                 store,
                 agents: BTreeMap::new(),
                 outputs: BTreeMap::new(),
+                places: BTreeMap::new(),
             }),
             open: AtomicUsize::new(0),
             polling: AtomicUsize::new(0),
@@ -123,6 +160,87 @@ impl Controller {
             job = state.store.advance(job.id, JobState::Queued)?;
         }
         Ok(job.id)
+    }
+
+    pub fn place(&self, agent: &str, place: Place) {
+        self.state().places.insert(agent.into(), place);
+    }
+
+    /// Decide and record, before anything is changed. An agent with no known
+    /// place is refused.
+    fn authorise(
+        &self,
+        caller: Caller<'_>,
+        verb: Verb,
+        agent: &str,
+        resource: &str,
+        reference: &str,
+    ) -> Result<(), ControllerError> {
+        let mut state = self.state();
+        let allowed = state.places.get(agent).is_some_and(|place| {
+            let object = Object {
+                organisation: place.organisation.clone(),
+                project: place.project.clone(),
+                environment: place.environment.clone(),
+                host: agent.into(),
+                resource: resource.into(),
+            };
+            decide(caller.rules, caller.principal, verb, &object, caller.now)
+        });
+        state.store.record_decision(&Decision {
+            actor: caller.principal.into(),
+            verb: format!("{verb:?}").to_lowercase(),
+            target: agent.into(),
+            resource: resource.into(),
+            reference: reference.into(),
+            allowed,
+        })?;
+        allowed.then_some(()).ok_or(ControllerError::Refused)
+    }
+
+    /// The entry points for an operator: each one is checked and recorded.
+    pub fn submit_as(
+        &self,
+        caller: Caller<'_>,
+        agent: &str,
+        key: &str,
+        action: &str,
+    ) -> Result<i64, ControllerError> {
+        let (verb, resource) = need(action)?;
+        self.authorise(caller, verb, agent, &resource, key)?;
+        self.submit_action(agent, key, action)
+    }
+
+    /// Cancelling needs the same right as asking for the job.
+    pub fn cancel_as(&self, caller: Caller<'_>, id: i64) -> Result<JobState, ControllerError> {
+        let job = self.state().store.job(id)?;
+        let (verb, resource) = need(&job.action)?;
+        self.authorise(caller, verb, &job.target, &resource, &id.to_string())?;
+        self.cancel(id)
+    }
+
+    /// Settling a doubtful job states what happened on the host: it needs the
+    /// right to approve there.
+    pub fn reconcile_as(
+        &self,
+        caller: Caller<'_>,
+        id: i64,
+        observed: Observation,
+    ) -> Result<(), ControllerError> {
+        let job = self.state().store.job(id)?;
+        let (_, resource) = need(&job.action)?;
+        self.authorise(
+            caller,
+            Verb::Approve,
+            &job.target,
+            &resource,
+            &id.to_string(),
+        )?;
+        self.reconcile(id, observed)
+    }
+
+    pub fn decisions(&self) -> Result<Vec<Decision>, ControllerError> {
+        Ok(self.state().store.decisions()?)
     }
 
     pub fn job_state(&self, id: i64) -> Result<JobState, ControllerError> {
@@ -354,6 +472,86 @@ mod tests {
         controller.revoke("lab");
         assert!(controller.take(&peer).unwrap().is_none());
         assert_eq!(controller.job_state(id).unwrap(), JobState::Queued);
+        std::fs::remove_file(&path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod authorization {
+    use super::*;
+    use nidril_core::access::{Effect, Scope};
+
+    fn rule(verb: Verb, resource: &str) -> Rule {
+        Rule {
+            principal: "ana".into(),
+            effect: Effect::Allow,
+            verb,
+            scope: Scope {
+                organisation: "home".into(),
+                resource: Some(resource.into()),
+                ..Scope::default()
+            },
+            not_before: None,
+            expires_at: None,
+        }
+    }
+
+    #[test]
+    fn an_operator_does_only_what_a_rule_allows_and_every_decision_is_kept() {
+        let path = std::env::temp_dir().join(format!("nidril-authz-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let controller = Controller::new(Store::open(&path).unwrap());
+        let rules = [rule(Verb::Read, "blog")];
+        let ana = Caller {
+            principal: "ana",
+            rules: &rules,
+            now: 1,
+        };
+        let status = |key| controller.submit_as(ana, "lab", key, "status blog");
+        assert!(matches!(status("unplaced"), Err(ControllerError::Refused)));
+
+        controller.place(
+            "lab",
+            Place {
+                organisation: "home".into(),
+                project: "site".into(),
+                environment: "production".into(),
+            },
+        );
+        let id = status("a").unwrap();
+        let other = controller.submit_as(ana, "lab", "b", "status shop");
+        assert!(matches!(other, Err(ControllerError::Refused)));
+        let mallory = Caller {
+            principal: "mallory",
+            ..ana
+        };
+        let cancel = controller.cancel_as(mallory, id);
+        assert!(matches!(cancel, Err(ControllerError::Refused)));
+        assert_eq!(controller.job_state(id).unwrap(), JobState::Queued);
+        assert!(matches!(
+            controller.reconcile_as(ana, id, Observation::Applied),
+            Err(ControllerError::Refused)
+        ));
+        assert_eq!(controller.cancel_as(ana, id).unwrap(), JobState::Cancelled);
+
+        let kept: Vec<_> = controller
+            .decisions()
+            .unwrap()
+            .into_iter()
+            .map(|d| (d.actor, d.verb, d.allowed))
+            .collect();
+        let line = |actor: &str, verb: &str, allowed| (actor.into(), verb.into(), allowed);
+        assert_eq!(
+            kept,
+            [
+                line("ana", "read", false),
+                line("ana", "read", true),
+                line("ana", "read", false),
+                line("mallory", "read", false),
+                line("ana", "approve", false),
+                line("ana", "read", true),
+            ]
+        );
         std::fs::remove_file(&path).unwrap();
     }
 }

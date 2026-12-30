@@ -528,8 +528,23 @@ fn the_published_schema_names_every_call_and_matches_what_is_answered() {
     assert_eq!(
         names,
         [
-            "agents", "approve", "audit", "cancel", "enrol", "grant", "health", "job", "jobs",
-            "me", "place", "reconcile", "revoke", "rules", "schema", "submit", "ungrant",
+            "agents",
+            "approve",
+            "audit",
+            "cancel",
+            "enrol",
+            "grant",
+            "health",
+            "job",
+            "jobs",
+            "me",
+            "place",
+            "reconcile",
+            "revoke",
+            "rules",
+            "schema",
+            "submit",
+            "ungrant",
         ]
     );
     for name in names {

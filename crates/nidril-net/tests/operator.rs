@@ -247,7 +247,7 @@ fn a_host_is_placed_enrolled_and_revoked_only_within_ones_own_scope() {
     let request = hex(&keys.signing_request().unwrap());
     let enrol = |days| json!({ "agent": "new", "request": request, "days": days });
     assert_eq!(call(&ana, "enrol", enrol(91)).0, 400);
-    let (status, issued) = call(&ana, "enrol", enrol(1));
+    let (status, issued) = call(&ana, "enrol", enrol(2));
     assert_eq!(status, 200);
     assert_eq!(
         issued["authority"],

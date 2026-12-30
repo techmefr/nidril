@@ -71,6 +71,9 @@ pkgs.testers.runNixOSTest {
     host.succeed(f"{admin} operator-add {state} /tmp/ana.csr ana /tmp/out/operator.crt 1")
     host.succeed("install -o nobody -m 0600 /tmp/out/operator.crt /tmp/out/ca.crt /tmp/ana/")
 
+    # Seeing the host itself is its own right, apart from the blog's.
+    assert host.succeed(f"{ana} api /tmp/ana 127.0.0.1:7443 agents").strip() == "[]"
+    host.succeed(f"{admin} rule {state} ana allow read home site production host host")
     api = f"{ana} api /tmp/ana 127.0.0.1:7443"
     assert '"principal":"ana"' in host.succeed(f"{api} me")
     assert '"agent":"host"' in host.succeed(f"{api} agents")

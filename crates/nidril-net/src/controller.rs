@@ -635,7 +635,7 @@ impl Controller {
 
     /// Whether the controller itself gave this failed job up: every attempt
     /// used, or nobody took it in time.
-    pub(super) fn abandoned(&self, job: &Job) -> Result<bool, ControllerError> {
+    pub fn abandoned(&self, job: &Job) -> Result<bool, ControllerError> {
         Ok(job.state == JobState::Failed
             && (job.attempts >= RETRIES
                 || self.state().store.output(job.id)?.as_deref() == Some(EXPIRED)))

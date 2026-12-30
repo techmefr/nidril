@@ -279,3 +279,21 @@ fn a_job_running_past_its_limit_is_in_doubt_and_never_replayed() {
     let _ = working.join().unwrap();
     assert_eq!(asked.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn a_job_nobody_took_in_time_is_abandoned_and_a_cancelled_one_is_not() {
+    let lab = Lab::with(|controller| controller.patience(Duration::ZERO));
+    let agent = lab.agent("host");
+    let late = lab.controller.submit_action("host", "a", ROLLBACK).unwrap();
+    assert_eq!(agent.run_once().unwrap(), None);
+    let dropped = lab.controller.submit_action("host", "b", ROLLBACK).unwrap();
+    let _ = lab.controller.cancel(dropped).unwrap();
+    let job = |id| {
+        Store::open(&lab.dir.join("state.db"))
+            .unwrap()
+            .job(id)
+            .unwrap()
+    };
+    assert!(lab.controller.abandoned(&job(late)).unwrap());
+    assert!(!lab.controller.abandoned(&job(dropped)).unwrap());
+}

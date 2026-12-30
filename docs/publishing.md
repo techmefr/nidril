@@ -54,6 +54,13 @@ served is withdrawn.
 prints the state of a publication and its commit, release and digest. The build
 output is in `state/job-<id>.log`.
 
+With `"manual": true`, events are authenticated then ignored; publish with
+
+    nidril-publish publish <config.json> <secrets-dir> <commit>
+
+Every publication records the repository, the commit, a digest of the build
+configuration, the artifact digest and who asked.
+
 ## What is not isolated
 
 The build runs as the publisher's own account, with a bare environment and a

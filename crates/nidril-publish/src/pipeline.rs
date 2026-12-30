@@ -41,9 +41,14 @@ impl Publisher {
 
     /// Queue an authentic event. Returns the job and whether it is new.
     pub fn accept(&self, event: &Event) -> Outcome<(i64, bool)> {
+        self.accept_by(event, "local")
+    }
+
+    /// The same, remembering who asked.
+    pub fn accept_by(&self, event: &Event, initiator: &str) -> Outcome<(i64, bool)> {
         let key = event.key();
         let mut store = self.store()?;
-        let submission = store.submit_action(TARGET, &key, &key)?;
+        let submission = store.submit_by(TARGET, &key, &key, initiator)?;
         let mut job = submission.job;
         for next in [JobState::Planned, JobState::Queued] {
             if matches!(
@@ -70,7 +75,10 @@ impl Publisher {
             return Err("only a failed publication can be tried again".into());
         }
         let key = format!("{} retry {id}", job.action);
-        let new = store.submit_action(TARGET, &key, &job.action)?.job.id;
+        let new = store
+            .submit_by(TARGET, &key, &job.action, &job.author)?
+            .job
+            .id;
         for next in [JobState::Planned, JobState::Queued] {
             let state = store.job(new)?.state;
             if state.advance(next).is_ok() {
@@ -152,7 +160,20 @@ impl Publisher {
         secrets.extend(self.secrets.build.values().map(String::as_bytes));
         let policy = Policy::excluding(self.config.exclude.clone())?;
         let sealed = artifact::seal(&output, &self.config.exclude, &secrets)?;
-        let provenance = format!("release={release}\ncommit={commit}\nsha256={sealed}");
+        // Names of secrets, never their values.
+        let how = serde_json::to_string(&(
+            &self.config.build,
+            &self.config.directory,
+            &self.config.output,
+            &self.config.environment,
+            &self.config.secret_environment,
+        ))?;
+        let provenance = format!(
+            "release={release}\ncommit={commit}\nsha256={sealed}\nrepository={}\nbuild={}\ninitiator={}",
+            self.config.repository,
+            digest(how.as_bytes()),
+            job.author,
+        );
         // Kept before activating: a restart needs to know what was being done.
         store.set_output(job.id, &provenance)?;
         if let Err(e) = nidril_static::deploy(&self.config.root, &output, &release, &policy) {

@@ -657,3 +657,53 @@ fn a_repository_with_a_submodule_is_not_built() {
     assert!(report.contains("submodules"), "{report}");
     assert!(!lab.dir.join("root/releases").join(&commit).exists());
 }
+
+#[test]
+fn a_release_says_where_it_came_from_how_it_was_built_and_who_asked() {
+    let lab = Lab::new();
+    let commit = lab.git(&["rev-parse", "HEAD"]);
+    let publisher = lab.publisher();
+    let event = Event::Git(commit.parse().unwrap());
+    let (id, _) = publisher.accept_by(&event, "git:ana").unwrap();
+    publisher.run_next().unwrap();
+    let (state, report) = publisher.job(id).unwrap();
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    for line in [
+        format!("commit={commit}"),
+        "repository=me/site".into(),
+        "initiator=git:ana".into(),
+        "sha256=".into(),
+        "build=".into(),
+    ] {
+        assert!(report.contains(&line), "{line}: {report}");
+    }
+    assert!(!report.contains(TOKEN) && !report.contains(READ));
+}
+
+#[test]
+fn in_manual_mode_an_event_publishes_nothing_and_an_operator_can() {
+    let lab = Lab::new();
+    let commit = lab.git(&["rev-parse", "HEAD"]);
+    let mut config = lab.config();
+    config.manual = true;
+    let publisher = Arc::new(Publisher::new(config, lab.secrets()).unwrap());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let served = publisher.clone();
+    thread::spawn(move || serve(served, listener).map_err(|e| e.to_string()));
+    let body = push("me/site", "main", &commit);
+    let header = format!("X-Hub-Signature-256: {}\r\n", sign(SECRET, &body));
+    assert!(deliver(address, &header, &body).contains("204"));
+    assert!(publisher.job(1).is_err());
+
+    let event = Event::Git(commit.parse().unwrap());
+    let (id, _) = publisher.accept_by(&event, "operator").unwrap();
+    for _ in 0..100 {
+        if publisher.job(id).unwrap().0 == JobState::Succeeded {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(publisher.job(id).unwrap().0, JobState::Succeeded);
+    assert_eq!(lab.live(), "one");
+}

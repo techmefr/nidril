@@ -95,7 +95,16 @@ fn respond(publisher: &Publisher, request: &Request) -> (&'static str, String) {
         ),
         _ => return ("404 Not Found", String::new()),
     };
-    match event.map(|event| publisher.accept(&event)) {
+    // Authenticity is judged first: a forger learns nothing of the mode.
+    let initiator = initiator(request);
+    let event = event.and_then(|event| {
+        if publisher.config.manual {
+            Err(Rejected::Ignored)
+        } else {
+            Ok(event)
+        }
+    });
+    match event.map(|event| publisher.accept_by(&event, &initiator)) {
         Ok(Ok((id, true))) => ("202 Accepted", format!("job {id}")),
         Ok(Ok((id, false))) => ("200 OK", format!("already job {id}")),
         Ok(Err(e)) => {
@@ -105,6 +114,23 @@ fn respond(publisher: &Publisher, request: &Request) -> (&'static str, String) {
         Err(Rejected::Ignored) => ("204 No Content", String::new()),
         Err(Rejected::Forged) => ("401 Unauthorized", String::new()),
     }
+}
+
+/// Who the forge says pushed. Only read once the delivery proved authentic.
+fn initiator(request: &Request) -> String {
+    if request.path == "/hooks/content" {
+        return "cms".into();
+    }
+    let body: serde_json::Value = serde_json::from_str(&request.body).unwrap_or_default();
+    let who: String = body["sender"]["login"]
+        .as_str()
+        .or_else(|| body["user_username"].as_str())
+        .unwrap_or("unknown")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c))
+        .take(64)
+        .collect();
+    format!("git:{who}")
 }
 
 fn answer(publisher: &Publisher, mut stream: TcpStream) -> io::Result<()> {

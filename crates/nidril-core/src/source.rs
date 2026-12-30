@@ -51,9 +51,9 @@ pub fn admit(source: &Source, scope: &[&str]) -> Result<(), OutOfScope> {
     if !plain(owner) || !plain(name) || name.contains('/') {
         return Err(OutOfScope);
     }
-    let allowed = scope.iter().any(|entry| {
-        *entry == repository || entry.strip_suffix("/*").is_some_and(|o| o == owner)
-    });
+    let allowed = scope
+        .iter()
+        .any(|entry| *entry == repository || entry.strip_suffix("/*").is_some_and(|o| o == owner));
     if allowed {
         Ok(())
     } else {

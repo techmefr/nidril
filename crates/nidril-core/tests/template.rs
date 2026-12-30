@@ -16,7 +16,10 @@ fn engine(name: &str, health: &str) -> Template {
 }
 
 fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
 }
 
 #[test]
@@ -32,13 +35,20 @@ fn an_untrusted_template_or_bad_parameters_are_refused_and_the_preview_shows_all
         digest: "sha256:other".into(),
         ..db.clone()
     };
-    assert_eq!(preview(&changed, &trusted, &map(&[])), Err(Refused::Untrusted));
+    assert_eq!(
+        preview(&changed, &trusted, &map(&[])),
+        Err(Refused::Untrusted)
+    );
     assert_eq!(
         preview(&db, &trusted, &map(&[])),
         Err(Refused::Missing("database".into()))
     );
     assert_eq!(
-        preview(&db, &trusted, &map(&[("database", "a"), ("password", "typed")])),
+        preview(
+            &db,
+            &trusted,
+            &map(&[("database", "a"), ("password", "typed")])
+        ),
         Err(Refused::Unknown("password".into()))
     );
 }

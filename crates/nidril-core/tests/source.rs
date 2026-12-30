@@ -17,8 +17,18 @@ fn every_adapter_hides_its_credential_and_refuses_a_source_out_of_scope() {
         assert!(!format!("{:?}", source("team/web")).contains("canary"));
         assert_eq!(admit(&source("team/web"), &["team/web"]), Ok(()));
         assert_eq!(admit(&source("team/api"), &["team/*"]), Ok(()));
-        for outside in ["other/web", "team", "team/../web", "team/web/x", "teamx/web"] {
-            assert_eq!(admit(&source(outside), &["team/*"]), Err(OutOfScope), "{outside}");
+        for outside in [
+            "other/web",
+            "team",
+            "team/../web",
+            "team/web/x",
+            "teamx/web",
+        ] {
+            assert_eq!(
+                admit(&source(outside), &["team/*"]),
+                Err(OutOfScope),
+                "{outside}"
+            );
         }
     }
 }

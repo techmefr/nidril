@@ -3,6 +3,7 @@ name = "nidril-static"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 nidril-core = { path = "../nidril-core" }

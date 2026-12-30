@@ -48,6 +48,12 @@ in {
         example = { blog = "/var/lib/nidril"; };
         description = "Applications it may act on, with their deployment roots.";
       };
+      journals = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        example = [ "nginx" ];
+        description = "Services whose journal may be read. The executor then joins systemd-journal.";
+      };
     };
   };
 
@@ -110,22 +116,25 @@ in {
   })
   (lib.mkIf cfg.executor.enable {
     assertions = [{
-      assertion = cfg.enable && cfg.agent.enable && cfg.executor.applications != { };
-      message = "services.nidril.executor needs services.nidril.enable, agent.enable and at least one application.";
+      assertion = cfg.enable && cfg.agent.enable
+        && (cfg.executor.applications != { } || cfg.executor.journals != [ ]);
+      message = "services.nidril.executor needs services.nidril.enable, agent.enable and an application or a journal.";
     }];
     users.groups.nidril-exec = { };
     systemd.services.nidril-executor = {
       wantedBy = [ "multi-user.target" ];
       before = [ "nidril-agent.service" ];
-      path = [ pkgs.coreutils ];
+      path = [ pkgs.coreutils config.systemd.package ];
       script = ''
         exec ${cfg.package}/bin/nidril-executor --allow-uid "$(id -u nidril-agent)" \
           /run/nidril-executor/socket ${lib.escapeShellArgs
-            (lib.mapAttrsToList (name: root: "${name}=${toString root}") cfg.executor.applications)}
+            (lib.mapAttrsToList (name: root: "${name}=${toString root}") cfg.executor.applications
+              ++ map (unit: "@${unit}") cfg.executor.journals)}
       '';
       serviceConfig = hardening // {
         User = "nidril";
         Group = "nidril-exec";
+        SupplementaryGroups = lib.optional (cfg.executor.journals != [ ]) "systemd-journal";
         RuntimeDirectory = "nidril-executor";
         RuntimeDirectoryMode = "0750";
         ReadWritePaths = map toString (lib.attrValues cfg.executor.applications);

@@ -70,3 +70,19 @@ Each entry is sealed over the previous one. On the controller's host:
 A change or a removal in the middle is found by the seals. Removal of the last
 entries is only found against a head noted elsewhere. Someone able to write the
 database can rewrite the whole chain: keep the head outside the host.
+
+## Journals
+
+An executor reads only the journals declared to it
+(`services.nidril.executor.journals`), and then joins `systemd-journal`. The
+action is `logs <unit>`; it needs the right to read the resource `logs`. The
+reply holds the last lines that fit in about 3.5 kB, is kept with the job, and
+text after words such as `password` or `token` is masked. Masking lowers the
+risk of showing a secret, it does not remove it.
+
+## MCP
+
+    nidril-fleet mcp <operator-dir> <controller-address>
+
+Serves the tools `agents`, `jobs`, `audit` and `logs` on standard input and
+output, with the rights of that operator. Nothing it offers changes a host.

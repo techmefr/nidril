@@ -5,7 +5,7 @@
 use nidril_core::Revision;
 use rustix::net::sockopt::socket_peercred;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt, fs,
     io::{self, BufRead, BufReader, Read, Write},
     os::unix::{
@@ -13,6 +13,7 @@ use std::{
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
+    process::Command,
     str::FromStr,
     time::Duration,
 };
@@ -20,6 +21,18 @@ use std::{
 const MAX_REQUEST: u64 = 128;
 const MAX_REPLY: u64 = 4 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
+const JOURNAL_LINES: &str = "100";
+/// What fits in a reply, with room for its first word.
+const JOURNAL_BYTES: usize = 3500;
+/// What follows one of these on a journal line is not shown.
+const SENSITIVE: [&str; 6] = [
+    "password",
+    "token",
+    "secret",
+    "authorization",
+    "api_key",
+    "apikey",
+];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
@@ -30,6 +43,8 @@ pub enum Action {
         application: String,
         from: Revision,
     },
+    /// The last lines of the journal of one declared service.
+    Logs(String),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -57,6 +72,7 @@ impl FromStr for Action {
         let words: Vec<&str> = text.split(' ').collect();
         match words.as_slice() {
             ["status", name] if is_name(name) => Ok(Self::Status((*name).into())),
+            ["logs", name] if is_name(name) => Ok(Self::Logs((*name).into())),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
                 from: from.parse().map_err(|_| Refused)?,
@@ -70,6 +86,7 @@ impl fmt::Display for Action {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Status(name) => write!(f, "status {name}"),
+            Self::Logs(name) => write!(f, "logs {name}"),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
         }
     }
@@ -80,6 +97,9 @@ pub struct Executor {
     applications: BTreeMap<String, PathBuf>,
     /// Users allowed to ask. `None` leaves it to the socket's permissions.
     callers: Option<Vec<u32>>,
+    /// Services whose journal may be read.
+    journals: BTreeSet<String>,
+    journalctl: PathBuf,
 }
 
 impl Executor {
@@ -94,6 +114,8 @@ impl Executor {
         let executor = Self {
             applications,
             callers: None,
+            journals: BTreeSet::new(),
+            journalctl: "journalctl".into(),
         };
         valid.then_some(executor).ok_or(Refused)
     }
@@ -104,8 +126,37 @@ impl Executor {
         self
     }
 
+    /// Allow reading the journals of these services, and no other.
+    pub fn journals<I: IntoIterator<Item = String>>(mut self, names: I) -> Result<Self, Refused> {
+        self.journals = names.into_iter().collect();
+        let valid = self.journals.iter().all(|name| is_name(name));
+        valid.then_some(self).ok_or(Refused)
+    }
+
+    /// The program that reads journals.
+    pub fn journal_reader(mut self, program: PathBuf) -> Self {
+        self.journalctl = program;
+        self
+    }
+
+    fn journal(&self, name: &str) -> Result<String, String> {
+        if !self.journals.contains(name) {
+            return Err("journal not declared".into());
+        }
+        let read = Command::new(&self.journalctl)
+            .args(["--no-pager", "--quiet", "--output=short-iso", "--lines"])
+            .args([JOURNAL_LINES, "--unit", &format!("{name}.service")])
+            .output()
+            .map_err(|e| format!("journal unreadable: {e}"))?;
+        if !read.status.success() {
+            return Err("journal unreadable".into());
+        }
+        Ok(newest(&String::from_utf8_lossy(&read.stdout)))
+    }
+
     pub fn execute(&self, action: &Action) -> Result<String, String> {
         let name = match action {
+            Action::Logs(name) => return self.journal(name),
             Action::Status(name) => name,
             Action::Rollback { application, .. } => application,
         };
@@ -116,6 +167,7 @@ impl Executor {
         let status = match action {
             Action::Status(_) => nidril_static::status(root),
             Action::Rollback { from, .. } => nidril_static::rollback_from(root, from),
+            Action::Logs(_) => return Err("not an application action".into()),
         }
         .map_err(|e| e.to_string())?;
         let text = |r: Option<Revision>| r.map_or_else(|| "none".into(), |r| r.to_string());
@@ -171,6 +223,31 @@ impl Executor {
         }
         Ok(())
     }
+}
+
+/// Mask what looks like a secret. This lowers the risk, it does not remove it.
+fn masked(line: &str) -> String {
+    let lower = line.to_ascii_lowercase();
+    SENSITIVE
+        .iter()
+        .filter_map(|word| lower.find(word).map(|at| at + word.len()))
+        .min()
+        .map_or_else(|| line.into(), |end| format!("{} [hidden]", &line[..end]))
+}
+
+/// The most recent lines that fit in a reply.
+fn newest(journal: &str) -> String {
+    let mut kept = Vec::new();
+    let mut size = 0;
+    for line in journal.lines().rev().map(masked) {
+        size += line.len() + 1;
+        if size > JOURNAL_BYTES {
+            break;
+        }
+        kept.push(line);
+    }
+    kept.reverse();
+    kept.join("\n")
 }
 
 /// A caller keeps its side open while it waits: end of stream means it left.

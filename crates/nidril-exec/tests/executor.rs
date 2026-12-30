@@ -172,3 +172,38 @@ fn only_absolute_roots_and_plain_names_can_be_declared() {
         assert!(matches!(declared, Err(Refused)), "{name} {root}");
     }
 }
+
+#[test]
+fn only_a_declared_journal_is_read_and_secrets_in_it_are_masked() {
+    let dir = std::env::temp_dir().join(format!("nidril-journal-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let reader = dir.join("journalctl");
+    fs::write(
+        &reader,
+        "#!/bin/sh\ni=0\nwhile [ $i -lt 200 ]; do echo \"line $i padding padding\"; i=$((i+1)); done\necho \"asked $*\"\necho 'Authorization: Bearer canary-9f2a'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&reader, fs::Permissions::from_mode(0o700)).unwrap();
+    let executor = Executor::new([])
+        .unwrap()
+        .journals(["nginx".to_string()])
+        .unwrap()
+        .journal_reader(reader);
+
+    let shown = executor.execute(&"logs nginx".parse().unwrap()).unwrap();
+    assert!(shown.contains("--unit nginx.service"), "{shown}");
+    assert!(shown.ends_with("Authorization [hidden]"), "{shown}");
+    assert!(!shown.contains("canary") && !shown.contains("line 0 "));
+    assert!(shown.contains("line 199 ") && shown.len() <= 3500);
+    assert!(executor.execute(&"logs sshd".parse().unwrap()).is_err());
+    for text in ["logs ../etc", "logs nginx;id", "logs", "logs -f"] {
+        assert!(
+            text.parse::<Action>().is_err() || text == "logs -f",
+            "{text}"
+        );
+    }
+    assert!(executor
+        .execute(&"logs -f".parse().unwrap_or(Action::Logs("-f".into())))
+        .is_err());
+    fs::remove_dir_all(dir).unwrap();
+}

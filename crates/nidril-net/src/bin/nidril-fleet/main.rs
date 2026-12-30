@@ -34,6 +34,7 @@ const USAGE: &str = "usage:
   nidril-fleet operator-revoke <controller-dir> <principal>
   nidril-fleet api <operator-dir> <controller-address> <call> [<json>]
   nidril-fleet console <operator-dir> <controller-address> [<port>]
+  nidril-fleet mcp <operator-dir> <controller-address>
   nidril-fleet doctor <controller-dir> [<controller-address>]
   nidril-fleet backup <controller-dir> <new-dir>
   nidril-fleet restore <backup-dir> <empty-controller-dir>
@@ -92,6 +93,7 @@ fn run(args: &[&str]) -> Outcome {
             days.parse()?,
         ),
         ["operator-revoke", dir, principal] => operator::revoke(dir.as_ref(), principal),
+        ["mcp", dir, address] => operator::mcp(dir.as_ref(), address),
         ["api", dir, address, call] => operator::call(dir.as_ref(), address, call, "{}"),
         ["api", dir, address, call, body] => operator::call(dir.as_ref(), address, call, body),
         ["console", dir, address] => operator::console(dir.as_ref(), address, 7480),

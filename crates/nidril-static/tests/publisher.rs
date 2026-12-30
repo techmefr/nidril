@@ -1,6 +1,6 @@
 #![cfg(unix)]
 use nidril_core::Revision;
-use nidril_static::{deploy, inspect, rollback, status, Policy};
+use nidril_static::{deploy, inspect, leftovers, rollback, status, Leftover, Policy};
 use std::{
     fs,
     os::unix::fs::symlink,
@@ -206,4 +206,24 @@ fn do_not_deploy_from_within_root() {
     fs::create_dir(&nested).unwrap();
     fs::write(nested.join("index.html"), "unsafe layout").unwrap();
     assert!(deploy(&lab.root, &nested, &Lab::rev('a'), &Policy::default()).is_err());
+}
+
+#[test]
+fn an_interrupted_mutation_is_reported_and_left_in_place() {
+    let lab = Lab::new();
+    assert!(leftovers(&lab.root).unwrap().is_empty());
+    let b = Lab::rev('b');
+    let stage = lab.root.join("releases").join(format!(".stage-{b}"));
+    fs::create_dir_all(&stage).unwrap();
+    fs::write(lab.root.join(".nidril-lock"), "").unwrap();
+    symlink("releases/none", lab.root.join(".current.new")).unwrap();
+    assert_eq!(
+        leftovers(&lab.root).unwrap(),
+        [
+            Leftover::Lock,
+            Leftover::PointerTemp(".current.new".into()),
+            Leftover::Staging(format!(".stage-{b}")),
+        ]
+    );
+    assert!(stage.exists());
 }

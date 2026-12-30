@@ -118,3 +118,17 @@ fn a_newer_schema_is_refused_without_being_touched() {
     ));
     assert_eq!(fs::read(&path).unwrap(), before);
 }
+
+#[test]
+fn cancelling_waits_for_a_safe_point_once_running() {
+    let lab = Lab::new();
+    let mut store = lab.open();
+    let waiting = store.submit("site", "a").unwrap().job.id;
+    assert_eq!(store.request_cancel(waiting).unwrap().state, Cancelled);
+
+    let active = running(&mut store, "site", "b");
+    assert_eq!(store.request_cancel(active).unwrap().state, Running);
+    assert!(lab.open().cancel_requested(active).unwrap());
+    assert_eq!(store.advance(active, Cancelled).unwrap().state, Cancelled);
+    assert!(store.request_cancel(active).is_err());
+}

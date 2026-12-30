@@ -1,5 +1,5 @@
 use nidril_core::Revision;
-use nidril_static::{deploy, inspect, rollback, status, Policy, Status};
+use nidril_static::{deploy, inspect, leftovers, rollback, status, Leftover, Policy, Status};
 use std::{env, error::Error, path::Path, process::ExitCode};
 
 const HELP: &str = "Nidril 0.1 — local static publisher (preview)\n\
@@ -7,6 +7,7 @@ const HELP: &str = "Nidril 0.1 — local static publisher (preview)\n\
     nidril deploy <deployment-root> <artifact-dir> <revision> --apply [--exclude <dir>]...\n\
     nidril status <deployment-root>\n\
     nidril rollback <deployment-root> --apply\n\
+    nidril doctor <deployment-root>\n\
     --exclude leaves out a directory found at the artifact root.\n\
     Deployment root must already exist and belong to the dedicated Unix user.\n\
     No remote execution or production service is enabled.";
@@ -51,6 +52,20 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             show(deploy(Path::new(root), Path::new(source), &rev, &policy)?);
         }
         [cmd, root] if cmd == "status" => show(status(Path::new(root))?),
+        [cmd, root] if cmd == "doctor" => {
+            let found = leftovers(Path::new(root))?;
+            for leftover in &found {
+                match leftover {
+                    Leftover::Lock => println!("leftover=lock .nidril-lock"),
+                    Leftover::PointerTemp(name) => println!("leftover=pointer {name}"),
+                    Leftover::Staging(name) => println!("leftover=staging releases/{name}"),
+                }
+            }
+            if !found.is_empty() {
+                return Err("interrupted mutation: check `status` before removing anything".into());
+            }
+            println!("ok");
+        }
         [cmd, root, apply] if cmd == "rollback" && apply == "--apply" => {
             show(rollback(Path::new(root))?)
         }

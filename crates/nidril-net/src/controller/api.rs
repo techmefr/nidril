@@ -19,6 +19,8 @@ use serde_json::{json, Value};
 const ONLINE_SECONDS: u64 = 90;
 /// Raised only by a change that breaks an existing client.
 const API_VERSION: u32 = 1;
+/// What each call takes and answers, as OpenAPI.
+const SCHEMA: &str = include_str!("../../openapi.json");
 const JOBS_READ: usize = 500;
 const JOBS_SHOWN: usize = 100;
 const AUDIT_SHOWN: usize = 200;
@@ -329,6 +331,7 @@ impl Controller {
     fn dispatch(&self, caller: Caller<'_>, call: &str, body: &str) -> Result<Value, Failure> {
         self.expire()?;
         match call {
+            "schema" => serde_json::from_str(SCHEMA).map_err(|_| Failure::Unavailable),
             "me" => Ok(json!({ "principal": caller.principal })),
             "agents" => self.api_agents(caller),
             "health" => self.api_health(caller),

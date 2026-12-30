@@ -11,7 +11,7 @@ const call = sample ? demo : token ? client(token, fetch.bind(window)) : null
 const REFRESH = 10000
 
 let language = localStorage.getItem('language') ?? (navigator.language.startsWith('fr') ? 'fr' : 'en')
-let page = 'machines'
+let page = 'home'
 let data = null
 let problem = ''
 let principal = ''
@@ -182,7 +182,58 @@ async function removeRule(rule) {
   if (await ask(t('removeRule'), t('removeRule'), [], text)) await change('ungrant', views.ruleBody(rule))
 }
 
+// Widgets and service links, in the manner of a start page.
+function renderHome() {
+  const { agents, jobs, services } = data ?? { agents: [], jobs: [], services: [] }
+  const tiles = views.serviceTiles(services)
+  $('tiles').replaceChildren(
+    ...tiles.map((tile) => {
+      const link = element('a')
+      link.href = tile.url
+      link.target = '_blank'
+      link.rel = 'noreferrer noopener'
+      link.append(element('b', tile.name), element('small', tile.address))
+      const item = element('li')
+      item.append(link)
+      return item
+    }),
+  )
+  $('no-services').hidden = data === null || tiles.length > 0
+  const widget = (title, lines) => {
+    const box = element('section', null, 'widget')
+    const list = element('ul')
+    list.append(
+      ...lines.map((parts) => {
+        const item = element('li')
+        item.append(...parts)
+        return item
+      }),
+    )
+    box.append(element('h2', title), lines.length ? list : element('p', t('empty'), 'muted'))
+    return box
+  }
+  const figures = (m) => {
+    const used = views.memoryUsed(m.inventory)
+    return [
+      `${t('load')} ${m.inventory.load ?? '—'}`,
+      `${t('memory')} ${used === null ? '—' : `${used} %`}`,
+      `${t('disk')} ${m.inventory.disk_free_percent ? `${m.inventory.disk_free_percent} %` : '—'}`,
+    ].join(' · ')
+  }
+  $('widgets').replaceChildren(
+    widget(
+      t('machines'),
+      agents.map((m) => [element('b', m.agent), badge(m.online ? 'online' : 'offline'), element('span', figures(m), 'muted')]),
+    ),
+    widget(
+      t('latestJobs'),
+      jobs.slice(0, 5).map((j) => [element('code', `#${j.id} ${j.agent}`), element('span', j.action.split(' ').slice(0, 2).join(' ')), badge(j.state)]),
+    ),
+  )
+}
+
 const PAGES = {
+  home: {},
   machines: {
     call: 'agents',
     columns: ['agent', 'state', 'placement', 'load', 'memory', 'disk', 'seen', 'commands'],
@@ -291,19 +342,28 @@ function translate() {
 
 function render() {
   translate()
-  const view = PAGES[page]
-  const all = data ?? []
-  const shown = all.filter((item) => views.matches(view.texts(item), $('search').value))
   for (const link of document.querySelectorAll('[data-page]')) {
     if (link.dataset.page === page) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
   }
   $('title').textContent = t(page)
   $('subtitle').textContent = t(`${page}Help`)
-  $('caption').textContent = t(page)
   $('who').textContent = principal
   $('notice').textContent = sample ? t('sample') : ''
   $('notice').hidden = !sample
+  $('home').hidden = page !== 'home'
+  $('table').hidden = page === 'home'
+  $('stats').hidden = page === 'home'
+  if (page === 'home') {
+    $('notice').textContent = problem || $('notice').textContent
+    $('notice').hidden = !problem && !sample
+    renderHome()
+    return
+  }
+  const view = PAGES[page]
+  const all = data ?? []
+  const shown = all.filter((item) => views.matches(view.texts(item), $('search').value))
+  $('caption').textContent = t(page)
   $('actions').replaceChildren(
     ...(page === 'deployments' || !call ? [] : [...view.toolbar(), button(t('refresh'), load)]),
   )
@@ -346,6 +406,10 @@ async function read(wanted) {
   }
   if (!call) throw Object.assign(new Error(), { status: 401 })
   if (!principal) principal = (await call('me')).principal
+  if (wanted === 'home') {
+    const [agents, jobs, services] = await Promise.all([call('agents'), call('jobs'), call('services')])
+    return { agents, jobs, services }
+  }
   return call(PAGES[wanted].call)
 }
 
@@ -358,7 +422,7 @@ async function load() {
     problem = ''
   } catch (error) {
     if (wanted !== page) return
-    data = []
+    data = wanted === 'home' ? null : []
     problem = explain(error)
   }
   render()
@@ -366,7 +430,7 @@ async function load() {
 
 function route() {
   const wanted = location.hash.slice(1)
-  page = wanted in PAGES ? wanted : 'machines'
+  page = wanted in PAGES ? wanted : 'home'
   data = null
   problem = ''
   $('search').value = ''
@@ -397,7 +461,7 @@ window.addEventListener('hashchange', route)
 // Not while a dialog is open or a control in the table has the focus.
 setInterval(() => {
   const busy = $('dialog').open || $('rows').contains(document.activeElement)
-  if (!document.hidden && !busy && call && !sample && (page === 'machines' || page === 'jobs')) load()
+  if (!document.hidden && !busy && call && !sample && ['home', 'machines', 'jobs'].includes(page)) load()
 }, REFRESH)
 
 const theme = localStorage.getItem('theme')

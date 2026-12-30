@@ -6,7 +6,7 @@ export function takeToken(location, history, storage) {
   const match = /^#token=([0-9a-f]+)$/.exec(location.hash)
   if (match) {
     storage.setItem(KEY, match[1])
-    history.replaceState(null, '', `${location.pathname}#machines`)
+    history.replaceState(null, '', `${location.pathname}#home`)
   }
   return storage.getItem(KEY)
 }

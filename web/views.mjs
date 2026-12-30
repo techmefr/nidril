@@ -45,3 +45,13 @@ export function matches(texts, query) {
   const wanted = query.trim().toLowerCase()
   return !wanted || texts.some((text) => String(text).toLowerCase().includes(wanted))
 }
+
+// Only web links become tiles: a file is edited by hand, and a script address
+// would run in the console.
+export function serviceTiles(list) {
+  if (!Array.isArray(list)) return []
+  return list.flatMap(({ name, url } = {}) => {
+    if (typeof name !== 'string' || typeof url !== 'string' || !/^https?:\/\//i.test(url)) return []
+    return [{ name, url, address: url.replace(/^https?:\/\//i, '').replace(/\/.*$/, '') }]
+  })
+}

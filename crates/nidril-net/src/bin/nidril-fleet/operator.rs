@@ -99,6 +99,6 @@ pub fn console(dir: &Path, address: &str, port: u16) -> Outcome {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     let address = listener.local_addr()?;
     println!("open http://{address}/#token={token}");
-    serve_console(listener, operator, &token)?;
+    serve_console(listener, operator, &token, dir.join("services.json"))?;
     Ok(())
 }

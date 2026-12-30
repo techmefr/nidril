@@ -8,6 +8,7 @@ use aws_lc_rs::digest::{digest, SHA256};
 use std::{
     io::{self, Write},
     net::{TcpListener, TcpStream},
+    path::PathBuf,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -22,7 +23,7 @@ const MAX_REQUEST: usize = 32 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 
 macro_rules! page {
-    ($path:literal, $kind:literal) => {
+    ($path:literal, $kind:expr) => {
         (
             concat!("/", $path),
             $kind,
@@ -49,6 +50,7 @@ const PAGES: &[(&str, &str, &[u8])] = &[
     page!("fonts/asap.woff", "font/woff"),
     page!("fonts/asap-condensed-bold.woff", "font/woff"),
     page!("fonts/inconsolata.woff", "font/woff"),
+    page!("icons/home.svg", "image/svg+xml"),
     page!("icons/server.svg", "image/svg+xml"),
     page!("icons/task.svg", "image/svg+xml"),
     page!("icons/shield.svg", "image/svg+xml"),
@@ -60,6 +62,7 @@ struct Console {
     operator: Operator,
     token: Vec<u8>,
     hosts: [String; 2],
+    services: PathBuf,
     open: AtomicUsize,
 }
 
@@ -77,8 +80,14 @@ fn plain(status: &'static str) -> Reply {
     }
 }
 
-/// Serve until the process is stopped.
-pub fn serve_console(listener: TcpListener, operator: Operator, token: &str) -> io::Result<()> {
+/// Serve until the process is stopped. `services` is the operator's own list of
+/// links for the home page; it may not exist.
+pub fn serve_console(
+    listener: TcpListener,
+    operator: Operator,
+    token: &str,
+    services: PathBuf,
+) -> io::Result<()> {
     let address = listener.local_addr()?;
     if !address.ip().is_loopback() {
         return Err(io::Error::other("the console listens on loopback only"));
@@ -86,10 +95,8 @@ pub fn serve_console(listener: TcpListener, operator: Operator, token: &str) -> 
     let console = Arc::new(Console {
         operator,
         token: digest(&SHA256, token.as_bytes()).as_ref().to_vec(),
-        hosts: [
-            address.to_string(),
-            format!("localhost:{}", address.port()),
-        ],
+        hosts: [address.to_string(), format!("localhost:{}", address.port())],
+        services,
         open: AtomicUsize::new(0),
     });
     for socket in listener.incoming() {
@@ -147,17 +154,14 @@ impl Console {
             (Some("POST"), Some(call)) => self.forward(request, call),
             (Some("GET"), None) => {
                 let path = if path == "/" { "/index.html" } else { path };
-                PAGES
-                    .iter()
-                    .find(|(name, ..)| *name == path)
-                    .map_or_else(
-                        || plain("404 Not Found"),
-                        |(_, kind, body)| Reply {
-                            status: "200 OK",
-                            kind,
-                            body: body.to_vec(),
-                        },
-                    )
+                PAGES.iter().find(|(name, ..)| *name == path).map_or_else(
+                    || plain("404 Not Found"),
+                    |(_, kind, body)| Reply {
+                        status: "200 OK",
+                        kind,
+                        body: body.to_vec(),
+                    },
+                )
             }
             _ => plain("405 Method Not Allowed"),
         }
@@ -167,6 +171,15 @@ impl Console {
         let token = request.header("x-nidril-token").unwrap_or("");
         if digest(&SHA256, token.as_bytes()).as_ref() != self.token {
             return plain("401 Unauthorized");
+        }
+        // Read at each call, so that editing the file is enough.
+        if call == "services" {
+            let body = std::fs::read(&self.services).unwrap_or_else(|_| b"[]".to_vec());
+            return Reply {
+                status: "200 OK",
+                kind: "application/json",
+                body,
+            };
         }
         match self.operator.call(call, &request.body) {
             Ok((status, body)) => Reply {

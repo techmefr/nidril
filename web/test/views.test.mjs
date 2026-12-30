@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { client, takeToken } from '../api.mjs'
 import { demo } from '../demo.mjs'
 import { messages } from '../i18n.mjs'
-import { actionText, fromHex, jobCommands, matches, memoryUsed, ruleBody, scopeText, toHex, VERBS } from '../views.mjs'
+import { actionText, fromHex, jobCommands, matches, memoryUsed, ruleBody, scopeText, serviceTiles, toHex, VERBS } from '../views.mjs'
 
 test('only a job that has not ended can be cancelled, only a doubtful one settled', () => {
   assert.deepEqual(jobCommands('queued'), ['cancel'])
@@ -40,7 +40,7 @@ test('the token leaves the address bar and travels in a header only', async () =
   let address = ''
   const history = { replaceState: (_, __, url) => (address = url) }
   assert.equal(takeToken({ hash: '#token=ab12', pathname: '/' }, history, storage), 'ab12')
-  assert.equal(address, '/#machines')
+  assert.equal(address, '/#home')
   assert.equal(takeToken({ hash: '#jobs', pathname: '/' }, history, storage), 'ab12')
 
   let sent
@@ -54,7 +54,7 @@ test('the token leaves the address bar and travels in a header only', async () =
 })
 
 test('the sample shows every screen and changes nothing', async () => {
-  for (const name of ['me', 'agents', 'jobs', 'rules', 'audit']) assert.ok(await demo(name))
+  for (const name of ['me', 'agents', 'jobs', 'rules', 'audit', 'services']) assert.ok(await demo(name))
   await assert.rejects(demo('revoke'), { status: 403 })
 })
 
@@ -69,4 +69,14 @@ test('the console serves every page file', () => {
   const served = readFileSync(new URL('../../crates/nidril-net/src/console.rs', import.meta.url), 'utf8')
   const files = readdirSync(new URL('..', import.meta.url)).filter((name) => /\.(mjs|css|html)$/.test(name))
   for (const name of files) assert.ok(served.includes(`page!("${name}"`), name)
+})
+
+test('only web addresses become tiles', () => {
+  const tiles = serviceTiles([
+    { name: 'blog', url: 'https://blog.example/admin' },
+    { name: 'bad', url: 'javascript:alert(1)' },
+    { url: 'https://nameless.example' },
+  ])
+  assert.deepEqual(tiles, [{ name: 'blog', url: 'https://blog.example/admin', address: 'blog.example' }])
+  assert.deepEqual(serviceTiles({}), [])
 })

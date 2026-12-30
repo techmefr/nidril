@@ -72,9 +72,7 @@ fn run(args: &[&str]) -> Outcome {
         ["api", dir, address, call] => operator::call(dir.as_ref(), address, call, "{}"),
         ["api", dir, address, call, body] => operator::call(dir.as_ref(), address, call, body),
         ["console", dir, address] => operator::console(dir.as_ref(), address, 7480),
-        ["console", dir, address, port] => {
-            operator::console(dir.as_ref(), address, port.parse()?)
-        }
+        ["console", dir, address, port] => operator::console(dir.as_ref(), address, port.parse()?),
         ["agent-keys", dir] => agent::keys(dir.as_ref()),
         ["agent-run", dir, address] => agent::run(dir.as_ref(), address, None),
         ["agent-run", dir, address, socket] => agent::run(dir.as_ref(), address, Some(socket)),

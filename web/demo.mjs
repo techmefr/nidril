@@ -3,6 +3,11 @@
 const place = { organisation: 'exemple', project: 'site', environment: 'production' }
 
 const DATA = {
+  services: [
+    { name: 'Blog', url: 'https://blog.example' },
+    { name: 'Fichiers', url: 'https://files.example' },
+    { name: 'Mots de passe', url: 'https://vault.example' },
+  ],
   me: { principal: 'demo' },
   agents: [
     {

@@ -1,5 +1,10 @@
 export const messages = {
   fr: {
+    home: 'Accueil',
+    homeHelp: 'Vos services et vos machines en un coup d’œil.',
+    services: 'Services',
+    noServices: 'Ajoutez vos liens dans services.json, à côté de votre certificat.',
+    latestJobs: 'Dernières tâches',
     skip: 'Aller au contenu',
     navigation: 'Navigation principale',
     machines: 'Machines',
@@ -111,6 +116,11 @@ export const messages = {
     noHistory: 'Le contrôleur ne collecte pas encore les déploiements.',
   },
   en: {
+    home: 'Home',
+    homeHelp: 'Your services and machines at a glance.',
+    services: 'Services',
+    noServices: 'Add your links to services.json, next to your certificate.',
+    latestJobs: 'Latest jobs',
     skip: 'Skip to content',
     navigation: 'Main navigation',
     machines: 'Machines',

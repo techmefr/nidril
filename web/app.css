@@ -132,6 +132,9 @@ nav a[aria-current] {
   background: currentColor;
   mask: var(--shape) center / contain no-repeat;
 }
+.home {
+  --shape: url('icons/home.svg');
+}
 .server {
   --shape: url('icons/server.svg');
 }
@@ -382,4 +385,54 @@ dialog::backdrop {
   * {
     scroll-behavior: auto;
   }
+}
+#home h2 {
+  margin: 1.25rem 0 0.75rem;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tiles a,
+.widget {
+  display: block;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  color: var(--text);
+  text-decoration: none;
+}
+.tiles a:hover {
+  border-color: var(--accent);
+}
+.tiles b {
+  display: block;
+}
+.tiles small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.widgets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+.widget ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.widget li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
 }

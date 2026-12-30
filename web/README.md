@@ -1,6 +1,7 @@
 # Web console
 
-Screens for machines, jobs, rights and the audit log, over the operator API.
+A home page with service tiles and machine widgets, then screens for machines,
+jobs, rights and the audit log, over the operator API.
 
     nidril-fleet console <operator-dir> <controller-address>
 
@@ -11,6 +12,12 @@ that link. On another machine, reach it through an SSH tunnel.
 The deployments screen is still fed by a file: `nidril report blog=/var/lib/nidril
 > web/report.json`, then serve this folder with any static server behind your
 own access control. Add `?demo` to see invented data.
+
+The tiles are your own links, in `services.json` in the operator directory:
+
+    [{ "name": "Blog", "url": "https://blog.example" }]
+
+Their state is not checked.
 
 No build step and no dependency. Tests: `node --test web/test/*.test.mjs`.
 

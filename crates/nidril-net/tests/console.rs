@@ -51,15 +51,15 @@ fn console() -> SocketAddr {
         .unwrap()
         .as_secs()
         + 3600;
-    controller
-        .add_operator(&certificate, "ana", later)
-        .unwrap();
+    controller.add_operator(&certificate, "ana", later).unwrap();
     thread::spawn(move || controller.serve(listener, Arc::new(tls), Duration::from_millis(200)));
     let tls = agent_tls(authority.certificate(), certificate, &keys).unwrap();
     let operator = Operator::new(address, NAME, tls).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let console = listener.local_addr().unwrap();
-    thread::spawn(move || serve_console(listener, operator, TOKEN));
+    let services = dir.join("services.json");
+    fs::write(&services, r#"[{"name":"blog","url":"https://blog.example"}]"#).unwrap();
+    thread::spawn(move || serve_console(listener, operator, TOKEN, services));
     console
 }
 
@@ -99,6 +99,11 @@ fn a_call_needs_the_token_and_our_own_host_name() {
     let good = send(address, "POST /api/me", &format!("{host}{token}"));
     assert!(good.starts_with("HTTP/1.1 200 OK"), "{good}");
     assert!(good.contains(r#""principal":"ana""#));
+
+    let links = send(address, "POST /api/services", &format!("{host}{token}"));
+    assert!(links.contains("https://blog.example"), "{links}");
+    let hidden = send(address, "POST /api/services", &host);
+    assert!(hidden.starts_with("HTTP/1.1 401"), "{hidden}");
 
     let without = send(address, "POST /api/me", &host);
     assert!(without.starts_with("HTTP/1.1 401"), "{without}");

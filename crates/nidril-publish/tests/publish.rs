@@ -512,3 +512,59 @@ fn old_releases_are_removed_but_never_the_live_one_or_the_one_before() {
     nidril_static::rollback(&lab.dir.join("root")).unwrap();
     assert_eq!(lab.live(), "four");
 }
+
+/// Send one delivery with the given headers; return the status line.
+fn deliver(address: SocketAddr, headers: &str, body: &str) -> String {
+    let mut stream = TcpStream::connect(address).unwrap();
+    write!(
+        stream,
+        "POST /hooks/git HTTP/1.1\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    reply.lines().next().unwrap_or_default().to_string()
+}
+
+#[test]
+fn gitea_forgejo_and_gitlab_deliveries_are_held_to_the_same_rules() {
+    let lab = Lab::new();
+    let publisher = Arc::new(Publisher::new(lab.config(), lab.secrets()).unwrap());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || serve(publisher, listener).map_err(|e| e.to_string()));
+    let head = lab.git(&["rev-parse", "HEAD"]);
+
+    // Gitea and Forgejo sign like GitHub, with a header of their own.
+    let body = push("me/site", "main", &head);
+    let bare = sign(SECRET, &body)
+        .trim_start_matches("sha256=")
+        .to_string();
+    let forged = sign("another-secret-entirely", &body)
+        .trim_start_matches("sha256=")
+        .to_string();
+    for name in ["X-Gitea-Signature", "X-Forgejo-Signature"] {
+        let refused = deliver(address, &format!("{name}: {forged}\r\n"), &body);
+        assert!(refused.contains("401"), "{name}: {refused}");
+    }
+    let accepted = deliver(address, &format!("X-Forgejo-Signature: {bare}\r\n"), &body);
+    assert!(accepted.contains("202"), "{accepted}");
+    let replayed = deliver(address, &format!("X-Gitea-Signature: {bare}\r\n"), &body);
+    assert!(replayed.contains("200"), "{replayed}");
+
+    let gitlab = |branch: &str, project: &str, token: &str| {
+        let body = serde_json::json!({
+            "ref": format!("refs/heads/{branch}"),
+            "after": head,
+            "project": { "path_with_namespace": project },
+        })
+        .to_string();
+        deliver(address, &format!("X-Gitlab-Token: {token}\r\n"), &body)
+    };
+    assert!(gitlab("main", "me/site", "wrong-token-entirely").contains("401"));
+    assert!(gitlab("other", "me/site", SECRET).contains("204"));
+    assert!(gitlab("main", "me/elsewhere", SECRET).contains("204"));
+    // The same commit is already queued: no second job.
+    assert!(gitlab("main", "me/site", SECRET).contains("200"));
+}

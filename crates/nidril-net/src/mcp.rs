@@ -30,8 +30,14 @@ fn ask(call: &mut Call<'_>, name: &str, body: &Value) -> Result<Value, String> {
     serde_json::from_str(&reply).map_err(|_| "unreadable answer".into())
 }
 
-fn logs(call: &mut Call<'_>, arguments: &Value, key: &str, wait: Duration) -> Result<String, String> {
-    let (Some(agent), Some(unit)) = (arguments["agent"].as_str(), arguments["unit"].as_str()) else {
+fn logs(
+    call: &mut Call<'_>,
+    arguments: &Value,
+    key: &str,
+    wait: Duration,
+) -> Result<String, String> {
+    let (Some(agent), Some(unit)) = (arguments["agent"].as_str(), arguments["unit"].as_str())
+    else {
         return Err("agent and unit are required".into());
     };
     let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';

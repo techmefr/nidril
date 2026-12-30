@@ -7,7 +7,10 @@ fn send(message: Value, calls: &mut Vec<String>) -> Option<Value> {
         calls.push(format!("{name} {body}"));
         Ok(match name {
             "submit" => (200, r#"{"id":7}"#.to_string()),
-            "job" => (200, r#"{"state":"succeeded","output":"a line"}"#.to_string()),
+            "job" => (
+                200,
+                r#"{"state":"succeeded","output":"a line"}"#.to_string(),
+            ),
             _ => (403, "{}".to_string()),
         })
     };
@@ -27,7 +30,11 @@ fn logs_are_read_through_the_operator_api_and_nothing_else_is_done() {
     assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 4);
     assert!(send(json!({ "method": "notifications/initialized" }), &mut calls).is_none());
 
-    let read = send(tool("logs", json!({ "agent": "lab", "unit": "nginx" })), &mut calls).unwrap();
+    let read = send(
+        tool("logs", json!({ "agent": "lab", "unit": "nginx" })),
+        &mut calls,
+    )
+    .unwrap();
     assert_eq!(read["result"]["content"][0]["text"], "a line");
     assert!(calls[0].contains("logs nginx"), "{calls:?}");
 

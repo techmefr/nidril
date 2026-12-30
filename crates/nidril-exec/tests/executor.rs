@@ -197,8 +197,13 @@ fn only_a_declared_journal_is_read_and_secrets_in_it_are_masked() {
     assert!(shown.contains("line 199 ") && shown.len() <= 3500);
     assert!(executor.execute(&"logs sshd".parse().unwrap()).is_err());
     for text in ["logs ../etc", "logs nginx;id", "logs", "logs -f"] {
-        assert!(text.parse::<Action>().is_err() || text == "logs -f", "{text}");
+        assert!(
+            text.parse::<Action>().is_err() || text == "logs -f",
+            "{text}"
+        );
     }
-    assert!(executor.execute(&"logs -f".parse().unwrap_or(Action::Logs("-f".into()))).is_err());
+    assert!(executor
+        .execute(&"logs -f".parse().unwrap_or(Action::Logs("-f".into())))
+        .is_err());
     fs::remove_dir_all(dir).unwrap();
 }

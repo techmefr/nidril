@@ -24,8 +24,11 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             Ok((name.to_string(), PathBuf::from(root)))
         })
         .collect::<Result<Vec<_>, &str>>()?;
-    let mut executor = Executor::new(applications)?
-        .journals(journals.iter().map(|d| d.trim_start_matches('@').to_string()))?;
+    let mut executor = Executor::new(applications)?.journals(
+        journals
+            .iter()
+            .map(|d| d.trim_start_matches('@').to_string()),
+    )?;
     if let Some(uid) = allowed {
         executor = executor.only_from(vec![uid]);
     }

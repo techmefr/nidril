@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { client, takeToken } from '../api.mjs'
+import { demo } from '../demo.mjs'
+import { messages } from '../i18n.mjs'
+import { actionText, fromHex, jobCommands, matches, memoryUsed, ruleBody, scopeText, toHex, VERBS } from '../views.mjs'
+
+test('only a job that has not ended can be cancelled, only a doubtful one settled', () => {
+  assert.deepEqual(jobCommands('queued'), ['cancel'])
+  assert.deepEqual(jobCommands('unknown'), ['applied', 'notApplied'])
+  for (const state of ['succeeded', 'failed', 'cancelled']) assert.deepEqual(jobCommands(state), [])
+})
+
+test('the forms say exactly what the API expects', () => {
+  assert.equal(actionText({ kind: 'diagnose', application: 'x', revision: '' }), 'diagnose')
+  assert.equal(actionText({ kind: 'status', application: 'blog' }), 'status blog')
+  assert.equal(actionText({ kind: 'rollback', application: 'blog', revision: 'abc' }), 'rollback blog abc')
+  assert.deepEqual(ruleBody({ principal: 'bob', project: '', host: null }), { principal: 'bob' })
+  assert.equal(scopeText({ organisation: 'home', host: 'web' }), 'home / * / * / web / *')
+})
+
+test('certificates survive the trip through hexadecimal', () => {
+  const bytes = Uint8Array.from([0, 15, 16, 255])
+  assert.deepEqual(fromHex(toHex(bytes)), bytes)
+  assert.throws(() => fromHex('zz'))
+  assert.throws(() => fromHex('abc'))
+})
+
+test('a missing figure is not shown as zero', () => {
+  assert.equal(memoryUsed({ memory_kb: '100', memory_free_kb: '25' }), 75)
+  assert.equal(memoryUsed({}), null)
+  assert.ok(matches(['web-1', undefined], ' WEB '))
+  assert.ok(!matches(['web-1'], 'db'))
+})
+
+test('the token leaves the address bar and travels in a header only', async () => {
+  const kept = new Map()
+  const storage = { setItem: (k, v) => kept.set(k, v), getItem: (k) => kept.get(k) ?? null }
+  let address = ''
+  const history = { replaceState: (_, __, url) => (address = url) }
+  assert.equal(takeToken({ hash: '#token=ab12', pathname: '/' }, history, storage), 'ab12')
+  assert.equal(address, '/#machines')
+  assert.equal(takeToken({ hash: '#jobs', pathname: '/' }, history, storage), 'ab12')
+
+  let sent
+  const fetch = async (url, options) => {
+    sent = { url, options }
+    return { ok: false, status: 403 }
+  }
+  await assert.rejects(client('ab12', fetch)('jobs'), { status: 403 })
+  assert.equal(sent.url, '/api/jobs')
+  assert.equal(sent.options.headers['X-Nidril-Token'], 'ab12')
+})
+
+test('the sample shows every screen and changes nothing', async () => {
+  for (const name of ['me', 'agents', 'jobs', 'rules', 'audit']) assert.ok(await demo(name))
+  await assert.rejects(demo('revoke'), { status: 403 })
+})
+
+test('every word the screens use exists in both languages', () => {
+  assert.deepEqual(Object.keys(messages.en), Object.keys(messages.fr))
+  const source = readFileSync(new URL('../app.mjs', import.meta.url), 'utf8')
+  const words = [...source.matchAll(/\bt\('([A-Za-z0-9_-]+)'\)/g)].map((match) => match[1])
+  for (const word of [...words, ...VERBS]) assert.ok(word in messages.fr, word)
+})
+
+test('the console serves every page file', () => {
+  const served = readFileSync(new URL('../../crates/nidril-net/src/console.rs', import.meta.url), 'utf8')
+  const files = readdirSync(new URL('..', import.meta.url)).filter((name) => /\.(mjs|css|html)$/.test(name))
+  for (const name of files) assert.ok(served.includes(`page!("${name}"`), name)
+})

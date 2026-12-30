@@ -8,7 +8,17 @@ pub const MAX_BODY: usize = 8 * 1024;
 
 pub struct Message {
     pub start: String,
+    headers: Vec<(String, String)>,
     pub body: String,
+}
+
+impl Message {
+    /// The value of a header, by its lowercase name.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find_map(|(key, value)| (key == name).then_some(value.as_str()))
+    }
 }
 
 fn invalid(what: &str) -> io::Error {
@@ -32,6 +42,7 @@ pub fn read_at_most(stream: &mut impl Read, max: usize) -> io::Result<Message> {
     let mut reader = BufReader::new(stream.take(MAX_HEAD + max as u64));
     let start = line(&mut reader)?;
     let mut length = 0;
+    let mut headers = Vec::new();
     loop {
         let header = line(&mut reader)?;
         if header.is_empty() {
@@ -41,6 +52,7 @@ pub fn read_at_most(stream: &mut impl Read, max: usize) -> io::Result<Message> {
             if name.eq_ignore_ascii_case("content-length") {
                 length = value.trim().parse().map_err(|_| invalid("bad length"))?;
             }
+            headers.push((name.to_ascii_lowercase(), value.trim().to_string()));
         }
     }
     if length > max {
@@ -49,7 +61,11 @@ pub fn read_at_most(stream: &mut impl Read, max: usize) -> io::Result<Message> {
     let mut body = vec![0; length];
     reader.read_exact(&mut body)?;
     let body = String::from_utf8(body).map_err(|_| invalid("body is not text"))?;
-    Ok(Message { start, body })
+    Ok(Message {
+        start,
+        headers,
+        body,
+    })
 }
 
 pub fn write(stream: &mut impl Write, start: &str, body: &str) -> io::Result<()> {

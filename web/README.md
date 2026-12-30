@@ -1,10 +1,18 @@
-# Web view (first increment)
+# Web console
 
-One read-only screen: the deployment history, built from a file Nidril exports.
+Screens for machines, jobs, rights and the audit log, over the operator API.
 
-    nidril report blog=/var/lib/nidril > web/report.json
+    nidril-fleet console <operator-dir> <controller-address>
 
-Serve this folder with any static server, behind your own access control: it
-has no login and no write action. Add `?demo` to see `sample.json` instead.
+Open the link it prints. The console listens on 127.0.0.1 only, keeps the
+operator's key out of the browser, and answers API calls only to the token in
+that link. On another machine, reach it through an SSH tunnel.
+
+The deployments screen is still fed by a file: `nidril report blog=/var/lib/nidril
+> web/report.json`, then serve this folder with any static server behind your
+own access control. Add `?demo` to see invented data.
 
 No build step and no dependency. Tests: `node --test web/test/*.test.mjs`.
+
+Asap, Asap Condensed and Inconsolata are under the SIL Open Font License; the
+icons are Hugeicons, MIT. Licences sit next to the files.

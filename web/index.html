@@ -15,18 +15,20 @@
   <body>
     <a class="skip" href="#main" data-i18n="skip"></a>
     <aside class="side">
-      <p class="brand"><img src="favicon.svg" alt="" width="36" height="36" /> nidril<span>.</span></p>
+      <p class="brand"><img src="logo.png" alt="" width="36" height="36" /> nidril<span>.</span></p>
       <nav data-i18n-label="navigation">
         <ul>
-          <li><span aria-disabled="true"><b data-i18n="overview"></b> <small data-i18n="soon"></small></span></li>
-          <li><span aria-disabled="true"><b data-i18n="projects"></b> <small data-i18n="soon"></small></span></li>
-          <li><span aria-disabled="true"><b data-i18n="services"></b> <small data-i18n="soon"></small></span></li>
-          <li><a href="#main" aria-current="page"><b data-i18n="deployments"></b></a></li>
+          <li><a href="#machines" data-page="machines"><i class="icon server" aria-hidden="true"></i><b data-i18n="machines"></b></a></li>
+          <li><a href="#jobs" data-page="jobs"><i class="icon task" aria-hidden="true"></i><b data-i18n="jobs"></b></a></li>
+          <li><a href="#rights" data-page="rights"><i class="icon shield" aria-hidden="true"></i><b data-i18n="rights"></b></a></li>
+          <li><a href="#audit" data-page="audit"><i class="icon activity" aria-hidden="true"></i><b data-i18n="audit"></b></a></li>
+          <li><a href="#deployments" data-page="deployments"><i class="icon upload" aria-hidden="true"></i><b data-i18n="deployments"></b></a></li>
         </ul>
       </nav>
     </aside>
     <div class="page">
       <header class="top">
+        <p class="muted" id="who"></p>
         <label>
           <span class="visually-hidden" data-i18n="language"></span>
           <select id="language">
@@ -37,9 +39,9 @@
         <button type="button" id="theme" data-i18n="theme"></button>
       </header>
       <main id="main" tabindex="-1">
-        <h1 data-i18n="deployments"></h1>
-        <p class="muted" data-i18n="subtitle"></p>
-        <p class="notice" id="sample" data-i18n="sample" hidden></p>
+        <h1 id="title"></h1>
+        <p class="muted" id="subtitle"></p>
+        <p class="notice" id="notice" hidden></p>
         <dl class="stats" id="stats"></dl>
         <section class="panel">
           <div class="tools">
@@ -47,37 +49,32 @@
               <span class="visually-hidden" data-i18n="search"></span>
               <input id="search" type="search" autocomplete="off" aria-keyshortcuts="Control+K" />
             </label>
-            <label>
-              <span class="visually-hidden" data-i18n="stateFilter"></span>
-              <select id="state">
-                <option value="all" data-i18n="all"></option>
-                <option value="succeeded" data-i18n="succeeded"></option>
-                <option value="failed" data-i18n="failed"></option>
-                <option value="restored" data-i18n="restored"></option>
-                <option value="unconfirmed" data-i18n="unconfirmed"></option>
-              </select>
-            </label>
             <p class="muted" id="count" role="status"></p>
+            <div class="actions" id="actions"></div>
           </div>
           <div class="scroll" tabindex="0">
             <table>
-              <caption class="visually-hidden" data-i18n="tableCaption"></caption>
+              <caption class="visually-hidden" id="caption"></caption>
               <thead>
-                <tr>
-                  <th scope="col" data-i18n="application"></th>
-                  <th scope="col" data-i18n="kind"></th>
-                  <th scope="col" data-i18n="state"></th>
-                  <th scope="col" data-i18n="duration"></th>
-                  <th scope="col" data-i18n="date"></th>
-                </tr>
+                <tr id="head"></tr>
               </thead>
               <tbody id="rows"></tbody>
             </table>
           </div>
           <p class="empty" id="message" role="status"></p>
         </section>
-        <p class="muted" id="updated"></p>
       </main>
     </div>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <form id="form">
+        <h2 id="dialog-title"></h2>
+        <p id="dialog-text"></p>
+        <div id="fields"></div>
+        <div class="actions end">
+          <button type="button" id="dialog-cancel" data-i18n="close"></button>
+          <button type="submit" id="dialog-ok" class="primary"></button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

@@ -410,7 +410,10 @@ fn an_older_commit_delivered_late_does_not_replace_a_newer_one() {
 #[test]
 fn a_failed_publication_can_be_asked_again_and_a_successful_one_cannot() {
     let lab = Lab::new();
-    let commit = lab.commit("test -f ../ready && mkdir dist && cp page dist/index.html", "r");
+    let commit = lab.commit(
+        "test -f ../ready && mkdir dist && cp page dist/index.html",
+        "r",
+    );
     assert_eq!(lab.publish(&commit).0, JobState::Failed);
     fs::write(lab.dir.join("state/ready"), "").unwrap();
     let publisher = lab.publisher();

@@ -75,7 +75,11 @@ pub fn checkout(
     fs::create_dir_all(tree)?;
     git(config, tree, &["init", "--quiet"])?;
     let branch = format!("+refs/heads/{}:refs/remotes/origin/approved", config.branch);
-    git(config, tree, &["fetch", "--quiet", "--", &config.source, &branch])?;
+    git(
+        config,
+        tree,
+        &["fetch", "--quiet", "--", &config.source, &branch],
+    )?;
     let commit = match commit {
         Some(commit) => commit.clone(),
         None => tip(tree)?,
@@ -91,7 +95,11 @@ pub fn checkout(
             return Err("the commit is older than what is live".into());
         }
     }
-    git(config, tree, &["checkout", "--quiet", "--detach", commit.as_str()])?;
+    git(
+        config,
+        tree,
+        &["checkout", "--quiet", "--detach", commit.as_str()],
+    )?;
     Ok(commit)
 }
 

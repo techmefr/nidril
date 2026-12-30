@@ -53,7 +53,7 @@ pkgs.testers.runNixOSTest {
 
     # A silent agent is not a broken controller, and is named as such.
     host.succeed("systemctl stop nidril-agent")
-    host.wait_until_succeeds(f"{doctor} | grep -q 'problem agent host: silent'", timeout=150)
+    host.wait_until_succeeds(f"({doctor} || true) | grep 'problem agent host: silent'", timeout=150)
     report = host.succeed(f"{doctor} || true")
     assert "ok controller: answers" in report and "ok database: sound" in report, report
   '';

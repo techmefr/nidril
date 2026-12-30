@@ -31,9 +31,9 @@ plan en lecture seule -> publication explicitement confirmée
 - Aucune opération NixOS privilégiée, aucun serveur réseau.
 - Les chaînes de révision sont limitées aux identifiants Git complets en hexadécimal.
 - Une release n'est jamais écrasée ; les symlinks, fichiers spéciaux et fichiers
-  cachés dans les artefacts sont refusés. Le répertoire synthétique `preview/`
-  à la racine est exclu. C'est pour le pilote Gcompi ; à terme, la politique
-  d'inclusion/exclusion sera configurable via l'adaptateur.
+  cachés dans les artefacts sont refusés. Rien n'est exclu par défaut ;
+  l'adaptateur nomme les répertoires de la racine à écarter
+  (`--exclude preview` pour le pilote Gcompi).
 - Le plan est informatif (nombre de fichiers et octets), sans preuve
   cryptographique ni attestation d'un build. Il est recalculé au déploiement.
 - L'artefact doit provenir d'un producteur de confiance, être isolé et ne pas

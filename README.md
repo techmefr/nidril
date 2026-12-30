@@ -55,3 +55,7 @@ The local publisher relies on OS identity and file permissions.
 
 A free/open-source licence is intended. Final licence selection remains pending;
 publication of this source does not by itself grant an open-source licence.
+
+## Licence
+
+[GNU AGPL version 3 or later](LICENSE).

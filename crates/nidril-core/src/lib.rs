@@ -1,28 +1,40 @@
 //! Domain types. No transport, shell execution or filesystem I/O here.
 
 pub mod access;
+pub mod activation;
 pub mod alerts;
 pub mod approval;
 pub mod audit;
+pub mod builders;
+pub mod database;
+pub mod environment_file;
 pub mod extension;
 pub mod graph;
 pub mod health;
 pub mod job;
+pub mod manifest;
+pub mod network;
 pub mod pipeline;
 pub mod placement;
 pub mod preview;
 pub mod project;
 pub mod promotion;
+pub mod registry;
 pub mod routes;
+pub mod runs;
 pub mod sandbox;
 pub mod scaling;
+pub mod schedule;
 pub mod script;
 pub mod tenancy;
+pub mod tokens;
 pub mod tools;
 pub mod transfer;
 pub mod trust;
 pub mod variables;
+pub mod volumes;
 pub mod workload;
+pub mod workspace;
 
 use std::{fmt, str::FromStr};
 

@@ -1,31 +1,30 @@
 # Roadmap
 
-## 0.1 — fondation locale
+Checked means present in `main` and covered by tests. Nothing is production-ready yet.
 
-- [x] Sources Cargo modulaires, CLI, modèle de révision, politique exacte
-- [x] Publication locale, pointeur atomique, rollback explicite, journal
-- [x] Sources des tests unitaires et d'intégration, CI et recette Nix
-- [ ] Compilation, tests Rust, validation NixOS en VM
-- [ ] Digest du build, contrôle HTTP, crash recovery et politique de rétention
-- [ ] Licence validée
+## Publishing
 
-## 0.2 — premier déploiement automatique de Gcompi
+- [x] Atomic static releases, rollback, journal
+- [x] Build from Git, HTTP check, automatic rollback, recovery after a crash
+- [x] GitHub, Gitea, Forgejo and GitLab webhooks (simulated deliveries)
+- [x] Bounded release history
+- [ ] NixOS module for the publisher
+- [ ] Sandboxed builds, previews
 
-- [ ] Connecteur GitHub : révision fixe, déclenchement authentifié, refus défaut
-- [ ] Runner Astro local séparé et non-root ; jeton CMS lecture seule hors Git
-- [ ] File persistante, déduplication et un seul déploiement à la fois
-- [ ] Vérification d'artefact, HTTP et rollback automatique testé
-- [ ] Intégration nginx privée de validation, puis publication approuvée
-- [ ] Métriques, logs et traces
+## Fleet and control
 
-## 0.3 — agents et contrôle
+- [x] Controller and agents over mutual TLS, certificate renewal and revocation
+- [x] Inventory, heartbeat, dated rights, durable jobs
+- [x] Operator API, command line, local web console
+- [x] Backup, restore and NixOS virtual machine tests
+- [ ] Approval of a plan before a change
+- [ ] Pagination and filters in the API
+- [ ] Several controllers
 
-- [ ] Contrôleur Rust et agent séparé : enrôlement, mTLS, rotation/révocation
-- [ ] Inventaire, heartbeat, permissions, plans approuvés et jobs durables
-- [ ] Audit durable et export OTLP, tests d'intégration et de panne
-- [ ] Adaptateur NixOS pour une VM ; exécuteur privilégié isolé
+## Next
 
-## Suite
-
-Gestion des paquets et services, catalogue de scripts, MCP lecture et plans,
-adaptateurs OCI/Compose, interface légère agnostique, tests de reprise.
+- [ ] Secret stores
+- [ ] Container and Compose workloads
+- [ ] Domains and certificates, backups of application data
+- [ ] Monitoring, vulnerabilities, alerts
+- [ ] Script catalogue, optional MCP access

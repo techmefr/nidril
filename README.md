@@ -1,60 +1,130 @@
 # Nidril
 
-**NixOS-native infrastructure orchestration, in Rust.**
+**Self-hosted deployment and fleet orchestration for NixOS, written in Rust.**
 
-Nidril aims to manage declared infrastructure, applications, agents and
-automation with fine-grained permissions, traceable operations and controlled
-recovery. It is designed to work without AI; MCP will be an optional interface.
+Nidril aims to run your sites, services and servers from one place, with rights
+you control, a trace of every operation and a way back when something fails. It
+works without AI.
 
-**Status: 0.1.0 development preview. Not production-ready.**
-The first slice is a local Linux static artifact publisher, designed around
-Gcompi (an Astro website). It does not yet build artifacts or contact GitHub,
-serve an API, enroll agents, issue certificates or perform automatic deployment.
-A production rollout requires the gates in [docs/architecture.md](docs/architecture.md).
+> **Status: early preview (0.1.0). Not production-ready.** It is tested in CI,
+> including NixOS virtual machines, but has not run in production yet.
+> Try it on a machine you can afford to reinstall.
 
-## Quick start (local sandbox)
+## What works today
 
-Requires Rust/Cargo 1.85+ on Linux. No third-party Rust dependencies yet.
+| Area | What you get |
+| --- | --- |
+| Static sites | Build from Git, atomic release, check over HTTP, automatic rollback, bounded history |
+| Triggers | Signed pushes from GitHub, Gitea, Forgejo, GitLab token pushes, content system calls |
+| Fleet | Controller and agents over mutual TLS, dated certificates that renew and can be revoked |
+| Rights | Allow and deny rules by organisation, project, environment, host and resource, with dates |
+| Jobs | Durable queue, one change at a time per target, retries of reads, unknown outcomes reconciled by hand |
+| Operations | Operator API, command line with stable exit codes, local web console, backup and restore |
+| NixOS | Opt-in services; no firewall port is opened and SSH is not touched |
+
+Forge webhooks are tested with simulated deliveries, not yet against live
+servers. Builds are **not sandboxed**: publish only repositories you trust.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    operator([Operator]) -- mutual TLS --> controller
+    subgraph control[Control host]
+        controller[Controller<br/>rules, jobs, journal]
+    end
+    subgraph server[Managed server]
+        agent[Agent] --> executor[Executor<br/>fixed actions, no shell]
+        executor --> releases[(Releases)]
+    end
+    agent -- asks for work over mutual TLS --> controller
+    web[Web server] --> releases
+```
+
+Agents call the controller; nothing connects to them.
+
+## Publishing a site
+
+```mermaid
+sequenceDiagram
+    participant F as Git forge
+    participant P as Publisher
+    participant W as Web server
+    F->>P: signed push
+    P->>P: verify repository, branch, signature
+    P->>P: build, check the artifact for secrets
+    P->>W: switch to the new release
+    P->>W: is this release being served?
+    alt yes
+        P->>P: success
+    else no
+        P->>W: back to the previous release
+    end
+```
+
+## Try it
+
+Rust 1.85 or later, on Linux:
 
 ```bash
 cargo test --workspace --locked
 cargo build --release --locked
 mkdir -p demo/dist demo/deploy
 printf '<h1>Hello Nidril</h1>' > demo/dist/index.html
-rev="$(printf 'a%.0s' {1..40})" # synthetic ID for this local demo only
+rev="$(printf 'a%.0s' {1..40})" # made-up revision for this demo only
 target/release/nidril plan demo/dist "$rev"
 target/release/nidril deploy demo/deploy demo/dist "$rev" --apply
 target/release/nidril status demo/deploy
 ```
 
-The operator supplies a full Git revision for real builds; a revision label
-alone does not establish cryptographic provenance. Serve **only**
-`demo/deploy/current` (never the deployment root). Use
-`nidril rollback demo/deploy --apply` after publishing a second release.
+Serve only `demo/deploy/current`, never the deployment root. On NixOS, see
+[installing and recovering](docs/installation.md).
 
-On NixOS, the opt-in module in `nix/modules/nidril.nix` can install the CLI and
-create a dedicated account. The flake must first be locked and tested.
-It enables no network service, timer, firewall rule or elevated permissions.
+## Where it is going
 
-## Architecture
+Planned, **not available yet**:
 
-| Crate | Responsibility |
-| --- | --- |
-| `nidril-core` | Immutable revision and exact-scope policy domain |
-| `nidril-static` | Local staging, validation, activation, rollback and audit |
-| `nidril-cli` | Read-only plan/status and explicitly confirmed operations |
+```mermaid
+flowchart TB
+    subgraph sources[Sources]
+        git[Git forges]
+        oci[Container images]
+        compose[Dockerfile and Compose]
+        scripts[Approved scripts]
+    end
+    subgraph nidril[Nidril]
+        plan[Plan] --> approve[Approval] --> run[Run] --> watch[Observe]
+    end
+    subgraph targets[Targets]
+        static[Static sites]
+        services[Services and databases]
+        fleet[Several servers]
+    end
+    sources --> plan
+    run --> targets
+    watch -.-> plan
+```
 
-The policy domain is preparatory, **not an authentication implementation**.
-The local publisher relies on OS identity and file permissions.
+- Container and Compose workloads, sandboxed builds, previews.
+- Secrets through pluggable stores.
+- Domains and certificates, backups with tested restores.
+- Monitoring of resources and vulnerabilities, alerts.
+- Several controllers sharing a view, optional MCP access for AI agents.
 
-- [Architecture and safeguards](docs/architecture.md)
-- [French pilot: Gcompi](examples/gcompi.md)
-- [Roadmap](docs/roadmap.md)
+Details and order: [roadmap](docs/roadmap.md).
 
-## Licence
+## Take part
 
-A free/open-source licence is intended. Final licence selection remains pending;
-publication of this source does not by itself grant an open-source licence.
+Tests on your own machines, bug reports and ideas are all welcome: read
+[CONTRIBUTING](CONTRIBUTING.md), then
+[open an issue](https://github.com/techmefr/nidril/issues/new/choose).
+
+## Documentation
+
+- [Installing and recovering](docs/installation.md)
+- [Publishing a site](docs/publishing.md)
+- [Operator API](docs/api.md)
+- [Architecture and safeguards](docs/architecture.md) (in French)
 
 ## Licence
 

@@ -75,6 +75,9 @@ fn nothing_gets_past_approval_an_unknown_tool_or_a_revoked_token() {
         ask("deploy", false, "staging", false),
         Err(Refused::NeedsApproval)
     );
-    assert_eq!(ask("shell", false, "staging", true), Err(Refused::UnknownTool));
+    assert_eq!(
+        ask("shell", false, "staging", true),
+        Err(Refused::UnknownTool)
+    );
     assert_eq!(ask("status", true, "staging", false), Err(Refused::Revoked));
 }

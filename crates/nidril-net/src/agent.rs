@@ -5,7 +5,7 @@ use std::{
     fmt, io,
     net::{SocketAddr, TcpStream},
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
 
@@ -66,6 +66,9 @@ pub struct Agent {
     name: ServerName<'static>,
     tls: Arc<ClientConfig>,
     executor: Option<PathBuf>,
+    /// A verdict the controller has not acknowledged yet. Lost if the agent
+    /// stops: the job then ends in doubt.
+    pending: Mutex<Option<(i64, bool, String)>>,
 }
 
 impl Agent {
@@ -81,6 +84,7 @@ impl Agent {
             name,
             tls: Arc::new(tls),
             executor: None,
+            pending: Mutex::new(None),
         })
     }
 
@@ -105,6 +109,8 @@ impl Agent {
 
     /// Poll once, do the task if there is one, report it. Returns its id.
     pub fn run_once(&self) -> Result<Option<i64>, AgentError> {
+        // Deliver what is owed before asking for more work.
+        self.flush()?;
         let (status, body) = self.send("/poll", "")?;
         match status {
             204 => Ok(None),
@@ -115,13 +121,34 @@ impl Agent {
                     Ok(output) => Ok(output),
                     Err(_) => self.delegate(id, action)?,
                 };
-                match verdict {
-                    Ok(output) => self.report(id, true, &output)?,
-                    Err(reason) => self.report(id, false, &reason)?,
-                }
+                *self.pending() = Some(match verdict {
+                    Ok(output) => (id, true, output),
+                    Err(reason) => (id, false, reason),
+                });
+                self.flush()?;
                 Ok(Some(id))
             }
             other => Err(AgentError::Rejected(other)),
+        }
+    }
+
+    fn pending(&self) -> MutexGuard<'_, Option<(i64, bool, String)>> {
+        self.pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn flush(&self) -> Result<(), AgentError> {
+        let Some((id, ok, output)) = self.pending().clone() else {
+            return Ok(());
+        };
+        match self.report(id, ok, &output) {
+            // Refused for good: repeating it cannot help.
+            Ok(()) | Err(AgentError::Rejected(409)) => {
+                *self.pending() = None;
+                Ok(())
+            }
+            Err(e) => Err(e),
         }
     }
 

@@ -1,4 +1,4 @@
-use nidril_core::job::JobState;
+use nidril_core::job::{JobState, Observation};
 use nidril_net::{execute, Agent, AgentError, Controller, Refused};
 use nidril_pki::{agent_tls, controller_tls, Authority, Keys, Role, Validity};
 use nidril_store::Store;
@@ -174,7 +174,7 @@ fn a_rollback_reaches_the_executor_and_only_through_it() {
     let bare = lab.agent("bare");
     let refused = lab
         .controller
-        .submit_action("bare", "1", "rollback blog")
+        .submit_action("bare", "1", &format!("rollback blog {}", "b".repeat(40)))
         .unwrap();
     assert_eq!(bare.run_once().unwrap(), Some(refused));
     assert_eq!(lab.controller.job_state(refused).unwrap(), JobState::Failed);
@@ -183,7 +183,7 @@ fn a_rollback_reaches_the_executor_and_only_through_it() {
     let agent = lab.agent("lab").with_executor(socket);
     let id = lab
         .controller
-        .submit_action("lab", "2", "rollback blog")
+        .submit_action("lab", "2", &format!("rollback blog {}", "b".repeat(40)))
         .unwrap();
     assert_eq!(agent.run_once().unwrap(), Some(id));
     assert_eq!(lab.controller.job_state(id).unwrap(), JobState::Succeeded);
@@ -193,4 +193,87 @@ fn a_rollback_reaches_the_executor_and_only_through_it() {
         .controller
         .submit_action("lab", "3", "sh -c id")
         .is_err());
+}
+
+/// A stand-in executor that runs `during` when asked, then answers or hangs up.
+fn stand_in(
+    lab: &Lab,
+    name: &str,
+    reply: Option<&'static str>,
+    during: impl Fn() + Send + 'static,
+) -> PathBuf {
+    use std::io::{BufRead, BufReader, Write};
+    let socket = lab.dir.join(name);
+    let listener = nidril_exec::bind(&socket).unwrap();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            during();
+            if let Some(reply) = reply {
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+        }
+    });
+    socket
+}
+
+#[test]
+fn a_job_in_doubt_is_flagged_on_the_next_poll_and_can_be_settled() {
+    let lab = Lab::new();
+    let socket = stand_in(&lab, "lost.sock", None, || {});
+    let agent = lab.agent("lab").with_executor(socket);
+    let other = lab.agent("staging");
+    let id = lab
+        .controller
+        .submit_action("lab", "1", "status blog")
+        .unwrap();
+    assert!(matches!(agent.run_once(), Err(AgentError::InDoubt(_))));
+    assert_eq!(lab.controller.job_state(id).unwrap(), JobState::Running);
+    assert!(matches!(
+        other.report(id, false, "forged"),
+        Err(AgentError::Rejected(409))
+    ));
+    assert_eq!(lab.controller.job_state(id).unwrap(), JobState::Running);
+
+    let next = lab.controller.submit("lab", "2").unwrap();
+    assert_eq!(agent.run_once().unwrap(), None);
+    assert_eq!(lab.controller.job_state(id).unwrap(), JobState::Unknown);
+    lab.controller
+        .reconcile(id, Observation::NotApplied)
+        .unwrap();
+    assert_eq!(agent.run_once().unwrap(), Some(next));
+}
+
+#[test]
+fn a_verdict_that_could_not_be_delivered_is_sent_again() {
+    let lab = Lab::new();
+    let (agent, certificate) = lab.certified(&lab.authority, "lab");
+    lab.controller.enrol(&certificate, "lab");
+    let controller = lab.controller.clone();
+    let socket = stand_in(&lab, "cut.sock", Some("ok\ndone"), move || {
+        controller.revoke("lab")
+    });
+    let agent = agent.with_executor(socket);
+    let id = lab
+        .controller
+        .submit_action("lab", "1", "status blog")
+        .unwrap();
+    assert!(matches!(agent.run_once(), Err(AgentError::Rejected(403))));
+    lab.controller.enrol(&certificate, "lab");
+    assert_eq!(agent.run_once().unwrap(), None);
+    assert_eq!(lab.controller.job_state(id).unwrap(), JobState::Succeeded);
+    assert_eq!(lab.controller.output(id).unwrap(), "done");
+    agent.report(id, true, "done").unwrap();
+}
+
+#[test]
+fn an_interrupted_submission_is_completed_by_submitting_again() {
+    let lab = Lab::new();
+    let path = lab.dir.join("interrupted.db");
+    Store::open(&path).unwrap().submit("lab", "1").unwrap();
+    let controller = Controller::new(Store::open(&path).unwrap());
+    let id = controller.submit("lab", "1").unwrap();
+    assert_eq!(controller.job_state(id).unwrap(), JobState::Queued);
 }

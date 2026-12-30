@@ -227,3 +227,31 @@ fn an_interrupted_mutation_is_reported_and_left_in_place() {
     );
     assert!(stage.exists());
 }
+
+#[test]
+fn a_release_stranded_by_a_failed_activation_can_be_published_again() {
+    let lab = Lab::new();
+    deploy(&lab.root, &lab.source, &Lab::rev('a'), &Policy::default()).unwrap();
+    let stranded = lab.root.join("releases").join(Lab::rev('b').to_string());
+    fs::create_dir(&stranded).unwrap();
+    fs::write(stranded.join("index.html"), "other").unwrap();
+    fs::write(lab.source.join("index.html"), "second").unwrap();
+    assert!(deploy(&lab.root, &lab.source, &Lab::rev('b'), &Policy::default()).is_err());
+    assert_eq!(lab.content(), "first");
+    fs::write(stranded.join("index.html"), "second").unwrap();
+    deploy(&lab.root, &lab.source, &Lab::rev('b'), &Policy::default()).unwrap();
+    assert_eq!(lab.content(), "second");
+}
+
+#[test]
+fn a_leftover_pointer_stops_a_deployment_before_any_release_is_written() {
+    let lab = Lab::new();
+    deploy(&lab.root, &lab.source, &Lab::rev('a'), &Policy::default()).unwrap();
+    symlink("releases/none", lab.root.join(".current.new")).unwrap();
+    assert!(deploy(&lab.root, &lab.source, &Lab::rev('b'), &Policy::default()).is_err());
+    assert!(!lab
+        .root
+        .join("releases")
+        .join(Lab::rev('b').to_string())
+        .exists());
+}

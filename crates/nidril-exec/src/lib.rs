@@ -2,12 +2,13 @@
 //! knows a closed list of typed actions on declared applications. No shell, no
 //! path and no free-form command ever crosses the socket.
 
+use nidril_core::Revision;
 use std::{
     collections::BTreeMap,
     fmt, fs,
     io::{self, BufRead, BufReader, Read, Write},
     os::unix::{
-        fs::PermissionsExt,
+        fs::{FileTypeExt, PermissionsExt},
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
@@ -22,7 +23,12 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
     Status(String),
-    Rollback(String),
+    /// Roll back only while `from` is still the live revision, so that a
+    /// repeated request can never bring the bad release back.
+    Rollback {
+        application: String,
+        from: Revision,
+    },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -47,13 +53,13 @@ impl FromStr for Action {
     type Err = Refused;
 
     fn from_str(text: &str) -> Result<Self, Refused> {
-        let (verb, name) = text.split_once(' ').ok_or(Refused)?;
-        if !is_name(name) {
-            return Err(Refused);
-        }
-        match verb {
-            "status" => Ok(Self::Status(name.into())),
-            "rollback" => Ok(Self::Rollback(name.into())),
+        let words: Vec<&str> = text.split(' ').collect();
+        match words.as_slice() {
+            ["status", name] if is_name(name) => Ok(Self::Status((*name).into())),
+            ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
+                application: (*name).into(),
+                from: from.parse().map_err(|_| Refused)?,
+            }),
             _ => Err(Refused),
         }
     }
@@ -63,7 +69,7 @@ impl fmt::Display for Action {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Status(name) => write!(f, "status {name}"),
-            Self::Rollback(name) => write!(f, "rollback {name}"),
+            Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
         }
     }
 }
@@ -86,18 +92,20 @@ impl Executor {
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
-        let (Action::Status(name) | Action::Rollback(name)) = action;
+        let name = match action {
+            Action::Status(name) => name,
+            Action::Rollback { application, .. } => application,
+        };
         let root = self
             .applications
             .get(name)
             .ok_or_else(|| "unknown application".to_string())?;
         let status = match action {
             Action::Status(_) => nidril_static::status(root),
-            Action::Rollback(_) => nidril_static::rollback(root),
+            Action::Rollback { from, .. } => nidril_static::rollback_from(root, from),
         }
         .map_err(|e| e.to_string())?;
-        let text =
-            |r: Option<nidril_core::Revision>| r.map_or_else(|| "none".into(), |r| r.to_string());
+        let text = |r: Option<Revision>| r.map_or_else(|| "none".into(), |r| r.to_string());
         Ok(format!(
             "current={} previous={}",
             text(status.current),
@@ -110,6 +118,10 @@ impl Executor {
         stream.set_write_timeout(Some(TIMEOUT))?;
         let mut line = String::new();
         BufReader::new((&stream).take(MAX_REQUEST)).read_line(&mut line)?;
+        if gone(&stream)? {
+            // Nobody is waiting any more: running it now would go unreported.
+            return Ok(());
+        }
         let outcome = match line.strip_suffix('\n').map(Action::from_str) {
             Some(Ok(action)) => self.execute(&action),
             _ => Err(Refused.to_string()),
@@ -132,12 +144,36 @@ impl Executor {
     }
 }
 
-/// Create the socket, reachable by its owner and group only. An existing file
-/// is never replaced.
+/// A caller keeps its side open while it waits: end of stream means it left.
+fn gone(mut stream: &UnixStream) -> io::Result<bool> {
+    stream.set_nonblocking(true)?;
+    let read = stream.read(&mut [0u8; 1]);
+    stream.set_nonblocking(false)?;
+    match read {
+        Ok(0) => Ok(true),
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Create the socket, reachable by its owner and group only. A socket left by a
+/// stopped executor is replaced; a live one or any other file is not.
 pub fn bind(path: &Path) -> io::Result<UnixListener> {
-    let listener = UnixListener::bind(path)?;
+    let listener = match UnixListener::bind(path) {
+        Err(e) if e.kind() == io::ErrorKind::AddrInUse && is_stale(path) => {
+            fs::remove_file(path)?;
+            UnixListener::bind(path)?
+        }
+        other => other?,
+    };
     fs::set_permissions(path, fs::Permissions::from_mode(0o660))?;
     Ok(listener)
+}
+
+fn is_stale(path: &Path) -> bool {
+    let socket = fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket());
+    socket && UnixStream::connect(path).is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused)
 }
 
 #[derive(Debug)]

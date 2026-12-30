@@ -480,13 +480,20 @@ fn jobs_and_audit_are_read_in_pages_and_filtered_without_widening_rights() {
     assert_eq!(next.as_array().unwrap().len(), 1);
     assert_eq!(next[0]["id"], ids[0]);
     assert_eq!(
-        listed(&ana, json!({ "state": "queued" })).as_array().unwrap().len(),
+        listed(&ana, json!({ "state": "queued" }))
+            .as_array()
+            .unwrap()
+            .len(),
         3
     );
     assert_eq!(listed(&ana, json!({ "state": "failed" })), json!([]));
     assert_eq!(listed(&ana, json!({ "agent": "other" })), json!([]));
     assert_eq!(listed(&bob, json!({ "agent": "host" })), json!([]));
-    for body in [json!({ "limit": 0 }), json!({ "state": "nonsense" }), json!({ "x": 1 })] {
+    for body in [
+        json!({ "limit": 0 }),
+        json!({ "state": "nonsense" }),
+        json!({ "x": 1 }),
+    ] {
         assert_eq!(call(&ana, "jobs", body).0, 400);
     }
 
@@ -494,7 +501,13 @@ fn jobs_and_audit_are_read_in_pages_and_filtered_without_widening_rights() {
     let (_, two) = call(&ana, "audit", json!({ "limit": 1, "skip": 1 }));
     assert_eq!(one.as_array().unwrap().len(), 1);
     assert_ne!(one, two);
-    assert_eq!(call(&ana, "audit", json!({ "actor": "nobody" })).1, json!([]));
-    assert_eq!(call(&ana, "audit", json!({ "allowed": false })).1, json!([]));
+    assert_eq!(
+        call(&ana, "audit", json!({ "actor": "nobody" })).1,
+        json!([])
+    );
+    assert_eq!(
+        call(&ana, "audit", json!({ "allowed": false })).1,
+        json!([])
+    );
     assert_eq!(call(&bob, "audit", json!({ "actor": "ana" })).1, json!([]));
 }

@@ -80,3 +80,14 @@ included, until the build is sandboxed.
 - After a crash during activation, `nidril doctor <root>` may report a lock to
   remove by hand.
 - There is no NixOS module for it yet.
+
+## Promotion, history and rollback policy
+
+With `"promote_from": "/path/to/staging/root"`, a release is published here as it
+is, without a build, then checked like any other:
+
+    nidril-publish promote <config.json> <secrets-dir> <release>
+    nidril-publish history <config.json> <secrets-dir>
+
+A release that is not served is rolled back. With `"manual_rollback": true` it
+stays in place and the publication fails. A rollback never touches data.

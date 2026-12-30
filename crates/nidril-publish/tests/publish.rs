@@ -707,3 +707,48 @@ fn in_manual_mode_an_event_publishes_nothing_and_an_operator_can() {
     assert_eq!(publisher.job(id).unwrap().0, JobState::Succeeded);
     assert_eq!(lab.live(), "one");
 }
+
+#[test]
+fn a_release_is_promoted_to_another_environment_without_building_it_again() {
+    let staging = Lab::new();
+    let commit = staging.git(&["rev-parse", "HEAD"]);
+    let first = staging.publisher();
+    let event = Event::Git(commit.parse().unwrap());
+    let (built, _) = first.accept(&event).unwrap();
+    first.run_next().unwrap();
+    assert_eq!(first.job(built).unwrap().0, JobState::Succeeded);
+
+    let production = Lab::new();
+    let mut config = production.config();
+    config.promote_from = Some(staging.dir.join("root"));
+    config.build = vec!["false".into()];
+    let second = Publisher::new(config, production.secrets()).unwrap();
+    let (id, _) = second
+        .accept_by(&Event::Promote(commit.parse().unwrap()), "operator")
+        .unwrap();
+    second.run_next().unwrap();
+    let (state, report) = second.job(id).unwrap();
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert_eq!(production.live(), "one");
+    assert!(report.contains(&format!("release={commit}")), "{report}");
+    assert!(report.contains("promoted_from="), "{report}");
+    let history = second.history().unwrap();
+    assert_eq!((history.len(), history[0].0), (1, id));
+}
+
+#[test]
+fn a_manual_policy_leaves_an_unserved_release_for_the_operator() {
+    let lab = Lab::new();
+    let commit = lab.git(&["rev-parse", "HEAD"]);
+    let mut config = lab.config();
+    config.manual_rollback = true;
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    *lab.mode.lock().unwrap() = Web::Wrong;
+    let event = Event::Git(commit.parse().unwrap());
+    let (id, _) = publisher.accept(&event).unwrap();
+    publisher.run_next().unwrap();
+    let (state, report) = publisher.job(id).unwrap();
+    assert_eq!(state, JobState::Failed, "{report}");
+    assert!(report.contains("left for an operator"), "{report}");
+    assert_eq!(lab.live(), "one");
+}

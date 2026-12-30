@@ -122,7 +122,10 @@ impl Publisher {
         for job in jobs {
             if job.state == JobState::Succeeded {
                 let report = store.output(job.id)?.unwrap_or_default();
-                return Ok(field(&report, "commit="));
+                // A promoted release says nothing of the repository.
+                if let Some(commit) = field(&report, "commit=") {
+                    return Ok(Some(commit));
+                }
             }
         }
         Ok(None)
@@ -130,6 +133,9 @@ impl Publisher {
 
     fn publish(&self, store: &mut Store, job: &Job) -> Outcome<String> {
         let (kind, value) = job.action.split_once(' ').ok_or("unknown job")?;
+        if kind == "promote" {
+            return self.promotion(store, job, &value.parse()?);
+        }
         let commit = match kind {
             "git" => Some(value.parse::<Revision>()?),
             "content" => None,
@@ -155,11 +161,7 @@ impl Publisher {
         // Never write through a link the build may have left there.
         let _ = fs::remove_file(&marker);
         fs::write(&marker, format!("{release}\n"))?;
-        let mut secrets = vec![self.secrets.webhook.as_slice()];
-        secrets.extend(self.secrets.cms.as_deref());
-        secrets.extend(self.secrets.build.values().map(String::as_bytes));
-        let policy = Policy::excluding(self.config.exclude.clone())?;
-        let sealed = artifact::seal(&output, &self.config.exclude, &secrets)?;
+        let sealed = self.seal(&output)?;
         // Names of secrets, never their values.
         let how = serde_json::to_string(&(
             &self.config.build,
@@ -176,25 +178,74 @@ impl Publisher {
         );
         // Kept before activating: a restart needs to know what was being done.
         store.set_output(job.id, &provenance)?;
-        if let Err(e) = nidril_static::deploy(&self.config.root, &output, &release, &policy) {
+        self.activate(&output, &release)?;
+        Ok(provenance)
+    }
+
+    /// Publish a release of another environment as it is: nothing is built.
+    fn promotion(&self, store: &mut Store, job: &Job, release: &Revision) -> Outcome<String> {
+        let from = self
+            .config
+            .promote_from
+            .as_ref()
+            .ok_or("no environment to promote from")?;
+        let artifact = from.join("releases").join(release.as_str());
+        let sealed = self.seal(&artifact)?;
+        let provenance = format!(
+            "release={release}\nsha256={sealed}\npromoted_from={}\ninitiator={}",
+            from.display(),
+            job.author,
+        );
+        store.set_output(job.id, &provenance)?;
+        self.activate(&artifact, release)?;
+        Ok(provenance)
+    }
+
+    /// The digest of an artifact, refused if it holds a secret.
+    fn seal(&self, artifact: &std::path::Path) -> Outcome<String> {
+        let mut secrets = vec![self.secrets.webhook.as_slice()];
+        secrets.extend(self.secrets.cms.as_deref());
+        secrets.extend(self.secrets.build.values().map(String::as_bytes));
+        artifact::seal(artifact, &self.config.exclude, &secrets)
+    }
+
+    fn activate(&self, artifact: &std::path::Path, release: &Revision) -> Outcome<()> {
+        let policy = Policy::excluding(self.config.exclude.clone())?;
+        if let Err(e) = nidril_static::deploy(&self.config.root, artifact, release, &policy) {
             // It may have failed after switching: what is live is still checked.
-            if nidril_static::status(&self.config.root)?.current.as_ref() == Some(&release) {
-                self.verify(&release)?;
+            if nidril_static::status(&self.config.root)?.current.as_ref() == Some(release) {
+                self.verify(release)?;
             }
             return Err(e.into());
         }
-        self.verify(&release)?;
+        self.verify(release)?;
         // A published site is a success even if tidying up is not.
         if let Err(e) = nidril_static::prune(&self.config.root, self.config.keep_releases) {
             eprintln!("old releases not removed: {e}");
         }
-        Ok(provenance)
+        Ok(())
+    }
+
+    /// Every publication asked for, oldest first.
+    pub fn history(&self) -> Outcome<Vec<(i64, JobState, String)>> {
+        let store = self.store()?;
+        let mut jobs = store.jobs(usize::MAX)?;
+        jobs.sort_by_key(|job| job.id);
+        jobs.into_iter()
+            .map(|job| {
+                let report = store.output(job.id)?.unwrap_or_default();
+                Ok((job.id, job.state, report))
+            })
+            .collect()
     }
 
     /// Roll back unless the server really serves the new release.
     fn verify(&self, release: &Revision) -> Outcome<()> {
         if check::serves(&self.config, release.as_str()) == Served::Release {
             return Ok(());
+        }
+        if self.config.manual_rollback {
+            return Err("the release is not served; it is left for an operator".into());
         }
         if nidril_static::status(&self.config.root)?.previous.is_none() {
             nidril_static::withdraw(&self.config.root, release)?;

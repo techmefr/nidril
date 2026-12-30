@@ -13,7 +13,7 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 const ADD_AUDIT: &str = "
 CREATE TABLE audit (
@@ -144,6 +144,17 @@ impl Store {
 
     pub fn job(&self, id: i64) -> Result<Job, StoreError> {
         load(&self.connection, id)
+    }
+
+    /// The newest jobs first, at most `limit`.
+    pub fn jobs(&self, limit: usize) -> Result<Vec<Job>, StoreError> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let ids = self
+            .connection
+            .prepare("SELECT id FROM jobs ORDER BY id DESC LIMIT ?1")?
+            .query_map([limit], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        ids.into_iter().map(|id| self.job(id)).collect()
     }
 
     /// The job running on this target, if any.
@@ -307,6 +318,9 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 7 {
         tx.execute_batch(fleet::ADD_HEARTBEATS)?;
+    }
+    if from < 8 {
+        tx.execute_batch(fleet::ADD_OPERATORS)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

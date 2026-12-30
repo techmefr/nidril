@@ -10,21 +10,21 @@ use time::{Duration, OffsetDateTime};
 
 pub const NAME: &str = "nidril-controller";
 const AUTHORITY_DAYS: i64 = 825;
-const LEAF_DAYS: i64 = 90;
+pub const LEAF_DAYS: i64 = 90;
 const RENEW_DAYS: u64 = 30;
 
-fn validity(from: OffsetDateTime, days: i64) -> Validity {
+pub fn validity(from: OffsetDateTime, days: i64) -> Validity {
     Validity {
         from,
         lifetime: Duration::days(days),
     }
 }
 
-fn open(dir: &Path) -> Result<Controller, Box<dyn std::error::Error>> {
+pub fn open(dir: &Path) -> Result<Controller, Box<dyn std::error::Error>> {
     Ok(Controller::new(Store::open(&dir.join("state.db"))?))
 }
 
-fn authority(dir: &Path) -> Result<Authority, Box<dyn std::error::Error>> {
+pub fn authority(dir: &Path) -> Result<Authority, Box<dyn std::error::Error>> {
     let from: i64 = fs::read_to_string(dir.join("ca.from"))?.trim().parse()?;
     let from = OffsetDateTime::from_unix_timestamp(from)?;
     Ok(Authority::restore(
@@ -112,7 +112,7 @@ pub fn issue(dir: &Path, request: &Path, agent: &str, out: &Path, days: Option<i
 }
 
 /// Local commands are trusted by file permissions, and still recorded.
-fn record(store: &mut Store, verb: &str, target: &str, reference: &str) -> Outcome {
+pub fn record(store: &mut Store, verb: &str, target: &str, reference: &str) -> Outcome {
     store.record_decision(&Decision {
         actor: "local-admin".into(),
         verb: verb.into(),

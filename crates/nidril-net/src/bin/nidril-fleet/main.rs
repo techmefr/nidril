@@ -7,6 +7,7 @@ mod agent;
 mod controller;
 mod files;
 mod identity;
+mod operator;
 
 use std::{env, error::Error, process::ExitCode};
 
@@ -22,6 +23,10 @@ const USAGE: &str = "usage:
   nidril-fleet rule <controller-dir> <principal> <allow|deny> <verb> <organisation>
                     [<project> [<environment> [<host> [<resource>]]]]
   nidril-fleet submit-as <controller-dir> <principal> <agent> <key> <action>
+  nidril-fleet operator-keys <dir>
+  nidril-fleet operator-add <controller-dir> <request-file> <principal> <out-certificate> <days>
+  nidril-fleet operator-revoke <controller-dir> <principal>
+  nidril-fleet api <operator-dir> <controller-address> <call> [<json>]
   nidril-fleet agent-keys <dir>
   nidril-fleet agent-run <dir> <controller-address> [<executor-socket>]";
 
@@ -54,6 +59,17 @@ fn run(args: &[&str]) -> Outcome {
         ["submit-as", dir, principal, agent, key, action] => {
             access::submit_as(dir.as_ref(), principal, agent, key, action)
         }
+        ["operator-keys", dir] => operator::keys(dir.as_ref()),
+        ["operator-add", dir, request, principal, out, days] => operator::add(
+            dir.as_ref(),
+            request.as_ref(),
+            principal,
+            out.as_ref(),
+            days.parse()?,
+        ),
+        ["operator-revoke", dir, principal] => operator::revoke(dir.as_ref(), principal),
+        ["api", dir, address, call] => operator::call(dir.as_ref(), address, call, "{}"),
+        ["api", dir, address, call, body] => operator::call(dir.as_ref(), address, call, body),
         ["agent-keys", dir] => agent::keys(dir.as_ref()),
         ["agent-run", dir, address] => agent::run(dir.as_ref(), address, None),
         ["agent-run", dir, address, socket] => agent::run(dir.as_ref(), address, Some(socket)),

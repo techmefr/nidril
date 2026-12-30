@@ -538,7 +538,9 @@ fn gitea_forgejo_and_gitlab_deliveries_are_held_to_the_same_rules() {
 
     // Gitea and Forgejo sign like GitHub, with a header of their own.
     let body = push("me/site", "main", &head);
-    let bare = sign(SECRET, &body).trim_start_matches("sha256=").to_string();
+    let bare = sign(SECRET, &body)
+        .trim_start_matches("sha256=")
+        .to_string();
     let forged = sign("another-secret-entirely", &body)
         .trim_start_matches("sha256=")
         .to_string();

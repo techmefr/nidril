@@ -78,12 +78,9 @@ fn read(stream: &TcpStream) -> io::Result<Request> {
 fn respond(publisher: &Publisher, request: &Request) -> (&'static str, String) {
     let event = match request.path.as_str() {
         "/hooks/git" => match request.gitlab_token.as_deref() {
-            Some(token) => Event::gitlab(
-                &publisher.config,
-                &publisher.secrets,
-                token,
-                &request.body,
-            ),
+            Some(token) => {
+                Event::gitlab(&publisher.config, &publisher.secrets, token, &request.body)
+            }
             None => Event::git(
                 &publisher.config,
                 &publisher.secrets,

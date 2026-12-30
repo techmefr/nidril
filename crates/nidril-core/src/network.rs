@@ -33,9 +33,10 @@ impl Network {
     /// One environment reaches its own services; another only by rule.
     pub fn reaches(&self, from: (&str, &str), to: (&str, &str)) -> bool {
         from.0 == to.0
-            || self
-                .links
-                .contains(&(format!("{}/{}", from.0, from.1), format!("{}/{}", to.0, to.1)))
+            || self.links.contains(&(
+                format!("{}/{}", from.0, from.1),
+                format!("{}/{}", to.0, to.1),
+            ))
     }
 
     /// A deployment has no way to the records: it takes none of them.

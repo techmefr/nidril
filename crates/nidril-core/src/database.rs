@@ -27,11 +27,7 @@ pub struct Restore<'a> {
     pub overwrite: bool,
 }
 
-pub fn restore(
-    request: &Restore<'_>,
-    existing: &[&str],
-    backup_key: &str,
-) -> Result<(), Refused> {
+pub fn restore(request: &Restore<'_>, existing: &[&str], backup_key: &str) -> Result<(), Refused> {
     let name = request.destination;
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err(Refused::Destination);

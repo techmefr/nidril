@@ -3,10 +3,7 @@
 use std::collections::BTreeMap;
 
 /// The line that cannot be read, and nothing imported.
-pub fn import(
-    into: &mut BTreeMap<String, String>,
-    text: &str,
-) -> Result<usize, usize> {
+pub fn import(into: &mut BTreeMap<String, String>, text: &str) -> Result<usize, usize> {
     let mut read = BTreeMap::new();
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();

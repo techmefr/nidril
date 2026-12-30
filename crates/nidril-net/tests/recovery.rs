@@ -71,7 +71,10 @@ fn a_backup_restores_the_same_authority_settings_and_jobs() {
     let authority = fs::read(lab.path("state/ca.crt")).unwrap();
 
     let over = lab.fleet(&["restore", "saved", "state"]);
-    assert!(!over.status.success(), "an existing controller was replaced");
+    assert!(
+        !over.status.success(),
+        "an existing controller was replaced"
+    );
 
     fs::remove_dir_all(lab.path("state")).unwrap();
     fs::create_dir(lab.path("state")).unwrap();
@@ -91,7 +94,10 @@ fn the_export_and_the_diagnosis_show_no_key() {
     for command in ["export", "doctor"] {
         let shown = text(&lab.fleet(&[command, "state"]));
         assert!(!shown.is_empty());
-        assert!(!shown.contains(&hex) && !shown.contains("PRIVATE"), "{command}");
+        assert!(
+            !shown.contains(&hex) && !shown.contains("PRIVATE"),
+            "{command}"
+        );
     }
 }
 
@@ -138,6 +144,9 @@ fn a_damaged_or_newer_database_is_reported_and_left_alone() {
     let before = fs::read(&path).unwrap();
     let checked = lab.fleet(&["doctor", "state"]);
     assert!(text(&checked).contains("written by a newer release"));
-    assert!(!lab.fleet(&["submit", "state", "web", "a", "diagnose"]).status.success());
+    assert!(!lab
+        .fleet(&["submit", "state", "web", "a", "diagnose"])
+        .status
+        .success());
     assert_eq!(fs::read(&path).unwrap(), before);
 }

@@ -349,6 +349,7 @@ dependencies = [
  "nidril-pki",
  "nidril-static",
  "nidril-store",
+ "rusqlite",
  "rustix",
  "rustls",
  "serde",

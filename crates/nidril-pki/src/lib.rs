@@ -66,6 +66,15 @@ impl Keys {
         Ok(request.der().to_vec())
     }
 
+    /// For the owner's own disk only: it is never sent anywhere.
+    pub fn to_der(&self) -> Vec<u8> {
+        self.0.serialize_der()
+    }
+
+    pub fn from_der(der: &[u8]) -> Result<Self, PkiError> {
+        Ok(Self(KeyPair::try_from(der)?))
+    }
+
     fn private(&self) -> PrivateKeyDer<'static> {
         PrivatePkcs8KeyDer::from(self.0.serialize_der()).into()
     }
@@ -91,16 +100,30 @@ pub struct Authority {
 impl Authority {
     pub fn generate(validity: Validity) -> Result<Self, PkiError> {
         let key = KeyPair::generate()?;
-        let mut params = CertificateParams::default();
-        params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
-        params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-        params.not_before = validity.from;
-        params.not_after = validity.from + validity.lifetime;
+        let params = authority_params(validity);
         let certificate = params.self_signed(&key)?.der().clone();
         Ok(Self {
             issuer: Issuer::new(params, key),
             certificate,
         })
+    }
+
+    /// Reload an authority from what it saved. The validity must be the one it
+    /// was generated with.
+    pub fn restore(
+        key: &[u8],
+        certificate: CertificateDer<'static>,
+        validity: Validity,
+    ) -> Result<Self, PkiError> {
+        let key = KeyPair::try_from(key)?;
+        Ok(Self {
+            issuer: Issuer::new(authority_params(validity), key),
+            certificate,
+        })
+    }
+
+    pub fn key_der(&self) -> Vec<u8> {
+        self.issuer.key().serialize_der()
     }
 
     pub fn certificate(&self) -> CertificateDer<'static> {
@@ -131,6 +154,15 @@ impl Authority {
             .der()
             .clone())
     }
+}
+
+fn authority_params(validity: Validity) -> CertificateParams {
+    let mut params = CertificateParams::default();
+    params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+    params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+    params.not_before = validity.from;
+    params.not_after = validity.from + validity.lifetime;
+    params
 }
 
 fn roots(authority: CertificateDer<'static>) -> Result<RootCertStore, PkiError> {

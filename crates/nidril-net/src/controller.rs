@@ -131,6 +131,18 @@ impl Controller {
         Ok(())
     }
 
+    pub fn enrol_until(
+        &self,
+        certificate: &CertificateDer<'_>,
+        agent: &str,
+        expires_at: u64,
+    ) -> Result<(), ControllerError> {
+        self.state()
+            .store
+            .enrol_until(&fingerprint(certificate), agent, expires_at)?;
+        Ok(())
+    }
+
     pub fn revoke(&self, agent: &str) -> Result<(), ControllerError> {
         self.state().store.revoke(agent)?;
         Ok(())

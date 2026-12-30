@@ -1,0 +1,50 @@
+{ pkgs, module }:
+pkgs.testers.runNixOSTest {
+  name = "nidril-fleet";
+
+  nodes.host = { ... }: {
+    imports = [ module ];
+    services.nidril = {
+      enable = true;
+      controller.enable = true;
+      agent.enable = true;
+      executor = {
+        enable = true;
+        applications.blog = "/var/lib/nidril";
+      };
+    };
+  };
+
+  testScript = ''
+    host.wait_for_unit("nidril-controller.service")
+    host.wait_for_unit("nidril-executor.service")
+    host.wait_until_succeeds("test -f /var/lib/nidril-agent/agent.csr")
+    host.wait_for_open_port(7443)
+
+    admin = "runuser -u nidril-controller -- nidril-fleet"
+    state = "/var/lib/nidril-controller"
+    host.succeed("install -m 0644 /var/lib/nidril-agent/agent.csr /tmp/agent.csr")
+    host.succeed("install -d -o nidril-controller /tmp/out")
+    host.succeed(f"{admin} issue {state} /tmp/agent.csr host /tmp/out/agent.crt")
+    host.succeed("install -o nidril-agent -m 0600 /tmp/out/agent.crt /tmp/out/ca.crt /var/lib/nidril-agent/")
+    host.succeed("systemctl start nidril-agent")
+
+    host.succeed("test \"$(ps -o user= -C nidril-executor)\" = nidril")
+
+    nidril = "runuser -u nidril -- nidril"
+    a = "a" * 40
+    b = "b" * 40
+    host.succeed("mkdir /tmp/dist && printf A > /tmp/dist/index.html && chmod -R a+rX /tmp/dist")
+    host.succeed(f"{nidril} deploy /var/lib/nidril /tmp/dist {a} --apply")
+    host.succeed("printf B > /tmp/dist/index.html")
+    host.succeed(f"{nidril} deploy /var/lib/nidril /tmp/dist {b} --apply")
+
+    job = host.succeed(f"{admin} submit {state} host r1 'rollback blog {b}'").strip()
+    host.wait_until_succeeds(f"{admin} job {state} {job} | grep -qx Succeeded", timeout=60)
+    host.succeed("grep -qx A /var/lib/nidril/current/index.html")
+
+    host.succeed("test \"$(stat -c %U:%a /var/lib/nidril-controller/ca.key)\" = nidril-controller:600")
+    host.fail("runuser -u nobody -- test -r /run/nidril-executor/socket")
+    host.succeed("journalctl -u nidril-executor | grep -q 'done: rollback blog'")
+  '';
+}

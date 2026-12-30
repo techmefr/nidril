@@ -9,7 +9,7 @@ pub use fleet::{Place, Seen};
 
 use nidril_core::job::{JobState, Observation};
 use rusqlite::{
-    params, Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior,
+    params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
 use std::{path::Path, time::Duration};
 
@@ -71,6 +71,13 @@ pub struct Decision {
     pub at: u64,
 }
 
+/// What a database file holds, read without changing it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Condition {
+    pub schema: i64,
+    pub sound: bool,
+}
+
 /// The job for a request, and whether this request created it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Submission {
@@ -97,6 +104,48 @@ impl Store {
         connection.pragma_update(None, "foreign_keys", true)?;
         migrate(&mut connection)?;
         Ok(Self { connection })
+    }
+
+    pub fn inspect(path: &Path) -> Result<Condition, StoreError> {
+        let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        let verdict: String =
+            connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        Ok(Condition {
+            schema: version(&connection)?,
+            sound: verdict == "ok",
+        })
+    }
+
+    /// A consistent copy of everything committed, while others keep writing.
+    /// The destination must not exist.
+    pub fn snapshot(&self, to: &Path) -> Result<(), StoreError> {
+        let to = to.to_str().ok_or(StoreError::EmptyField)?;
+        self.connection.execute("VACUUM INTO ?1", [to])?;
+        Ok(())
+    }
+
+    /// A restored file is the past: nothing left unfinished in it is run on
+    /// its own. What was running is in doubt, the rest is cancelled.
+    pub fn settle_restored(&mut self) -> Result<usize, StoreError> {
+        let ids = self
+            .connection
+            .prepare("SELECT id FROM jobs ORDER BY id")?
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut settled = 0;
+        for id in ids {
+            let state = self.job(id)?.state;
+            let next = match state {
+                JobState::Running => JobState::Unknown,
+                JobState::Unknown => continue,
+                done if done.is_final() => continue,
+                _ => JobState::Cancelled,
+            };
+            self.advance(id, next)?;
+            settled += 1;
+        }
+        Ok(settled)
     }
 
     /// Record a request once: the same key returns the job it already made.

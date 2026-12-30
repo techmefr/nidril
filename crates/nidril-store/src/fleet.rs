@@ -170,6 +170,49 @@ impl Store {
         Ok(())
     }
 
+    /// Each operator and when their last certificate ends.
+    pub fn operators(&self) -> Result<Vec<(String, u64)>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT principal, MAX(expires_at) FROM operators
+             GROUP BY principal ORDER BY principal",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut operators = Vec::new();
+        while let Some(row) = rows.next()? {
+            operators.push((row.get(0)?, read(row.get(1)?)?.unwrap_or_default()));
+        }
+        Ok(operators)
+    }
+
+    /// Enrolled agents that have never called.
+    pub fn never_seen(&self) -> Result<Vec<String>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT DISTINCT agent FROM enrolments
+             WHERE agent NOT IN (SELECT agent FROM heartbeats) ORDER BY agent",
+        )?;
+        let agents = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(agents)
+    }
+
+    pub fn places(&self) -> Result<Vec<(String, Place)>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT agent, organisation, project, environment FROM places ORDER BY agent",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut places = Vec::new();
+        while let Some(row) = rows.next()? {
+            let place = Place {
+                organisation: row.get(1)?,
+                project: row.get(2)?,
+                environment: row.get(3)?,
+            };
+            places.push((row.get(0)?, place));
+        }
+        Ok(places)
+    }
+
     /// Whether this agent was ever enrolled or heard from.
     pub fn known(&self, agent: &str) -> Result<bool, StoreError> {
         let count: i64 = self.connection.query_row(

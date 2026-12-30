@@ -8,6 +8,7 @@ mod controller;
 mod files;
 mod identity;
 mod operator;
+mod recovery;
 
 use std::{env, error::Error, process::ExitCode};
 
@@ -28,6 +29,10 @@ const USAGE: &str = "usage:
   nidril-fleet operator-revoke <controller-dir> <principal>
   nidril-fleet api <operator-dir> <controller-address> <call> [<json>]
   nidril-fleet console <operator-dir> <controller-address> [<port>]
+  nidril-fleet doctor <controller-dir> [<controller-address>]
+  nidril-fleet backup <controller-dir> <new-dir>
+  nidril-fleet restore <backup-dir> <empty-controller-dir>
+  nidril-fleet export <controller-dir>
   nidril-fleet agent-keys <dir>
   nidril-fleet agent-run <dir> <controller-address> [<executor-socket>]";
 
@@ -73,6 +78,11 @@ fn run(args: &[&str]) -> Outcome {
         ["api", dir, address, call, body] => operator::call(dir.as_ref(), address, call, body),
         ["console", dir, address] => operator::console(dir.as_ref(), address, 7480),
         ["console", dir, address, port] => operator::console(dir.as_ref(), address, port.parse()?),
+        ["doctor", dir] => recovery::doctor(dir.as_ref(), None),
+        ["doctor", dir, address] => recovery::doctor(dir.as_ref(), Some(address)),
+        ["backup", dir, out] => recovery::backup(dir.as_ref(), out.as_ref()),
+        ["restore", from, dir] => recovery::restore(from.as_ref(), dir.as_ref()),
+        ["export", dir] => recovery::export(dir.as_ref()),
         ["agent-keys", dir] => agent::keys(dir.as_ref()),
         ["agent-run", dir, address] => agent::run(dir.as_ref(), address, None),
         ["agent-run", dir, address, socket] => agent::run(dir.as_ref(), address, Some(socket)),

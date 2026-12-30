@@ -215,6 +215,10 @@ impl Controller {
         Ok(())
     }
 
+    pub(crate) fn never_seen(&self) -> Result<Vec<String>, ControllerError> {
+        Ok(self.state().store.never_seen()?)
+    }
+
     /// Every agent that has called, with when and what it reported.
     pub fn agents(&self) -> Result<Vec<Seen>, ControllerError> {
         Ok(self.state().store.heartbeats()?)

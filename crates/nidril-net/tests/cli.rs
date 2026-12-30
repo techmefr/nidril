@@ -89,8 +89,8 @@ impl Lab {
     fn api(&self, call: &str, body: &Value) -> (i32, Value) {
         let body = body.to_string();
         let output = self.fleet(&["api", "ana", &self.address, call, &body]);
-        let json = serde_json::from_slice(&output.stdout)
-            .unwrap_or_else(|_| panic!("{call}: not JSON"));
+        let json =
+            serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{call}: not JSON"));
         (output.status.code().unwrap(), json)
     }
 }
@@ -172,7 +172,14 @@ fn an_absent_or_mute_controller_is_not_mistaken_for_a_refusal() {
 fn the_local_command_and_the_api_refuse_the_same_thing() {
     let lab = Lab::new();
     lab.rule("allow", "read");
-    let locally = lab.fleet(&["submit-as", "state", "ana", "web", "a", "rollback blog aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]);
+    let locally = lab.fleet(&[
+        "submit-as",
+        "state",
+        "ana",
+        "web",
+        "a",
+        "rollback blog aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    ]);
     assert!(!locally.status.success());
     let (code, _) = lab.api(
         "submit",
@@ -212,7 +219,11 @@ fn version_one_keeps_its_fields_and_their_types() {
     for (call, body, expected) in cases {
         let (code, reply) = lab.api(call, &body);
         assert_eq!(code, 0, "{call}: {reply}");
-        assert!(keeps(&expected, &shape(&reply)), "{call}: {}", shape(&reply));
+        assert!(
+            keeps(&expected, &shape(&reply)),
+            "{call}: {}",
+            shape(&reply)
+        );
     }
     assert_eq!(lab.api("health", &json!({})).1["api"], 1);
 }

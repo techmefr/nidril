@@ -203,7 +203,7 @@ button.danger {
 }
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
   gap: 1rem;
   margin: 1.25rem 0;
 }
@@ -261,7 +261,7 @@ table {
 th,
 td {
   text-align: left;
-  padding: 0.6rem 1rem;
+  padding: 0.6rem 0.65rem;
   border-top: 1px solid var(--line);
   white-space: nowrap;
 }
@@ -386,8 +386,11 @@ dialog::backdrop {
     scroll-behavior: auto;
   }
 }
-#home h2 {
+#home > h2 {
   margin: 1.25rem 0 0.75rem;
+}
+.widget h2 {
+  margin-bottom: 0.75rem;
 }
 .tiles {
   display: grid;

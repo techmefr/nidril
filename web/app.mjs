@@ -33,7 +33,7 @@ function button(label, onClick, className) {
 }
 
 const when = (at) =>
-  new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(at * 1000)
+  new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' }).format(at * 1000)
 
 const badge = (state) => element('span', t(state), `badge ${state}`)
 

@@ -59,3 +59,14 @@ The approver sends
 back the `digest` that `job` shows: it covers the author, the host, its place and
 the action. It is checked again when the job is handed out, and a job whose plan
 changed since fails without running. `cancel` drops a waiting job. The web console has no button for it yet.
+
+## Audit trail
+
+Each entry is sealed over the previous one. On the controller's host:
+
+    nidril-fleet audit-verify <controller-dir> [<head-noted-earlier>]
+    nidril-fleet audit-export <controller-dir>
+
+A change or a removal in the middle is found by the seals. Removal of the last
+entries is only found against a head noted elsewhere. Someone able to write the
+database can rewrite the whole chain: keep the head outside the host.

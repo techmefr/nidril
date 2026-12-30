@@ -173,3 +173,40 @@ fn a_key_cannot_be_reused_for_another_action() {
         Err(StoreError::KeyReused(_))
     ));
 }
+
+#[test]
+fn an_altered_or_shortened_audit_trail_is_seen() {
+    let path = std::env::temp_dir().join(format!("nidril-trail-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let mut store = Store::open(&path).unwrap();
+    let job = store
+        .submit_by("lab", "k1", "status blog", "ana")
+        .unwrap()
+        .job;
+    for (reference, allowed) in [("k1", true), ("k2", false), ("k3", true)] {
+        store
+            .record_decision(&nidril_store::Decision {
+                actor: "ana".into(),
+                verb: "plan".into(),
+                target: "lab".into(),
+                resource: "blog".into(),
+                reference: reference.into(),
+                allowed,
+                at: 0,
+            })
+            .unwrap();
+    }
+    let sound = store.verify_trail(None).unwrap();
+    assert_eq!((sound.entries, sound.broken), (3, None));
+    let exported = store.export_trail().unwrap();
+    assert!(exported[0].result.is_some() && job.id > 0);
+    assert_eq!(exported[1].result, None);
+
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute("DELETE FROM audit WHERE id = 3", []).unwrap();
+    assert!(!store.verify_trail(Some(&sound.head)).unwrap().holds);
+    raw.execute("UPDATE audit SET allowed = 1 WHERE id = 2", [])
+        .unwrap();
+    assert_eq!(store.verify_trail(None).unwrap().broken, Some(2));
+    let _ = std::fs::remove_file(&path);
+}

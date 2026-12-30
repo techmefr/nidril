@@ -368,6 +368,7 @@ dependencies = [
 name = "nidril-store"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "nidril-core",
  "rusqlite",
 ]

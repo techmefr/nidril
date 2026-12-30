@@ -28,7 +28,12 @@ fn a_theme_keeps_contrast_and_an_audit_export_stays_in_its_organisation() {
 
 #[test]
 fn a_critical_failure_on_any_frontier_stops_the_release() {
-    let mut results = BTreeMap::from([("api", true), ("agent", true), ("build", true), ("ui", true)]);
+    let mut results = BTreeMap::from([
+        ("api", true),
+        ("agent", true),
+        ("build", true),
+        ("ui", true),
+    ]);
     assert!(release_allowed(&results));
     results.insert("build", false);
     assert!(!release_allowed(&results));

@@ -21,7 +21,12 @@ pub fn compatibility(needs: &[&str], offers: &[&str]) -> Vec<String> {
 }
 
 /// A change of runtime is proposed only with its report, never made silently.
-pub fn propose(needs: &[&str], current: &str, target: &str, offers: &[&str]) -> (String, Vec<String>) {
+pub fn propose(
+    needs: &[&str],
+    current: &str,
+    target: &str,
+    offers: &[&str],
+) -> (String, Vec<String>) {
     let missing = compatibility(needs, offers);
     let chosen = if missing.is_empty() { target } else { current };
     (chosen.to_string(), missing)
@@ -66,7 +71,10 @@ pub fn takeover(observed: Option<bool>) -> Outcome {
 /// Only named diagnoses run, and each request is noted, refused or not.
 pub fn diagnose(request: &str, journal: &mut Vec<String>) -> bool {
     let known = ["logs", "status", "ports", "disk"].contains(&request);
-    journal.push(format!("{request}: {}", if known { "run" } else { "refused" }));
+    journal.push(format!(
+        "{request}: {}",
+        if known { "run" } else { "refused" }
+    ));
     known
 }
 

@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn has_access(groups: &BTreeMap<String, BTreeSet<String>>, group: &str, user: &str) -> bool {
-    groups.get(group).is_some_and(|members| members.contains(user))
+    groups
+        .get(group)
+        .is_some_and(|members| members.contains(user))
 }
 
 /// Over quota is reported; nothing is changed.

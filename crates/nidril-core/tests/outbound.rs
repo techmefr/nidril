@@ -2,7 +2,10 @@ use nidril_core::outbound::{apply, deploy_outcome, plan, signature_matches, to_m
 
 #[test]
 fn a_dead_endpoint_does_not_stop_a_deploy_and_a_wrong_signature_is_seen() {
-    assert_eq!(deploy_outcome(true, false), (true, Some("the endpoint was not reached")));
+    assert_eq!(
+        deploy_outcome(true, false),
+        (true, Some("the endpoint was not reached"))
+    );
     assert_eq!(deploy_outcome(true, true), (true, None));
     assert!(signature_matches("abc", "abc"));
     for bad in ["abd", "ab", ""] {
@@ -17,10 +20,17 @@ fn reading_a_plan_changes_nothing_and_an_outside_change_stops_the_apply() {
     assert_eq!(plan(&current, &wanted), ["+db", "-web"]);
     assert_eq!(current, ["web"]);
     assert_eq!(
-        apply(&current, &["web".to_string(), "manual".to_string()], &wanted),
+        apply(
+            &current,
+            &["web".to_string(), "manual".to_string()],
+            &wanted
+        ),
         Apply::Drifted
     );
-    assert!(matches!(apply(&current, &current, &wanted), Apply::Change(_)));
+    assert!(matches!(
+        apply(&current, &current, &wanted),
+        Apply::Change(_)
+    ));
 }
 
 #[test]

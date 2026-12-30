@@ -17,7 +17,10 @@ fn an_incompatible_or_greedy_extension_is_refused_and_disabling_keeps_state() {
 fn a_runtime_change_comes_with_its_report_and_is_never_silent() {
     assert_eq!(compatibility(&["gpu", "volume"], &["volume"]), ["gpu"]);
     let (chosen, missing) = propose(&["gpu"], "docker", "wasm", &["volume"]);
-    assert_eq!((chosen.as_str(), missing), ("docker", vec!["gpu".to_string()]));
+    assert_eq!(
+        (chosen.as_str(), missing),
+        ("docker", vec!["gpu".to_string()])
+    );
     assert_eq!(propose(&[], "docker", "podman", &[]).0, "podman");
 }
 

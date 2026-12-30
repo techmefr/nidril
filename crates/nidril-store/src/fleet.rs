@@ -299,6 +299,16 @@ impl Store {
         Ok(())
     }
 
+    /// When this agent last called.
+    pub fn seen_at(&self, agent: &str) -> Result<Option<u64>, StoreError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT seen_at FROM heartbeats WHERE agent = ?1")?;
+        let mut rows = statement.query([agent])?;
+        let at = rows.next()?.map(|row| row.get(0)).transpose()?;
+        read(at)
+    }
+
     pub fn heartbeats(&self) -> Result<Vec<Seen>, StoreError> {
         let mut statement = self
             .connection

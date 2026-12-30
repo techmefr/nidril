@@ -80,6 +80,19 @@ impl JobState {
         }
     }
 
+    /// Put a failed attempt back in the queue. Only the caller knows that
+    /// trying again is safe.
+    pub fn retry(self) -> Result<Self, IllegalTransition> {
+        if self == Self::Running {
+            Ok(Self::Queued)
+        } else {
+            Err(IllegalTransition {
+                from: self,
+                to: Self::Queued,
+            })
+        }
+    }
+
     pub fn is_final(self) -> bool {
         matches!(self, Self::Succeeded | Self::Failed | Self::Cancelled)
     }

@@ -31,6 +31,14 @@ const IO_TIMEOUT: Duration = Duration::from_secs(10);
 /// For the handshake and the whole request, however slowly it arrives.
 const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 const STEP: Duration = Duration::from_millis(50);
+/// A running job outlives its agent's silence by no more than this; the
+/// executor gives up well before.
+const LEASE: Duration = Duration::from_secs(120);
+/// A job nobody picked up is not run late.
+const PATIENCE: Duration = Duration::from_secs(24 * 3600);
+/// Before the second attempt at a read; four times as long before the third.
+const BACKOFF: Duration = Duration::from_secs(10);
+const RETRIES: u32 = 2;
 
 #[derive(Debug)]
 pub enum ControllerError {
@@ -99,6 +107,8 @@ pub struct Controller {
     open: AtomicUsize,
     polling: AtomicUsize,
     renewal: Option<Renewal>,
+    backoff: Duration,
+    patience: Duration,
 }
 
 /// A clock before 1970 reads as the far future: every dated right has expired.
@@ -123,7 +133,38 @@ impl Controller {
             open: AtomicUsize::new(0),
             polling: AtomicUsize::new(0),
             renewal: None,
+            backoff: BACKOFF,
+            patience: PATIENCE,
         }
+    }
+
+    /// The delay before a failed read is tried again.
+    pub fn backoff(mut self, delay: Duration) -> Self {
+        self.backoff = delay;
+        self
+    }
+
+    /// How long a job may wait for its agent before it is given up.
+    pub fn patience(mut self, delay: Duration) -> Self {
+        self.patience = delay;
+        self
+    }
+
+    /// Time passes even when nobody calls: settle it before reading or handing
+    /// out work. A silent agent leaves its job in doubt, and a stale one fails.
+    fn expire(&self) -> Result<(), ControllerError> {
+        let mut state = self.state();
+        for job in state.store.all_running()? {
+            let seen = state.store.seen_at(&job.target)?;
+            if seen.is_some_and(|at| now().saturating_sub(at) > LEASE.as_secs()) {
+                state.store.advance(job.id, JobState::Unknown)?;
+            }
+        }
+        for job in state.store.queued_for(self.patience.as_secs())? {
+            state.store.advance(job.id, JobState::Failed)?;
+            state.outputs.insert(job.id, "expired before an agent took it".into());
+        }
+        Ok(())
     }
 
     /// Let agents replace a certificate that has less than `window` left by one
@@ -420,6 +461,7 @@ impl Controller {
     }
 
     pub fn job_state(&self, id: i64) -> Result<JobState, ControllerError> {
+        self.expire()?;
         Ok(self.state().store.job(id)?.state)
     }
 
@@ -456,6 +498,7 @@ impl Controller {
     /// Registration is checked under the same lock as the handout, so a
     /// revocation also stops a poll already open.
     fn take(&self, peer: &[u8]) -> Result<Option<Job>, ControllerError> {
+        self.expire()?;
         let mut state = self.state();
         let Some(agent) = state.store.enrolled_at(peer, now())? else {
             return Ok(None);
@@ -484,7 +527,17 @@ impl Controller {
         };
         match job.state {
             JobState::Running => {
-                state.store.advance(id, next)?;
+                // Reading again is harmless; a change is never repeated unasked.
+                let again = next == JobState::Failed
+                    && job.attempts < RETRIES
+                    && matches!(need(&job.action), Ok((Verb::Read, _)))
+                    && !state.store.cancel_requested(id)?;
+                if again {
+                    let delay = self.backoff.as_secs() << (2 * job.attempts);
+                    state.store.requeue(id, delay)?;
+                } else {
+                    state.store.advance(id, next)?;
+                }
             }
             JobState::Unknown => {
                 state.store.reconcile(id, observed)?;

@@ -25,6 +25,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      jobs = import ./nix/tests/jobs.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       module = import ./nix/tests/module.nix {
         inherit pkgs;
         module = self.nixosModules.default;

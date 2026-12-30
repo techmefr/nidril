@@ -2,6 +2,7 @@ use crate::{
     files::{create_private, replace},
     Outcome,
 };
+use nidril_core::job::Observation;
 use nidril_net::Controller;
 use nidril_pki::{controller_tls, Authority, Keys, Role, Validity};
 use nidril_store::{Decision, Store};
@@ -145,5 +146,27 @@ pub fn submit(dir: &Path, agent: &str, key: &str, action: &str) -> Outcome {
 
 pub fn job(dir: &Path, id: i64) -> Outcome {
     println!("{:?}", open(dir)?.job_state(id)?);
+    Ok(())
+}
+
+pub fn cancel(dir: &Path, id: i64) -> Outcome {
+    let mut store = Store::open(&dir.join("state.db"))?;
+    let target = store.job(id)?.target;
+    record(&mut store, "cancel", &target, &id.to_string())?;
+    println!("{:?}", Controller::new(store).cancel(id)?);
+    Ok(())
+}
+
+/// State what an inspection of the host showed for a job in doubt.
+pub fn reconcile(dir: &Path, id: i64, seen: &str) -> Outcome {
+    let observed = match seen {
+        "applied" => Observation::Applied,
+        "not-applied" => Observation::NotApplied,
+        other => return Err(format!("applied or not-applied, not {other}").into()),
+    };
+    let mut store = Store::open(&dir.join("state.db"))?;
+    let target = store.job(id)?.target;
+    record(&mut store, "reconcile", &target, &format!("{id}: {seen}"))?;
+    Controller::new(store).reconcile(id, observed)?;
     Ok(())
 }

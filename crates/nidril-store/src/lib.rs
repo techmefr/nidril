@@ -13,7 +13,7 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 
 const ADD_AUDIT: &str = "
 CREATE TABLE audit (
@@ -29,6 +29,11 @@ CREATE TABLE audit (
 ";
 
 const ADD_ACTION: &str = "ALTER TABLE jobs ADD COLUMN action TEXT NOT NULL DEFAULT 'diagnose'";
+
+const ADD_ATTEMPTS: &str = "
+ALTER TABLE jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE jobs ADD COLUMN ready_at INTEGER NOT NULL DEFAULT 0;
+";
 
 const SCHEMA: &str = "
 CREATE TABLE jobs (
@@ -55,6 +60,8 @@ pub struct Job {
     pub key: String,
     pub state: JobState,
     pub action: String,
+    /// Attempts that failed and were put back in the queue.
+    pub attempts: u32,
 }
 
 /// Who asked for what, and what was decided.
@@ -224,12 +231,56 @@ impl Store {
         let id = self
             .connection
             .query_row(
-                "SELECT id FROM jobs WHERE target = ?1 AND state = ?2 ORDER BY id LIMIT 1",
+                "SELECT id FROM jobs WHERE target = ?1 AND state = ?2 AND ready_at <= unixepoch()
+                 ORDER BY id LIMIT 1",
                 params![target, name(JobState::Queued)],
                 |row| row.get::<_, i64>(0),
             )
             .optional()?;
         id.map(|id| self.job(id)).transpose()
+    }
+
+    /// Queue a failed attempt again, not before `delay` seconds from now.
+    pub fn requeue(&mut self, id: i64, delay: u64) -> Result<Job, StoreError> {
+        let delay = i64::try_from(delay).unwrap_or(i64::MAX / 2);
+        let tx = self.write()?;
+        let job = load(&tx, id)?;
+        let next = job.state.retry()?;
+        tx.execute(
+            "UPDATE jobs SET attempts = attempts + 1, ready_at = unixepoch() + ?1 WHERE id = ?2",
+            params![delay, id],
+        )?;
+        let mut job = set(&tx, job, next)?;
+        job.attempts += 1;
+        tx.commit()?;
+        Ok(job)
+    }
+
+    /// Every job being run right now.
+    pub fn all_running(&self) -> Result<Vec<Job>, StoreError> {
+        self.listed(
+            "SELECT id FROM jobs WHERE state = ?1",
+            params![name(JobState::Running)],
+        )
+    }
+
+    /// Jobs still queued that were asked for `age` seconds ago or more.
+    pub fn queued_for(&self, age: u64) -> Result<Vec<Job>, StoreError> {
+        let age = i64::try_from(age).unwrap_or(i64::MAX / 2);
+        self.listed(
+            "SELECT id FROM jobs WHERE state = ?1 AND
+                 (SELECT MIN(at) FROM transitions WHERE job = jobs.id) <= unixepoch() - ?2",
+            params![name(JobState::Queued), age],
+        )
+    }
+
+    fn listed(&self, query: &str, values: impl rusqlite::Params) -> Result<Vec<Job>, StoreError> {
+        let ids = self
+            .connection
+            .prepare(query)?
+            .query_map(values, |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        ids.into_iter().map(|id| self.job(id)).collect()
     }
 
     pub fn advance(&mut self, id: i64, to: JobState) -> Result<Job, StoreError> {
@@ -370,6 +421,9 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 8 {
         tx.execute_batch(fleet::ADD_OPERATORS)?;
+    }
+    if from < 9 {
+        tx.execute_batch(ADD_ATTEMPTS)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;
@@ -379,7 +433,7 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
 fn load(connection: &Connection, id: i64) -> Result<Job, StoreError> {
     let row = connection
         .query_row(
-            "SELECT target, idempotency_key, state, action FROM jobs WHERE id = ?1",
+            "SELECT target, idempotency_key, state, action, attempts FROM jobs WHERE id = ?1",
             [id],
             |row| {
                 Ok((
@@ -387,17 +441,19 @@ fn load(connection: &Connection, id: i64) -> Result<Job, StoreError> {
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
+                    row.get::<_, u32>(4)?,
                 ))
             },
         )
         .optional()?;
-    let (target, key, state, action) = row.ok_or(StoreError::UnknownJob(id))?;
+    let (target, key, state, action, attempts) = row.ok_or(StoreError::UnknownJob(id))?;
     Ok(Job {
         id,
         target,
         key,
         state: parse(&state)?,
         action,
+        attempts,
     })
 }
 

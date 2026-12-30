@@ -1,5 +1,6 @@
 export const messages = {
   fr: {
+    attempts: 'essai',
     home: 'Accueil',
     homeHelp: 'Vos services et vos machines en un coup d’œil.',
     services: 'Services',
@@ -116,6 +117,7 @@ export const messages = {
     noHistory: 'Le contrôleur ne collecte pas encore les déploiements.',
   },
   en: {
+    attempts: 'attempt',
     home: 'Home',
     homeHelp: 'Your services and machines at a glance.',
     services: 'Services',

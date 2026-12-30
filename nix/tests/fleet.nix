@@ -93,7 +93,8 @@ pkgs.testers.runNixOSTest {
         host.fail(f"{admin} submit {state} host 'bad {len(forbidden)}' '{forbidden}'")
     other = host.succeed(f"{admin} submit {state} host r9 'status shop'").strip()
     host.wait_until_succeeds(f"{admin} job {state} {other} | grep -qx Failed", timeout=60)
-    host.succeed("printf 'sh -c id\\n' | runuser -u nidril-agent -- ${pkgs.socat}/bin/socat - UNIX-CONNECT:/run/nidril-executor/socket | grep -qx failed")
+    # The caller must stay to hear the answer: one that left is not answered.
+    host.succeed("(printf 'sh -c id\\n'; sleep 2) | runuser -u nidril-agent -- ${pkgs.socat}/bin/socat - UNIX-CONNECT:/run/nidril-executor/socket | grep -qx failed")
 
     host.succeed(f"{admin} revoke {state} host")
     late = host.succeed(f"{admin} submit {state} host r2 'status blog'").strip()

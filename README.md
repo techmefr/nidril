@@ -64,7 +64,9 @@ sequenceDiagram
 
 ## Try it
 
-Rust 1.89 or later, on Linux:
+Rust 1.89 or later, on Linux. CI tests x86_64, including NixOS virtual machines,
+and ARM (aarch64) without the virtual machine tests.
+
 
 ```bash
 cargo test --workspace --locked

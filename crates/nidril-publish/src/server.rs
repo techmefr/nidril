@@ -21,6 +21,7 @@ const MAX_BODY: usize = 25 * 1024 * 1024;
 struct Request {
     path: String,
     signature: Option<String>,
+    gitlab_token: Option<String>,
     authorization: Option<String>,
     body: String,
 }
@@ -36,6 +37,7 @@ fn read(stream: &TcpStream) -> io::Result<Request> {
         .ok_or_else(bad)?
         .to_string();
     let (mut length, mut signature, mut authorization) = (0, None, None);
+    let (mut bare, mut gitlab_token) = (None, None);
     let mut head = 0;
     loop {
         line.clear();
@@ -53,6 +55,8 @@ fn read(stream: &TcpStream) -> io::Result<Request> {
         match name.to_ascii_lowercase().as_str() {
             "content-length" => length = value.parse().map_err(|_| bad())?,
             "x-hub-signature-256" => signature = Some(value),
+            "x-gitea-signature" | "x-forgejo-signature" => bare = Some(value),
+            "x-gitlab-token" => gitlab_token = Some(value),
             "authorization" => authorization = Some(value),
             _ => {}
         }
@@ -64,7 +68,8 @@ fn read(stream: &TcpStream) -> io::Result<Request> {
     reader.read_exact(&mut body)?;
     Ok(Request {
         path,
-        signature,
+        signature: signature.or_else(|| bare.map(|hex| format!("sha256={hex}"))),
+        gitlab_token,
         authorization,
         body: String::from_utf8(body).map_err(|_| bad())?,
     })
@@ -72,12 +77,20 @@ fn read(stream: &TcpStream) -> io::Result<Request> {
 
 fn respond(publisher: &Publisher, request: &Request) -> (&'static str, String) {
     let event = match request.path.as_str() {
-        "/hooks/git" => Event::git(
-            &publisher.config,
-            &publisher.secrets,
-            request.signature.as_deref(),
-            &request.body,
-        ),
+        "/hooks/git" => match request.gitlab_token.as_deref() {
+            Some(token) => Event::gitlab(
+                &publisher.config,
+                &publisher.secrets,
+                token,
+                &request.body,
+            ),
+            None => Event::git(
+                &publisher.config,
+                &publisher.secrets,
+                request.signature.as_deref(),
+                &request.body,
+            ),
+        },
         "/hooks/content" => Event::content(
             &publisher.secrets,
             request.authorization.as_deref(),

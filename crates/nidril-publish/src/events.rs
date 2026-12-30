@@ -29,7 +29,7 @@ impl Event {
         }
     }
 
-    /// A GitHub push, signed with the shared secret.
+    /// A GitHub, Gitea or Forgejo push, signed with the shared secret.
     pub fn git(
         config: &Config,
         secrets: &Secrets,
@@ -42,11 +42,27 @@ impl Event {
             .ok_or(Rejected::Forged)?;
         let key = hmac::Key::new(hmac::HMAC_SHA256, &secrets.webhook);
         hmac::verify(&key, body.as_bytes(), &tag).map_err(|_| Rejected::Forged)?;
+        Self::push(config, body, "/repository/full_name")
+    }
+
+    /// A GitLab push. GitLab does not sign: it repeats the shared secret.
+    pub fn gitlab(
+        config: &Config,
+        secrets: &Secrets,
+        token: &str,
+        body: &str,
+    ) -> Result<Self, Rejected> {
+        same_secret(&secrets.webhook, token.as_bytes())?;
+        Self::push(config, body, "/project/path_with_namespace")
+    }
+
+    /// The commit a push puts on the approved branch of the configured
+    /// repository, named at `repository` in the body.
+    fn push(config: &Config, body: &str, repository: &str) -> Result<Self, Rejected> {
         let push: serde_json::Value = serde_json::from_str(body).map_err(|_| Rejected::Ignored)?;
         let branch = format!("refs/heads/{}", config.branch);
-        if push["ref"] != branch.as_str()
-            || push["repository"]["full_name"] != config.repository.as_str()
-        {
+        let named = push.pointer(repository).and_then(|name| name.as_str());
+        if push["ref"] != branch.as_str() || named != Some(config.repository.as_str()) {
             return Err(Rejected::Ignored);
         }
         push["after"]
@@ -68,12 +84,16 @@ impl Event {
         let given = authorization
             .and_then(|a| a.strip_prefix("Bearer "))
             .ok_or(Rejected::Forged)?;
-        // Compared as tags of one key: the time taken says nothing of the token.
-        let key = hmac::Key::new(hmac::HMAC_SHA256, expected);
-        let tag = hmac::sign(&key, expected);
-        hmac::verify(&key, given.as_bytes(), tag.as_ref()).map_err(|_| Rejected::Forged)?;
+        same_secret(expected, given.as_bytes())?;
         Ok(Self::Content(digest(body.as_bytes())))
     }
+}
+
+/// Compared as tags of one key: the time taken says nothing of the secret.
+fn same_secret(expected: &[u8], given: &[u8]) -> Result<(), Rejected> {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, expected);
+    let tag = hmac::sign(&key, expected);
+    hmac::verify(&key, given, tag.as_ref()).map_err(|_| Rejected::Forged)
 }
 
 fn from_hex(text: &str) -> Option<Vec<u8>> {

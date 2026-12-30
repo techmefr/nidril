@@ -17,6 +17,8 @@ use serde_json::{json, Value};
 
 /// Longer than a long poll and its retry.
 const ONLINE_SECONDS: u64 = 90;
+/// Raised only by a change that breaks an existing client.
+const API_VERSION: u32 = 1;
 const JOBS_READ: usize = 500;
 const JOBS_SHOWN: usize = 100;
 const AUDIT_SHOWN: usize = 200;
@@ -278,6 +280,7 @@ impl Controller {
         match call {
             "me" => Ok(json!({ "principal": caller.principal })),
             "agents" => self.api_agents(caller),
+            "health" => self.api_health(caller),
             "jobs" => self.api_jobs(caller),
             "job" => self.api_job(caller, parse::<ById>(body)?.id),
             "submit" => {
@@ -373,6 +376,23 @@ impl Controller {
             }));
         }
         Ok(Value::Array(list))
+    }
+
+    /// The controller answering is its own health; a silent agent degrades the
+    /// fleet, not the controller.
+    fn api_health(&self, caller: Caller<'_>) -> Result<Value, Failure> {
+        let agents = self.api_agents(caller)?;
+        let agents = agents.as_array().map_or(&[][..], Vec::as_slice);
+        let online = agents.iter().filter(|a| a["online"] == true).count();
+        let offline = agents.len() - online;
+        Ok(json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "api": API_VERSION,
+            "schema": nidril_store::SCHEMA_VERSION,
+            "controller": "ok",
+            "agents": { "online": online, "offline": offline },
+            "status": if offline == 0 { "ok" } else { "degraded" },
+        }))
     }
 
     fn visible(&self, rules: &[Rule], caller: Caller<'_>, job: &Job) -> bool {

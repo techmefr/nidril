@@ -9,7 +9,7 @@ pub use fleet::{Place, Seen};
 
 use nidril_core::job::{JobState, Observation};
 use rusqlite::{
-    params, Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior,
+    params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
 use std::{path::Path, time::Duration};
 
@@ -71,6 +71,13 @@ pub struct Decision {
     pub at: u64,
 }
 
+/// What a database file holds, read without changing it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Condition {
+    pub schema: i64,
+    pub sound: bool,
+}
+
 /// The job for a request, and whether this request created it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Submission {
@@ -97,6 +104,25 @@ impl Store {
         connection.pragma_update(None, "foreign_keys", true)?;
         migrate(&mut connection)?;
         Ok(Self { connection })
+    }
+
+    pub fn inspect(path: &Path) -> Result<Condition, StoreError> {
+        let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        let verdict: String =
+            connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        Ok(Condition {
+            schema: version(&connection)?,
+            sound: verdict == "ok",
+        })
+    }
+
+    /// A consistent copy of everything committed, while others keep writing.
+    /// The destination must not exist.
+    pub fn snapshot(&self, to: &Path) -> Result<(), StoreError> {
+        let to = to.to_str().ok_or(StoreError::EmptyField)?;
+        self.connection.execute("VACUUM INTO ?1", [to])?;
+        Ok(())
     }
 
     /// Record a request once: the same key returns the job it already made.

@@ -17,6 +17,14 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      install = import ./nix/tests/install.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      recovery = import ./nix/tests/recovery.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       module = import ./nix/tests/module.nix {
         inherit pkgs;
         module = self.nixosModules.default;

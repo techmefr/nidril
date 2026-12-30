@@ -315,3 +315,36 @@ fn a_malformed_call_changes_nothing() {
     assert_eq!(call(&ana, "nothing", json!({})).0, 404);
     assert!(lab.controller.decisions().unwrap().is_empty());
 }
+
+#[test]
+fn a_silent_agent_degrades_the_fleet_not_the_controller() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let agent = lab.agent("host");
+    lab.controller
+        .place(
+            "host",
+            nidril_net::Place {
+                organisation: "home".into(),
+                project: "site".into(),
+                environment: "production".into(),
+            },
+        )
+        .unwrap();
+    assert!(agent.run_once().unwrap().is_none());
+    let (status, health) = call(&ana, "health", json!({}));
+    assert_eq!(status, 200);
+    assert_eq!(health["api"], 1);
+    assert_eq!(health["controller"], "ok");
+    assert_eq!(health["status"], "ok");
+
+    // An hour without a call, as the store would show it.
+    Store::open(&lab.dir.join("state.db"))
+        .unwrap()
+        .heartbeat("host", now() - 3600, "")
+        .unwrap();
+    let (_, health) = call(&ana, "health", json!({}));
+    assert_eq!(health["controller"], "ok");
+    assert_eq!(health["status"], "degraded");
+    assert_eq!(health["agents"], json!({ "online": 0, "offline": 1 }));
+}

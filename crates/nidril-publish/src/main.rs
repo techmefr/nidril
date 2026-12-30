@@ -1,0 +1,37 @@
+use nidril_publish::{serve, Config, Outcome, Publisher, Secrets};
+use std::{net::TcpListener, path::Path, sync::Arc};
+
+const USAGE: &str = "usage:
+  nidril-publish serve <config.json> <secrets-dir>
+  nidril-publish job <config.json> <secrets-dir> <id>";
+
+fn run() -> Outcome<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let load = |config: &str, secrets: &str| -> Outcome<Publisher> {
+        Publisher::new(
+            Config::load(Path::new(config))?,
+            Secrets::load(Path::new(secrets))?,
+        )
+    };
+    match args.as_slice() {
+        ["serve", config, secrets] => {
+            let publisher = load(config, secrets)?;
+            let address = Config::load(Path::new(config))?.listen;
+            serve(Arc::new(publisher), TcpListener::bind(address)?)
+        }
+        ["job", config, secrets, id] => {
+            let (state, report) = load(config, secrets)?.job(id.parse()?)?;
+            println!("{state:?}\n{report}");
+            Ok(())
+        }
+        _ => Err(USAGE.into()),
+    }
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}

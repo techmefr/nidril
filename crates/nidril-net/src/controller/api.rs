@@ -1,0 +1,568 @@
+//! The operator API: every call is made by a named operator, checked against
+//! the rules, and every change is recorded. Operators are registered and
+//! removed on the controller's host only, so the API cannot mint an identity
+//! that speaks for someone else.
+
+use super::{fingerprint, need, now, Caller, Controller, ControllerError};
+use crate::wire;
+use nidril_core::{
+    access::{decide, may_add, Effect, Object, Rule, Scope, Verb},
+    job::{JobState, Observation},
+};
+use nidril_pki::{Role, Validity};
+use nidril_store::{Decision, Job, Place, StoreError};
+use rustls::pki_types::CertificateDer;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+/// Longer than a long poll and its retry.
+const ONLINE_SECONDS: u64 = 90;
+/// Raised only by a change that breaks an existing client.
+const API_VERSION: u32 = 1;
+const JOBS_READ: usize = 500;
+const JOBS_SHOWN: usize = 100;
+const AUDIT_SHOWN: usize = 200;
+const CERTIFICATE_DAYS: u64 = 90;
+
+enum Failure {
+    Bad,
+    Missing,
+    Refused,
+    Conflict,
+    Unavailable,
+}
+
+impl Failure {
+    fn reply(&self) -> (&'static str, Value) {
+        let (status, error) = match self {
+            Self::Bad => ("400 Bad Request", "unreadable request"),
+            Self::Missing => ("404 Not Found", "not found"),
+            Self::Refused => ("403 Forbidden", "not allowed"),
+            Self::Conflict => ("409 Conflict", "not possible in this state"),
+            Self::Unavailable => ("500 Internal Server Error", "the controller failed"),
+        };
+        (status, json!({ "error": error }))
+    }
+}
+
+impl From<StoreError> for Failure {
+    fn from(e: StoreError) -> Self {
+        match e {
+            StoreError::UnknownJob(_) => Self::Missing,
+            StoreError::Illegal(_) | StoreError::KeyReused(_) | StoreError::TargetBusy(_) => {
+                Self::Conflict
+            }
+            StoreError::EmptyField => Self::Bad,
+            e => {
+                eprintln!("api: {e}");
+                Self::Unavailable
+            }
+        }
+    }
+}
+
+impl From<ControllerError> for Failure {
+    fn from(e: ControllerError) -> Self {
+        match e {
+            ControllerError::Store(e) => e.into(),
+            ControllerError::Refused => Self::Refused,
+            ControllerError::UnknownAction => Self::Bad,
+            ControllerError::NotYours | ControllerError::NotExpected => Self::Conflict,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Submit {
+    agent: String,
+    key: String,
+    action: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ById {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reconcile {
+    id: i64,
+    applied: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Placement {
+    agent: String,
+    organisation: String,
+    project: String,
+    environment: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Enrol {
+    agent: String,
+    /// The signing request, in hexadecimal.
+    request: String,
+    days: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ByAgent {
+    agent: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RuleBody {
+    principal: String,
+    effect: String,
+    verb: String,
+    organisation: String,
+    #[serde(default)]
+    project: Option<String>,
+    #[serde(default)]
+    environment: Option<String>,
+    #[serde(default)]
+    host: Option<String>,
+    #[serde(default)]
+    resource: Option<String>,
+    #[serde(default)]
+    not_before: Option<u64>,
+    #[serde(default)]
+    expires_at: Option<u64>,
+}
+
+const VERBS: [(Verb, &str); 7] = [
+    (Verb::Read, "read"),
+    (Verb::ReadSecret, "read-secret"),
+    (Verb::Plan, "plan"),
+    (Verb::Deploy, "deploy"),
+    (Verb::Rollback, "rollback"),
+    (Verb::Approve, "approve"),
+    (Verb::Grant, "grant"),
+];
+
+impl RuleBody {
+    fn rule(self) -> Result<Rule, Failure> {
+        let effect = match self.effect.as_str() {
+            "allow" => Effect::Allow,
+            "deny" => Effect::Deny,
+            _ => return Err(Failure::Bad),
+        };
+        let verb = VERBS
+            .iter()
+            .find_map(|(verb, word)| (*word == self.verb).then_some(*verb))
+            .ok_or(Failure::Bad)?;
+        if self.principal.is_empty() || self.organisation.is_empty() {
+            return Err(Failure::Bad);
+        }
+        Ok(Rule {
+            principal: self.principal,
+            effect,
+            verb,
+            scope: Scope {
+                organisation: self.organisation,
+                project: self.project,
+                environment: self.environment,
+                host: self.host,
+                resource: self.resource,
+            },
+            not_before: self.not_before,
+            expires_at: self.expires_at,
+        })
+    }
+
+    fn from(rule: Rule) -> Self {
+        Self {
+            principal: rule.principal,
+            effect: match rule.effect {
+                Effect::Allow => "allow".into(),
+                Effect::Deny => "deny".into(),
+            },
+            verb: VERBS
+                .iter()
+                .find_map(|(verb, word)| (*verb == rule.verb).then(|| word.to_string()))
+                .unwrap_or_default(),
+            organisation: rule.scope.organisation,
+            project: rule.scope.project,
+            environment: rule.scope.environment,
+            host: rule.scope.host,
+            resource: rule.scope.resource,
+            not_before: rule.not_before,
+            expires_at: rule.expires_at,
+        }
+    }
+}
+
+fn word(state: JobState) -> &'static str {
+    match state {
+        JobState::Requested => "requested",
+        JobState::Planned => "planned",
+        JobState::AwaitingApproval => "awaiting_approval",
+        JobState::Queued => "queued",
+        JobState::Running => "running",
+        JobState::Succeeded => "succeeded",
+        JobState::Failed => "failed",
+        JobState::Cancelled => "cancelled",
+        JobState::Unknown => "unknown",
+    }
+}
+
+fn summary(job: &Job) -> Value {
+    json!({
+        "id": job.id,
+        "agent": job.target,
+        "action": job.action,
+        "key": job.key,
+        "state": word(job.state),
+        "attempts": job.attempts,
+    })
+}
+
+fn parse<'a, T: Deserialize<'a>>(body: &'a str) -> Result<T, Failure> {
+    serde_json::from_str(body).map_err(|_| Failure::Bad)
+}
+
+fn object(place: &Place, agent: &str, resource: &str) -> Object {
+    Object {
+        organisation: place.organisation.clone(),
+        project: place.project.clone(),
+        environment: place.environment.clone(),
+        host: agent.into(),
+        resource: resource.into(),
+    }
+}
+
+impl Controller {
+    /// Register an operator's certificate until a date. Local setup only.
+    pub fn add_operator(
+        &self,
+        certificate: &CertificateDer<'_>,
+        principal: &str,
+        expires_at: u64,
+    ) -> Result<(), ControllerError> {
+        self.state()
+            .store
+            .enrol_operator(&fingerprint(certificate), principal, expires_at)?;
+        Ok(())
+    }
+
+    pub fn remove_operator(&self, principal: &str) -> Result<(), ControllerError> {
+        self.state().store.revoke_operator(principal)?;
+        Ok(())
+    }
+
+    /// The operator this certificate stands for. An unreadable store lets
+    /// nobody in.
+    pub(super) fn operator_of(&self, peer: &[u8]) -> Option<String> {
+        self.state().store.operator_at(peer, now()).ok().flatten()
+    }
+
+    /// Answer one operator call. Returns the status line and a JSON body.
+    pub(super) fn api(&self, principal: &str, call: &str, body: &str) -> (&'static str, String) {
+        let caller = Caller {
+            principal,
+            now: now(),
+        };
+        let (status, value) = match self.dispatch(caller, call, body) {
+            Ok(value) => ("200 OK", value),
+            Err(failure) => failure.reply(),
+        };
+        (status, value.to_string())
+    }
+
+    fn dispatch(&self, caller: Caller<'_>, call: &str, body: &str) -> Result<Value, Failure> {
+        self.expire()?;
+        match call {
+            "me" => Ok(json!({ "principal": caller.principal })),
+            "agents" => self.api_agents(caller),
+            "health" => self.api_health(caller),
+            "jobs" => self.api_jobs(caller),
+            "job" => self.api_job(caller, parse::<ById>(body)?.id),
+            "submit" => {
+                let call: Submit = parse(body)?;
+                if call.agent.is_empty() || call.key.is_empty() {
+                    return Err(Failure::Bad);
+                }
+                let id = self.submit_as(caller, &call.agent, &call.key, &call.action)?;
+                Ok(json!({ "id": id }))
+            }
+            "cancel" => {
+                let state = self
+                    .cancel_as(caller, parse::<ById>(body)?.id)
+                    .map_err(hidden)?;
+                Ok(json!({ "state": word(state) }))
+            }
+            "reconcile" => {
+                let call: Reconcile = parse(body)?;
+                let observed = if call.applied {
+                    Observation::Applied
+                } else {
+                    Observation::NotApplied
+                };
+                self.reconcile_as(caller, call.id, observed)
+                    .map_err(hidden)?;
+                Ok(json!({}))
+            }
+            "place" => self.api_place(caller, parse(body)?),
+            "enrol" => self.api_enrol(caller, parse(body)?),
+            "revoke" => {
+                self.revoke_as(caller, &parse::<ByAgent>(body)?.agent)?;
+                Ok(json!({}))
+            }
+            "rules" => self.api_rules(caller),
+            "grant" => {
+                let rule = parse::<RuleBody>(body)?.rule()?;
+                self.grant_as(caller, &rule)?;
+                Ok(json!({}))
+            }
+            "ungrant" => {
+                let rule = parse::<RuleBody>(body)?.rule()?;
+                self.remove_rule_as(caller, &rule)?;
+                Ok(json!({}))
+            }
+            "audit" => self.api_audit(caller),
+            _ => Err(Failure::Missing),
+        }
+    }
+
+    /// Whether the rules let the caller see this; reading is not recorded.
+    fn sees(&self, rules: &[Rule], caller: Caller<'_>, agent: &str, resource: &str) -> bool {
+        let place = self.state().store.place_of(agent).ok().flatten();
+        place.is_some_and(|place| {
+            decide(
+                rules,
+                caller.principal,
+                Verb::Read,
+                &object(&place, agent, resource),
+                caller.now,
+            )
+        })
+    }
+
+    fn all_rules(&self) -> Result<Vec<Rule>, Failure> {
+        Ok(self.state().store.rules()?)
+    }
+
+    fn api_agents(&self, caller: Caller<'_>) -> Result<Value, Failure> {
+        let rules = self.all_rules()?;
+        let seen = self.agents()?;
+        let mut list = Vec::new();
+        for seen in seen {
+            if !self.sees(&rules, caller, &seen.agent, "host") {
+                continue;
+            }
+            let place = self.state().store.place_of(&seen.agent)?;
+            let inventory: serde_json::Map<String, Value> = seen
+                .inventory
+                .lines()
+                .filter_map(|line| line.split_once('='))
+                .map(|(name, value)| (name.into(), value.into()))
+                .collect();
+            list.push(json!({
+                "agent": seen.agent,
+                "seen_at": seen.seen_at,
+                "online": caller.now.saturating_sub(seen.seen_at) <= ONLINE_SECONDS,
+                "inventory": inventory,
+                "place": place.map(|p| json!({
+                    "organisation": p.organisation,
+                    "project": p.project,
+                    "environment": p.environment,
+                })),
+            }));
+        }
+        Ok(Value::Array(list))
+    }
+
+    /// The controller answering is its own health; a silent agent degrades the
+    /// fleet, not the controller.
+    fn api_health(&self, caller: Caller<'_>) -> Result<Value, Failure> {
+        let rules = self.all_rules()?;
+        let silent = self
+            .never_seen()?
+            .into_iter()
+            .filter(|agent| self.sees(&rules, caller, agent, "host"))
+            .count();
+        let agents = self.api_agents(caller)?;
+        let agents = agents.as_array().map_or(&[][..], Vec::as_slice);
+        let online = agents.iter().filter(|a| a["online"] == true).count();
+        let offline = agents.len() - online + silent;
+        Ok(json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "api": API_VERSION,
+            "schema": nidril_store::SCHEMA_VERSION,
+            "controller": "ok",
+            "agents": { "online": online, "offline": offline },
+            "status": if offline == 0 { "ok" } else { "degraded" },
+        }))
+    }
+
+    fn visible(&self, rules: &[Rule], caller: Caller<'_>, job: &Job) -> bool {
+        need(&job.action)
+            .is_ok_and(|(_, resource)| self.sees(rules, caller, &job.target, &resource))
+    }
+
+    fn api_jobs(&self, caller: Caller<'_>) -> Result<Value, Failure> {
+        let rules = self.all_rules()?;
+        let jobs = self.state().store.jobs(JOBS_READ)?;
+        let list = jobs
+            .iter()
+            .filter(|job| self.visible(&rules, caller, job))
+            .take(JOBS_SHOWN)
+            .map(summary)
+            .collect();
+        Ok(Value::Array(list))
+    }
+
+    /// A job one may not see answers as one that does not exist.
+    fn api_job(&self, caller: Caller<'_>, id: i64) -> Result<Value, Failure> {
+        let rules = self.all_rules()?;
+        let job = self.state().store.job(id)?;
+        if !self.visible(&rules, caller, &job) {
+            return Err(Failure::Missing);
+        }
+        let mut value = summary(&job);
+        value["output"] = self.output(id).into();
+        value["cancel_requested"] = self.state().store.cancel_requested(id)?.into();
+        Ok(value)
+    }
+
+    /// Moving a host changes which rules reach it: it takes the right to grant
+    /// where it goes, and where it was.
+    fn api_place(&self, caller: Caller<'_>, call: Placement) -> Result<Value, Failure> {
+        let Placement {
+            agent,
+            organisation,
+            project,
+            environment,
+        } = call;
+        if [&agent, &organisation, &project, &environment]
+            .iter()
+            .any(|part| part.is_empty())
+        {
+            return Err(Failure::Bad);
+        }
+        let next = Place {
+            organisation,
+            project,
+            environment,
+        };
+        let mut state = self.state();
+        let rules = state.store.rules()?;
+        let holds = |place: &Place| {
+            let object = object(place, &agent, "agent");
+            decide(&rules, caller.principal, Verb::Grant, &object, caller.now)
+        };
+        let allowed = holds(&next)
+            && match state.store.place_of(&agent)? {
+                Some(current) => holds(&current),
+                // A host already known but never placed is set up locally.
+                None => !state.store.known(&agent)?,
+            };
+        state.store.record_decision(&Decision {
+            actor: caller.principal.into(),
+            verb: "place".into(),
+            target: agent.clone(),
+            resource: "agent".into(),
+            reference: format!(
+                "{}/{}/{}",
+                next.organisation, next.project, next.environment
+            ),
+            allowed,
+            at: 0,
+        })?;
+        if !allowed {
+            return Err(Failure::Refused);
+        }
+        state.store.place(&agent, &next)?;
+        Ok(json!({}))
+    }
+
+    /// Sign an agent's request and register it until the certificate ends.
+    fn api_enrol(&self, caller: Caller<'_>, call: Enrol) -> Result<Value, Failure> {
+        let renewal = self.renewal.as_ref().ok_or(Failure::Unavailable)?;
+        if call.agent.is_empty() || !(1..=CERTIFICATE_DAYS).contains(&call.days) {
+            return Err(Failure::Bad);
+        }
+        let request = wire::from_hex(&call.request).ok_or(Failure::Bad)?;
+        let expires = caller.now.saturating_add(call.days * 86_400);
+        let from = i64::try_from(caller.now)
+            .ok()
+            .and_then(|at| time::OffsetDateTime::from_unix_timestamp(at).ok())
+            .ok_or(Failure::Unavailable)?;
+        let validity = Validity {
+            from: from - time::Duration::minutes(5),
+            lifetime: time::Duration::days(call.days as i64) + time::Duration::minutes(5),
+        };
+        let certificate = renewal
+            .authority
+            .issue(&request, &call.agent, Role::Agent, validity)
+            .map_err(|_| Failure::Bad)?;
+        self.enrol_as(caller, &certificate, &call.agent, expires)?;
+        Ok(json!({
+            "certificate": wire::to_hex(certificate.as_ref()),
+            "authority": wire::to_hex(renewal.authority.certificate().as_ref()),
+            "expires_at": expires,
+        }))
+    }
+
+    /// One's own rules, and those one could have written.
+    fn api_rules(&self, caller: Caller<'_>) -> Result<Value, Failure> {
+        let rules = self.all_rules()?;
+        let list: Vec<RuleBody> = rules
+            .iter()
+            .filter(|rule| {
+                rule.principal == caller.principal
+                    || may_add(&rules, caller.principal, rule, caller.now)
+            })
+            .cloned()
+            .map(RuleBody::from)
+            .collect();
+        serde_json::to_value(list).map_err(|_| Failure::Unavailable)
+    }
+
+    /// One's own decisions, and those on what one may read. Newest first.
+    fn api_audit(&self, caller: Caller<'_>) -> Result<Value, Failure> {
+        let rules = self.all_rules()?;
+        let decisions = self.decisions()?;
+        let list = decisions
+            .into_iter()
+            .rev()
+            .filter(|d| {
+                let resource = if d.resource.is_empty() {
+                    "agent"
+                } else {
+                    &d.resource
+                };
+                d.actor == caller.principal || self.sees(&rules, caller, &d.target, resource)
+            })
+            .take(AUDIT_SHOWN)
+            .map(|d| {
+                json!({
+                    "at": d.at,
+                    "actor": d.actor,
+                    "verb": d.verb,
+                    "target": d.target,
+                    "resource": d.resource,
+                    "reference": d.reference,
+                    "allowed": d.allowed,
+                })
+            })
+            .collect();
+        Ok(Value::Array(list))
+    }
+}
+
+/// Acting on a job one may not act on tells nothing more than a missing one.
+fn hidden(e: ControllerError) -> Failure {
+    match e {
+        ControllerError::Refused => Failure::Missing,
+        e => e.into(),
+    }
+}

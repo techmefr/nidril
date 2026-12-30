@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Nidril</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="app.css" />
+    <script type="module" src="app.mjs"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main" data-i18n="skip"></a>
+    <aside class="side">
+      <p class="brand"><img src="logo.png" alt="" width="36" height="36" /> nidril<span>.</span></p>
+      <nav data-i18n-label="navigation">
+        <ul>
+          <li><a href="#home" data-page="home"><i class="icon home" aria-hidden="true"></i><b data-i18n="home"></b></a></li>
+          <li><a href="#machines" data-page="machines"><i class="icon server" aria-hidden="true"></i><b data-i18n="machines"></b></a></li>
+          <li><a href="#jobs" data-page="jobs"><i class="icon task" aria-hidden="true"></i><b data-i18n="jobs"></b></a></li>
+          <li><a href="#rights" data-page="rights"><i class="icon shield" aria-hidden="true"></i><b data-i18n="rights"></b></a></li>
+          <li><a href="#audit" data-page="audit"><i class="icon activity" aria-hidden="true"></i><b data-i18n="audit"></b></a></li>
+          <li><a href="#deployments" data-page="deployments"><i class="icon upload" aria-hidden="true"></i><b data-i18n="deployments"></b></a></li>
+        </ul>
+      </nav>
+    </aside>
+    <div class="page">
+      <header class="top">
+        <p class="muted" id="who"></p>
+        <label>
+          <span class="visually-hidden" data-i18n="language"></span>
+          <select id="language">
+            <option value="fr" lang="fr">🇫🇷 Français</option>
+            <option value="en" lang="en">🇬🇧 English</option>
+          </select>
+        </label>
+        <button type="button" id="theme" data-i18n="theme"></button>
+      </header>
+      <main id="main" tabindex="-1">
+        <h1 id="title"></h1>
+        <p class="muted" id="subtitle"></p>
+        <p class="notice" id="notice" hidden></p>
+        <dl class="stats" id="stats"></dl>
+        <div id="home" hidden>
+          <h2 data-i18n="services"></h2>
+          <ul class="tiles" id="tiles"></ul>
+          <p class="muted" id="no-services" data-i18n="noServices" hidden></p>
+          <div class="widgets" id="widgets"></div>
+        </div>
+        <section class="panel" id="table">
+          <div class="tools">
+            <label class="grow">
+              <span class="visually-hidden" data-i18n="search"></span>
+              <input id="search" type="search" autocomplete="off" aria-keyshortcuts="Control+K" />
+            </label>
+            <p class="muted" id="count" role="status"></p>
+            <div class="actions" id="actions"></div>
+          </div>
+          <div class="scroll" tabindex="0">
+            <table>
+              <caption class="visually-hidden" id="caption"></caption>
+              <thead>
+                <tr id="head"></tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="message" role="status"></p>
+        </section>
+      </main>
+    </div>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <form id="form">
+        <h2 id="dialog-title"></h2>
+        <p id="dialog-text"></p>
+        <div id="fields"></div>
+        <div class="actions end">
+          <button type="button" id="dialog-cancel" data-i18n="close"></button>
+          <button type="submit" id="dialog-ok" class="primary"></button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

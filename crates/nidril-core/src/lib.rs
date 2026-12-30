@@ -1,5 +1,10 @@
 //! Domain types. No transport, shell execution or filesystem I/O here.
 
+pub mod access;
+pub mod graph;
+pub mod job;
+pub mod variables;
+
 use std::{fmt, str::FromStr};
 
 /// Full Git object ID; prevents ambiguous, mutable branch names and path traversal.
@@ -21,7 +26,9 @@ impl FromStr for Revision {
     type Err = InvalidRevision;
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         if matches!(value.len(), 40 | 64)
-            && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         {
             Ok(Self(value.to_owned()))
         } else {
@@ -62,10 +69,19 @@ pub struct Grant {
 
 /// Exact-scope grants; implicit default deny. Callers must supply an authenticated
 /// principal from a future transport, never an identity claimed by a remote client.
-pub fn permits(grants: &[Grant], principal: &str, project: &str, host: &str, action: Action) -> bool {
-    !principal.is_empty() && !project.is_empty() && !host.is_empty()
-        && grants.iter().any(|g| g.principal == principal && g.project == project
-            && g.host == host && g.action == action)
+pub fn permits(
+    grants: &[Grant],
+    principal: &str,
+    project: &str,
+    host: &str,
+    action: Action,
+) -> bool {
+    !principal.is_empty()
+        && !project.is_empty()
+        && !host.is_empty()
+        && grants.iter().any(|g| {
+            g.principal == principal && g.project == project && g.host == host && g.action == action
+        })
 }
 
 #[cfg(test)]
@@ -75,7 +91,14 @@ mod tests {
     fn revision_is_exact() {
         assert!("a".repeat(40).parse::<Revision>().is_ok());
         assert!("9".repeat(64).parse::<Revision>().is_ok());
-        for v in ["main", "../escape", "", "abc", &"G".repeat(40), &"A".repeat(40)] {
+        for v in [
+            "main",
+            "../escape",
+            "",
+            "abc",
+            &"G".repeat(40),
+            &"A".repeat(40),
+        ] {
             assert!(v.parse::<Revision>().is_err(), "{v}");
         }
     }
@@ -83,14 +106,52 @@ mod tests {
     #[test]
     fn unauthorized_scopes_are_denied() {
         let grants = [Grant {
-            principal: "publisher".into(), project: "gcompi".into(),
-            host: "lab".into(), action: Action::StaticDeploy,
+            principal: "publisher".into(),
+            project: "gcompi".into(),
+            host: "lab".into(),
+            action: Action::StaticDeploy,
         }];
-        assert!(permits(&grants, "publisher", "gcompi", "lab", Action::StaticDeploy));
-        assert!(!permits(&grants, "publisher", "other", "lab", Action::StaticDeploy));
-        assert!(!permits(&grants, "publisher", "gcompi", "other", Action::StaticDeploy));
-        assert!(!permits(&grants, "publisher", "gcompi", "lab", Action::StaticRollback));
-        assert!(!permits(&grants, "reader", "gcompi", "lab", Action::StaticDeploy));
-        assert!(!permits(&[], "publisher", "gcompi", "lab", Action::StaticDeploy));
+        assert!(permits(
+            &grants,
+            "publisher",
+            "gcompi",
+            "lab",
+            Action::StaticDeploy
+        ));
+        assert!(!permits(
+            &grants,
+            "publisher",
+            "other",
+            "lab",
+            Action::StaticDeploy
+        ));
+        assert!(!permits(
+            &grants,
+            "publisher",
+            "gcompi",
+            "other",
+            Action::StaticDeploy
+        ));
+        assert!(!permits(
+            &grants,
+            "publisher",
+            "gcompi",
+            "lab",
+            Action::StaticRollback
+        ));
+        assert!(!permits(
+            &grants,
+            "reader",
+            "gcompi",
+            "lab",
+            Action::StaticDeploy
+        ));
+        assert!(!permits(
+            &[],
+            "publisher",
+            "gcompi",
+            "lab",
+            Action::StaticDeploy
+        ));
     }
 }

@@ -1,0 +1,243 @@
+//! The acting side of an agent: a separate process on a Unix socket that only
+//! knows a closed list of typed actions on declared applications. No shell, no
+//! path and no free-form command ever crosses the socket.
+
+use nidril_core::Revision;
+use rustix::net::sockopt::socket_peercred;
+use std::{
+    collections::BTreeMap,
+    fmt, fs,
+    io::{self, BufRead, BufReader, Read, Write},
+    os::unix::{
+        fs::{FileTypeExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
+    str::FromStr,
+    time::Duration,
+};
+
+const MAX_REQUEST: u64 = 128;
+const MAX_REPLY: u64 = 4 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Action {
+    Status(String),
+    /// Roll back only while `from` is still the live revision, so that a
+    /// repeated request can never bring the bad release back.
+    Rollback {
+        application: String,
+        from: Revision,
+    },
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct Refused;
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("action refused")
+    }
+}
+impl std::error::Error for Refused {}
+
+fn is_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 63
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+impl FromStr for Action {
+    type Err = Refused;
+
+    fn from_str(text: &str) -> Result<Self, Refused> {
+        let words: Vec<&str> = text.split(' ').collect();
+        match words.as_slice() {
+            ["status", name] if is_name(name) => Ok(Self::Status((*name).into())),
+            ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
+                application: (*name).into(),
+                from: from.parse().map_err(|_| Refused)?,
+            }),
+            _ => Err(Refused),
+        }
+    }
+}
+
+impl fmt::Display for Action {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Status(name) => write!(f, "status {name}"),
+            Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
+        }
+    }
+}
+
+/// The applications this host accepts to act on, and where each one lives.
+pub struct Executor {
+    applications: BTreeMap<String, PathBuf>,
+    /// Users allowed to ask. `None` leaves it to the socket's permissions.
+    callers: Option<Vec<u32>>,
+}
+
+impl Executor {
+    pub fn new<I>(applications: I) -> Result<Self, Refused>
+    where
+        I: IntoIterator<Item = (String, PathBuf)>,
+    {
+        let applications: BTreeMap<_, _> = applications.into_iter().collect();
+        let valid = applications
+            .iter()
+            .all(|(name, root)| is_name(name) && root.is_absolute());
+        let executor = Self {
+            applications,
+            callers: None,
+        };
+        valid.then_some(executor).ok_or(Refused)
+    }
+
+    /// Answer only these user ids, as the kernel reports them.
+    pub fn only_from(mut self, users: Vec<u32>) -> Self {
+        self.callers = Some(users);
+        self
+    }
+
+    pub fn execute(&self, action: &Action) -> Result<String, String> {
+        let name = match action {
+            Action::Status(name) => name,
+            Action::Rollback { application, .. } => application,
+        };
+        let root = self
+            .applications
+            .get(name)
+            .ok_or_else(|| "unknown application".to_string())?;
+        let status = match action {
+            Action::Status(_) => nidril_static::status(root),
+            Action::Rollback { from, .. } => nidril_static::rollback_from(root, from),
+        }
+        .map_err(|e| e.to_string())?;
+        let text = |r: Option<Revision>| r.map_or_else(|| "none".into(), |r| r.to_string());
+        Ok(format!(
+            "current={} previous={}",
+            text(status.current),
+            text(status.previous)
+        ))
+    }
+
+    fn answer(&self, mut stream: UnixStream) -> io::Result<()> {
+        let caller = socket_peercred(&stream)?.uid.as_raw();
+        if self.callers.as_ref().is_some_and(|c| !c.contains(&caller)) {
+            eprintln!("caller uid={caller} refused");
+            return Ok(());
+        }
+        stream.set_read_timeout(Some(TIMEOUT))?;
+        stream.set_write_timeout(Some(TIMEOUT))?;
+        let mut line = String::new();
+        BufReader::new((&stream).take(MAX_REQUEST)).read_line(&mut line)?;
+        if gone(&stream)? {
+            // Nobody is waiting any more: running it now would go unreported.
+            return Ok(());
+        }
+        // The service journal keeps who asked for what and how it ended. Only a
+        // parsed action is printed: raw input never reaches the log.
+        let outcome = match line.strip_suffix('\n').map(Action::from_str) {
+            Some(Ok(action)) => {
+                eprintln!("caller uid={caller} asks: {action}");
+                let outcome = self.execute(&action);
+                let end = if outcome.is_ok() { "done" } else { "failed" };
+                eprintln!("caller uid={caller} {end}: {action}");
+                outcome
+            }
+            _ => {
+                eprintln!("caller uid={caller} sent an unknown request");
+                Err(Refused.to_string())
+            }
+        };
+        let reply = match outcome {
+            Ok(output) => format!("ok\n{output}"),
+            Err(reason) => format!("failed\n{reason}"),
+        };
+        stream.write_all(reply.as_bytes())
+    }
+
+    /// One request at a time, so two mutations never overlap on this host.
+    pub fn serve(&self, listener: UnixListener) -> io::Result<()> {
+        for stream in listener.incoming() {
+            if let Err(e) = self.answer(stream?) {
+                eprintln!("request lost: {e}");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A caller keeps its side open while it waits: end of stream means it left.
+fn gone(mut stream: &UnixStream) -> io::Result<bool> {
+    stream.set_nonblocking(true)?;
+    let read = stream.read(&mut [0u8; 1]);
+    stream.set_nonblocking(false)?;
+    match read {
+        Ok(0) => Ok(true),
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Create the socket, reachable by its owner and group only. A socket left by a
+/// stopped executor is replaced; a live one or any other file is not.
+pub fn bind(path: &Path) -> io::Result<UnixListener> {
+    let listener = match UnixListener::bind(path) {
+        Err(e) if e.kind() == io::ErrorKind::AddrInUse && is_stale(path) => {
+            fs::remove_file(path)?;
+            UnixListener::bind(path)?
+        }
+        other => other?,
+    };
+    fs::set_permissions(path, fs::Permissions::from_mode(0o660))?;
+    Ok(listener)
+}
+
+fn is_stale(path: &Path) -> bool {
+    let socket = fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket());
+    socket && UnixStream::connect(path).is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused)
+}
+
+#[derive(Debug)]
+pub enum RequestError {
+    /// The executor was never reached: nothing was done.
+    NotSent(io::Error),
+    /// The request left but no readable answer came back: it may have run.
+    InDoubt(io::Error),
+}
+
+impl fmt::Display for RequestError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotSent(e) => write!(f, "executor unreachable: {e}"),
+            Self::InDoubt(e) => write!(f, "executor answer lost: {e}"),
+        }
+    }
+}
+impl std::error::Error for RequestError {}
+
+/// Ask the executor. The inner result is its verdict.
+pub fn request(socket: &Path, action: &Action) -> Result<Result<String, String>, RequestError> {
+    let mut stream = UnixStream::connect(socket).map_err(RequestError::NotSent)?;
+    let exchange = |stream: &mut UnixStream| -> io::Result<String> {
+        stream.set_read_timeout(Some(TIMEOUT))?;
+        stream.set_write_timeout(Some(TIMEOUT))?;
+        stream.write_all(format!("{action}\n").as_bytes())?;
+        let mut reply = String::new();
+        stream.take(MAX_REPLY).read_to_string(&mut reply)?;
+        Ok(reply)
+    };
+    let reply = exchange(&mut stream).map_err(RequestError::InDoubt)?;
+    match reply.split_once('\n') {
+        Some(("ok", output)) => Ok(Ok(output.into())),
+        Some(("failed", reason)) => Ok(Err(reason.into())),
+        _ => Err(RequestError::InDoubt(io::ErrorKind::InvalidData.into())),
+    }
+}

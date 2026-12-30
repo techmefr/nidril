@@ -1,0 +1,57 @@
+{
+  "generatedAt": 1798560000,
+  "applications": [
+    {
+      "name": "gcompi",
+      "current": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "previous": "cccccccccccccccccccccccccccccccccccccccc",
+      "events": [
+        {
+          "at": 1798470000,
+          "action": "deploy_requested",
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "at": 1798470042,
+          "action": "deploy_activated",
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "at": 1798480000,
+          "action": "deploy_requested",
+          "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "at": 1798480023,
+          "action": "stage_failed",
+          "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "at": 1798552800,
+          "action": "deploy_requested",
+          "revision": "cccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "at": 1798552878,
+          "action": "deploy_activated",
+          "revision": "cccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "at": 1798556400,
+          "action": "rollback_requested",
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "at": 1798556401,
+          "action": "rollback_activated",
+          "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "at": 1798559880,
+          "action": "deploy_requested",
+          "revision": "dddddddddddddddddddddddddddddddddddddddd"
+        }
+      ]
+    }
+  ]
+}

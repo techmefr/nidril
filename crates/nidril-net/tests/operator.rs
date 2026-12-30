@@ -1,0 +1,370 @@
+use nidril_net::{Agent, Controller, Operator};
+use nidril_pki::{agent_tls, controller_tls, Authority, Keys, Role, Validity};
+use nidril_store::Store;
+use rustls::pki_types::CertificateDer;
+use serde_json::{json, Value};
+use std::{
+    fs,
+    net::{SocketAddr, TcpListener},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use time::OffsetDateTime;
+
+static ID: AtomicU64 = AtomicU64::new(0);
+const NAME: &str = "controller.internal";
+
+fn validity() -> Validity {
+    Validity {
+        from: OffsetDateTime::now_utc() - time::Duration::hours(1),
+        lifetime: time::Duration::hours(48),
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+struct Lab {
+    dir: PathBuf,
+    authority: Authority,
+    controller: Arc<Controller>,
+    address: SocketAddr,
+}
+
+impl Lab {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "nidril-api-{}-{}",
+            std::process::id(),
+            ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&dir).unwrap();
+        let authority = Authority::generate(validity()).unwrap();
+        let keys = Keys::generate().unwrap();
+        let request = keys.signing_request().unwrap();
+        let certificate = authority
+            .issue(&request, NAME, Role::Controller, validity())
+            .unwrap();
+        let tls = controller_tls(authority.certificate(), certificate, &keys).unwrap();
+        let issuer =
+            Authority::restore(&authority.key_der(), authority.certificate(), validity()).unwrap();
+        let day = Duration::from_secs(86_400);
+        let store = Store::open(&dir.join("state.db")).unwrap();
+        let controller = Arc::new(Controller::new(store).renewing(issuer, day, day));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let served = controller.clone();
+        thread::spawn(move || served.serve(listener, Arc::new(tls), Duration::from_millis(200)));
+        Self {
+            dir,
+            authority,
+            controller,
+            address,
+        }
+    }
+
+    fn identity(&self, name: &str) -> (Keys, CertificateDer<'static>) {
+        let keys = Keys::generate().unwrap();
+        let request = keys.signing_request().unwrap();
+        let certificate = self
+            .authority
+            .issue(&request, name, Role::Operator, validity())
+            .unwrap();
+        (keys, certificate)
+    }
+
+    fn operator(&self, name: &str) -> (Operator, CertificateDer<'static>) {
+        let (keys, certificate) = self.identity(name);
+        let tls = agent_tls(self.authority.certificate(), certificate.clone(), &keys).unwrap();
+        (Operator::new(self.address, NAME, tls).unwrap(), certificate)
+    }
+
+    fn registered(&self, name: &str) -> Operator {
+        let (operator, certificate) = self.operator(name);
+        self.controller
+            .add_operator(&certificate, name, now() + 3600)
+            .unwrap();
+        operator
+    }
+
+    fn agent(&self, name: &str) -> Agent {
+        let (keys, certificate) = self.identity(name);
+        let tls = agent_tls(self.authority.certificate(), certificate.clone(), &keys).unwrap();
+        self.controller.enrol(&certificate, name).unwrap();
+        Agent::new(self.address, NAME, tls).unwrap()
+    }
+
+    /// `ana` may do everything in the organisation `home`.
+    fn administrator(&self) -> Operator {
+        let ana = self.registered("ana");
+        for verb in ["read", "rollback", "approve", "grant"] {
+            let rule = nidril_core::access::Rule {
+                principal: "ana".into(),
+                effect: nidril_core::access::Effect::Allow,
+                verb: match verb {
+                    "read" => nidril_core::access::Verb::Read,
+                    "rollback" => nidril_core::access::Verb::Rollback,
+                    "approve" => nidril_core::access::Verb::Approve,
+                    _ => nidril_core::access::Verb::Grant,
+                },
+                scope: nidril_core::access::Scope {
+                    organisation: "home".into(),
+                    ..Default::default()
+                },
+                not_before: None,
+                expires_at: None,
+            };
+            self.controller.add_rule(&rule).unwrap();
+        }
+        ana
+    }
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn call(operator: &Operator, name: &str, body: Value) -> (u16, Value) {
+    let (status, reply) = operator.call(name, &body.to_string()).unwrap();
+    (status, serde_json::from_str(&reply).unwrap_or(Value::Null))
+}
+
+fn place(agent: &str, organisation: &str) -> Value {
+    json!({
+        "agent": agent,
+        "organisation": organisation,
+        "project": "site",
+        "environment": "production",
+    })
+}
+
+#[test]
+fn only_a_registered_operator_reaches_the_api() {
+    let lab = Lab::new();
+    let (stranger, _) = lab.operator("ana");
+    assert_eq!(call(&stranger, "me", json!({})).0, 403);
+
+    let ana = lab.registered("ana");
+    assert_eq!(
+        call(&ana, "me", json!({})),
+        (200, json!({ "principal": "ana" }))
+    );
+    lab.controller.remove_operator("ana").unwrap();
+    assert_eq!(call(&ana, "me", json!({})).0, 403);
+}
+
+#[test]
+fn an_agent_is_not_an_operator_and_an_operator_is_not_an_agent() {
+    let lab = Lab::new();
+    let (keys, certificate) = lab.identity("host");
+    lab.controller.enrol(&certificate, "host").unwrap();
+    let tls = agent_tls(lab.authority.certificate(), certificate, &keys).unwrap();
+    let as_operator = Operator::new(lab.address, NAME, tls).unwrap();
+    assert_eq!(call(&as_operator, "me", json!({})).0, 403);
+
+    let (keys, certificate) = lab.identity("ana");
+    lab.controller
+        .add_operator(&certificate, "ana", now() + 3600)
+        .unwrap();
+    let tls = agent_tls(lab.authority.certificate(), certificate, &keys).unwrap();
+    let as_agent = Agent::new(lab.address, NAME, tls).unwrap();
+    assert!(as_agent.run_once().is_err());
+}
+
+#[test]
+fn a_job_is_submitted_followed_and_cancelled_over_the_network() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let agent = lab.agent("host");
+    assert_eq!(call(&ana, "place", place("host", "home")).0, 403);
+    lab.controller
+        .place(
+            "host",
+            nidril_net::Place {
+                organisation: "home".into(),
+                project: "site".into(),
+                environment: "production".into(),
+            },
+        )
+        .unwrap();
+
+    let submit = json!({ "agent": "host", "key": "a", "action": "diagnose" });
+    let (status, first) = call(&ana, "submit", submit.clone());
+    assert_eq!(status, 200);
+    assert_eq!(call(&ana, "submit", submit).1, first);
+    let id = first["id"].clone();
+    assert!(agent.run_once().unwrap().is_some());
+    let (_, job) = call(&ana, "job", json!({ "id": id }));
+    assert_eq!(job["state"], "succeeded");
+    assert!(job["output"].as_str().unwrap().contains("os="));
+    assert_eq!(call(&ana, "cancel", json!({ "id": id })).0, 409);
+
+    let other = json!({ "agent": "host", "key": "b", "action": "diagnose" });
+    let id = call(&ana, "submit", other).1["id"].clone();
+    assert_eq!(
+        call(&ana, "cancel", json!({ "id": id })),
+        (200, json!({ "state": "cancelled" }))
+    );
+    let (_, jobs) = call(&ana, "jobs", json!({}));
+    assert_eq!(jobs[0]["state"], "cancelled");
+    assert_eq!(jobs.as_array().unwrap().len(), 2);
+
+    let (_, agents) = call(&ana, "agents", json!({}));
+    assert_eq!(agents[0]["agent"], "host");
+    assert_eq!(agents[0]["online"], true);
+    assert_eq!(agents[0]["inventory"]["os"], "linux");
+
+    let bob = lab.registered("bob");
+    assert_eq!(call(&bob, "job", json!({ "id": id })).0, 404);
+    assert_eq!(call(&bob, "cancel", json!({ "id": id })).0, 404);
+    assert_eq!(call(&bob, "jobs", json!({})).1, json!([]));
+    assert_eq!(call(&bob, "agents", json!({})).1, json!([]));
+}
+
+#[test]
+fn a_host_is_placed_enrolled_and_revoked_only_within_ones_own_scope() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    assert_eq!(call(&ana, "place", place("new", "elsewhere")).0, 403);
+    assert_eq!(call(&ana, "place", place("new", "home")).0, 200);
+
+    let keys = Keys::generate().unwrap();
+    let request = hex(&keys.signing_request().unwrap());
+    let enrol = |days| json!({ "agent": "new", "request": request, "days": days });
+    assert_eq!(call(&ana, "enrol", enrol(91)).0, 400);
+    let (status, issued) = call(&ana, "enrol", enrol(2));
+    assert_eq!(status, 200);
+    assert_eq!(
+        issued["authority"],
+        hex(lab.authority.certificate().as_ref())
+    );
+
+    let der = issued["certificate"].as_str().unwrap();
+    let der: Vec<u8> = (0..der.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&der[i..i + 2], 16).unwrap())
+        .collect();
+    let tls = agent_tls(lab.authority.certificate(), der.into(), &keys).unwrap();
+    let agent = Agent::new(lab.address, NAME, tls).unwrap();
+    assert!(agent.run_once().unwrap().is_none());
+
+    assert_eq!(call(&ana, "revoke", json!({ "agent": "new" })).0, 200);
+    assert!(agent.run_once().is_err());
+}
+
+#[test]
+fn rights_are_given_listed_and_taken_back_and_each_change_is_in_the_audit() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let bob = lab.registered("bob");
+    let rule = json!({
+        "principal": "bob",
+        "effect": "allow",
+        "verb": "read",
+        "organisation": "home",
+    });
+    assert_eq!(call(&bob, "grant", rule.clone()).0, 403);
+    assert_eq!(call(&ana, "grant", rule.clone()).0, 200);
+    let (_, mine) = call(&bob, "rules", json!({}));
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+    assert_eq!(mine[0]["verb"], "read");
+    assert_eq!(call(&ana, "ungrant", rule).0, 200);
+    assert_eq!(call(&bob, "rules", json!({})).1, json!([]));
+
+    let (_, audit) = call(&ana, "audit", json!({}));
+    assert_eq!(audit[0]["verb"], "ungrant");
+    assert_eq!(audit[1]["verb"], "grant");
+    let (_, seen) = call(&bob, "audit", json!({}));
+    assert!(seen
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|line| line["actor"] == "bob"));
+}
+
+#[test]
+fn a_malformed_call_changes_nothing() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    for (name, body) in [
+        ("submit", json!({ "agent": "host" })),
+        (
+            "submit",
+            json!({ "agent": "host", "key": "a", "action": "rm -rf /" }),
+        ),
+        ("job", json!({ "id": "one" })),
+        ("grant", json!({ "principal": "bob", "extra": true })),
+    ] {
+        assert_eq!(call(&ana, name, body).0, 400, "{name}");
+    }
+    assert_eq!(call(&ana, "nothing", json!({})).0, 404);
+    assert!(lab.controller.decisions().unwrap().is_empty());
+}
+
+#[test]
+fn a_silent_agent_degrades_the_fleet_not_the_controller() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let agent = lab.agent("host");
+    lab.controller
+        .place(
+            "host",
+            nidril_net::Place {
+                organisation: "home".into(),
+                project: "site".into(),
+                environment: "production".into(),
+            },
+        )
+        .unwrap();
+    assert!(agent.run_once().unwrap().is_none());
+    let (status, health) = call(&ana, "health", json!({}));
+    assert_eq!(status, 200);
+    assert_eq!(health["api"], 1);
+    assert_eq!(health["controller"], "ok");
+    assert_eq!(health["status"], "ok");
+
+    // An hour without a call, as the store would show it.
+    Store::open(&lab.dir.join("state.db"))
+        .unwrap()
+        .heartbeat("host", now() - 3600, "")
+        .unwrap();
+    let (_, health) = call(&ana, "health", json!({}));
+    assert_eq!(health["controller"], "ok");
+    assert_eq!(health["status"], "degraded");
+    assert_eq!(health["agents"], json!({ "online": 0, "offline": 1 }));
+}
+
+#[test]
+fn an_agent_that_never_called_counts_as_silent() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let _agent = lab.agent("host");
+    lab.controller
+        .place(
+            "host",
+            nidril_net::Place {
+                organisation: "home".into(),
+                project: "site".into(),
+                environment: "production".into(),
+            },
+        )
+        .unwrap();
+    let (_, health) = call(&ana, "health", json!({}));
+    assert_eq!(health["status"], "degraded");
+    assert_eq!(health["agents"], json!({ "online": 0, "offline": 1 }));
+}

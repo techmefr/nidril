@@ -1,0 +1,15 @@
+[package]
+name = "nidril-exec"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nidril-executor"
+path = "src/main.rs"
+
+[dependencies]
+nidril-core = { path = "../nidril-core" }
+nidril-static = { path = "../nidril-static" }
+rustix = { version = "1", features = ["net"] }

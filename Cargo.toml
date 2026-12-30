@@ -1,8 +1,9 @@
 [workspace]
-members = ["crates/nidril-core", "crates/nidril-static", "crates/nidril-cli"]
+members = ["crates/nidril-core", "crates/nidril-publish", "crates/nidril-exec", "crates/nidril-static", "crates/nidril-net", "crates/nidril-pki", "crates/nidril-store", "crates/nidril-cli"]
 resolver = "2"
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
+license = "AGPL-3.0-or-later"

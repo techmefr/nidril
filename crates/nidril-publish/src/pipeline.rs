@@ -1,0 +1,228 @@
+//! The queue and what happens to each job. One publication at a time.
+
+use crate::{
+    artifact, build,
+    check::{self, Served},
+    config::{Config, Secrets},
+    digest,
+    events::Event,
+    Outcome,
+};
+use nidril_core::{
+    job::{JobState, Observation},
+    Revision,
+};
+use nidril_static::Policy;
+use nidril_store::{Job, Store};
+use std::{fs, path::PathBuf};
+
+/// Written into every release, so that the server can be asked which it serves.
+pub const RELEASE_FILE: &str = "nidril-release.txt";
+const TARGET: &str = "site";
+
+pub struct Publisher {
+    pub(crate) config: Config,
+    pub(crate) secrets: Secrets,
+}
+
+impl Publisher {
+    pub fn new(config: Config, secrets: Secrets) -> Outcome<Self> {
+        fs::create_dir_all(&config.state)?;
+        Ok(Self { config, secrets })
+    }
+
+    fn store(&self) -> Outcome<Store> {
+        Ok(Store::open(&self.config.state.join("publish.db"))?)
+    }
+
+    fn log(&self, id: i64) -> PathBuf {
+        self.config.state.join(format!("job-{id}.log"))
+    }
+
+    /// Queue an authentic event. Returns the job and whether it is new.
+    pub fn accept(&self, event: &Event) -> Outcome<(i64, bool)> {
+        let key = event.key();
+        let mut store = self.store()?;
+        let submission = store.submit_action(TARGET, &key, &key)?;
+        let mut job = submission.job;
+        for next in [JobState::Planned, JobState::Queued] {
+            if matches!(
+                (job.state, next),
+                (JobState::Requested, JobState::Planned) | (JobState::Planned, JobState::Queued)
+            ) {
+                job = store.advance(job.id, next)?;
+            }
+        }
+        Ok((job.id, submission.created))
+    }
+
+    pub fn job(&self, id: i64) -> Outcome<(JobState, String)> {
+        let store = self.store()?;
+        let job = store.job(id)?;
+        Ok((job.state, store.output(id)?.unwrap_or_default()))
+    }
+
+    /// Ask again for a publication that failed.
+    pub fn retry(&self, id: i64) -> Outcome<i64> {
+        let mut store = self.store()?;
+        let job = store.job(id)?;
+        if job.state != JobState::Failed {
+            return Err("only a failed publication can be tried again".into());
+        }
+        let key = format!("{} retry {id}", job.action);
+        let new = store.submit_action(TARGET, &key, &job.action)?.job.id;
+        for next in [JobState::Planned, JobState::Queued] {
+            let state = store.job(new)?.state;
+            if state.advance(next).is_ok() {
+                store.advance(new, next)?;
+            }
+        }
+        Ok(new)
+    }
+
+    /// Run the oldest queued publication, unless one is still in doubt.
+    pub fn run_next(&self) -> Outcome<Option<i64>> {
+        let mut store = self.store()?;
+        let doubt = store
+            .jobs(usize::MAX)?
+            .iter()
+            .any(|job| matches!(job.state, JobState::Running | JobState::Unknown));
+        if doubt {
+            return Ok(None);
+        }
+        let Some(job) = store.next_queued(TARGET)? else {
+            return Ok(None);
+        };
+        store.advance(job.id, JobState::Running)?;
+        let (state, report) = match self.publish(&mut store, &job) {
+            Ok(report) => (JobState::Succeeded, report),
+            Err(e) => {
+                // What was built stays in the report, above what went wrong.
+                let done = store.output(job.id)?.unwrap_or_default();
+                (JobState::Failed, format!("{done}\n{e}").trim().to_string())
+            }
+        };
+        store.set_output(job.id, &report)?;
+        store.advance(job.id, state)?;
+        Ok(Some(job.id))
+    }
+
+    /// The commit of the latest publication that worked.
+    fn live_commit(&self, store: &Store) -> Outcome<Option<Revision>> {
+        let mut jobs = store.jobs(usize::MAX)?;
+        jobs.sort_by_key(|job| std::cmp::Reverse(job.id));
+        for job in jobs {
+            if job.state == JobState::Succeeded {
+                let report = store.output(job.id)?.unwrap_or_default();
+                return Ok(field(&report, "commit="));
+            }
+        }
+        Ok(None)
+    }
+
+    fn publish(&self, store: &mut Store, job: &Job) -> Outcome<String> {
+        let (kind, value) = job.action.split_once(' ').ok_or("unknown job")?;
+        let commit = match kind {
+            "git" => Some(value.parse::<Revision>()?),
+            "content" => None,
+            _ => return Err("unknown job".into()),
+        };
+        let tree = self.config.state.join("tree");
+        let live = self.live_commit(store)?;
+        let commit = build::checkout(&self.config, &tree, commit.as_ref(), live.as_ref())?;
+        // The same commit published again for new content is another release.
+        let release: Revision = match kind {
+            "git" => commit.clone(),
+            _ => digest(format!("{commit} {value}").as_bytes()).parse()?,
+        };
+        let output = build::run(&self.config, &self.secrets.build, &tree, &self.log(job.id))?;
+        let marker = output.join(RELEASE_FILE);
+        // Never write through a link the build may have left there.
+        let _ = fs::remove_file(&marker);
+        fs::write(&marker, format!("{release}\n"))?;
+        let mut secrets = vec![self.secrets.webhook.as_slice()];
+        secrets.extend(self.secrets.cms.as_deref());
+        secrets.extend(self.secrets.build.values().map(String::as_bytes));
+        let policy = Policy::excluding(self.config.exclude.clone())?;
+        let sealed = artifact::seal(&output, &self.config.exclude, &secrets)?;
+        let provenance = format!("release={release}\ncommit={commit}\nsha256={sealed}");
+        // Kept before activating: a restart needs to know what was being done.
+        store.set_output(job.id, &provenance)?;
+        if let Err(e) = nidril_static::deploy(&self.config.root, &output, &release, &policy) {
+            // It may have failed after switching: what is live is still checked.
+            if nidril_static::status(&self.config.root)?.current.as_ref() == Some(&release) {
+                self.verify(&release)?;
+            }
+            return Err(e.into());
+        }
+        self.verify(&release)?;
+        // A published site is a success even if tidying up is not.
+        if let Err(e) = nidril_static::prune(&self.config.root, self.config.keep_releases) {
+            eprintln!("old releases not removed: {e}");
+        }
+        Ok(provenance)
+    }
+
+    /// Roll back unless the server really serves the new release.
+    fn verify(&self, release: &Revision) -> Outcome<()> {
+        if check::serves(&self.config, release.as_str()) == Served::Release {
+            return Ok(());
+        }
+        if nidril_static::status(&self.config.root)?.previous.is_none() {
+            nidril_static::withdraw(&self.config.root, release)?;
+            return Err("the first release was not served; it is withdrawn".into());
+        }
+        let restored = nidril_static::rollback_from(&self.config.root, release)
+            .map_err(|e| format!("the release is not served, and cannot be undone: {e}"))?;
+        let old = restored.current.ok_or("no release left")?;
+        if check::serves(&self.config, old.as_str()) == Served::Release {
+            Err(format!("the release was not served; {old} is back and verified").into())
+        } else {
+            Err(format!("the release was not served; {old} is back but NOT verified").into())
+        }
+    }
+
+    /// Look at what is live instead of running anything again. Only the thread
+    /// that publishes may call this.
+    pub fn recover(&self) -> Outcome<usize> {
+        let mut store = self.store()?;
+        store.recover()?;
+        let mut settled = 0;
+        for job in store.jobs(usize::MAX)? {
+            if job.state != JobState::Unknown {
+                continue;
+            }
+            let report = store.output(job.id)?.unwrap_or_default();
+            let release: Option<Revision> = field(&report, "release=");
+            let live = nidril_static::status(&self.config.root)?.current;
+            let observed = match release {
+                Some(release) if live.as_ref() == Some(&release) => {
+                    match check::serves(&self.config, release.as_str()) {
+                        // A server not started yet says nothing: wait for it.
+                        Served::Unreachable => continue,
+                        Served::Release => Observation::Applied,
+                        Served::Other => {
+                            if let Err(e) = self.verify(&release) {
+                                store.set_output(job.id, &format!("{report}\n{e}"))?;
+                                Observation::NotApplied
+                            } else {
+                                Observation::Applied
+                            }
+                        }
+                    }
+                }
+                _ => Observation::NotApplied,
+            };
+            store.reconcile(job.id, observed)?;
+            settled += 1;
+        }
+        Ok(settled)
+    }
+}
+
+fn field(report: &str, name: &str) -> Option<Revision> {
+    report
+        .lines()
+        .find_map(|line| line.strip_prefix(name))
+        .and_then(|value| value.parse().ok())
+}

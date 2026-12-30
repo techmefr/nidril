@@ -9,7 +9,34 @@
   in {
     packages = forAllSystems (pkgs: {
       default = pkgs.callPackage ./nix/package.nix {};
-      nidril = self.packages.${pkgs.system}.default;
+      nidril = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+    });
+    checks = forAllSystems (pkgs: {
+      package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      fleet = import ./nix/tests/fleet.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      install = import ./nix/tests/install.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      recovery = import ./nix/tests/recovery.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      jobs = import ./nix/tests/jobs.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      two = import ./nix/tests/two.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      module = import ./nix/tests/module.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
     });
     devShells = forAllSystems (pkgs: {
       default = pkgs.mkShell {

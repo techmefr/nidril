@@ -11,3 +11,4 @@ path = "src/main.rs"
 [dependencies]
 nidril-core = { path = "../nidril-core" }
 nidril-static = { path = "../nidril-static" }
+rustix = { version = "1", features = ["net"] }

@@ -27,6 +27,7 @@ const USAGE: &str = "usage:
   nidril-fleet operator-add <controller-dir> <request-file> <principal> <out-certificate> <days>
   nidril-fleet operator-revoke <controller-dir> <principal>
   nidril-fleet api <operator-dir> <controller-address> <call> [<json>]
+  nidril-fleet console <operator-dir> <controller-address> [<port>]
   nidril-fleet agent-keys <dir>
   nidril-fleet agent-run <dir> <controller-address> [<executor-socket>]";
 
@@ -70,6 +71,8 @@ fn run(args: &[&str]) -> Outcome {
         ["operator-revoke", dir, principal] => operator::revoke(dir.as_ref(), principal),
         ["api", dir, address, call] => operator::call(dir.as_ref(), address, call, "{}"),
         ["api", dir, address, call, body] => operator::call(dir.as_ref(), address, call, body),
+        ["console", dir, address] => operator::console(dir.as_ref(), address, 7480),
+        ["console", dir, address, port] => operator::console(dir.as_ref(), address, port.parse()?),
         ["agent-keys", dir] => agent::keys(dir.as_ref()),
         ["agent-run", dir, address] => agent::run(dir.as_ref(), address, None),
         ["agent-run", dir, address, socket] => agent::run(dir.as_ref(), address, Some(socket)),

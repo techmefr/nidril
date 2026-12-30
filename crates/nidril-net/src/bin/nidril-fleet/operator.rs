@@ -6,10 +6,15 @@ use crate::{
     files::{create_private, replace},
     Outcome,
 };
-use nidril_net::{Controller, Operator};
+use aws_lc_rs::rand;
+use nidril_net::{serve_console, Controller, Operator};
 use nidril_pki::{agent_tls, Keys, Role};
 use nidril_store::Store;
-use std::{fs, net::ToSocketAddrs, path::Path};
+use std::{
+    fs,
+    net::{TcpListener, ToSocketAddrs},
+    path::Path,
+};
 use time::{Duration, OffsetDateTime};
 
 /// Create the key where it will be used. Run again, it keeps the key.
@@ -82,5 +87,18 @@ pub fn call(dir: &Path, address: &str, call: &str, body: &str) -> Outcome {
     if status != 200 {
         return Err(format!("the controller answered {status}").into());
     }
+    Ok(())
+}
+
+/// The web console on this machine, for this operator only.
+pub fn console(dir: &Path, address: &str, port: u16) -> Outcome {
+    let operator = connect(dir, address)?;
+    let mut secret = [0; 32];
+    rand::fill(&mut secret).map_err(|_| "no randomness available")?;
+    let token: String = secret.iter().map(|b| format!("{b:02x}")).collect();
+    let listener = TcpListener::bind(("127.0.0.1", port))?;
+    let address = listener.local_addr()?;
+    println!("open http://{address}/#token={token}");
+    serve_console(listener, operator, &token, dir.join("services.json"))?;
     Ok(())
 }

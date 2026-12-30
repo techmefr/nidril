@@ -519,6 +519,9 @@
                   },
                   "agent": {
                     "type": "string"
+                  },
+                  "abandoned": {
+                    "type": "boolean"
                   }
                 }
               }

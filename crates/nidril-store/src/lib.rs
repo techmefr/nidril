@@ -320,6 +320,16 @@ impl Store {
         )
     }
 
+    /// Jobs whose latest start is `age` seconds old or more and that still run.
+    pub fn running_for(&self, age: u64) -> Result<Vec<Job>, StoreError> {
+        let age = i64::try_from(age).unwrap_or(i64::MAX / 2);
+        self.listed(
+            "SELECT id FROM jobs WHERE state = ?1 AND
+                 (SELECT MAX(at) FROM transitions WHERE job = jobs.id) <= unixepoch() - ?2",
+            params![name(JobState::Running), age],
+        )
+    }
+
     /// Jobs still queued that were asked for `age` seconds ago or more.
     pub fn queued_for(&self, age: u64) -> Result<Vec<Job>, StoreError> {
         let age = i64::try_from(age).unwrap_or(i64::MAX / 2);

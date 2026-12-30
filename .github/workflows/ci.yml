@@ -38,6 +38,17 @@ jobs:
           grep -q 'Test A' "$tmp/deploy/current/index.html"
           target/release/nidril status "$tmp/deploy"
           target/release/nidril report blog="$tmp/deploy" | python3 -m json.tool
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+      # Builds the package and runs every test. The virtual machine tests need
+      # hardware virtualisation and run on x86_64 only.
+      - run: nix build .#default --print-build-logs --no-update-lock-file
   msrv:
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -2,6 +2,8 @@
 // reaches any machine, and every change is refused.
 const place = { organisation: 'exemple', project: 'site', environment: 'production' }
 
+const NOW = Math.floor(Date.now() / 1000)
+
 const DATA = {
   services: [
     { name: 'Blog', url: 'https://blog.example' },
@@ -12,14 +14,14 @@ const DATA = {
   agents: [
     {
       agent: 'web-1',
-      seen_at: 1000,
+      seen_at: NOW,
       online: true,
       inventory: { os: 'linux', arch: 'x86_64', load: '0.42', memory_kb: '8000000', memory_free_kb: '5200000', disk_free_percent: '63' },
       place,
     },
     {
       agent: 'raspberry',
-      seen_at: 400,
+      seen_at: NOW - 86400,
       online: false,
       inventory: { os: 'linux', arch: 'aarch64', load: '0.05', memory_kb: '1000000', memory_free_kb: '600000', disk_free_percent: '81' },
       place: null,
@@ -32,7 +34,7 @@ const DATA = {
   ],
   job: { id: 1, agent: 'web-1', action: 'diagnose', key: 'a', state: 'succeeded', output: 'os=linux arch=x86_64', cancel_requested: false },
   rules: [{ principal: 'demo', effect: 'allow', verb: 'read', organisation: 'exemple' }],
-  audit: [{ at: 1000, actor: 'demo', verb: 'read', target: 'web-1', resource: 'blog', reference: 'c', allowed: true }],
+  audit: [{ at: NOW, actor: 'demo', verb: 'read', target: 'web-1', resource: 'blog', reference: 'c', allowed: true }],
 }
 
 export async function demo(name) {

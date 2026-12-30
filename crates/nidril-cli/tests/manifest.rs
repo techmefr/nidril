@@ -28,19 +28,34 @@ fn a_declaration_is_checked_strictly_compared_and_never_shows_a_value() {
     );
     let before = fs::read(&old).unwrap();
     let (ok, out) = nidril(&["manifest", "check"], &[&new]);
-    assert!(ok && out.contains("secrets=1") && out.contains("mode=read-only"), "{out}");
+    assert!(
+        ok && out.contains("secrets=1") && out.contains("mode=read-only"),
+        "{out}"
+    );
     let (ok, out) = nidril(&["manifest", "diff"], &[&old, &new]);
     assert!(ok, "{out}");
     assert_eq!(out, "~ parameters.port\n- parameters.gone\n+ secrets.CMS\n");
     assert_eq!(fs::read(&old).unwrap(), before);
 
     for (name, text) in [
-        ("extra", r#"{"version":1,"kind":"service","name":"blog","surprise":1}"#),
+        (
+            "extra",
+            r#"{"version":1,"kind":"service","name":"blog","surprise":1}"#,
+        ),
         ("kind", r#"{"version":1,"kind":"cluster","name":"blog"}"#),
         ("version", r#"{"version":2,"kind":"service","name":"blog"}"#),
-        ("inline", r#"{"version":1,"kind":"service","name":"blog","parameters":{"DB_PASSWORD":"canary-1"}}"#),
-        ("value", r#"{"version":1,"kind":"service","name":"blog","secrets":{"A":"Canary-2!"}}"#),
-        ("type", r#"{"version":"canary-3","kind":"service","name":"blog"}"#),
+        (
+            "inline",
+            r#"{"version":1,"kind":"service","name":"blog","parameters":{"DB_PASSWORD":"canary-1"}}"#,
+        ),
+        (
+            "value",
+            r#"{"version":1,"kind":"service","name":"blog","secrets":{"A":"Canary-2!"}}"#,
+        ),
+        (
+            "type",
+            r#"{"version":"canary-3","kind":"service","name":"blog"}"#,
+        ),
     ] {
         let bad = file(name, text);
         let (ok, out) = nidril(&["manifest", "check"], &[&bad]);

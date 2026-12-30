@@ -568,3 +568,95 @@ fn gitea_forgejo_and_gitlab_deliveries_are_held_to_the_same_rules() {
     // The same commit is already queued: no second job.
     assert!(gitlab("main", "me/site", SECRET).contains("200"));
 }
+
+fn publish_commit(publisher: &Publisher, commit: &str) -> (JobState, String) {
+    let (id, _) = publisher
+        .accept(&Event::Git(commit.parse().unwrap()))
+        .unwrap();
+    publisher.run_next().unwrap();
+    publisher.job(id).unwrap()
+}
+
+#[test]
+fn a_push_outside_the_watched_paths_builds_nothing() {
+    let lab = Lab::new();
+    let repo = lab.dir.join("repo");
+    fs::create_dir(repo.join("front")).unwrap();
+    fs::create_dir(repo.join("back")).unwrap();
+    let change = |file: &str, content: &str| {
+        fs::write(repo.join(file), content).unwrap();
+        lab.git(&["add", "-A"]);
+        lab.git(&["commit", "--quiet", "-m", file]);
+        lab.git(&["rev-parse", "HEAD"])
+    };
+    change(
+        "front/build.sh",
+        "mkdir -p dist && cp page dist/index.html",
+    );
+    let first = change("front/page", "front one");
+    let mut config = lab.config();
+    config.directory = "front".into();
+    config.paths = vec!["front".into()];
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    assert_eq!(publish_commit(&publisher, &first).0, JobState::Succeeded);
+    assert_eq!(lab.live(), "front one");
+
+    let elsewhere = change("back/api", "two");
+    let (state, report) = publish_commit(&publisher, &elsewhere);
+    assert_eq!(state, JobState::Succeeded);
+    assert!(report.contains("skipped="), "{report}");
+    assert!(!lab.dir.join("root/releases").join(&elsewhere).exists());
+
+    let again = change("front/page", "front two");
+    assert_eq!(publish_commit(&publisher, &again).0, JobState::Succeeded);
+    assert_eq!(lab.live(), "front two");
+}
+
+#[test]
+fn a_directory_that_leaves_the_checkout_is_refused() {
+    let lab = Lab::new();
+    std::os::unix::fs::symlink(lab.dir.join("root"), lab.dir.join("repo/out")).unwrap();
+    let commit = lab.commit("true", "one");
+    for directory in ["out", ".."] {
+        let mut config = lab.config();
+        config.directory = directory.into();
+        config.state = lab.dir.join(format!("state-{}", directory.len()));
+        let publisher = Publisher::new(config, lab.secrets()).unwrap();
+        let (state, report) = publish_commit(&publisher, &commit);
+        assert_eq!(state, JobState::Failed, "{directory}");
+        assert!(report.contains("leaves the checkout"), "{report}");
+    }
+}
+
+#[test]
+fn a_branch_moved_during_the_build_does_not_change_what_is_built() {
+    let lab = Lab::new();
+    let commit = lab.commit(
+        "echo moved > ../../repo/page && \
+         git -C ../../repo -c user.name=t -c user.email=t@example.invalid commit -qam moved && \
+         mkdir -p dist && cp page dist/index.html",
+        "approved",
+    );
+    let publisher = Publisher::new(lab.config(), lab.secrets()).unwrap();
+    let (state, report) = publish_commit(&publisher, &commit);
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert_ne!(lab.git(&["rev-parse", "HEAD"]), commit);
+    assert!(report.contains(&format!("commit={commit}")), "{report}");
+    assert_eq!(lab.live(), "approved");
+}
+
+#[test]
+fn a_repository_with_a_submodule_is_not_built() {
+    let lab = Lab::new();
+    fs::write(
+        lab.dir.join("repo/.gitmodules"),
+        "[submodule \"x\"]\n\tpath = x\n\turl = https://example.invalid/x\n",
+    )
+    .unwrap();
+    let commit = lab.commit("mkdir -p dist && cp page dist/index.html", "one");
+    let publisher = Publisher::new(lab.config(), lab.secrets()).unwrap();
+    let (state, report) = publish_commit(&publisher, &commit);
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("submodules"), "{report}");
+    assert!(!lab.dir.join("root/releases").join(&commit).exists());
+}

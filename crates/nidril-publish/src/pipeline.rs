@@ -130,6 +130,13 @@ impl Publisher {
         let tree = self.config.state.join("tree");
         let live = self.live_commit(store)?;
         let commit = build::checkout(&self.config, &tree, commit.as_ref(), live.as_ref())?;
+        if let Some(live) = live.as_ref().filter(|_| kind == "git") {
+            if !build::touched(&self.config, &tree, live, &commit) {
+                return Ok(format!(
+                    "commit={commit}\nskipped=nothing changed under the watched paths"
+                ));
+            }
+        }
         // The same commit published again for new content is another release.
         let release: Revision = match kind {
             "git" => commit.clone(),

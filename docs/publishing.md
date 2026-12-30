@@ -33,6 +33,10 @@ branch is never built.
       "secret_environment": { "CMS_TOKEN": "cms-read" }
     }
 
+`directory` is where the site lives in the repository (the build runs there and
+`output` is relative to it). With `paths`, a push that changes none of them is
+recorded as skipped and builds nothing. A repository with submodules is refused.
+
 A token the build needs goes in `secret_environment`, never in `environment`:
 only then is it searched for in the artifact.
 

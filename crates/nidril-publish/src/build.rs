@@ -100,7 +100,32 @@ pub fn checkout(
         tree,
         &["checkout", "--quiet", "--detach", commit.as_str()],
     )?;
+    // Their content comes from somewhere nobody approved.
+    if fs::symlink_metadata(tree.join(".gitmodules")).is_ok() {
+        return Err("submodules are not allowed".into());
+    }
     Ok(commit)
+}
+
+/// Whether something watched changed between the two commits. When git cannot
+/// tell, it did.
+pub fn touched(config: &Config, tree: &Path, live: &Revision, commit: &Revision) -> bool {
+    if config.paths.is_empty() {
+        return true;
+    }
+    let mut args = vec!["--literal-pathspecs", "diff", "--quiet"];
+    args.extend([live.as_str(), commit.as_str(), "--"]);
+    args.extend(config.paths.iter().filter_map(|path| path.to_str()));
+    git(config, tree, &args).is_err()
+}
+
+/// `path` with its links followed, which must not leave the tree.
+fn within(tree: &Path, path: &Path) -> Outcome<PathBuf> {
+    let real = fs::canonicalize(path)?;
+    if !real.starts_with(fs::canonicalize(tree)?) {
+        return Err("the path leaves the checkout".into());
+    }
+    Ok(real)
 }
 
 /// Run the build; return the directory it produced.
@@ -111,10 +136,11 @@ pub fn run(
     log: &Path,
 ) -> Outcome<PathBuf> {
     let log = fs::File::create(log)?;
+    let directory = within(tree, &tree.join(&config.directory))?;
     let mut command = Command::new(&config.build[0]);
     command
         .args(&config.build[1..])
-        .current_dir(tree)
+        .current_dir(&directory)
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", tree)
@@ -124,7 +150,7 @@ pub fn run(
         .stdout(log.try_clone()?)
         .stderr(log);
     match bounded(&mut command, Duration::from_secs(config.timeout_seconds))? {
-        Some(status) if status.success() => Ok(tree.join(&config.output)),
+        Some(status) if status.success() => within(tree, &directory.join(&config.output)),
         Some(_) => Err("the build failed".into()),
         None => Err("the build ran out of time".into()),
     }

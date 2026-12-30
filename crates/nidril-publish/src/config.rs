@@ -16,7 +16,13 @@ pub struct Config {
     pub source: String,
     /// The build command and its arguments, run in the checked out tree.
     pub build: Vec<String>,
-    /// The directory the build writes, relative to the tree.
+    /// Where the site lives in the repository; the build runs there.
+    #[serde(default)]
+    pub directory: PathBuf,
+    /// Publish a push only if it changes one of these. Empty: every push.
+    #[serde(default)]
+    pub paths: Vec<PathBuf>,
+    /// The directory the build writes, relative to `directory`.
     pub output: PathBuf,
     pub timeout_seconds: u64,
     /// The deployment root that is served.
@@ -52,12 +58,19 @@ impl Config {
         if config.build.is_empty() || config.timeout_seconds == 0 {
             return Err("build and timeout_seconds are required".into());
         }
+        let inside = |path: &PathBuf| {
+            path.components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+        };
+        if !inside(&config.output) || !inside(&config.directory) {
+            return Err("output and directory must stay inside the tree".into());
+        }
         if !config
-            .output
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
+            .paths
+            .iter()
+            .all(|p| !p.as_os_str().is_empty() && inside(p))
         {
-            return Err("output must stay inside the tree".into());
+            return Err("paths are relative to the repository".into());
         }
         Ok(config)
     }

@@ -88,6 +88,13 @@ pkgs.testers.runNixOSTest {
     host.succeed(f"{admin} operator-revoke {state} ana")
     host.fail(f"{api} me")
 
+    # Off the list, out of the declared applications, or a shell: refused here too.
+    for forbidden in ["sh -c id", "status ../../etc", "rollback blog $(id)", "diagnose; id"]:
+        host.fail(f"{admin} submit {state} host 'bad {len(forbidden)}' '{forbidden}'")
+    other = host.succeed(f"{admin} submit {state} host r9 'status shop'").strip()
+    host.wait_until_succeeds(f"{admin} job {state} {other} | grep -qx Failed", timeout=60)
+    host.succeed("printf 'sh -c id\\n' | runuser -u nidril-agent -- ${pkgs.socat}/bin/socat - UNIX-CONNECT:/run/nidril-executor/socket | grep -qx failed")
+
     host.succeed(f"{admin} revoke {state} host")
     late = host.succeed(f"{admin} submit {state} host r2 'status blog'").strip()
     host.wait_until_succeeds("journalctl -u nidril-agent | grep -q 'controller refused: 403'", timeout=60)

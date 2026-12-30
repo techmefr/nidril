@@ -29,6 +29,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      two = import ./nix/tests/two.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       module = import ./nix/tests/module.nix {
         inherit pkgs;
         module = self.nixosModules.default;

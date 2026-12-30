@@ -12,7 +12,9 @@ fn a_single_lock_file_gives_the_command_and_anything_else_is_asked() {
         assert!(found[2].starts_with(tool), "{lock}");
     }
     assert!(command(&["index.html"]).is_err());
-    assert!(command(&["package.json"]).unwrap_err().contains("lock file"));
+    assert!(command(&["package.json"])
+        .unwrap_err()
+        .contains("lock file"));
     let both = command(&["package.json", "yarn.lock", "package-lock.json"]).unwrap_err();
     assert!(both.contains("package-lock.json") && both.contains("yarn.lock"));
 }

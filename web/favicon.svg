@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img">
+  <title>Nidril</title>
+  <rect width="32" height="32" rx="6" fill="#26215c"/>
+  <g fill="#afa9ec">
+    <rect x="5" y="5" width="7" height="10" rx="1"/>
+    <rect x="5" y="17" width="7" height="10" rx="1"/>
+  </g>
+  <g fill="#ffffff">
+    <rect x="20" y="5" width="7" height="10" rx="1"/>
+    <rect x="20" y="17" width="7" height="10" rx="1"/>
+  </g>
+  <path d="M12 5L20 19V27L12 13Z" fill="#7f77dd"/>
+</svg>

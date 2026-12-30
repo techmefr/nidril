@@ -253,6 +253,52 @@ pub fn leftovers(root: &Path) -> Result<Vec<Leftover>> {
     Ok(found)
 }
 
+/// One line of the deployment journal.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Event {
+    pub at: u64,
+    pub action: String,
+    pub revision: Revision,
+}
+
+const MAX_EVENTS: usize = 1000;
+const ACTIONS: [&str; 5] = [
+    "deploy_requested",
+    "deploy_activated",
+    "stage_failed",
+    "rollback_requested",
+    "rollback_activated",
+];
+
+/// The most recent journal entries, oldest first. A torn or foreign line is
+/// skipped: one bad write must not hide the rest.
+pub fn history(root: &Path) -> Result<Vec<Event>> {
+    let journal = open_root(root)?.join("audit.log");
+    if !exists(&journal)? {
+        return Ok(Vec::new());
+    }
+    if !fs::symlink_metadata(&journal)?.is_file() {
+        return Err(invalid("journal is not a regular file"));
+    }
+    let bytes = fs::read(journal)?;
+    let mut events: Vec<Event> = String::from_utf8_lossy(&bytes)
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            let at = fields.next()?.parse().ok()?;
+            let action = fields.next().filter(|a| ACTIONS.contains(a))?.to_string();
+            let revision = fields.next()?.parse().ok()?;
+            fields.next().is_none().then_some(Event {
+                at,
+                action,
+                revision,
+            })
+        })
+        .collect();
+    events.drain(..events.len().saturating_sub(MAX_EVENTS));
+    Ok(events)
+}
+
 fn sync_dir(path: &Path) -> Result<()> {
     File::open(path)?.sync_all()
 }

@@ -255,3 +255,18 @@ fn a_leftover_pointer_stops_a_deployment_before_any_release_is_written() {
         .join(Lab::rev('b').to_string())
         .exists());
 }
+
+#[test]
+fn the_history_tells_what_happened_and_skips_torn_lines() {
+    let lab = Lab::new();
+    assert!(nidril_static::history(&lab.root).unwrap().is_empty());
+    deploy(&lab.root, &lab.source, &Lab::rev('a'), &Policy::default()).unwrap();
+    let journal = lab.root.join("audit.log");
+    let mut text = fs::read_to_string(&journal).unwrap();
+    text.push_str("12\tdeploy_req");
+    fs::write(&journal, text).unwrap();
+    let events = nidril_static::history(&lab.root).unwrap();
+    let actions: Vec<_> = events.iter().map(|e| e.action.as_str()).collect();
+    assert_eq!(actions, ["deploy_requested", "deploy_activated"]);
+    assert_eq!(events[0].revision, Lab::rev('a'));
+}

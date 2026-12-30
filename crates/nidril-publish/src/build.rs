@@ -1,7 +1,7 @@
 //! A fresh checkout of an approved commit, built with a bare environment and a
 //! time limit.
 
-use crate::{config::Config, Outcome};
+use crate::{config::Config, detect, Outcome};
 use nidril_core::Revision;
 use rustix::process::{kill_process_group, Pid, Signal};
 use std::{
@@ -137,9 +137,17 @@ pub fn run(
 ) -> Outcome<PathBuf> {
     let log = fs::File::create(log)?;
     let directory = within(tree, &tree.join(&config.directory))?;
-    let mut command = Command::new(&config.build[0]);
+    let build = if config.build.is_empty() {
+        let names = fs::read_dir(&directory)?
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        detect::command(&names.iter().map(String::as_str).collect::<Vec<_>>())?
+    } else {
+        config.build.clone()
+    };
+    let mut command = Command::new(&build[0]);
     command
-        .args(&config.build[1..])
+        .args(&build[1..])
         .current_dir(&directory)
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())

@@ -33,6 +33,11 @@ branch is never built.
       "secret_environment": { "CMS_TOKEN": "cms-read" }
     }
 
+`build` can be left out when the built directory holds `package.json` and
+exactly one of `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`: the matching
+frozen install and `run build` are used. Otherwise nothing runs and the job says
+why. `output` defaults to `dist`.
+
 `directory` is where the site lives in the repository (the build runs there and
 `output` is relative to it). With `paths`, a push that changes none of them is
 recorded as skipped and builds nothing. A repository with submodules is refused.

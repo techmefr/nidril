@@ -15,6 +15,8 @@ pub struct Config {
     /// What `git clone` is given.
     pub source: String,
     /// The build command and its arguments, run in the checked out tree.
+    /// Empty: found from the lock file.
+    #[serde(default)]
     pub build: Vec<String>,
     /// Where the site lives in the repository; the build runs there.
     #[serde(default)]
@@ -23,6 +25,7 @@ pub struct Config {
     #[serde(default)]
     pub paths: Vec<PathBuf>,
     /// The directory the build writes, relative to `directory`.
+    #[serde(default = "output")]
     pub output: PathBuf,
     pub timeout_seconds: u64,
     /// The deployment root that is served.
@@ -48,6 +51,10 @@ pub struct Config {
     pub secret_environment: BTreeMap<String, String>,
 }
 
+fn output() -> PathBuf {
+    "dist".into()
+}
+
 fn keep() -> usize {
     3
 }
@@ -55,8 +62,8 @@ fn keep() -> usize {
 impl Config {
     pub fn load(path: &Path) -> Outcome<Self> {
         let config: Self = serde_json::from_slice(&fs::read(path)?)?;
-        if config.build.is_empty() || config.timeout_seconds == 0 {
-            return Err("build and timeout_seconds are required".into());
+        if config.timeout_seconds == 0 {
+            return Err("timeout_seconds is required".into());
         }
         let inside = |path: &PathBuf| {
             path.components()

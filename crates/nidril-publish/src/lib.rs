@@ -6,6 +6,7 @@ mod artifact;
 mod build;
 mod check;
 mod config;
+pub mod detect;
 mod events;
 mod pipeline;
 mod server;

@@ -400,8 +400,16 @@ fn a_change_to_a_protected_environment_waits_for_someone_else() {
     assert_eq!(state(&ana), "awaiting_approval");
 
     let digest = call(&ana, "job", json!({ "id": id })).1["digest"].clone();
-    assert_ne!(call(&ana, "approve", json!({ "id": id, "digest": digest })).0, 200, "own job");
-    assert_ne!(call(&bo, "approve", json!({ "id": id, "digest": digest })).0, 200, "no right");
+    assert_ne!(
+        call(&ana, "approve", json!({ "id": id, "digest": digest })).0,
+        200,
+        "own job"
+    );
+    assert_ne!(
+        call(&bo, "approve", json!({ "id": id, "digest": digest })).0,
+        200,
+        "no right"
+    );
     assert_eq!(state(&ana), "awaiting_approval");
 
     lab.controller

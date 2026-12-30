@@ -46,6 +46,10 @@ pub fn place(dir: &Path, agent: &str, organisation: &str, project: &str, env: &s
     Ok(open(dir)?.place(agent, place)?)
 }
 
+pub fn protect(dir: &Path, organisation: &str, env: &str, protected: bool) -> Outcome {
+    Ok(open(dir)?.protect(organisation, env, protected)?)
+}
+
 fn verb(word: &str) -> Result<Verb, String> {
     Ok(match word {
         "read" => Verb::Read,

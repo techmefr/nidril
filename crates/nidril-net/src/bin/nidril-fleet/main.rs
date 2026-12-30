@@ -23,6 +23,8 @@ const USAGE: &str = "usage:
   nidril-fleet reconcile <controller-dir> <id> <applied|not-applied>
   nidril-fleet agents <controller-dir>
   nidril-fleet place <controller-dir> <agent> <organisation> <project> <environment>
+  nidril-fleet protect <controller-dir> <organisation> <environment>
+  nidril-fleet unprotect <controller-dir> <organisation> <environment>
   nidril-fleet rule <controller-dir> <principal> <allow|deny> <verb> <organisation>
                     [<project> [<environment> [<host> [<resource>]]]]
   nidril-fleet submit-as <controller-dir> <principal> <agent> <key> <action>
@@ -62,6 +64,12 @@ fn run(args: &[&str]) -> Outcome {
         ["agents", dir] => access::agents(dir.as_ref()),
         ["place", dir, agent, organisation, project, env] => {
             access::place(dir.as_ref(), agent, organisation, project, env)
+        }
+        ["protect", dir, organisation, env] => {
+            access::protect(dir.as_ref(), organisation, env, true)
+        }
+        ["unprotect", dir, organisation, env] => {
+            access::protect(dir.as_ref(), organisation, env, false)
         }
         ["rule", dir, principal, effect, verb, scope @ ..] => {
             access::rule(dir.as_ref(), principal, effect, verb, scope)

@@ -458,3 +458,43 @@ fn a_change_to_a_protected_environment_waits_for_someone_else() {
         "queued"
     );
 }
+
+#[test]
+fn jobs_and_audit_are_read_in_pages_and_filtered_without_widening_rights() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let bob = lab.registered("bob");
+    assert_eq!(call(&ana, "place", place("host", "home")).0, 200);
+    let ids: Vec<Value> = ["a", "b", "c"]
+        .iter()
+        .map(|key| {
+            let body = json!({ "agent": "host", "key": key, "action": "diagnose" });
+            call(&ana, "submit", body).1["id"].clone()
+        })
+        .collect();
+    let listed = |who: &Operator, body: Value| call(who, "jobs", body).1;
+    let first = listed(&ana, json!({ "limit": 2 }));
+    assert_eq!(first.as_array().unwrap().len(), 2);
+    assert_eq!(first[0]["id"], ids[2]);
+    let next = listed(&ana, json!({ "limit": 2, "before": first[1]["id"] }));
+    assert_eq!(next.as_array().unwrap().len(), 1);
+    assert_eq!(next[0]["id"], ids[0]);
+    assert_eq!(
+        listed(&ana, json!({ "state": "queued" })).as_array().unwrap().len(),
+        3
+    );
+    assert_eq!(listed(&ana, json!({ "state": "failed" })), json!([]));
+    assert_eq!(listed(&ana, json!({ "agent": "other" })), json!([]));
+    assert_eq!(listed(&bob, json!({ "agent": "host" })), json!([]));
+    for body in [json!({ "limit": 0 }), json!({ "state": "nonsense" }), json!({ "x": 1 })] {
+        assert_eq!(call(&ana, "jobs", body).0, 400);
+    }
+
+    let (_, one) = call(&ana, "audit", json!({ "limit": 1 }));
+    let (_, two) = call(&ana, "audit", json!({ "limit": 1, "skip": 1 }));
+    assert_eq!(one.as_array().unwrap().len(), 1);
+    assert_ne!(one, two);
+    assert_eq!(call(&ana, "audit", json!({ "actor": "nobody" })).1, json!([]));
+    assert_eq!(call(&ana, "audit", json!({ "allowed": false })).1, json!([]));
+    assert_eq!(call(&bob, "audit", json!({ "actor": "ana" })).1, json!([]));
+}

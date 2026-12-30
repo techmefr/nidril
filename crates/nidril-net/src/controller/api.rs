@@ -72,6 +72,47 @@ impl From<ControllerError> for Failure {
     }
 }
 
+/// Which part of the job list. Every field narrows it.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct JobPage {
+    /// The last id of the previous page.
+    before: Option<i64>,
+    limit: Option<usize>,
+    state: Option<String>,
+    agent: Option<String>,
+}
+
+/// Which part of the audit, newest first.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct AuditPage {
+    skip: usize,
+    limit: Option<usize>,
+    actor: Option<String>,
+    allowed: Option<bool>,
+}
+
+fn page_size(asked: Option<usize>, most: usize) -> Result<usize, Failure> {
+    match asked {
+        Some(0) => Err(Failure::Bad),
+        Some(n) => Ok(n.min(most)),
+        None => Ok(most),
+    }
+}
+
+const STATES: [JobState; 9] = [
+    JobState::Requested,
+    JobState::Planned,
+    JobState::AwaitingApproval,
+    JobState::Queued,
+    JobState::Running,
+    JobState::Succeeded,
+    JobState::Failed,
+    JobState::Cancelled,
+    JobState::Unknown,
+];
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Submit {
@@ -291,7 +332,7 @@ impl Controller {
             "me" => Ok(json!({ "principal": caller.principal })),
             "agents" => self.api_agents(caller),
             "health" => self.api_health(caller),
-            "jobs" => self.api_jobs(caller),
+            "jobs" => self.api_jobs(caller, parse(body)?),
             "job" => self.api_job(caller, parse::<ById>(body)?.id),
             "submit" => {
                 let call: Submit = parse(body)?;
@@ -342,7 +383,7 @@ impl Controller {
                 self.remove_rule_as(caller, &rule)?;
                 Ok(json!({}))
             }
-            "audit" => self.api_audit(caller),
+            "audit" => self.api_audit(caller, parse(body)?),
             _ => Err(Failure::Missing),
         }
     }
@@ -423,15 +464,37 @@ impl Controller {
             .is_ok_and(|(_, resource)| self.sees(rules, caller, &job.target, &resource))
     }
 
-    fn api_jobs(&self, caller: Caller<'_>) -> Result<Value, Failure> {
+    fn api_jobs(&self, caller: Caller<'_>, page: JobPage) -> Result<Value, Failure> {
+        let size = page_size(page.limit, JOBS_SHOWN)?;
+        if let Some(state) = &page.state {
+            if !STATES.iter().any(|s| word(*s) == state) {
+                return Err(Failure::Bad);
+            }
+        }
+        let wanted = |job: &Job| {
+            page.state.as_ref().is_none_or(|s| word(job.state) == s)
+                && page.agent.as_ref().is_none_or(|a| &job.target == a)
+        };
         let rules = self.all_rules()?;
-        let jobs = self.state().store.jobs(JOBS_READ)?;
-        let list = jobs
-            .iter()
-            .filter(|job| self.visible(&rules, caller, job))
-            .take(JOBS_SHOWN)
-            .map(summary)
-            .collect();
+        let mut before = page.before.unwrap_or(i64::MAX);
+        let mut list = Vec::new();
+        // Read on until the page is full: what is filtered out must not end it.
+        loop {
+            let jobs = self.state().store.jobs_before(before, JOBS_READ)?;
+            let Some(oldest) = jobs.last().map(|job| job.id) else {
+                break;
+            };
+            list.extend(
+                jobs.iter()
+                    .filter(|job| wanted(job) && self.visible(&rules, caller, job))
+                    .take(size - list.len())
+                    .map(summary),
+            );
+            if list.len() == size || jobs.len() < JOBS_READ {
+                break;
+            }
+            before = oldest;
+        }
         Ok(Value::Array(list))
     }
 
@@ -544,7 +607,8 @@ impl Controller {
     }
 
     /// One's own decisions, and those on what one may read. Newest first.
-    fn api_audit(&self, caller: Caller<'_>) -> Result<Value, Failure> {
+    fn api_audit(&self, caller: Caller<'_>, page: AuditPage) -> Result<Value, Failure> {
+        let size = page_size(page.limit, AUDIT_SHOWN)?;
         let rules = self.all_rules()?;
         let decisions = self.decisions()?;
         let list = decisions
@@ -558,7 +622,10 @@ impl Controller {
                 };
                 d.actor == caller.principal || self.sees(&rules, caller, &d.target, resource)
             })
-            .take(AUDIT_SHOWN)
+            .filter(|d| page.actor.as_ref().is_none_or(|a| &d.actor == a))
+            .filter(|d| page.allowed.is_none_or(|a| d.allowed == a))
+            .skip(page.skip)
+            .take(size)
             .map(|d| {
                 json!({
                     "at": d.at,

@@ -13,7 +13,10 @@ fn two_pull_requests_share_neither_route_nor_namespace() {
 #[test]
 fn a_fork_gets_no_secret_and_the_quota_refuses_the_next_preview() {
     let secrets = vec!["preview-token".to_string()];
-    assert!(open("blog", 3, true, &secrets, 0, 3).unwrap().secrets.is_empty());
+    assert!(open("blog", 3, true, &secrets, 0, 3)
+        .unwrap()
+        .secrets
+        .is_empty());
     assert_eq!(open("blog", 4, false, &secrets, 3, 3), Err(Refused::Quota));
 }
 

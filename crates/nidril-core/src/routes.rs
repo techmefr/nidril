@@ -16,7 +16,10 @@ pub struct Routes {
 
 impl Routes {
     pub fn reserve(&mut self, host: &str, port: u16, service: &str) -> Result<(), Refused> {
-        let taken = self.ports.entry((host.into(), port)).or_insert_with(|| service.into());
+        let taken = self
+            .ports
+            .entry((host.into(), port))
+            .or_insert_with(|| service.into());
         if taken == service {
             Ok(())
         } else {

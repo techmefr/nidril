@@ -42,9 +42,8 @@ fn extending_takes_a_right_that_still_holds() {
         resource: "try-1".into(),
     };
     let mut sandbox = workload("try-1", Some(200));
-    let ask = |sandbox: &mut Workload, who: &str, now| {
-        extend(sandbox, 400, &rules, who, &object, now)
-    };
+    let ask =
+        |sandbox: &mut Workload, who: &str, now| extend(sandbox, 400, &rules, who, &object, now);
     assert_eq!(ask(&mut sandbox, "bo", 100), Err(Refused::NotAllowed));
     assert_eq!(ask(&mut sandbox, "ana", 150), Err(Refused::NotAllowed));
     assert_eq!(ask(&mut sandbox, "ana", 100), Ok(()));

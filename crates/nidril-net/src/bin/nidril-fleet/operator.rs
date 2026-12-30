@@ -12,7 +12,7 @@ use nidril_pki::{agent_tls, Keys, Role};
 use nidril_store::Store;
 use std::{
     fs,
-    io::ErrorKind,
+    io::{ErrorKind, Write},
     net::{TcpListener, ToSocketAddrs},
     path::Path,
 };
@@ -122,5 +122,24 @@ pub fn console(dir: &Path, address: &str, port: u16) -> Outcome {
     let address = listener.local_addr()?;
     println!("open http://{address}/#token={token}");
     serve_console(listener, operator, &token, dir.join("services.json"))?;
+    Ok(())
+}
+
+/// Serve an assistant on standard input and output, as this operator.
+pub fn mcp(dir: &Path, address: &str) -> Outcome {
+    let operator = connect(dir, address)?;
+    let mut call = |name: &str, body: &str| operator.call(name, body).map_err(|e| e.to_string());
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let mut out = std::io::stdout();
+    for (number, line) in std::io::stdin().lines().enumerate() {
+        let key = format!("mcp-{started}-{number}");
+        let wait = std::time::Duration::from_millis(500);
+        if let Some(reply) = nidril_net::mcp_message(&line?, &key, wait, &mut call) {
+            writeln!(out, "{reply}")?;
+            out.flush()?;
+        }
+    }
     Ok(())
 }

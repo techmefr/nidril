@@ -11,6 +11,7 @@ pkgs.testers.runNixOSTest {
       executor = {
         enable = true;
         applications.blog = "/var/lib/nidril";
+        journals = [ "nidril-controller" ];
       };
     };
   };
@@ -95,6 +96,11 @@ pkgs.testers.runNixOSTest {
     host.wait_until_succeeds(f"{admin} job {state} {other} | grep -qx Failed", timeout=60)
     # The caller must stay to hear the answer: one that left is not answered.
     host.succeed("(printf 'sh -c id\\n'; sleep 2) | runuser -u nidril-agent -- ${pkgs.socat}/bin/socat - UNIX-CONNECT:/run/nidril-executor/socket | grep -qx failed")
+
+    read = host.succeed(f"{admin} submit {state} host j1 'logs nidril-controller'").strip()
+    host.wait_until_succeeds(f"{admin} job {state} {read} | grep -qx Succeeded", timeout=60)
+    hidden = host.succeed(f"{admin} submit {state} host j2 'logs sshd'").strip()
+    host.wait_until_succeeds(f"{admin} job {state} {hidden} | grep -qx Failed", timeout=60)
 
     host.succeed(f"{admin} revoke {state} host")
     late = host.succeed(f"{admin} submit {state} host r2 'status blog'").strip()

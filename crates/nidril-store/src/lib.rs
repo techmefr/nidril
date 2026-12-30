@@ -1,0 +1,241 @@
+//! Durable job state on SQLite. The database itself keeps one active job per
+//! target; a job in doubt stays active until it is reconciled.
+
+mod error;
+
+pub use error::StoreError;
+
+use nidril_core::job::{JobState, Observation};
+use rusqlite::{
+    params, Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior,
+};
+use std::{path::Path, time::Duration};
+
+pub const SCHEMA_VERSION: i64 = 1;
+
+const SCHEMA: &str = "
+CREATE TABLE jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    state TEXT NOT NULL
+);
+CREATE UNIQUE INDEX one_active_job_per_target ON jobs (target)
+    WHERE state IN ('running', 'unknown');
+CREATE TABLE transitions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job INTEGER NOT NULL REFERENCES jobs (id),
+    state TEXT NOT NULL,
+    at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Job {
+    pub id: i64,
+    pub target: String,
+    pub key: String,
+    pub state: JobState,
+}
+
+/// The job for a request, and whether this request created it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Submission {
+    pub job: Job,
+    pub created: bool,
+}
+
+pub struct Store {
+    connection: Connection,
+}
+
+impl Store {
+    /// Open or create the store. A schema from a newer release is refused
+    /// before anything is written.
+    pub fn open(path: &Path) -> Result<Self, StoreError> {
+        let mut connection = Connection::open(path)?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        let version = version(&connection)?;
+        if version > SCHEMA_VERSION {
+            return Err(StoreError::NewerSchema(version));
+        }
+        connection.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+        connection.pragma_update(None, "synchronous", "FULL")?;
+        connection.pragma_update(None, "foreign_keys", true)?;
+        migrate(&mut connection)?;
+        Ok(Self { connection })
+    }
+
+    /// Record a request once: the same key returns the job it already made.
+    pub fn submit(&mut self, target: &str, key: &str) -> Result<Submission, StoreError> {
+        if target.is_empty() || key.is_empty() {
+            return Err(StoreError::EmptyField);
+        }
+        let tx = self.write()?;
+        let existing = tx
+            .query_row(
+                "SELECT id FROM jobs WHERE idempotency_key = ?1",
+                [key],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?;
+        let (id, created) = match existing {
+            Some(id) => (id, false),
+            None => {
+                let state = name(JobState::Requested);
+                tx.execute(
+                    "INSERT INTO jobs (target, idempotency_key, state) VALUES (?1, ?2, ?3)",
+                    params![target, key, state],
+                )?;
+                let id = tx.last_insert_rowid();
+                record(&tx, id, state)?;
+                (id, true)
+            }
+        };
+        let job = load(&tx, id)?;
+        if job.target != target {
+            return Err(StoreError::KeyReused(key.into()));
+        }
+        tx.commit()?;
+        Ok(Submission { job, created })
+    }
+
+    pub fn job(&self, id: i64) -> Result<Job, StoreError> {
+        load(&self.connection, id)
+    }
+
+    pub fn advance(&mut self, id: i64, to: JobState) -> Result<Job, StoreError> {
+        let tx = self.write()?;
+        let job = load(&tx, id)?;
+        let next = job.state.advance(to)?;
+        let job = set(&tx, job, next)?;
+        tx.commit()?;
+        Ok(job)
+    }
+
+    pub fn reconcile(&mut self, id: i64, observed: Observation) -> Result<Job, StoreError> {
+        let tx = self.write()?;
+        let job = load(&tx, id)?;
+        let next = job.state.reconcile(observed)?;
+        let job = set(&tx, job, next)?;
+        tx.commit()?;
+        Ok(job)
+    }
+
+    /// Call once when the workers are known to be gone, such as at startup.
+    /// Running jobs become `Unknown`; returns how many.
+    pub fn recover(&mut self) -> Result<usize, StoreError> {
+        let tx = self.write()?;
+        let ids = tx
+            .prepare("SELECT id FROM jobs WHERE state = ?1")?
+            .query_map([name(JobState::Running)], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        for id in &ids {
+            let job = load(&tx, *id)?;
+            let next = job.state.worker_lost();
+            set(&tx, job, next)?;
+        }
+        tx.commit()?;
+        Ok(ids.len())
+    }
+
+    fn write(&mut self) -> Result<Transaction<'_>, StoreError> {
+        Ok(self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?)
+    }
+}
+
+fn version(connection: &Connection) -> Result<i64, StoreError> {
+    Ok(connection.query_row("PRAGMA user_version", [], |row| row.get(0))?)
+}
+
+fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if version(&tx)? == 0 {
+        tx.execute_batch(SCHEMA)?;
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn load(connection: &Connection, id: i64) -> Result<Job, StoreError> {
+    let row = connection
+        .query_row(
+            "SELECT target, idempotency_key, state FROM jobs WHERE id = ?1",
+            [id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    let (target, key, state) = row.ok_or(StoreError::UnknownJob(id))?;
+    Ok(Job {
+        id,
+        target,
+        key,
+        state: parse(&state)?,
+    })
+}
+
+fn set(tx: &Transaction<'_>, job: Job, next: JobState) -> Result<Job, StoreError> {
+    let changed = tx.execute(
+        "UPDATE jobs SET state = ?1 WHERE id = ?2",
+        params![name(next), job.id],
+    );
+    match changed {
+        Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == ErrorCode::ConstraintViolation => {
+            return Err(StoreError::TargetBusy(job.target));
+        }
+        other => other?,
+    };
+    record(tx, job.id, name(next))?;
+    Ok(Job { state: next, ..job })
+}
+
+fn record(tx: &Transaction<'_>, job: i64, state: &str) -> Result<(), StoreError> {
+    tx.execute(
+        "INSERT INTO transitions (job, state) VALUES (?1, ?2)",
+        params![job, state],
+    )?;
+    Ok(())
+}
+
+const NAMES: [(JobState, &str); 9] = [
+    (JobState::Requested, "requested"),
+    (JobState::Planned, "planned"),
+    (JobState::AwaitingApproval, "awaiting_approval"),
+    (JobState::Queued, "queued"),
+    (JobState::Running, "running"),
+    (JobState::Succeeded, "succeeded"),
+    (JobState::Failed, "failed"),
+    (JobState::Cancelled, "cancelled"),
+    (JobState::Unknown, "unknown"),
+];
+
+fn name(state: JobState) -> &'static str {
+    match state {
+        JobState::Requested => NAMES[0].1,
+        JobState::Planned => NAMES[1].1,
+        JobState::AwaitingApproval => NAMES[2].1,
+        JobState::Queued => NAMES[3].1,
+        JobState::Running => NAMES[4].1,
+        JobState::Succeeded => NAMES[5].1,
+        JobState::Failed => NAMES[6].1,
+        JobState::Cancelled => NAMES[7].1,
+        JobState::Unknown => NAMES[8].1,
+    }
+}
+
+fn parse(text: &str) -> Result<JobState, StoreError> {
+    NAMES
+        .iter()
+        .find(|(_, candidate)| *candidate == text)
+        .map(|(state, _)| *state)
+        .ok_or_else(|| StoreError::UnknownState(text.into()))
+}

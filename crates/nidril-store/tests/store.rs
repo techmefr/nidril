@@ -1,0 +1,120 @@
+use nidril_core::job::{JobState::*, Observation};
+use nidril_store::{Store, StoreError, SCHEMA_VERSION};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+static ID: AtomicU64 = AtomicU64::new(0);
+
+struct Lab(PathBuf);
+impl Lab {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "nidril-store-{}-{}",
+            std::process::id(),
+            ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+    fn open(&self) -> Store {
+        Store::open(&self.0.join("state.db")).unwrap()
+    }
+}
+impl Drop for Lab {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn running(store: &mut Store, target: &str, key: &str) -> i64 {
+    let id = store.submit(target, key).unwrap().job.id;
+    for state in [Planned, Queued, Running] {
+        store.advance(id, state).unwrap();
+    }
+    id
+}
+
+#[test]
+fn the_same_request_makes_one_job_even_after_reopening() {
+    let lab = Lab::new();
+    let first = lab.open().submit("site", "push-abc").unwrap();
+    let again = lab.open().submit("site", "push-abc").unwrap();
+    assert!(first.created);
+    assert!(!again.created);
+    assert_eq!(first.job, again.job);
+    assert!(matches!(
+        lab.open().submit("other", "push-abc"),
+        Err(StoreError::KeyReused(_))
+    ));
+}
+
+#[test]
+fn an_illegal_transition_leaves_the_job_unchanged() {
+    let lab = Lab::new();
+    let mut store = lab.open();
+    let id = store.submit("site", "a").unwrap().job.id;
+    assert!(matches!(
+        store.advance(id, Succeeded),
+        Err(StoreError::Illegal(_))
+    ));
+    assert_eq!(store.job(id).unwrap().state, Requested);
+}
+
+#[test]
+fn two_changes_of_one_target_never_overlap() {
+    let lab = Lab::new();
+    let mut store = lab.open();
+    let first = running(&mut store, "site", "a");
+    let second = store.submit("site", "b").unwrap().job.id;
+    store.advance(second, Planned).unwrap();
+    store.advance(second, Queued).unwrap();
+    assert!(matches!(
+        store.advance(second, Running),
+        Err(StoreError::TargetBusy(_))
+    ));
+    assert_eq!(store.job(second).unwrap().state, Queued);
+    running(&mut store, "elsewhere", "c");
+    store.advance(first, Succeeded).unwrap();
+    assert_eq!(store.advance(second, Running).unwrap().state, Running);
+}
+
+#[test]
+fn a_restart_leaves_running_work_in_doubt_and_holds_the_target() {
+    let lab = Lab::new();
+    let first = running(&mut lab.open(), "site", "a");
+    let mut store = lab.open();
+    assert_eq!(store.recover().unwrap(), 1);
+    assert_eq!(store.job(first).unwrap().state, Unknown);
+
+    let second = store.submit("site", "b").unwrap().job.id;
+    store.advance(second, Planned).unwrap();
+    store.advance(second, Queued).unwrap();
+    assert!(matches!(
+        store.advance(second, Running),
+        Err(StoreError::TargetBusy(_))
+    ));
+
+    store.reconcile(first, Observation::NotApplied).unwrap();
+    assert_eq!(store.job(first).unwrap().state, Failed);
+    store.advance(second, Running).unwrap();
+}
+
+#[test]
+fn a_newer_schema_is_refused_without_being_touched() {
+    let lab = Lab::new();
+    let path = lab.0.join("state.db");
+    let newer = rusqlite::Connection::open(&path).unwrap();
+    newer
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
+    drop(newer);
+    let before = fs::read(&path).unwrap();
+    assert!(matches!(
+        Store::open(&path),
+        Err(StoreError::NewerSchema(_))
+    ));
+    assert_eq!(fs::read(&path).unwrap(), before);
+}

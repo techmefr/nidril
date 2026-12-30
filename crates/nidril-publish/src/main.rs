@@ -1,8 +1,9 @@
-use nidril_publish::{serve, Config, Outcome, Publisher, Secrets};
+use nidril_publish::{serve, Config, Event, Outcome, Publisher, Secrets};
 use std::{net::TcpListener, path::Path, sync::Arc};
 
 const USAGE: &str = "usage:
   nidril-publish serve <config.json> <secrets-dir>
+  nidril-publish publish <config.json> <secrets-dir> <commit>
   nidril-publish job <config.json> <secrets-dir> <id>
   nidril-publish retry <config.json> <secrets-dir> <id>";
 
@@ -21,6 +22,13 @@ fn run() -> Outcome<()> {
             let publisher = load(config, secrets)?;
             let address = Config::load(Path::new(config))?.listen;
             serve(Arc::new(publisher), TcpListener::bind(address)?)
+        }
+        // The running service picks it up, and still refuses what is not approved.
+        ["publish", config, secrets, commit] => {
+            let event = Event::Git(commit.parse()?);
+            let (id, _) = load(config, secrets)?.accept_by(&event, "operator")?;
+            println!("job {id}");
+            Ok(())
         }
         ["job", config, secrets, id] => {
             let (state, report) = load(config, secrets)?.job(id.parse()?)?;

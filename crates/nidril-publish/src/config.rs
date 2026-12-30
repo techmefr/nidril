@@ -12,6 +12,9 @@ pub struct Config {
     pub repository: String,
     /// The only branch whose commits are published.
     pub branch: String,
+    /// Publish only when an operator asks: events are answered and ignored.
+    #[serde(default)]
+    pub manual: bool,
     /// What `git clone` is given.
     pub source: String,
     /// The build command and its arguments, run in the checked out tree.

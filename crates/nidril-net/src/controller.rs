@@ -162,7 +162,9 @@ impl Controller {
         }
         for job in state.store.queued_for(self.patience.as_secs())? {
             state.store.advance(job.id, JobState::Failed)?;
-            state.outputs.insert(job.id, "expired before an agent took it".into());
+            state
+                .outputs
+                .insert(job.id, "expired before an agent took it".into());
         }
         Ok(())
     }

@@ -13,7 +13,6 @@ use nidril_store::{Decision, Job, Store, StoreError};
 pub use nidril_store::{Place, Seen};
 use rustls::{pki_types::CertificateDer, ServerConfig, ServerConnection, StreamOwned};
 use std::{
-    
     fmt, io,
     net::{TcpListener, TcpStream},
     sync::{
@@ -125,9 +124,7 @@ impl Controller {
     /// Running jobs are left as they are: their agents may still answer.
     pub fn new(store: Store) -> Self {
         Self {
-            state: Mutex::new(State {
-                store,
-            }),
+            state: Mutex::new(State { store }),
             open: AtomicUsize::new(0),
             polling: AtomicUsize::new(0),
             renewal: None,

@@ -5,7 +5,7 @@ mod error;
 mod fleet;
 
 pub use error::StoreError;
-pub use fleet::Place;
+pub use fleet::{Place, Seen};
 
 use nidril_core::job::{JobState, Observation};
 use rusqlite::{
@@ -13,7 +13,7 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 
 const ADD_AUDIT: &str = "
 CREATE TABLE audit (
@@ -304,6 +304,9 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 6 {
         tx.execute_batch(fleet::ADD_REPLACES)?;
+    }
+    if from < 7 {
+        tx.execute_batch(fleet::ADD_HEARTBEATS)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

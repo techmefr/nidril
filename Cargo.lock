@@ -343,6 +343,7 @@ dependencies = [
  "nidril-pki",
  "nidril-static",
  "nidril-store",
+ "rustix",
  "rustls",
  "time",
 ]

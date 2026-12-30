@@ -1,4 +1,4 @@
-use crate::wire;
+use crate::{inventory, wire};
 use nidril_exec::{Action, RequestError};
 use nidril_pki::{Keys, PkiError};
 use rustls::{
@@ -151,7 +151,7 @@ impl Agent {
     pub fn run_once(&self) -> Result<Option<i64>, AgentError> {
         // Deliver what is owed before asking for more work.
         self.flush()?;
-        let (status, body) = self.send("/poll", "")?;
+        let (status, body) = self.send("/poll", &inventory::collect())?;
         match status {
             204 => Ok(None),
             205 => self.renew().map(|()| None),

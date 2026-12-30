@@ -35,6 +35,22 @@ pub(crate) const ADD_EXPIRY: &str = "ALTER TABLE enrolments ADD COLUMN expires_a
 
 pub(crate) const ADD_REPLACES: &str = "ALTER TABLE enrolments ADD COLUMN replaces BLOB";
 
+pub(crate) const ADD_HEARTBEATS: &str = "
+CREATE TABLE heartbeats (
+    agent TEXT PRIMARY KEY,
+    seen_at INTEGER NOT NULL,
+    inventory TEXT NOT NULL
+);
+";
+
+/// When an agent last called, and what it said its host was.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Seen {
+    pub agent: String,
+    pub seen_at: u64,
+    pub inventory: String,
+}
+
 /// Where an agent's host belongs, for the access rules.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Place {
@@ -180,6 +196,30 @@ impl Store {
         Ok(())
     }
 
+    pub fn heartbeat(&mut self, agent: &str, at: u64, inventory: &str) -> Result<(), StoreError> {
+        self.connection.execute(
+            "INSERT OR REPLACE INTO heartbeats (agent, seen_at, inventory) VALUES (?1, ?2, ?3)",
+            params![agent, stored(Some(at))?, inventory],
+        )?;
+        Ok(())
+    }
+
+    pub fn heartbeats(&self) -> Result<Vec<Seen>, StoreError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT agent, seen_at, inventory FROM heartbeats ORDER BY agent")?;
+        let mut rows = statement.query([])?;
+        let mut seen = Vec::new();
+        while let Some(row) = rows.next()? {
+            seen.push(Seen {
+                agent: row.get(0)?,
+                seen_at: read(row.get(1)?)?.unwrap_or_default(),
+                inventory: row.get(2)?,
+            });
+        }
+        Ok(seen)
+    }
+
     /// Remove every rule equal to this one; returns how many.
     pub fn remove_rule(&mut self, rule: &Rule) -> Result<usize, StoreError> {
         let removed = self.connection.execute(
@@ -206,6 +246,8 @@ impl Store {
     pub fn revoke(&mut self, agent: &str) -> Result<(), StoreError> {
         self.connection
             .execute("DELETE FROM enrolments WHERE agent = ?1", [agent])?;
+        self.connection
+            .execute("DELETE FROM heartbeats WHERE agent = ?1", [agent])?;
         Ok(())
     }
 

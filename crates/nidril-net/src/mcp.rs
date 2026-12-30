@@ -15,6 +15,16 @@ fn tools() -> Value {
         { "name": "agents", "description": "Hosts and their state", "inputSchema": none },
         { "name": "jobs", "description": "Recent jobs", "inputSchema": none },
         { "name": "audit", "description": "Recent decisions", "inputSchema": none },
+        { "name": "inspect",
+          "description": "State and resource use of a declared service on a host",
+          "inputSchema": { "type": "object", "required": ["agent", "unit"],
+            "properties": { "agent": { "type": "string" }, "unit": { "type": "string" } } } },
+        { "name": "ports", "description": "Listening TCP ports of a host",
+          "inputSchema": { "type": "object", "required": ["agent"],
+            "properties": { "agent": { "type": "string" } } } },
+        { "name": "capabilities", "description": "What a host accepts to show and change",
+          "inputSchema": { "type": "object", "required": ["agent"],
+            "properties": { "agent": { "type": "string" } } } },
         { "name": "logs",
           "description": "Last journal lines of a declared service on a host",
           "inputSchema": { "type": "object", "required": ["agent", "unit"],
@@ -30,21 +40,28 @@ fn ask(call: &mut Call<'_>, name: &str, body: &Value) -> Result<Value, String> {
     serde_json::from_str(&reply).map_err(|_| "unreadable answer".into())
 }
 
-fn logs(
-    call: &mut Call<'_>,
-    arguments: &Value,
-    key: &str,
-    wait: Duration,
-) -> Result<String, String> {
-    let (Some(agent), Some(unit)) = (arguments["agent"].as_str(), arguments["unit"].as_str())
-    else {
-        return Err("agent and unit are required".into());
-    };
+/// The queued action behind a reading tool: nothing but these four.
+fn action(tool: &str, arguments: &Value) -> Result<String, String> {
+    if tool == "ports" || tool == "capabilities" {
+        return Ok(tool.into());
+    }
+    let unit = arguments["unit"].as_str().ok_or("unit is required")?;
     let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
     if unit.is_empty() || !unit.chars().all(plain) {
         return Err("a unit is a plain service name".into());
     }
-    let asked = json!({ "agent": agent, "key": key, "action": format!("logs {unit}") });
+    Ok(format!("{tool} {unit}"))
+}
+
+fn read(
+    call: &mut Call<'_>,
+    tool: &str,
+    arguments: &Value,
+    key: &str,
+    wait: Duration,
+) -> Result<String, String> {
+    let agent = arguments["agent"].as_str().ok_or("agent is required")?;
+    let asked = json!({ "agent": agent, "key": key, "action": action(tool, arguments)? });
     let id = ask(call, "submit", &asked)?["id"].clone();
     for _ in 0..PATIENCE {
         let job = ask(call, "job", &json!({ "id": id }))?;
@@ -80,7 +97,9 @@ pub fn mcp_message(line: &str, key: &str, wait: Duration, call: &mut Call<'_>) -
         Some("tools/call") => {
             let params = &message["params"];
             let done = match params["name"].as_str() {
-                Some("logs") => logs(call, &params["arguments"], key, wait),
+                Some(tool @ ("logs" | "inspect" | "ports" | "capabilities")) => {
+                    read(call, tool, &params["arguments"], key, wait)
+                }
                 Some(name @ ("agents" | "jobs" | "audit")) => {
                     ask(call, name, &json!({})).map(|answer| answer.to_string())
                 }

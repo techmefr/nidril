@@ -1,3 +1,4 @@
+mod manifest;
 mod report;
 
 use nidril_core::Revision;
@@ -11,6 +12,8 @@ const HELP: &str = "Nidril 0.1 — local static publisher (preview)\n\
     nidril rollback <deployment-root> --apply\n\
     nidril doctor <deployment-root>\n\
     nidril report <name>=<deployment-root>...\n\
+    nidril manifest check <file>\n\
+    nidril manifest diff <old> <new>\n\
     --exclude leaves out a directory found at the artifact root.\n\
     Deployment root must already exist and belong to the dedicated Unix user.\n\
     No remote execution or production service is enabled.";
@@ -57,6 +60,15 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         [cmd, root] if cmd == "status" => show(status(Path::new(root))?),
         [cmd, declarations @ ..] if cmd == "report" && !declarations.is_empty() => {
             println!("{}", report::json(declarations)?);
+        }
+        [cmd, verb, file] if cmd == "manifest" && verb == "check" => {
+            println!("{}", manifest::summary(&manifest::load(Path::new(file))?));
+        }
+        [cmd, verb, old, new] if cmd == "manifest" && verb == "diff" => {
+            let old = manifest::load(Path::new(old))?;
+            for line in manifest::diff(&old, &manifest::load(Path::new(new))?)? {
+                println!("{line}");
+            }
         }
         [cmd, root] if cmd == "doctor" => {
             let found = leftovers(Path::new(root))?;

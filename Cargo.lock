@@ -299,6 +299,8 @@ version = "0.1.0"
 dependencies = [
  "nidril-core",
  "nidril-static",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -8,3 +8,5 @@ license.workspace = true
 [dependencies]
 nidril-core = { path = "../nidril-core" }
 nidril-static = { path = "../nidril-static" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -17,39 +17,70 @@
     <aside class="side">
       <p class="brand"><img src="logo.png" alt="" width="36" height="36" /> nidril<span>.</span></p>
       <nav data-i18n-label="navigation">
+        <h2 data-i18n="workspace"></h2>
         <ul>
           <li><a href="#home" data-page="home"><i class="icon home" aria-hidden="true"></i><b data-i18n="home"></b></a></li>
+          <li><span class="off" aria-disabled="true"><i class="icon folder" aria-hidden="true"></i><b data-i18n="projects"></b><em class="soon" data-i18n="soon"></em></span></li>
+          <li><span class="off" aria-disabled="true"><i class="icon cube" aria-hidden="true"></i><b data-i18n="servicesMenu"></b><em class="soon" data-i18n="soon"></em></span></li>
+          <li><a href="#deployments" data-page="deployments"><i class="icon upload" aria-hidden="true"></i><b data-i18n="deployments"></b></a></li>
+          <li><span class="off" aria-disabled="true"><i class="icon store" aria-hidden="true"></i><b data-i18n="catalogue"></b><em class="soon" data-i18n="soon"></em></span></li>
+        </ul>
+        <h2 data-i18n="infrastructure"></h2>
+        <ul>
           <li><a href="#machines" data-page="machines"><i class="icon server" aria-hidden="true"></i><b data-i18n="machines"></b></a></li>
           <li><a href="#jobs" data-page="jobs"><i class="icon task" aria-hidden="true"></i><b data-i18n="jobs"></b></a></li>
-          <li><a href="#rights" data-page="rights"><i class="icon shield" aria-hidden="true"></i><b data-i18n="rights"></b></a></li>
+          <li><span class="off" aria-disabled="true"><i class="icon data" aria-hidden="true"></i><b data-i18n="data"></b><em class="soon" data-i18n="soon"></em></span></li>
+        </ul>
+        <h2 data-i18n="operations"></h2>
+        <ul>
           <li><a href="#audit" data-page="audit"><i class="icon activity" aria-hidden="true"></i><b data-i18n="audit"></b></a></li>
-          <li><a href="#deployments" data-page="deployments"><i class="icon upload" aria-hidden="true"></i><b data-i18n="deployments"></b></a></li>
+          <li><span class="off" aria-disabled="true"><i class="icon chart" aria-hidden="true"></i><b data-i18n="observability"></b><em class="soon" data-i18n="soon"></em></span></li>
+        </ul>
+        <h2 data-i18n="administration"></h2>
+        <ul>
+          <li><a href="#rights" data-page="rights"><i class="icon shield" aria-hidden="true"></i><b data-i18n="rights"></b></a></li>
+          <li><span class="off" aria-disabled="true"><i class="icon settings" aria-hidden="true"></i><b data-i18n="settings"></b><em class="soon" data-i18n="soon"></em></span></li>
         </ul>
       </nav>
+      <p class="mode"><b data-i18n="essential"></b><span data-i18n="expert"></span><em class="soon" data-i18n="soon"></em></p>
     </aside>
     <div class="page">
       <header class="top">
+        <p class="crumb"><span data-i18n="workspace"></span> / <b id="crumb"></b></p>
         <p class="muted" id="who"></p>
+        <label>
+          <span class="visually-hidden" data-i18n="environment"></span>
+          <select id="environment"></select>
+        </label>
         <label>
           <span class="visually-hidden" data-i18n="language"></span>
           <select id="language">
             <option value="fr" lang="fr">🇫🇷 Français</option>
             <option value="en" lang="en">🇬🇧 English</option>
+            <option value="pt" lang="pt">🇵🇹 Português</option>
+            <option value="es" lang="es">🇪🇸 Español</option>
+            <option value="it" lang="it">🇮🇹 Italiano</option>
+            <option value="de" lang="de">🇩🇪 Deutsch</option>
+            <option value="ar" lang="ar">🇸🇦 العربية</option>
+            <option value="zh" lang="zh">🇨🇳 中文</option>
+            <option value="ko" lang="ko">🇰🇷 한국어</option>
+            <option value="ja" lang="ja">🇯🇵 日本語</option>
           </select>
         </label>
         <button type="button" id="theme" data-i18n="theme"></button>
+        <button type="button" disabled><span data-i18n="new"></span><em class="soon" data-i18n="soon"></em></button>
       </header>
       <main id="main" tabindex="-1">
-        <h1 id="title"></h1>
-        <p class="muted" id="subtitle"></p>
+        <div class="heading">
+          <div>
+            <h1 id="title"></h1>
+            <p class="muted" id="subtitle"></p>
+          </div>
+          <button type="button" id="deploy" class="primary" disabled><span data-i18n="deployNow"></span><em class="soon" data-i18n="soon"></em></button>
+        </div>
         <p class="notice" id="notice" hidden></p>
         <dl class="stats" id="stats"></dl>
-        <div id="home" hidden>
-          <h2 data-i18n="services"></h2>
-          <ul class="tiles" id="tiles"></ul>
-          <p class="muted" id="no-services" data-i18n="noServices" hidden></p>
-          <div class="widgets" id="widgets"></div>
-        </div>
+        <div id="home" hidden></div>
         <section class="panel" id="table">
           <div class="tools">
             <label class="grow">

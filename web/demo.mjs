@@ -6,9 +6,12 @@ const NOW = Math.floor(Date.now() / 1000)
 
 const DATA = {
   services: [
-    { name: 'Blog', url: 'https://blog.example' },
-    { name: 'Fichiers', url: 'https://files.example' },
-    { name: 'Mots de passe', url: 'https://vault.example' },
+    { name: 'Blog', url: 'https://blog.example', project: 'Publication' },
+    { name: 'Contenus', url: 'https://cms.example', project: 'Publication' },
+    { name: 'Boîte à outils', url: 'https://tools.example', project: 'Publication' },
+    { name: 'Fichiers', url: 'https://files.example', project: 'Services personnels' },
+    { name: 'Mots de passe', url: 'https://vault.example', project: 'Services personnels' },
+    { name: 'Essais', url: 'https://lab.example', project: 'Laboratoire' },
   ],
   me: { principal: 'demo' },
   agents: [
@@ -20,6 +23,13 @@ const DATA = {
       place,
     },
     {
+      agent: 'web-2',
+      seen_at: NOW,
+      online: true,
+      inventory: { os: 'linux', arch: 'x86_64', load: '1.10', memory_kb: '16000000', memory_free_kb: '6400000', disk_free_percent: '38' },
+      place: { organisation: 'exemple', project: 'site', environment: 'preview' },
+    },
+    {
       agent: 'raspberry',
       seen_at: NOW - 86400,
       online: false,
@@ -28,6 +38,7 @@ const DATA = {
     },
   ],
   jobs: [
+    { id: 4, agent: 'web-2', action: 'status shop', key: 'd', state: 'running' },
     { id: 3, agent: 'web-1', action: 'status blog', key: 'c', state: 'queued' },
     { id: 2, agent: 'web-1', action: 'rollback blog ' + 'a'.repeat(40), key: 'b', state: 'unknown' },
     { id: 1, agent: 'web-1', action: 'diagnose', key: 'a', state: 'succeeded' },

@@ -23,3 +23,13 @@ No build step and no dependency. Tests: `node --test web/test/*.test.mjs`.
 
 Asap, Asap Condensed and Inconsolata are under the SIL Open Font License; the
 icons are Hugeicons, MIT. Licences sit next to the files.
+
+## Projects and languages
+
+A link in `services.json` may carry a `project` name: the overview groups them by it.
+
+    [{ "name": "Blog", "url": "https://blog.example", "project": "Publishing" }]
+
+The console speaks French, English, Portuguese, Spanish, Italian, German, Arabic,
+Chinese, Korean and Japanese. The last eight have not been reviewed by a native
+speaker. A new word goes in every language: the tests check it.

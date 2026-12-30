@@ -1,7 +1,8 @@
 import { client, takeToken } from './api.mjs'
 import { demo } from './demo.mjs'
-import { messages } from './i18n.mjs'
+import { messages, RIGHT_TO_LEFT } from './i18n.mjs'
 import { deployments } from './model.mjs'
+import { overview } from './overview.mjs'
 import * as views from './views.mjs'
 
 const $ = (id) => document.getElementById(id)
@@ -10,11 +11,15 @@ const token = takeToken(location, history, sessionStorage)
 const call = sample ? demo : token ? client(token, fetch.bind(window)) : null
 const REFRESH = 10000
 
-let language = localStorage.getItem('language') ?? (navigator.language.startsWith('fr') ? 'fr' : 'en')
+const preferred = navigator.language.slice(0, 2)
+let language = localStorage.getItem('language') ?? (preferred in messages ? preferred : 'en')
 let page = 'home'
 let data = null
 let problem = ''
 let principal = ''
+let environment = ''
+
+document.documentElement.dataset.theme = localStorage.getItem('theme') ?? 'dark'
 
 const t = (key) => messages[language][key] ?? key
 
@@ -182,54 +187,31 @@ async function removeRule(rule) {
   if (await ask(t('removeRule'), t('removeRule'), [], text)) await change('ungrant', views.ruleBody(rule))
 }
 
-// Widgets and service links, in the manner of a start page.
-function renderHome() {
-  const { agents, jobs, services } = data ?? { agents: [], jobs: [], services: [] }
-  const tiles = views.serviceTiles(services)
-  $('tiles').replaceChildren(
-    ...tiles.map((tile) => {
-      const link = element('a')
-      link.href = tile.url
-      link.target = '_blank'
-      link.rel = 'noreferrer noopener'
-      link.append(element('b', tile.name), element('small', tile.address))
-      const item = element('li')
-      item.append(link)
-      return item
+const soon = () => element('em', t('soon'), 'soon')
+
+function environments(agents) {
+  const names = [...new Set(agents.map((agent) => agent.place?.environment).filter(Boolean))].sort()
+  if (!names.includes(environment)) environment = ''
+  $('environment').replaceChildren(
+    ...['', ...names].map((name) => {
+      const option = element('option', name || t('allEnvironments'))
+      option.value = name
+      return option
     }),
   )
-  $('no-services').hidden = data === null || tiles.length > 0
-  const widget = (title, lines) => {
-    const box = element('section', null, 'widget')
-    const list = element('ul')
-    list.append(
-      ...lines.map((parts) => {
-        const item = element('li')
-        item.append(...parts)
-        return item
-      }),
-    )
-    box.append(element('h2', title), lines.length ? list : element('p', t('empty'), 'muted'))
-    return box
+  $('environment').value = environment
+}
+
+function renderHome() {
+  if (data === null) {
+    $('home').replaceChildren(element('p', problem ? '' : t('loading'), 'muted'))
+    return
   }
-  const figures = (m) => {
-    const used = views.memoryUsed(m.inventory)
-    return [
-      `${t('load')} ${m.inventory.load ?? '—'}`,
-      `${t('memory')} ${used === null ? '—' : `${used} %`}`,
-      `${t('disk')} ${m.inventory.disk_free_percent ? `${m.inventory.disk_free_percent} %` : '—'}`,
-    ].join(' · ')
-  }
-  $('widgets').replaceChildren(
-    widget(
-      t('machines'),
-      agents.map((m) => [element('b', m.agent), badge(m.online ? 'online' : 'offline'), element('span', figures(m), 'muted')]),
-    ),
-    widget(
-      t('latestJobs'),
-      jobs.slice(0, 5).map((j) => [element('code', `#${j.id} ${j.agent}`), element('span', j.action.split(' ').slice(0, 2).join(' ')), badge(j.state)]),
-    ),
-  )
+  environments(data.agents)
+  const agents = data.agents.filter((agent) => !environment || agent.place?.environment === environment)
+  const names = new Set(agents.map((agent) => agent.agent))
+  const jobs = environment ? data.jobs.filter((job) => names.has(job.agent)) : data.jobs
+  $('home').replaceChildren(...overview({ ...data, agents, jobs }, { t, element, badge, soon }))
 }
 
 const PAGES = {
@@ -333,6 +315,7 @@ const PAGES = {
 
 function translate() {
   document.documentElement.lang = language
+  document.documentElement.dir = RIGHT_TO_LEFT.includes(language) ? 'rtl' : 'ltr'
   $('language').value = language
   for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n)
   for (const node of document.querySelectorAll('[data-i18n-label]'))
@@ -347,6 +330,9 @@ function render() {
     else link.removeAttribute('aria-current')
   }
   $('title').textContent = t(page)
+  $('crumb').textContent = t(page)
+  $('deploy').hidden = page !== 'home'
+  $('environment').parentElement.hidden = page !== 'home'
   $('subtitle').textContent = t(`${page}Help`)
   $('who').textContent = principal
   $('notice').textContent = sample ? t('sample') : ''
@@ -408,7 +394,9 @@ async function read(wanted) {
   if (!principal) principal = (await call('me')).principal
   if (wanted === 'home') {
     const [agents, jobs, services] = await Promise.all([call('agents'), call('jobs'), call('services')])
-    return { agents, jobs, services }
+    // Only the sample has a deployment history: the controller does not collect it yet.
+    const releases = sample ? deployments(await (await fetch('sample.json')).json()) : null
+    return { agents, jobs, services, releases }
   }
   return call(PAGES[wanted].call)
 }
@@ -439,6 +427,10 @@ function route() {
 }
 
 $('search').addEventListener('input', render)
+$('environment').addEventListener('change', (event) => {
+  environment = event.target.value
+  render()
+})
 $('language').addEventListener('change', (event) => {
   language = event.target.value
   localStorage.setItem('language', language)

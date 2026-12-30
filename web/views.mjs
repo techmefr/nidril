@@ -50,8 +50,35 @@ export function matches(texts, query) {
 // would run in the console.
 export function serviceTiles(list) {
   if (!Array.isArray(list)) return []
-  return list.flatMap(({ name, url } = {}) => {
+  return list.flatMap(({ name, url, project } = {}) => {
     if (typeof name !== 'string' || typeof url !== 'string' || !/^https?:\/\//i.test(url)) return []
-    return [{ name, url, address: url.replace(/^https?:\/\//i, '').replace(/\/.*$/, '') }]
+    const tile = { name, url, address: url.replace(/^https?:\/\//i, '').replace(/\/.*$/, '') }
+    return [typeof project === 'string' && project ? { ...tile, project } : tile]
   })
+}
+
+export function projects(tiles) {
+  const groups = new Map()
+  for (const tile of tiles) {
+    const name = tile.project ?? null
+    groups.set(name, [...(groups.get(name) ?? []), tile])
+  }
+  return [...groups]
+    .map(([name, services]) => ({ name, services }))
+    .sort((a, b) => (a.name === null) - (b.name === null))
+}
+
+const average = (values) => {
+  const known = values.filter((value) => value !== null)
+  return known.length ? Math.round(known.reduce((sum, value) => sum + value, 0) / known.length) : null
+}
+
+export function usage(agents) {
+  const online = agents.filter((agent) => agent.online)
+  return {
+    memory: average(online.map((agent) => memoryUsed(agent.inventory))),
+    disk: average(
+      online.map((agent) => (agent.inventory.disk_free_percent ? 100 - Number(agent.inventory.disk_free_percent) : null)),
+    ),
+  }
 }

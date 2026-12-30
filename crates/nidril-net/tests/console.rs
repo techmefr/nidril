@@ -58,7 +58,11 @@ fn console() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let console = listener.local_addr().unwrap();
     let services = dir.join("services.json");
-    fs::write(&services, r#"[{"name":"blog","url":"https://blog.example"}]"#).unwrap();
+    fs::write(
+        &services,
+        r#"[{"name":"blog","url":"https://blog.example"}]"#,
+    )
+    .unwrap();
     thread::spawn(move || serve_console(listener, operator, TOKEN, services));
     console
 }

@@ -1,0 +1,490 @@
+use aws_lc_rs::hmac;
+use nidril_core::job::JobState;
+use nidril_publish::{serve, Config, Event, Publisher, Rejected, Secrets, RELEASE_FILE};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+    thread,
+    time::Duration,
+};
+
+static ID: AtomicU64 = AtomicU64::new(0);
+const SECRET: &str = "webhook-canary-7d1f4b9a2c";
+const TOKEN: &str = "cms-canary-52e8a0c1d9f3";
+const READ: &str = "read-canary-0b7e3f5a81c2";
+
+/// What the stand-in web server does with `current/`.
+#[derive(Clone, Copy, PartialEq)]
+enum Web {
+    Follows,
+    /// Keeps answering 200 with whatever it served first.
+    Stale,
+    /// Answers 200 with something else entirely.
+    Wrong,
+}
+
+struct Lab {
+    dir: PathBuf,
+    web: SocketAddr,
+    mode: Arc<Mutex<Web>>,
+}
+
+impl Lab {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "nidril-publish-{}-{}",
+            std::process::id(),
+            ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(dir.join("repo")).unwrap();
+        fs::create_dir(dir.join("root")).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let web = listener.local_addr().unwrap();
+        let mode = Arc::new(Mutex::new(Web::Follows));
+        let lab = Self { dir, web, mode };
+        lab.web_server(listener);
+        lab.git(&["init", "--quiet", "--initial-branch=main"]);
+        lab.commit(
+            "mkdir -p dist/preview && cp page dist/index.html && echo draft > dist/preview/index.html",
+            "one",
+        );
+        lab
+    }
+
+    fn web_server(&self, listener: TcpListener) {
+        let current = self.dir.join("root/current");
+        let mode = self.mode.clone();
+        thread::spawn(move || {
+            let mut first: Option<PathBuf> = None;
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let path = line
+                    .split(' ')
+                    .nth(1)
+                    .unwrap_or("/")
+                    .trim_start_matches('/');
+                let file = if path.is_empty() { "index.html" } else { path };
+                let release = match *mode.lock().unwrap() {
+                    Web::Follows => fs::canonicalize(&current).ok(),
+                    Web::Stale => first.clone(),
+                    Web::Wrong => {
+                        let _ = stream.write_all(b"HTTP/1.0 200 OK\r\n\r\nsomething else");
+                        continue;
+                    }
+                };
+                if first.is_none() {
+                    first = release.clone();
+                }
+                let body = release.and_then(|r| fs::read_to_string(r.join(file)).ok());
+                let reply = match body {
+                    Some(body) => format!("HTTP/1.0 200 OK\r\n\r\n{body}"),
+                    None => "HTTP/1.0 404 Not Found\r\n\r\n".into(),
+                };
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(self.dir.join("repo"))
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}");
+        String::from_utf8(output.stdout).unwrap().trim().into()
+    }
+
+    /// Commit a site and its build script; return the commit.
+    fn commit(&self, script: &str, page: &str) -> String {
+        fs::write(self.dir.join("repo/build.sh"), script).unwrap();
+        fs::write(self.dir.join("repo/page"), page).unwrap();
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "--quiet", "--allow-empty", "-m", page]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    fn config(&self) -> Config {
+        let json = serde_json::json!({
+            "listen": "127.0.0.1:0",
+            "repository": "me/site",
+            "branch": "main",
+            "source": self.dir.join("repo"),
+            "build": ["sh", "build.sh"],
+            "output": "dist",
+            "timeout_seconds": 5,
+            "root": self.dir.join("root"),
+            "state": self.dir.join("state"),
+            "check": self.web,
+            "check_host": "site.test",
+            "exclude": ["preview"],
+            "environment": { "CMS_REQUIRED": "true" },
+        });
+        let path = self.dir.join("config.json");
+        fs::write(&path, json.to_string()).unwrap();
+        Config::load(&path).unwrap()
+    }
+
+    fn secrets(&self) -> Secrets {
+        Secrets {
+            webhook: SECRET.into(),
+            cms: Some(TOKEN.into()),
+            build: [("CMS_TOKEN".to_string(), READ.to_string())].into(),
+        }
+    }
+
+    fn publisher(&self) -> Publisher {
+        Publisher::new(self.config(), self.secrets()).unwrap()
+    }
+
+    fn publish(&self, commit: &str) -> (JobState, String) {
+        let publisher = self.publisher();
+        let (id, _) = publisher
+            .accept(&Event::Git(commit.parse().unwrap()))
+            .unwrap();
+        assert_eq!(publisher.run_next().unwrap(), Some(id));
+        publisher.job(id).unwrap()
+    }
+
+    fn live(&self) -> String {
+        fs::read_to_string(self.dir.join("root/current/index.html")).unwrap_or_default()
+    }
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn push(repository: &str, branch: &str, after: &str) -> String {
+    serde_json::json!({
+        "ref": format!("refs/heads/{branch}"),
+        "after": after,
+        "repository": { "full_name": repository },
+    })
+    .to_string()
+}
+
+fn sign(secret: &str, body: &str) -> String {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
+    let tag = hmac::sign(&key, body.as_bytes());
+    let hex: String = tag.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    format!("sha256={hex}")
+}
+
+#[test]
+fn only_an_authentic_event_of_the_approved_branch_is_accepted() {
+    let lab = Lab::new();
+    let (config, secrets) = (lab.config(), lab.secrets());
+    let commit = "a".repeat(40);
+    let body = push("me/site", "main", &commit);
+    let git = |signature: Option<&str>, body: &str| Event::git(&config, &secrets, signature, body);
+
+    let signed = sign(SECRET, &body);
+    assert_eq!(
+        git(Some(&signed), &body),
+        Ok(Event::Git(commit.parse().unwrap()))
+    );
+    let forged = sign("another-secret-entirely", &body);
+    for signature in [None, Some(forged.as_str()), Some("sha256=zz")] {
+        assert_eq!(git(signature, &body), Err(Rejected::Forged));
+    }
+    assert_eq!(
+        git(Some(&signed), &(body.clone() + " ")),
+        Err(Rejected::Forged)
+    );
+    for body in [
+        push("me/site", "draft", &commit),
+        push("someone/else", "main", &commit),
+        push("me/site", "main", &"0".repeat(40)),
+        push("me/site", "main", "main"),
+    ] {
+        assert_eq!(
+            git(Some(&sign(SECRET, &body)), &body),
+            Err(Rejected::Ignored)
+        );
+    }
+
+    let content = |token: Option<&str>| Event::content(&secrets, token, "{}");
+    assert!(content(Some(&format!("Bearer {TOKEN}"))).is_ok());
+    for token in [None, Some("Bearer wrong"), Some(TOKEN)] {
+        assert_eq!(content(token), Err(Rejected::Forged));
+    }
+}
+
+#[test]
+fn a_replayed_delivery_over_the_network_makes_no_second_job() {
+    let lab = Lab::new();
+    let commit = lab.git(&["rev-parse", "HEAD"]);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let publisher = Arc::new(lab.publisher());
+    let served = publisher.clone();
+    thread::spawn(move || serve(served, listener).unwrap());
+    let send = |path: &str, header: &str, body: &str| {
+        let mut stream = TcpStream::connect(address).unwrap();
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\n{header}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        reply
+    };
+    let body = push("me/site", "main", &commit);
+    let header = format!("X-Hub-Signature-256: {}", sign(SECRET, &body));
+    assert!(send("/hooks/git", "X-Nothing: 1", &body).starts_with("HTTP/1.1 401"));
+    assert!(send("/hooks/git", &header, &body).starts_with("HTTP/1.1 202"));
+    assert!(send("/hooks/git", &header, &body).starts_with("HTTP/1.1 200"));
+    for _ in 0..200 {
+        if publisher.job(1).unwrap().0 == JobState::Succeeded {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(publisher.job(1).unwrap().0, JobState::Succeeded);
+    assert!(publisher.job(2).is_err());
+    assert_eq!(lab.live(), "one");
+}
+
+#[test]
+fn a_release_is_built_sealed_and_checked_without_the_preview() {
+    let lab = Lab::new();
+    let commit = lab.git(&["rev-parse", "HEAD"]);
+    let (state, report) = lab.publish(&commit);
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert!(report.contains(&format!("commit={commit}")) && report.contains("sha256="));
+    assert_eq!(lab.live(), "one");
+    let current = lab.dir.join("root/current");
+    assert!(!current.join("preview").exists());
+    assert_eq!(
+        fs::read_to_string(current.join(RELEASE_FILE))
+            .unwrap()
+            .trim(),
+        commit
+    );
+}
+
+#[test]
+fn a_new_content_event_republishes_the_branch_as_another_release() {
+    let lab = Lab::new();
+    let commit = lab.git(&["rev-parse", "HEAD"]);
+    assert_eq!(lab.publish(&commit).0, JobState::Succeeded);
+    let publisher = lab.publisher();
+    let event = Event::content(
+        &lab.secrets(),
+        Some(&format!("Bearer {TOKEN}")),
+        "{\"n\":1}",
+    );
+    let (id, created) = publisher.accept(&event.unwrap()).unwrap();
+    assert!(created);
+    publisher.run_next().unwrap();
+    let (state, report) = publisher.job(id).unwrap();
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert!(!report.contains(&format!("release={commit}")));
+}
+
+#[test]
+fn a_build_that_fails_hangs_or_leaks_a_secret_publishes_nothing() {
+    let lab = Lab::new();
+    assert_eq!(
+        lab.publish(&lab.git(&["rev-parse", "HEAD"])).0,
+        JobState::Succeeded
+    );
+    let cases = [
+        // The content system is unreachable, and the site requires it.
+        (
+            "test \"$CMS_REQUIRED\" = true || exit 0; test -f content-from-cms",
+            "the build failed",
+        ),
+        (
+            &*format!("mkdir dist && echo {SECRET} > dist/index.html"),
+            "a secret is in the artifact",
+        ),
+        (
+            "mkdir dist && echo \"$CMS_TOKEN\" > dist/index.html",
+            "a secret is in the artifact",
+        ),
+        ("sleep 60", "out of time"),
+        (
+            &*format!("mkdir dist && echo {TOKEN} > dist/index.html"),
+            "a secret is in the artifact",
+        ),
+        (
+            "mkdir dist && ln -s /etc/hostname dist/index.html",
+            "only files",
+        ),
+    ];
+    for (script, reason) in cases {
+        let commit = lab.commit(script, reason);
+        let (state, report) = lab.publish(&commit);
+        assert_eq!(state, JobState::Failed, "{reason}");
+        assert!(report.contains(reason), "{reason}: {report}");
+        for secret in [SECRET, TOKEN, READ] {
+            assert!(!report.contains(secret));
+        }
+        assert_eq!(lab.live(), "one", "{reason}");
+    }
+}
+
+#[test]
+fn a_commit_outside_the_approved_branch_is_not_built() {
+    let lab = Lab::new();
+    lab.git(&["checkout", "--quiet", "-b", "draft"]);
+    let aside = lab.commit("mkdir dist && cp page dist/index.html", "draft");
+    lab.git(&["checkout", "--quiet", "main"]);
+    let (state, report) = lab.publish(&aside);
+    assert_eq!(state, JobState::Failed, "{report}");
+    assert_eq!(lab.live(), "");
+}
+
+#[test]
+fn an_old_release_still_answering_is_not_a_success() {
+    let lab = Lab::new();
+    let first = lab.git(&["rev-parse", "HEAD"]);
+    assert_eq!(lab.publish(&first).0, JobState::Succeeded);
+    *lab.mode.lock().unwrap() = Web::Stale;
+    let second = lab.commit("mkdir dist && cp page dist/index.html", "two");
+    let (state, report) = lab.publish(&second);
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("is back and verified"), "{report}");
+    assert_eq!(lab.live(), "one");
+}
+
+#[test]
+fn a_publication_cut_by_a_crash_is_settled_by_looking_not_by_running_again() {
+    let lab = Lab::new();
+    let commit = lab.git(&["rev-parse", "HEAD"]);
+    let publisher = lab.publisher();
+    let (id, _) = publisher
+        .accept(&Event::Git(commit.parse().unwrap()))
+        .unwrap();
+    {
+        // As left by a process that died after deciding and before doing.
+        let mut store = nidril_store::Store::open(&lab.dir.join("state/publish.db")).unwrap();
+        store.advance(id, JobState::Running).unwrap();
+    }
+    assert_eq!(lab.publisher().recover().unwrap(), 1);
+    assert_eq!(publisher.job(id).unwrap().0, JobState::Failed);
+    assert_eq!(publisher.run_next().unwrap(), None);
+    assert_eq!(lab.live(), "");
+    assert!(!Path::new(&lab.dir.join("root/current")).exists());
+}
+
+#[test]
+fn a_first_release_that_is_not_served_is_withdrawn() {
+    let lab = Lab::new();
+    *lab.mode.lock().unwrap() = Web::Wrong;
+    let (state, report) = lab.publish(&lab.git(&["rev-parse", "HEAD"]));
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("withdrawn"), "{report}");
+    assert!(!lab.dir.join("root/current").exists());
+}
+
+#[test]
+fn an_older_commit_delivered_late_does_not_replace_a_newer_one() {
+    let lab = Lab::new();
+    let old = lab.git(&["rev-parse", "HEAD"]);
+    let new = lab.commit("mkdir dist && cp page dist/index.html", "two");
+    assert_eq!(lab.publish(&new).0, JobState::Succeeded);
+    let (state, report) = lab.publish(&old);
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("older than what is live"), "{report}");
+    assert_eq!(lab.live(), "two");
+}
+
+#[test]
+fn a_failed_publication_can_be_asked_again_and_a_successful_one_cannot() {
+    let lab = Lab::new();
+    let commit = lab.commit(
+        "test -f ../ready && mkdir dist && cp page dist/index.html",
+        "r",
+    );
+    assert_eq!(lab.publish(&commit).0, JobState::Failed);
+    fs::write(lab.dir.join("state/ready"), "").unwrap();
+    let publisher = lab.publisher();
+    let again = publisher.retry(1).unwrap();
+    publisher.run_next().unwrap();
+    assert_eq!(publisher.job(again).unwrap().0, JobState::Succeeded);
+    assert!(publisher.retry(again).is_err());
+}
+
+#[test]
+fn a_crash_after_activation_is_settled_once_the_server_answers() {
+    let lab = Lab::new();
+    let commit = lab.git(&["rev-parse", "HEAD"]);
+    assert_eq!(lab.publish(&commit).0, JobState::Succeeded);
+    let second = lab.commit("mkdir dist && cp page dist/index.html", "two");
+    let publisher = lab.publisher();
+    let (id, _) = publisher
+        .accept(&Event::Git(second.parse().unwrap()))
+        .unwrap();
+    // Activated by hand, as by a process that died before checking.
+    let built = lab.dir.join("built");
+    fs::create_dir(&built).unwrap();
+    fs::write(built.join("index.html"), "two").unwrap();
+    fs::write(built.join(RELEASE_FILE), &second).unwrap();
+    nidril_static::deploy(
+        &lab.dir.join("root"),
+        &built,
+        &second.parse().unwrap(),
+        &nidril_static::Policy::default(),
+    )
+    .unwrap();
+    {
+        let mut store = nidril_store::Store::open(&lab.dir.join("state/publish.db")).unwrap();
+        store.advance(id, JobState::Running).unwrap();
+        store
+            .set_output(id, &format!("release={second}\ncommit={second}"))
+            .unwrap();
+    }
+
+    // The web server is not up yet: nothing is rolled back, nothing is decided.
+    let mut silent = lab.config();
+    silent.check = "127.0.0.1:1".parse().unwrap();
+    let early = Publisher::new(silent, lab.secrets()).unwrap();
+    assert_eq!(early.recover().unwrap(), 0);
+    assert_eq!(early.run_next().unwrap(), None);
+    assert_eq!(publisher.job(id).unwrap().0, JobState::Unknown);
+    assert_eq!(lab.live(), "two");
+
+    assert_eq!(publisher.recover().unwrap(), 1);
+    assert_eq!(publisher.job(id).unwrap().0, JobState::Succeeded);
+}
+
+#[test]
+fn a_content_call_replayed_over_the_network_makes_no_second_job() {
+    let lab = Lab::new();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let publisher = Arc::new(lab.publisher());
+    thread::spawn(move || serve(publisher, listener).unwrap());
+    let send = |token: &str| {
+        let mut stream = TcpStream::connect(address).unwrap();
+        write!(
+            stream,
+            "POST /hooks/content HTTP/1.1\r\nAuthorization: Bearer {token}\r\nContent-Length: 2\r\n\r\n{{}}"
+        )
+        .unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        reply
+    };
+    assert!(send("wrong-token-of-some-length").starts_with("HTTP/1.1 401"));
+    assert!(send(TOKEN).starts_with("HTTP/1.1 202"));
+    assert!(send(TOKEN).starts_with("HTTP/1.1 200"));
+}

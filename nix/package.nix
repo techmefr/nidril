@@ -1,4 +1,4 @@
-{ rustPlatform, lib, pkg-config, sqlite }:
+{ rustPlatform, lib, pkg-config, sqlite , git }:
 rustPlatform.buildRustPackage {
   pname = "nidril";
   version = "0.1.0";
@@ -9,8 +9,10 @@ rustPlatform.buildRustPackage {
   buildInputs = [ sqlite ];
   # Build the AWS-LC sources pinned by Cargo.lock, not a system copy.
   preBuild = "export AWS_LC_SYS_USE_SYSTEM=0";
-  cargoBuildFlags = [ "-p" "nidril" "-p" "nidril-exec" "-p" "nidril-net" ];
+  cargoBuildFlags = [ "-p" "nidril" "-p" "nidril-exec" "-p" "nidril-net" "-p" "nidril-publish" ];
   cargoTestFlags = [ "--workspace" ];
+  # The publisher's tests make and clone repositories.
+  nativeCheckInputs = [ git ];
   meta = {
     description = "Local static publisher and foundation for NixOS orchestration";
     mainProgram = "nidril";

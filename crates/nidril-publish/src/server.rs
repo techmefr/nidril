@@ -1,0 +1,135 @@
+//! The two addresses events are sent to. Publications run on their own thread.
+
+use crate::{
+    events::{Event, Rejected},
+    pipeline::Publisher,
+    Outcome,
+};
+use std::{
+    io::{self, BufRead, BufReader, Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::Arc,
+    thread,
+    time::Duration,
+};
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_HEAD: u64 = 8 * 1024;
+/// The largest delivery GitHub makes.
+const MAX_BODY: usize = 25 * 1024 * 1024;
+
+struct Request {
+    path: String,
+    signature: Option<String>,
+    authorization: Option<String>,
+    body: String,
+}
+
+fn read(stream: &TcpStream) -> io::Result<Request> {
+    let bad = || io::Error::from(io::ErrorKind::InvalidData);
+    let mut reader = BufReader::new(stream.take(MAX_HEAD + MAX_BODY as u64));
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let path = line
+        .strip_prefix("POST ")
+        .and_then(|rest| rest.split(' ').next())
+        .ok_or_else(bad)?
+        .to_string();
+    let (mut length, mut signature, mut authorization) = (0, None, None);
+    let mut head = 0;
+    loop {
+        line.clear();
+        head += reader.read_line(&mut line)? as u64;
+        if line == "\r\n" {
+            break;
+        }
+        if head > MAX_HEAD || !line.ends_with('\n') {
+            return Err(bad());
+        }
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim().to_string();
+        match name.to_ascii_lowercase().as_str() {
+            "content-length" => length = value.parse().map_err(|_| bad())?,
+            "x-hub-signature-256" => signature = Some(value),
+            "authorization" => authorization = Some(value),
+            _ => {}
+        }
+    }
+    if length > MAX_BODY {
+        return Err(bad());
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body)?;
+    Ok(Request {
+        path,
+        signature,
+        authorization,
+        body: String::from_utf8(body).map_err(|_| bad())?,
+    })
+}
+
+fn respond(publisher: &Publisher, request: &Request) -> (&'static str, String) {
+    let event = match request.path.as_str() {
+        "/hooks/git" => Event::git(
+            &publisher.config,
+            &publisher.secrets,
+            request.signature.as_deref(),
+            &request.body,
+        ),
+        "/hooks/content" => Event::content(
+            &publisher.secrets,
+            request.authorization.as_deref(),
+            &request.body,
+        ),
+        _ => return ("404 Not Found", String::new()),
+    };
+    match event.map(|event| publisher.accept(&event)) {
+        Ok(Ok((id, true))) => ("202 Accepted", format!("job {id}")),
+        Ok(Ok((id, false))) => ("200 OK", format!("already job {id}")),
+        Ok(Err(e)) => {
+            eprintln!("event lost: {e}");
+            ("500 Internal Server Error", String::new())
+        }
+        Err(Rejected::Ignored) => ("204 No Content", String::new()),
+        Err(Rejected::Forged) => ("401 Unauthorized", String::new()),
+    }
+}
+
+fn answer(publisher: &Publisher, mut stream: TcpStream) -> io::Result<()> {
+    stream.set_read_timeout(Some(TIMEOUT))?;
+    stream.set_write_timeout(Some(TIMEOUT))?;
+    let request = read(&stream)?;
+    let (status, body) = respond(publisher, &request);
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// Settle what a crash left, then receive events and publish, until stopped.
+pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
+    let worker = publisher.clone();
+    thread::spawn(move || loop {
+        // Also settles a job a failed write left open.
+        match worker.recover().and_then(|_| worker.run_next()) {
+            Ok(Some(id)) => eprintln!("job {id} finished"),
+            Ok(None) => thread::sleep(Duration::from_secs(1)),
+            Err(e) => {
+                eprintln!("publication stopped: {e}");
+                thread::sleep(Duration::from_secs(10));
+            }
+        }
+    });
+    for stream in listener.incoming() {
+        let result = stream.and_then(|stream| answer(&publisher, stream));
+        if let Err(e) = result {
+            eprintln!("request lost: {e}");
+            // A lasting fault must not spin.
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    Ok(())
+}

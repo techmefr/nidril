@@ -368,6 +368,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nidril-publish"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "nidril-core",
+ "nidril-static",
+ "nidril-store",
+ "rustix",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nidril-static"
 version = "0.1.0"
 dependencies = [

@@ -589,10 +589,7 @@ fn a_push_outside_the_watched_paths_builds_nothing() {
         lab.git(&["commit", "--quiet", "-m", file]);
         lab.git(&["rev-parse", "HEAD"])
     };
-    change(
-        "front/build.sh",
-        "mkdir -p dist && cp page dist/index.html",
-    );
+    change("front/build.sh", "mkdir -p dist && cp page dist/index.html");
     let first = change("front/page", "front one");
     let mut config = lab.config();
     config.directory = "front".into();

@@ -3,6 +3,8 @@
 pub mod access;
 pub mod alerts;
 pub mod approval;
+pub mod audit;
+pub mod extension;
 pub mod graph;
 pub mod health;
 pub mod job;
@@ -15,6 +17,9 @@ pub mod routes;
 pub mod sandbox;
 pub mod scaling;
 pub mod script;
+pub mod tenancy;
+pub mod tools;
+pub mod transfer;
 pub mod trust;
 pub mod variables;
 pub mod workload;

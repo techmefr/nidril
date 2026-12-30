@@ -83,6 +83,8 @@ struct JobPage {
     limit: Option<usize>,
     state: Option<String>,
     agent: Option<String>,
+    /// Only the failed jobs the controller gave up on.
+    abandoned: bool,
 }
 
 /// Which part of the audit, newest first.
@@ -487,12 +489,17 @@ impl Controller {
             let Some(oldest) = jobs.last().map(|job| job.id) else {
                 break;
             };
-            list.extend(
-                jobs.iter()
-                    .filter(|job| wanted(job) && self.visible(&rules, caller, job))
-                    .take(size - list.len())
-                    .map(summary),
-            );
+            for job in jobs.iter().filter(|job| wanted(job)) {
+                if list.len() == size {
+                    break;
+                }
+                if page.abandoned && !self.abandoned(job).map_err(Failure::from)? {
+                    continue;
+                }
+                if self.visible(&rules, caller, job) {
+                    list.push(summary(job));
+                }
+            }
             if list.len() == size || jobs.len() < JOBS_READ {
                 break;
             }

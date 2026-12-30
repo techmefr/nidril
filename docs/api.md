@@ -6,7 +6,7 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 | Call | Body |
 | --- | --- |
 | `schema`, `me`, `health`, `agents`, `rules` | `{}` |
-| `jobs` | `{}` or `before`, `limit` (at most 100), `state`, `agent` |
+| `jobs` | `{}` or `before`, `limit` (at most 100), `state`, `agent`, `abandoned` |
 | `audit` | `{}` or `skip`, `limit` (at most 200), `actor`, `allowed` |
 | `job`, `cancel` | `{"id"}` |
 | `submit` | `{"agent","key","action"}` |
@@ -32,11 +32,13 @@ States: `requested`, `planned`, `awaiting_approval`, `queued`, `running`,
 - A failed read (`diagnose`, `status`) is tried twice more, after 10 s then 40 s.
   A change is never tried again unasked: submit a new job.
 - A job nobody takes within 24 h fails.
+- A job still running after 1 h becomes `unknown`: reconcile it.
+- `abandoned` lists the failed jobs given up on: every attempt used, or never
+  taken. Nothing moves them; submit a new job.
 - A running job whose agent is silent for 120 s becomes `unknown`, as does one
   its agent asks past. It is never handed out again: `reconcile` it.
 - Revoking an agent puts its running job in `unknown`.
 - Cancelling a running job only marks it: its real outcome is recorded.
-- There is no dead-letter queue yet: a job out of attempts stays `failed`.
 
 ## From a script
 

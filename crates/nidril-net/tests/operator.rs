@@ -571,3 +571,14 @@ fn the_published_schema_names_every_call_and_matches_what_is_answered() {
         ["error"]
     );
 }
+
+#[test]
+fn abandoned_jobs_are_listed_apart() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    assert_eq!(call(&ana, "place", place("host", "home")).0, 200);
+    let body = json!({ "agent": "host", "key": "a", "action": "diagnose" });
+    assert_eq!(call(&ana, "submit", body).0, 200);
+    let (status, list) = call(&ana, "jobs", json!({ "abandoned": true }));
+    assert_eq!((status, list), (200, json!([])));
+}

@@ -39,6 +39,9 @@ const PATIENCE: Duration = Duration::from_secs(24 * 3600);
 /// Before the second attempt at a read; four times as long before the third.
 const BACKOFF: Duration = Duration::from_secs(10);
 const RETRIES: u32 = 2;
+/// The longest a job may run before nobody can say how it is doing.
+const DEADLINE: Duration = Duration::from_secs(3600);
+const EXPIRED: &str = "expired before an agent took it";
 
 #[derive(Debug)]
 pub enum ControllerError {
@@ -143,6 +146,7 @@ pub struct Controller {
     renewal: Option<Renewal>,
     backoff: Duration,
     patience: Duration,
+    deadline: Duration,
 }
 
 /// A clock before 1970 reads as the far future: every dated right has expired.
@@ -166,6 +170,7 @@ impl Controller {
             renewal: None,
             backoff: BACKOFF,
             patience: PATIENCE,
+            deadline: DEADLINE,
         }
     }
 
@@ -181,6 +186,12 @@ impl Controller {
         self
     }
 
+    /// How long a job may run.
+    pub fn deadline(mut self, limit: Duration) -> Self {
+        self.deadline = limit;
+        self
+    }
+
     /// Time passes even when nobody calls: settle it before reading or handing
     /// out work. A silent agent leaves its job in doubt, and a stale one fails.
     fn expire(&self) -> Result<(), ControllerError> {
@@ -191,11 +202,15 @@ impl Controller {
                 settled(state.store.advance(job.id, JobState::Unknown))?;
             }
         }
+        // It may have changed something: in doubt, never failed or tried again.
+        for job in state.store.running_for(self.deadline.as_secs())? {
+            if settled(state.store.advance(job.id, JobState::Unknown))? {
+                state.store.set_output(job.id, "ran past its time limit")?;
+            }
+        }
         for job in state.store.queued_for(self.patience.as_secs())? {
             if settled(state.store.advance(job.id, JobState::Failed))? {
-                state
-                    .store
-                    .set_output(job.id, "expired before an agent took it")?;
+                state.store.set_output(job.id, EXPIRED)?;
             }
         }
         Ok(())
@@ -616,6 +631,14 @@ impl Controller {
             state.store.advance(job.id, JobState::Unknown)?;
         }
         Ok(())
+    }
+
+    /// Whether the controller itself gave this failed job up: every attempt
+    /// used, or nobody took it in time.
+    pub fn abandoned(&self, job: &Job) -> Result<bool, ControllerError> {
+        Ok(job.state == JobState::Failed
+            && (job.attempts >= RETRIES
+                || self.state().store.output(job.id)?.as_deref() == Some(EXPIRED)))
     }
 
     /// Registration is checked under the same lock as the handout, so a

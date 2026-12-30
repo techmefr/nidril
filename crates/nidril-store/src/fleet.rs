@@ -1,0 +1,187 @@
+//! What the controller must still know after a restart: which certificate is
+//! which agent, where each agent's host belongs, and the access rules.
+
+use crate::{Store, StoreError};
+use nidril_core::access::{Effect, Rule, Scope, Verb};
+use rusqlite::{params, types::Type};
+
+pub(crate) const ADD_FLEET: &str = "
+CREATE TABLE enrolments (
+    fingerprint BLOB PRIMARY KEY,
+    agent TEXT NOT NULL
+);
+CREATE TABLE places (
+    agent TEXT PRIMARY KEY,
+    organisation TEXT NOT NULL,
+    project TEXT NOT NULL,
+    environment TEXT NOT NULL
+);
+CREATE TABLE rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    principal TEXT NOT NULL,
+    effect TEXT NOT NULL,
+    verb TEXT NOT NULL,
+    organisation TEXT NOT NULL,
+    project TEXT,
+    environment TEXT,
+    host TEXT,
+    resource TEXT,
+    not_before INTEGER,
+    expires_at INTEGER
+);
+";
+
+/// Where an agent's host belongs, for the access rules.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Place {
+    pub organisation: String,
+    pub project: String,
+    pub environment: String,
+}
+
+const EFFECTS: [(Effect, &str); 2] = [(Effect::Allow, "allow"), (Effect::Deny, "deny")];
+const VERBS: [(Verb, &str); 7] = [
+    (Verb::Read, "read"),
+    (Verb::ReadSecret, "read_secret"),
+    (Verb::Plan, "plan"),
+    (Verb::Deploy, "deploy"),
+    (Verb::Rollback, "rollback"),
+    (Verb::Approve, "approve"),
+    (Verb::Grant, "grant"),
+];
+
+fn word<T: Copy + PartialEq>(
+    table: &[(T, &'static str)],
+    value: T,
+) -> Result<&'static str, StoreError> {
+    table
+        .iter()
+        .find_map(|(v, name)| (*v == value).then_some(*name))
+        .ok_or(StoreError::UnreadableRule)
+}
+
+fn value<T: Copy>(table: &[(T, &str)], word: &str) -> Result<T, StoreError> {
+    table
+        .iter()
+        .find_map(|(v, name)| (*name == word).then_some(*v))
+        .ok_or(StoreError::UnreadableRule)
+}
+
+/// A date is never silently dropped or wrapped: that would widen a right.
+fn stored(at: Option<u64>) -> Result<Option<i64>, StoreError> {
+    at.map(|at| i64::try_from(at).map_err(|_| StoreError::UnreadableRule))
+        .transpose()
+}
+
+fn read(at: Option<i64>) -> Result<Option<u64>, StoreError> {
+    at.map(|at| u64::try_from(at).map_err(|_| StoreError::UnreadableRule))
+        .transpose()
+}
+
+impl Store {
+    pub fn enrol(&mut self, fingerprint: &[u8], agent: &str) -> Result<(), StoreError> {
+        if fingerprint.is_empty() || agent.is_empty() {
+            return Err(StoreError::EmptyField);
+        }
+        self.connection.execute(
+            "INSERT INTO enrolments (fingerprint, agent) VALUES (?1, ?2)
+             ON CONFLICT (fingerprint) DO UPDATE SET agent = excluded.agent",
+            params![fingerprint, agent],
+        )?;
+        Ok(())
+    }
+
+    /// Forget every certificate of this agent.
+    pub fn revoke(&mut self, agent: &str) -> Result<(), StoreError> {
+        self.connection
+            .execute("DELETE FROM enrolments WHERE agent = ?1", [agent])?;
+        Ok(())
+    }
+
+    pub fn enrolled(&self, fingerprint: &[u8]) -> Result<Option<String>, StoreError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT agent FROM enrolments WHERE fingerprint = ?1")?;
+        let mut rows = statement.query([fingerprint])?;
+        Ok(rows.next()?.map(|row| row.get(0)).transpose()?)
+    }
+
+    pub fn place(&mut self, agent: &str, place: &Place) -> Result<(), StoreError> {
+        self.connection.execute(
+            "INSERT OR REPLACE INTO places (agent, organisation, project, environment)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![agent, place.organisation, place.project, place.environment],
+        )?;
+        Ok(())
+    }
+
+    pub fn place_of(&self, agent: &str) -> Result<Option<Place>, StoreError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT organisation, project, environment FROM places WHERE agent = ?1")?;
+        let mut rows = statement.query([agent])?;
+        let place = rows.next()?.map(|row| {
+            Ok::<_, rusqlite::Error>(Place {
+                organisation: row.get(0)?,
+                project: row.get(1)?,
+                environment: row.get(2)?,
+            })
+        });
+        Ok(place.transpose()?)
+    }
+
+    pub fn add_rule(&mut self, rule: &Rule) -> Result<(), StoreError> {
+        self.connection.execute(
+            "INSERT INTO rules (principal, effect, verb, organisation, project, environment,
+                                host, resource, not_before, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                rule.principal,
+                word(&EFFECTS, rule.effect)?,
+                word(&VERBS, rule.verb)?,
+                rule.scope.organisation,
+                rule.scope.project,
+                rule.scope.environment,
+                rule.scope.host,
+                rule.scope.resource,
+                stored(rule.not_before)?,
+                stored(rule.expires_at)?,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn rules(&self) -> Result<Vec<Rule>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT principal, effect, verb, organisation, project, environment, host,
+                    resource, not_before, expires_at FROM rules ORDER BY id",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut rules = Vec::new();
+        while let Some(row) = rows.next()? {
+            let text = |i: usize| {
+                row.get::<_, String>(i).map_err(|e| match e {
+                    rusqlite::Error::InvalidColumnType(_, _, Type::Null) => {
+                        StoreError::UnreadableRule
+                    }
+                    e => e.into(),
+                })
+            };
+            rules.push(Rule {
+                principal: text(0)?,
+                effect: value(&EFFECTS, &text(1)?)?,
+                verb: value(&VERBS, &text(2)?)?,
+                scope: Scope {
+                    organisation: text(3)?,
+                    project: row.get(4)?,
+                    environment: row.get(5)?,
+                    host: row.get(6)?,
+                    resource: row.get(7)?,
+                },
+                not_before: read(row.get(8)?)?,
+                expires_at: read(row.get(9)?)?,
+            });
+        }
+        Ok(rules)
+    }
+}

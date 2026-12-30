@@ -81,7 +81,7 @@ impl Lab {
 
     fn agent(&self, name: &str) -> Agent {
         let (agent, certificate) = self.certified(&self.authority, name);
-        self.controller.enrol(&certificate, name);
+        self.controller.enrol(&certificate, name).unwrap();
         agent
     }
 }
@@ -132,7 +132,7 @@ fn an_unregistered_or_revoked_certificate_gets_nothing() {
     assert!(matches!(unknown.run_once(), Err(AgentError::Rejected(403))));
 
     let agent = lab.agent("lab");
-    lab.controller.revoke("lab");
+    lab.controller.revoke("lab").unwrap();
     assert!(matches!(agent.run_once(), Err(AgentError::Rejected(403))));
     assert_eq!(lab.controller.job_state(id).unwrap(), JobState::Queued);
 }
@@ -142,7 +142,7 @@ fn a_certificate_from_another_authority_does_not_connect() {
     let lab = Lab::new();
     let foreign = Authority::generate(validity()).unwrap();
     let (agent, certificate) = lab.certified(&foreign, "lab");
-    lab.controller.enrol(&certificate, "lab");
+    lab.controller.enrol(&certificate, "lab").unwrap();
     assert!(matches!(agent.run_once(), Err(AgentError::Io(_))));
 }
 
@@ -250,10 +250,10 @@ fn a_job_in_doubt_is_flagged_on_the_next_poll_and_can_be_settled() {
 fn a_verdict_that_could_not_be_delivered_is_sent_again() {
     let lab = Lab::new();
     let (agent, certificate) = lab.certified(&lab.authority, "lab");
-    lab.controller.enrol(&certificate, "lab");
+    lab.controller.enrol(&certificate, "lab").unwrap();
     let controller = lab.controller.clone();
     let socket = stand_in(&lab, "cut.sock", Some("ok\ndone"), move || {
-        controller.revoke("lab")
+        controller.revoke("lab").unwrap()
     });
     let agent = agent.with_executor(socket);
     let id = lab
@@ -261,7 +261,7 @@ fn a_verdict_that_could_not_be_delivered_is_sent_again() {
         .submit_action("lab", "1", "status blog")
         .unwrap();
     assert!(matches!(agent.run_once(), Err(AgentError::Rejected(403))));
-    lab.controller.enrol(&certificate, "lab");
+    lab.controller.enrol(&certificate, "lab").unwrap();
     assert_eq!(agent.run_once().unwrap(), None);
     assert_eq!(lab.controller.job_state(id).unwrap(), JobState::Succeeded);
     assert_eq!(lab.controller.output(id).unwrap(), "done");

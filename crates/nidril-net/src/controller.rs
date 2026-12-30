@@ -1,11 +1,13 @@
 use crate::wire;
 use aws_lc_rs::digest::{digest, SHA256};
 use nidril_core::{
-    access::{decide, Object, Rule, Verb},
+    access::{decide, may_add, Object, Rule, Verb},
     job::{JobState, Observation},
 };
 use nidril_exec::Action;
 use nidril_store::{Decision, Job, Store, StoreError};
+
+pub use nidril_store::Place;
 use rustls::{pki_types::CertificateDer, ServerConfig, ServerConnection, StreamOwned};
 use std::{
     collections::BTreeMap,
@@ -58,19 +60,11 @@ impl From<StoreError> for ControllerError {
     }
 }
 
-/// Where an agent's host belongs, for the access rules.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Place {
-    pub organisation: String,
-    pub project: String,
-    pub environment: String,
-}
-
-/// An operator, the rules in force and the current time.
+/// An operator and the current time. The rules are the controller's own: a
+/// caller never brings them.
 #[derive(Clone, Copy, Debug)]
 pub struct Caller<'a> {
     pub principal: &'a str,
-    pub rules: &'a [Rule],
     pub now: u64,
 }
 
@@ -88,9 +82,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
 
 struct State {
     store: Store,
-    agents: BTreeMap<Vec<u8>, String>,
     outputs: BTreeMap<i64, String>,
-    places: BTreeMap<String, Place>,
 }
 
 pub struct Controller {
@@ -109,9 +101,7 @@ impl Controller {
         Self {
             state: Mutex::new(State {
                 store,
-                agents: BTreeMap::new(),
                 outputs: BTreeMap::new(),
-                places: BTreeMap::new(),
             }),
             open: AtomicUsize::new(0),
             polling: AtomicUsize::new(0),
@@ -125,14 +115,18 @@ impl Controller {
     }
 
     /// A certificate from the authority is not enough: it must be registered.
-    pub fn enrol(&self, certificate: &CertificateDer<'_>, agent: &str) {
-        self.state()
-            .agents
-            .insert(fingerprint(certificate), agent.into());
+    pub fn enrol(
+        &self,
+        certificate: &CertificateDer<'_>,
+        agent: &str,
+    ) -> Result<(), ControllerError> {
+        self.state().store.enrol(&fingerprint(certificate), agent)?;
+        Ok(())
     }
 
-    pub fn revoke(&self, agent: &str) {
-        self.state().agents.retain(|_, name| name != agent);
+    pub fn revoke(&self, agent: &str) -> Result<(), ControllerError> {
+        self.state().store.revoke(agent)?;
+        Ok(())
     }
 
     /// Queue a diagnostic for an agent. The same key returns the same job.
@@ -162,8 +156,35 @@ impl Controller {
         Ok(job.id)
     }
 
-    pub fn place(&self, agent: &str, place: Place) {
-        self.state().places.insert(agent.into(), place);
+    pub fn place(&self, agent: &str, place: Place) -> Result<(), ControllerError> {
+        self.state().store.place(agent, &place)?;
+        Ok(())
+    }
+
+    /// For local setup by whoever administers the controller: not checked.
+    pub fn add_rule(&self, rule: &Rule) -> Result<(), ControllerError> {
+        self.state().store.add_rule(rule)?;
+        Ok(())
+    }
+
+    /// An operator hands out a right: never more than they hold.
+    pub fn grant_as(&self, caller: Caller<'_>, rule: &Rule) -> Result<(), ControllerError> {
+        let mut state = self.state();
+        let rules = state.store.rules()?;
+        let allowed = may_add(&rules, caller.principal, rule, caller.now);
+        state.store.record_decision(&Decision {
+            actor: caller.principal.into(),
+            verb: "grant".into(),
+            target: rule.scope.host.clone().unwrap_or_default(),
+            resource: rule.scope.resource.clone().unwrap_or_default(),
+            reference: format!("{:?} {:?} to {}", rule.effect, rule.verb, rule.principal),
+            allowed,
+        })?;
+        if !allowed {
+            return Err(ControllerError::Refused);
+        }
+        state.store.add_rule(rule)?;
+        Ok(())
     }
 
     /// Decide and record, before anything is changed. An agent with no known
@@ -177,15 +198,16 @@ impl Controller {
         reference: &str,
     ) -> Result<(), ControllerError> {
         let mut state = self.state();
-        let allowed = state.places.get(agent).is_some_and(|place| {
+        let rules = state.store.rules()?;
+        let allowed = state.store.place_of(agent)?.is_some_and(|place| {
             let object = Object {
-                organisation: place.organisation.clone(),
-                project: place.project.clone(),
-                environment: place.environment.clone(),
+                organisation: place.organisation,
+                project: place.project,
+                environment: place.environment,
                 host: agent.into(),
                 resource: resource.into(),
             };
-            decide(caller.rules, caller.principal, verb, &object, caller.now)
+            decide(&rules, caller.principal, verb, &object, caller.now)
         });
         state.store.record_decision(&Decision {
             actor: caller.principal.into(),
@@ -262,8 +284,9 @@ impl Controller {
         Ok(self.state().store.request_cancel(id)?.state)
     }
 
+    /// An unreadable store lets nobody in.
     fn agent_of(&self, peer: &[u8]) -> Option<String> {
-        self.state().agents.get(peer).cloned()
+        self.state().store.enrolled(peer).ok().flatten()
     }
 
     /// An agent asks for work only once it has dealt with the previous job:
@@ -280,7 +303,7 @@ impl Controller {
     /// revocation also stops a poll already open.
     fn take(&self, peer: &[u8]) -> Result<Option<Job>, ControllerError> {
         let mut state = self.state();
-        let Some(agent) = state.agents.get(peer).cloned() else {
+        let Some(agent) = state.store.enrolled(peer)? else {
             return Ok(None);
         };
         let Some(job) = state.store.next_queued(&agent)? else {
@@ -467,9 +490,9 @@ mod tests {
         let controller = Controller::new(Store::open(&path).unwrap());
         let certificate = CertificateDer::from(vec![1, 2, 3]);
         let peer = fingerprint(&certificate);
-        controller.enrol(&certificate, "lab");
+        controller.enrol(&certificate, "lab").unwrap();
         let id = controller.submit("lab", "a").unwrap();
-        controller.revoke("lab");
+        controller.revoke("lab").unwrap();
         assert!(controller.take(&peer).unwrap().is_none());
         assert_eq!(controller.job_state(id).unwrap(), JobState::Queued);
         std::fs::remove_file(&path).unwrap();
@@ -501,23 +524,20 @@ mod authorization {
         let path = std::env::temp_dir().join(format!("nidril-authz-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let controller = Controller::new(Store::open(&path).unwrap());
-        let rules = [rule(Verb::Read, "blog")];
+        controller.add_rule(&rule(Verb::Read, "blog")).unwrap();
         let ana = Caller {
             principal: "ana",
-            rules: &rules,
             now: 1,
         };
         let status = |key| controller.submit_as(ana, "lab", key, "status blog");
         assert!(matches!(status("unplaced"), Err(ControllerError::Refused)));
 
-        controller.place(
-            "lab",
-            Place {
-                organisation: "home".into(),
-                project: "site".into(),
-                environment: "production".into(),
-            },
-        );
+        let place = Place {
+            organisation: "home".into(),
+            project: "site".into(),
+            environment: "production".into(),
+        };
+        controller.place("lab", place).unwrap();
         let id = status("a").unwrap();
         let other = controller.submit_as(ana, "lab", "b", "status shop");
         assert!(matches!(other, Err(ControllerError::Refused)));
@@ -533,6 +553,14 @@ mod authorization {
             Err(ControllerError::Refused)
         ));
         assert_eq!(controller.cancel_as(ana, id).unwrap(), JobState::Cancelled);
+        let wider = Rule {
+            principal: "bob".into(),
+            ..rule(Verb::Read, "blog")
+        };
+        assert!(matches!(
+            controller.grant_as(ana, &wider),
+            Err(ControllerError::Refused)
+        ));
 
         let kept: Vec<_> = controller
             .decisions()
@@ -550,6 +578,7 @@ mod authorization {
                 line("mallory", "read", false),
                 line("ana", "approve", false),
                 line("ana", "read", true),
+                line("ana", "grant", false),
             ]
         );
         std::fs::remove_file(&path).unwrap();

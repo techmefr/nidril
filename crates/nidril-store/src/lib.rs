@@ -2,8 +2,10 @@
 //! target; a job in doubt stays active until it is reconciled.
 
 mod error;
+mod fleet;
 
 pub use error::StoreError;
+pub use fleet::Place;
 
 use nidril_core::job::{JobState, Observation};
 use rusqlite::{
@@ -11,7 +13,7 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 const ADD_AUDIT: &str = "
 CREATE TABLE audit (
@@ -290,6 +292,9 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 3 {
         tx.execute_batch(ADD_AUDIT)?;
+    }
+    if from < 4 {
+        tx.execute_batch(fleet::ADD_FLEET)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

@@ -511,3 +511,48 @@ fn jobs_and_audit_are_read_in_pages_and_filtered_without_widening_rights() {
     );
     assert_eq!(call(&bob, "audit", json!({ "actor": "ana" })).1, json!([]));
 }
+
+#[test]
+fn the_published_schema_names_every_call_and_matches_what_is_answered() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let (status, schema) = call(&ana, "schema", json!({}));
+    assert_eq!(status, 200);
+    assert_eq!(schema["info"]["version"], "1");
+    let paths = schema["paths"].as_object().unwrap();
+    let mut names: Vec<&str> = paths
+        .keys()
+        .map(|p| p.strip_prefix("/api/").unwrap())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "agents", "approve", "audit", "cancel", "enrol", "grant", "health", "job", "jobs",
+            "me", "place", "reconcile", "revoke", "rules", "schema", "submit", "ungrant",
+        ]
+    );
+    for name in names {
+        let path = &paths[&format!("/api/{name}")]["post"];
+        let body = &path["requestBody"]["content"]["application/json"]["schema"];
+        let needs = body.get("$ref").is_some()
+            || body["required"].as_array().is_some_and(|r| !r.is_empty());
+        let expected = if needs { 400 } else { 200 };
+        assert_eq!(call(&ana, name, json!({})).0, expected, "{name}");
+    }
+
+    assert_eq!(call(&ana, "place", place("host", "home")).0, 200);
+    let body = json!({ "agent": "host", "key": "a", "action": "diagnose" });
+    assert_eq!(call(&ana, "submit", body).0, 200);
+    for (name, component) in [("jobs", "Job"), ("audit", "Decision")] {
+        let (_, list) = call(&ana, name, json!({}));
+        let described = &schema["components"]["schemas"][component]["properties"];
+        let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!(keys(&list[0]), keys(described), "{component}");
+    }
+    let (_, refused) = call(&ana, "job", json!({ "id": 999 }));
+    assert_eq!(
+        refused.as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["error"]
+    );
+}

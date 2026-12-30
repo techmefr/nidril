@@ -5,7 +5,7 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 
 | Call | Body |
 | --- | --- |
-| `me`, `health`, `agents`, `rules` | `{}` |
+| `schema`, `me`, `health`, `agents`, `rules` | `{}` |
 | `jobs` | `{}` or `before`, `limit` (at most 100), `state`, `agent` |
 | `audit` | `{}` or `skip`, `limit` (at most 200), `actor`, `allowed` |
 | `job`, `cancel` | `{"id"}` |
@@ -16,6 +16,8 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 | `enrol` | `{"agent","request","days"}`, request in hexadecimal |
 | `revoke` | `{"agent"}` |
 | `grant`, `ungrant` | `{"principal","effect","verb","organisation"}` and optional `project`, `environment`, `host`, `resource`, `not_before`, `expires_at` |
+
+`schema` answers the OpenAPI description of every call.
 
 Answers: 200, 400 unreadable, 403 not allowed, 404 not found or not visible,
 409 not possible in this state, 500.

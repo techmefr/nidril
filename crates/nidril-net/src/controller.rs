@@ -210,9 +210,7 @@ impl Controller {
         }
         for job in state.store.queued_for(self.patience.as_secs())? {
             if settled(state.store.advance(job.id, JobState::Failed))? {
-                state
-                    .store
-                    .set_output(job.id, EXPIRED)?;
+                state.store.set_output(job.id, EXPIRED)?;
             }
         }
         Ok(())

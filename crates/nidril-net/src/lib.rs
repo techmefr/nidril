@@ -8,5 +8,5 @@ mod operator;
 mod wire;
 
 pub use agent::{execute, Agent, AgentError, Refused};
-pub use operator::Operator;
 pub use controller::{Caller, Controller, ControllerError, Place, Seen};
+pub use operator::Operator;

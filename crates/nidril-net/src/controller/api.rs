@@ -221,6 +221,7 @@ fn summary(job: &Job) -> Value {
         "action": job.action,
         "key": job.key,
         "state": word(job.state),
+        "attempts": job.attempts,
     })
 }
 
@@ -277,6 +278,7 @@ impl Controller {
     }
 
     fn dispatch(&self, caller: Caller<'_>, call: &str, body: &str) -> Result<Value, Failure> {
+        self.expire()?;
         match call {
             "me" => Ok(json!({ "principal": caller.principal })),
             "agents" => self.api_agents(caller),

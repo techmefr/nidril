@@ -281,7 +281,7 @@ const PAGES = {
         number,
         element('td', job.agent),
         cell(element('code', job.action)),
-        cell(badge(job.state)),
+        cell(badge(job.state), job.attempts ? element('span', ` ${t('attempts')} ${job.attempts + 1}`, 'muted') : ''),
         cell(button(t('detail'), () => detail(job.id)), ...commands),
       ]
     },

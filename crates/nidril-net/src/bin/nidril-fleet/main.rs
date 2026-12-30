@@ -19,6 +19,8 @@ const USAGE: &str = "usage:
   nidril-fleet revoke <controller-dir> <agent>
   nidril-fleet submit <controller-dir> <agent> <key> <action>
   nidril-fleet job <controller-dir> <id>
+  nidril-fleet cancel <controller-dir> <id>
+  nidril-fleet reconcile <controller-dir> <id> <applied|not-applied>
   nidril-fleet agents <controller-dir>
   nidril-fleet place <controller-dir> <agent> <organisation> <project> <environment>
   nidril-fleet rule <controller-dir> <principal> <allow|deny> <verb> <organisation>
@@ -55,6 +57,8 @@ fn run(args: &[&str]) -> Outcome {
         ["revoke", dir, agent] => controller::revoke(dir.as_ref(), agent),
         ["submit", dir, agent, key, action] => controller::submit(dir.as_ref(), agent, key, action),
         ["job", dir, id] => controller::job(dir.as_ref(), id.parse()?),
+        ["cancel", dir, id] => controller::cancel(dir.as_ref(), id.parse()?),
+        ["reconcile", dir, id, seen] => controller::reconcile(dir.as_ref(), id.parse()?, seen),
         ["agents", dir] => access::agents(dir.as_ref()),
         ["place", dir, agent, organisation, project, env] => {
             access::place(dir.as_ref(), agent, organisation, project, env)

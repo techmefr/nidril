@@ -60,9 +60,9 @@ pub fn admit(
     }
     for (name, parameter) in &script.parameters {
         let valid = arguments.get(name).is_some_and(|value| match parameter {
-            Parameter::Number { min, max } => value
-                .parse::<i64>()
-                .is_ok_and(|n| n >= *min && n <= *max),
+            Parameter::Number { min, max } => {
+                value.parse::<i64>().is_ok_and(|n| n >= *min && n <= *max)
+            }
             Parameter::Choice(allowed) => allowed.contains(value),
         });
         if !valid {

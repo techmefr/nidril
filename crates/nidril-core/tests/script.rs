@@ -47,10 +47,21 @@ fn an_unapproved_script_a_bad_argument_or_another_scope_starts_nothing() {
     };
     let good = arguments(&[("days", "7"), ("level", "error")]);
     let start = |name: &str, args: &BTreeMap<String, String>, environment: &str| {
-        admit(&catalogue, name, args, &rules, "ana", &target(environment), 0)
+        admit(
+            &catalogue,
+            name,
+            args,
+            &rules,
+            "ana",
+            &target(environment),
+            0,
+        )
     };
     assert_eq!(start("prune", &good, "staging").unwrap().version, 3);
-    assert_eq!(start("prune", &good, "production"), Err(Refused::OutOfScope));
+    assert_eq!(
+        start("prune", &good, "production"),
+        Err(Refused::OutOfScope)
+    );
     assert_eq!(start("draft", &good, "staging"), Err(Refused::NotApproved));
     assert_eq!(start("rm", &good, "staging"), Err(Refused::Unknown));
     for bad in [

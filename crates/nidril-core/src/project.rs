@@ -116,8 +116,7 @@ impl Environment {
         object: &Object,
         now: u64,
     ) -> Result<(), Refused> {
-        if self.stage == Stage::Production
-            && !decide(rules, principal, Verb::Approve, object, now)
+        if self.stage == Stage::Production && !decide(rules, principal, Verb::Approve, object, now)
         {
             return Err(Refused::ProductionNeedsApprover);
         }

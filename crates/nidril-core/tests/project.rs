@@ -96,9 +96,8 @@ fn over_quota_creates_nothing_and_production_needs_the_role() {
         quota: 1,
     };
     let rules = [allow("lead", Verb::Approve, None)];
-    let mut add = |who: &str, id| {
-        production.add(service(id, Stage::Production), &rules, who, &object, 0)
-    };
+    let mut add =
+        |who: &str, id| production.add(service(id, Stage::Production), &rules, who, &object, 0);
     assert_eq!(add("dev", 2), Err(Refused::ProductionNeedsApprover));
     assert_eq!(add("lead", 3), Ok(()));
     assert_eq!(add("lead", 4), Err(Refused::Quota));

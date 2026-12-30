@@ -125,6 +125,29 @@ impl Store {
         Ok(())
     }
 
+    /// A restored file is the past: nothing left unfinished in it is run on
+    /// its own. What was running is in doubt, the rest is cancelled.
+    pub fn settle_restored(&mut self) -> Result<usize, StoreError> {
+        let ids = self
+            .connection
+            .prepare("SELECT id FROM jobs ORDER BY id")?
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut settled = 0;
+        for id in ids {
+            let state = self.job(id)?.state;
+            let next = match state {
+                JobState::Running => JobState::Unknown,
+                JobState::Unknown => continue,
+                done if done.is_final() => continue,
+                _ => JobState::Cancelled,
+            };
+            self.advance(id, next)?;
+            settled += 1;
+        }
+        Ok(settled)
+    }
+
     /// Record a request once: the same key returns the job it already made.
     pub fn submit(&mut self, target: &str, key: &str) -> Result<Submission, StoreError> {
         self.submit_action(target, key, "diagnose")

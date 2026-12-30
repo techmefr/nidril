@@ -18,6 +18,10 @@ opens no firewall port and does not touch SSH.
 
     nidril-fleet doctor /var/lib/nidril-controller 127.0.0.1:7443
 
+Run every command as the controller's account
+(`runuser -u nidril-controller -- nidril-fleet ...`): run as root, they would
+leave files the service cannot read.
+
 One line per check, `ok` or `problem`; it exits with an error if anything is
 wrong. A silent agent is a problem of its own: the controller and database
 lines stay `ok`. No key is ever printed.
@@ -33,7 +37,14 @@ prints places, rules and operators as JSON, without keys.
 
 To recover, without any network: stop the controller, empty its directory, then
 
-    nidril-fleet restore /path/to/copy /var/lib/nidril-controller
+    runuser -u nidril-controller -- nidril-fleet restore /path/to/copy /var/lib/nidril-controller
+
+The copy must be readable by that account.
+
+A backup is the past. Restore cancels the jobs that were waiting, marks the
+running ones `unknown`, and forgets the keys used since. Revocations and rule
+changes made after the backup are lost: apply them again before starting the
+controller.
 
 Restore overwrites nothing, and refuses a damaged copy or one written by a
 newer release. Agents keep their certificates. Outputs of past jobs are kept

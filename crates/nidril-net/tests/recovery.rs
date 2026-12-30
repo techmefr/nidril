@@ -81,7 +81,8 @@ fn a_backup_restores_the_same_authority_settings_and_jobs() {
     assert!(lab.fleet(&["restore", "saved", "state"]).status.success());
     assert_eq!(fs::read(lab.path("state/ca.crt")).unwrap(), authority);
     assert_eq!(text(&lab.fleet(&["export", "state"])), before);
-    assert_eq!(text(&lab.fleet(&["job", "state", "1"])).trim(), "Queued");
+    // Waiting at backup time: it may have run since, so it is not run again.
+    assert_eq!(text(&lab.fleet(&["job", "state", "1"])).trim(), "Cancelled");
     let checked = lab.fleet(&["doctor", "state"]);
     assert!(checked.status.success(), "{}", text(&checked));
 }
@@ -149,4 +150,20 @@ fn a_damaged_or_newer_database_is_reported_and_left_alone() {
         .status
         .success());
     assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn restore_wants_an_empty_directory_and_nothing_creates_a_controller_by_mistake() {
+    let lab = Lab::new();
+    assert!(lab.fleet(&["backup", "state", "saved"]).status.success());
+    fs::create_dir(lab.path("dirty")).unwrap();
+    fs::write(lab.path("dirty/state.db-wal"), b"old journal").unwrap();
+    assert!(!lab.fleet(&["restore", "saved", "dirty"]).status.success());
+    assert_eq!(fs::read_dir(lab.path("dirty")).unwrap().count(), 1);
+
+    fs::create_dir(lab.path("typo")).unwrap();
+    assert!(!lab.fleet(&["export", "typo"]).status.success());
+    assert!(!lab.fleet(&["backup", "typo", "other"]).status.success());
+    assert_eq!(fs::read_dir(lab.path("typo")).unwrap().count(), 0);
+    assert!(!lab.path("other").exists());
 }

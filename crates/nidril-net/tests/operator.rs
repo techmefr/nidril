@@ -348,3 +348,23 @@ fn a_silent_agent_degrades_the_fleet_not_the_controller() {
     assert_eq!(health["status"], "degraded");
     assert_eq!(health["agents"], json!({ "online": 0, "offline": 1 }));
 }
+
+#[test]
+fn an_agent_that_never_called_counts_as_silent() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let _agent = lab.agent("host");
+    lab.controller
+        .place(
+            "host",
+            nidril_net::Place {
+                organisation: "home".into(),
+                project: "site".into(),
+                environment: "production".into(),
+            },
+        )
+        .unwrap();
+    let (_, health) = call(&ana, "health", json!({}));
+    assert_eq!(health["status"], "degraded");
+    assert_eq!(health["agents"], json!({ "online": 0, "offline": 1 }));
+}

@@ -119,6 +119,9 @@ pub fn doctor(dir: &Path, address: Option<&str>) -> Outcome {
                 &state,
             );
         }
+        for agent in Store::open(&path)?.never_seen()? {
+            report.line(false, &format!("agent {agent}"), "never called");
+        }
     }
     if let Some(address) = address {
         let reached = address
@@ -135,6 +138,15 @@ pub fn doctor(dir: &Path, address: Option<&str>) -> Outcome {
     }
 }
 
+/// The controller's database, never created by looking for it.
+fn existing(dir: &Path) -> Result<Store, Box<dyn std::error::Error>> {
+    let path = dir.join(DATABASE);
+    if !path.is_file() {
+        return Err(format!("no controller in {}", dir.display()).into());
+    }
+    Ok(Store::open(&path)?)
+}
+
 fn private_dir(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(path)
 }
@@ -142,9 +154,10 @@ fn private_dir(path: &Path) -> io::Result<()> {
 /// A consistent copy, taken while the controller runs. It holds the
 /// authority's key: keep it where only you can read it.
 pub fn backup(dir: &Path, out: &Path) -> Outcome {
+    let store = existing(dir)?;
     private_dir(out)?;
     let copy = out.join(DATABASE);
-    Store::open(&dir.join(DATABASE))?.snapshot(&copy)?;
+    store.snapshot(&copy)?;
     fs::set_permissions(&copy, fs::Permissions::from_mode(0o600))?;
     for name in SECRET {
         create_private(&out.join(name), &fs::read(dir.join(name))?)?;
@@ -162,8 +175,7 @@ pub fn restore(from: &Path, dir: &Path) -> Outcome {
     if !found.sound || found.schema > SCHEMA_VERSION {
         return Err("the backup is damaged or newer than this release".into());
     }
-    let taken = |name: &&str| dir.join(name).exists();
-    if [DATABASE].iter().chain(&SECRET).chain(&PUBLIC).any(taken) {
+    if fs::read_dir(dir)?.next().is_some() {
         return Err("the directory is not empty: nothing is overwritten".into());
     }
     for name in SECRET {
@@ -173,12 +185,15 @@ pub fn restore(from: &Path, dir: &Path) -> Outcome {
         replace(&dir.join(name), &fs::read(from.join(name))?)?;
     }
     create_private(&dir.join(DATABASE), &fs::read(database)?)?;
+    let dropped = Store::open(&dir.join(DATABASE))?.settle_restored()?;
+    println!("restored; {dropped} unfinished job(s) will not be run");
+    println!("apply again the revocations and rule changes made since the backup");
     Ok(())
 }
 
 /// The settings as readable JSON, without any key or certificate.
 pub fn export(dir: &Path) -> Outcome {
-    let store = Store::open(&dir.join(DATABASE))?;
+    let store = existing(dir)?;
     let places: Vec<_> = store
         .places()?
         .into_iter()

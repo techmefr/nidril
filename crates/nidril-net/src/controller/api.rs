@@ -381,10 +381,16 @@ impl Controller {
     /// The controller answering is its own health; a silent agent degrades the
     /// fleet, not the controller.
     fn api_health(&self, caller: Caller<'_>) -> Result<Value, Failure> {
+        let rules = self.all_rules()?;
+        let silent = self
+            .never_seen()?
+            .into_iter()
+            .filter(|agent| self.sees(&rules, caller, agent, "host"))
+            .count();
         let agents = self.api_agents(caller)?;
         let agents = agents.as_array().map_or(&[][..], Vec::as_slice);
         let online = agents.iter().filter(|a| a["online"] == true).count();
-        let offline = agents.len() - online;
+        let offline = agents.len() - online + silent;
         Ok(json!({
             "version": env!("CARGO_PKG_VERSION"),
             "api": API_VERSION,

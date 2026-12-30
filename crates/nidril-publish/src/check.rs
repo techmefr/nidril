@@ -38,7 +38,6 @@ pub fn serves(config: &Config, release: &str) -> bool {
             thread::sleep(Duration::from_millis(200));
         }
         let file = format!("/{}", crate::RELEASE_FILE);
-        get(config, &file).is_some_and(|body| body.trim() == release)
-            && get(config, "/").is_some()
+        get(config, &file).is_some_and(|body| body.trim() == release) && get(config, "/").is_some()
     })
 }

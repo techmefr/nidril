@@ -139,12 +139,10 @@ impl Publisher {
                 .and_then(|r| r.parse::<Revision>().ok());
             let live = nidril_static::status(&self.config.root)?.current;
             let observed = match release {
-                Some(release) if live.as_ref() == Some(&release) => {
-                    match self.verify(&release) {
-                        Ok(()) => Observation::Applied,
-                        Err(_) => Observation::NotApplied,
-                    }
-                }
+                Some(release) if live.as_ref() == Some(&release) => match self.verify(&release) {
+                    Ok(()) => Observation::Applied,
+                    Err(_) => Observation::NotApplied,
+                },
                 _ => Observation::NotApplied,
             };
             store.reconcile(job.id, observed)?;

@@ -1,0 +1,57 @@
+# Publishing a site from Git or a content system
+
+`nidril-publish serve <config.json> <secrets-dir>` receives events, builds and
+publishes one release at a time, and rolls back if the server does not serve it.
+
+## Events
+
+| Address | Accepted when |
+| --- | --- |
+| `POST /hooks/git` | GitHub push signed with the `webhook` secret, on the configured repository and branch |
+| `POST /hooks/content` | `Authorization: Bearer` equal to the `cms` secret |
+
+`secrets-dir` holds the files `webhook` and, optionally, `cms`, 16 characters or
+more. A repeated delivery makes no second job. A commit outside the approved
+branch is never built.
+
+## Configuration
+
+    {
+      "listen": "127.0.0.1:7480",
+      "repository": "owner/name",
+      "branch": "main",
+      "source": "git@github.com:owner/name.git",
+      "build": ["sh", "-c", "pnpm install --frozen-lockfile && pnpm build"],
+      "output": "dist",
+      "timeout_seconds": 600,
+      "root": "/var/lib/site",
+      "state": "/var/lib/nidril-publish",
+      "check": "127.0.0.1:8080",
+      "check_host": "example.org",
+      "exclude": ["preview"],
+      "environment": { "CMS_REQUIRED": "true" }
+    }
+
+Serve only `root/current`. The check asks `/nidril-release.txt` there: an older
+release that still answers 200 is rolled back.
+
+    nidril-publish job <config.json> <secrets-dir> <id>
+
+prints the state of a publication and its commit, release and digest. The build
+output is in `state/job-<id>.log`.
+
+## What is not isolated
+
+The build runs as the publisher's own account, with a bare environment and a
+time limit. It can read that account's files, including the secrets and the
+served releases. Publish only branches whose authors you trust, dependencies
+included, until the build is sandboxed.
+
+## Limits
+
+- Listen on the loopback, behind a proxy that does TLS. Nidril opens no port.
+- One request is read at a time.
+- A commit is published once. To go back, push a revert.
+- After a crash during activation, `nidril doctor <root>` may report a lock to
+  remove by hand.
+- There is no NixOS module for it yet.

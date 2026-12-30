@@ -64,7 +64,11 @@ impl Lab {
                 let mut stream = stream.unwrap();
                 let mut line = String::new();
                 BufReader::new(&stream).read_line(&mut line).unwrap();
-                let path = line.split(' ').nth(1).unwrap_or("/").trim_start_matches('/');
+                let path = line
+                    .split(' ')
+                    .nth(1)
+                    .unwrap_or("/")
+                    .trim_start_matches('/');
                 let file = if path.is_empty() { "index.html" } else { path };
                 let release = match *mode.lock().unwrap() {
                     Web::Follows => fs::canonicalize(&current).ok(),
@@ -189,14 +193,20 @@ fn only_an_authentic_event_of_the_approved_branch_is_accepted() {
     for signature in [None, Some(forged.as_str()), Some("sha256=zz")] {
         assert_eq!(git(signature, &body), Err(Rejected::Forged));
     }
-    assert_eq!(git(Some(&signed), &(body.clone() + " ")), Err(Rejected::Forged));
+    assert_eq!(
+        git(Some(&signed), &(body.clone() + " ")),
+        Err(Rejected::Forged)
+    );
     for body in [
         push("me/site", "draft", &commit),
         push("someone/else", "main", &commit),
         push("me/site", "main", &"0".repeat(40)),
         push("me/site", "main", "main"),
     ] {
-        assert_eq!(git(Some(&sign(SECRET, &body)), &body), Err(Rejected::Ignored));
+        assert_eq!(
+            git(Some(&sign(SECRET, &body)), &body),
+            Err(Rejected::Ignored)
+        );
     }
 
     let content = |token: Option<&str>| Event::content(&secrets, token, "{}");
@@ -254,7 +264,9 @@ fn a_release_is_built_sealed_and_checked_without_the_preview() {
     let current = lab.dir.join("root/current");
     assert!(!current.join("preview").exists());
     assert_eq!(
-        fs::read_to_string(current.join(RELEASE_FILE)).unwrap().trim(),
+        fs::read_to_string(current.join(RELEASE_FILE))
+            .unwrap()
+            .trim(),
         commit
     );
 }
@@ -265,7 +277,11 @@ fn a_new_content_event_republishes_the_branch_as_another_release() {
     let commit = lab.git(&["rev-parse", "HEAD"]);
     assert_eq!(lab.publish(&commit).0, JobState::Succeeded);
     let publisher = lab.publisher();
-    let event = Event::content(&lab.secrets(), Some(&format!("Bearer {TOKEN}")), "{\"n\":1}");
+    let event = Event::content(
+        &lab.secrets(),
+        Some(&format!("Bearer {TOKEN}")),
+        "{\"n\":1}",
+    );
     let (id, created) = publisher.accept(&event.unwrap()).unwrap();
     assert!(created);
     publisher.run_next().unwrap();
@@ -277,15 +293,24 @@ fn a_new_content_event_republishes_the_branch_as_another_release() {
 #[test]
 fn a_build_that_fails_hangs_or_leaks_a_secret_publishes_nothing() {
     let lab = Lab::new();
-    assert_eq!(lab.publish(&lab.git(&["rev-parse", "HEAD"])).0, JobState::Succeeded);
+    assert_eq!(
+        lab.publish(&lab.git(&["rev-parse", "HEAD"])).0,
+        JobState::Succeeded
+    );
     let cases = [
-        ("test \"$CMS_REQUIRED\" = true && exit 3", "the build failed"),
+        (
+            "test \"$CMS_REQUIRED\" = true && exit 3",
+            "the build failed",
+        ),
         ("sleep 60", "out of time"),
         (
             &*format!("mkdir dist && echo {TOKEN} > dist/index.html"),
             "a secret is in the artifact",
         ),
-        ("mkdir dist && ln -s /etc/hostname dist/index.html", "only files"),
+        (
+            "mkdir dist && ln -s /etc/hostname dist/index.html",
+            "only files",
+        ),
     ];
     for (script, reason) in cases {
         let commit = lab.commit(script, reason);
@@ -331,8 +356,7 @@ fn a_publication_cut_by_a_crash_is_settled_by_looking_not_by_running_again() {
         .unwrap();
     {
         // As left by a process that died after deciding and before doing.
-        let mut store =
-            nidril_store::Store::open(&lab.dir.join("state/publish.db")).unwrap();
+        let mut store = nidril_store::Store::open(&lab.dir.join("state/publish.db")).unwrap();
         store.advance(id, JobState::Running).unwrap();
     }
     assert_eq!(lab.publisher().recover().unwrap(), 1);

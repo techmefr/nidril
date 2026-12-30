@@ -43,7 +43,12 @@ pub fn checkout(config: &Config, tree: &Path, commit: Option<&Revision>) -> Outc
     };
     git(
         tree,
-        &["merge-base", "--is-ancestor", commit.as_str(), "origin/approved"],
+        &[
+            "merge-base",
+            "--is-ancestor",
+            commit.as_str(),
+            "origin/approved",
+        ],
     )
     .map_err(|_| "the commit is not on the approved branch")?;
     git(tree, &["checkout", "--quiet", "--detach", commit.as_str()])?;

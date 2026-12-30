@@ -7,11 +7,12 @@ use crate::{
     Outcome,
 };
 use aws_lc_rs::rand;
-use nidril_net::{serve_console, Controller, Operator};
+use nidril_net::{serve_console, AgentError, Controller, Operator};
 use nidril_pki::{agent_tls, Keys, Role};
 use nidril_store::Store;
 use std::{
     fs,
+    io::ErrorKind,
     net::{TcpListener, ToSocketAddrs},
     path::Path,
 };
@@ -80,14 +81,35 @@ pub fn connect(dir: &Path, address: &str) -> Result<Operator, Box<dyn std::error
     Ok(Operator::new(address, NAME, tls)?)
 }
 
-/// Print the JSON answer; anything but success is an error.
+/// Print one JSON answer and end with a code a script can rely on: 0 done,
+/// 2 refused, 3 not found, 4 not possible now, 5 bad request, 6 controller
+/// unreachable, 7 no answer in time (the call may have been applied), 1 other.
 pub fn call(dir: &Path, address: &str, call: &str, body: &str) -> Outcome {
-    let (status, reply) = connect(dir, address)?.call(call, body)?;
-    println!("{reply}");
-    if status != 200 {
-        return Err(format!("the controller answered {status}").into());
-    }
-    Ok(())
+    let (status, reply) = match connect(dir, address)?.call(call, body) {
+        Ok(answer) => answer,
+        Err(AgentError::Io(e)) => {
+            let (code, error) = match e.kind() {
+                ErrorKind::TimedOut | ErrorKind::WouldBlock => (7, "timeout"),
+                _ => (6, "unreachable"),
+            };
+            println!("{{\"error\":\"{error}\"}}");
+            std::process::exit(code);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let (code, error) = match status {
+        200 => {
+            println!("{reply}");
+            return Ok(());
+        }
+        401 | 403 => (2, "refused"),
+        404 => (3, "not_found"),
+        409 => (4, "conflict"),
+        400 => (5, "bad_request"),
+        _ => (1, "failed"),
+    };
+    println!("{{\"error\":\"{error}\",\"status\":{status}}}");
+    std::process::exit(code);
 }
 
 /// The web console on this machine, for this operator only.

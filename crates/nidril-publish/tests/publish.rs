@@ -488,3 +488,27 @@ fn a_content_call_replayed_over_the_network_makes_no_second_job() {
     assert!(send(TOKEN).starts_with("HTTP/1.1 202"));
     assert!(send(TOKEN).starts_with("HTTP/1.1 200"));
 }
+
+#[test]
+fn old_releases_are_removed_but_never_the_live_one_or_the_one_before() {
+    let lab = Lab::new();
+    let mut commits = vec![lab.git(&["rev-parse", "HEAD"])];
+    for page in ["two", "three", "four", "five"] {
+        commits.push(lab.commit("mkdir dist && cp page dist/index.html", page));
+    }
+    let mut config = lab.config();
+    config.keep_releases = 1;
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    for commit in &commits {
+        publisher
+            .accept(&Event::Git(commit.parse().unwrap()))
+            .unwrap();
+        publisher.run_next().unwrap();
+    }
+    let releases = lab.dir.join("root/releases");
+    let kept: Vec<bool> = commits.iter().map(|c| releases.join(c).exists()).collect();
+    assert_eq!(kept, [false, false, true, true, true]);
+    assert_eq!(lab.live(), "five");
+    nidril_static::rollback(&lab.dir.join("root")).unwrap();
+    assert_eq!(lab.live(), "four");
+}

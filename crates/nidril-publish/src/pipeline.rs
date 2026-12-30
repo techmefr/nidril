@@ -156,6 +156,10 @@ impl Publisher {
             return Err(e.into());
         }
         self.verify(&release)?;
+        // A published site is a success even if tidying up is not.
+        if let Err(e) = nidril_static::prune(&self.config.root, self.config.keep_releases) {
+            eprintln!("old releases not removed: {e}");
+        }
         Ok(provenance)
     }
 

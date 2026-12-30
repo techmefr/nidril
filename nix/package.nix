@@ -7,6 +7,8 @@ rustPlatform.buildRustPackage {
   # nixpkgs builds libsqlite3-sys against the system library.
   nativeBuildInputs = [ pkg-config ];
   buildInputs = [ sqlite ];
+  # Build the AWS-LC sources pinned by Cargo.lock, not a system copy.
+  preBuild = "export AWS_LC_SYS_USE_SYSTEM=0";
   cargoBuildFlags = [ "-p" "nidril" ];
   cargoTestFlags = [ "--workspace" ];
   meta = {

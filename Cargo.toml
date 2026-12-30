@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/nidril-core", "crates/nidril-static", "crates/nidril-store", "crates/nidril-cli"]
+members = ["crates/nidril-core", "crates/nidril-static", "crates/nidril-pki", "crates/nidril-store", "crates/nidril-cli"]
 resolver = "2"
 
 [workspace.package]

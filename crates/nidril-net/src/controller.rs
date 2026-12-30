@@ -13,7 +13,7 @@ use nidril_store::{Decision, Job, Store, StoreError};
 pub use nidril_store::{Place, Seen};
 use rustls::{pki_types::CertificateDer, ServerConfig, ServerConnection, StreamOwned};
 use std::{
-    collections::BTreeMap,
+    
     fmt, io,
     net::{TcpListener, TcpStream},
     sync::{
@@ -99,7 +99,6 @@ struct Renewal {
 
 struct State {
     store: Store,
-    outputs: BTreeMap<i64, String>,
 }
 
 pub struct Controller {
@@ -128,7 +127,6 @@ impl Controller {
         Self {
             state: Mutex::new(State {
                 store,
-                outputs: BTreeMap::new(),
             }),
             open: AtomicUsize::new(0),
             polling: AtomicUsize::new(0),
@@ -157,14 +155,15 @@ impl Controller {
         for job in state.store.all_running()? {
             let seen = state.store.seen_at(&job.target)?;
             if seen.is_some_and(|at| now().saturating_sub(at) > LEASE.as_secs()) {
-                state.store.advance(job.id, JobState::Unknown)?;
+                settled(state.store.advance(job.id, JobState::Unknown))?;
             }
         }
         for job in state.store.queued_for(self.patience.as_secs())? {
-            state.store.advance(job.id, JobState::Failed)?;
-            state
-                .outputs
-                .insert(job.id, "expired before an agent took it".into());
+            if settled(state.store.advance(job.id, JobState::Failed))? {
+                state
+                    .store
+                    .set_output(job.id, "expired before an agent took it")?;
+            }
         }
         Ok(())
     }
@@ -468,7 +467,7 @@ impl Controller {
     }
 
     pub fn output(&self, id: i64) -> Option<String> {
-        self.state().outputs.get(&id).cloned()
+        self.state().store.output(id).ok().flatten()
     }
 
     /// Settle a job in doubt after an operator looked at the target.
@@ -545,12 +544,12 @@ impl Controller {
                 state.store.reconcile(id, observed)?;
             }
             // The same report again: its acknowledgement was lost.
-            done if done == next && state.outputs.get(&id).is_some_and(|o| o == output) => {
+            done if done == next && state.store.output(id)?.as_deref() == Some(output) => {
                 return Ok(());
             }
             _ => return Err(ControllerError::NotExpected),
         }
-        state.outputs.insert(id, output.into());
+        state.store.set_output(id, output)?;
         Ok(())
     }
 
@@ -894,5 +893,15 @@ mod authorization {
         controller.revoke_as(ana, "lab").unwrap();
         assert!(controller.decisions().unwrap().iter().all(|d| d.at > 0));
         std::fs::remove_file(&path).unwrap();
+    }
+}
+
+/// Another process may have moved the job between the reading and the writing:
+/// that is not a failure of this call.
+fn settled(moved: Result<nidril_store::Job, StoreError>) -> Result<bool, StoreError> {
+    match moved {
+        Ok(_) => Ok(true),
+        Err(StoreError::Illegal(_)) => Ok(false),
+        Err(e) => Err(e),
     }
 }

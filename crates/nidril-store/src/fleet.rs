@@ -349,6 +349,12 @@ impl Store {
 
     /// Forget every certificate of this agent.
     pub fn revoke(&mut self, agent: &str) -> Result<(), StoreError> {
+        // Its report will be refused: what it was doing can only be observed.
+        for job in self.all_running()? {
+            if job.target == agent {
+                self.advance(job.id, nidril_core::job::JobState::Unknown)?;
+            }
+        }
         self.connection
             .execute("DELETE FROM enrolments WHERE agent = ?1", [agent])?;
         self.connection

@@ -47,5 +47,4 @@ changes made after the backup are lost: apply them again before starting the
 controller.
 
 Restore overwrites nothing, and refuses a damaged copy or one written by a
-newer release. Agents keep their certificates. Outputs of past jobs are kept
-in memory only and are lost.
+newer release. Agents keep their certificates.

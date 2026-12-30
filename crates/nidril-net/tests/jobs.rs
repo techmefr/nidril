@@ -234,3 +234,28 @@ fn a_job_left_waiting_too_long_expires_instead_of_running_late() {
     assert_eq!(agent.run_once().unwrap(), None);
     assert_eq!(lab.state(id), JobState::Failed);
 }
+
+#[test]
+fn revoking_an_agent_leaves_its_running_job_in_doubt() {
+    let lab = Lab::new();
+    let (socket, answer, _) = lab.executor();
+    let agent = lab.agent("host").with_executor(socket);
+    let id = lab.controller.submit_action("host", "a", ROLLBACK).unwrap();
+    answer.send(false).unwrap();
+    assert!(agent.run_once().is_err());
+    lab.controller.revoke("host").unwrap();
+    assert_eq!(lab.state(id), JobState::Unknown);
+    lab.controller.reconcile(id, Observation::Applied).unwrap();
+    assert_eq!(lab.state(id), JobState::Succeeded);
+}
+
+#[test]
+fn what_a_job_answered_is_still_there_after_a_restart() {
+    let lab = Lab::new();
+    let agent = lab.agent("host");
+    let id = lab.controller.submit("host", "a").unwrap();
+    assert_eq!(agent.run_once().unwrap(), Some(id));
+    let answered = lab.controller.output(id).unwrap();
+    let store = Store::open(&lab.dir.join("state.db")).unwrap();
+    assert_eq!(store.output(id).unwrap(), Some(answered));
+}

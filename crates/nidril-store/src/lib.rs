@@ -33,6 +33,8 @@ const ADD_ACTION: &str = "ALTER TABLE jobs ADD COLUMN action TEXT NOT NULL DEFAU
 const ADD_ATTEMPTS: &str = "
 ALTER TABLE jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE jobs ADD COLUMN ready_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE jobs ADD COLUMN output TEXT;
+CREATE INDEX transitions_by_job ON transitions (job);
 ";
 
 const SCHEMA: &str = "
@@ -238,6 +240,25 @@ impl Store {
             )
             .optional()?;
         id.map(|id| self.job(id)).transpose()
+    }
+
+    /// What the last attempt answered, or why the job was given up.
+    pub fn set_output(&mut self, id: i64, output: &str) -> Result<(), StoreError> {
+        self.connection.execute(
+            "UPDATE jobs SET output = ?1 WHERE id = ?2",
+            params![output, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn output(&self, id: i64) -> Result<Option<String>, StoreError> {
+        let output = self
+            .connection
+            .query_row("SELECT output FROM jobs WHERE id = ?1", [id], |row| {
+                row.get::<_, Option<String>>(0)
+            })
+            .optional()?;
+        Ok(output.flatten())
     }
 
     /// Queue a failed attempt again, not before `delay` seconds from now.

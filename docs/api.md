@@ -29,7 +29,9 @@ States: `requested`, `planned`, `awaiting_approval`, `queued`, `running`,
 - A job nobody takes within 24 h fails.
 - A running job whose agent is silent for 120 s becomes `unknown`, as does one
   its agent asks past. It is never handed out again: `reconcile` it.
+- Revoking an agent puts its running job in `unknown`.
 - Cancelling a running job only marks it: its real outcome is recorded.
+- There is no dead-letter queue yet: a job out of attempts stays `failed`.
 
 `health` carries `"api": 1`. The number changes only when an existing client
 would break.

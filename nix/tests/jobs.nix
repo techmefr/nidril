@@ -55,5 +55,26 @@ pkgs.testers.runNixOSTest {
     host.wait_until_succeeds(f"{admin} job {state} {again} | grep -qx Succeeded", timeout=60)
     host.succeed("grep -qx A /var/lib/nidril/current/index.html")
     host.succeed("test \"$(journalctl -u nidril-executor | grep -c 'done: rollback blog')\" = 1")
+
+    # Now the change happens, and the agent dies before it can report it.
+    c = "c" * 40
+    host.succeed("printf C > /tmp/dist/index.html")
+    host.succeed(f"{nidril} deploy /var/lib/nidril /tmp/dist {c} --apply")
+    host.succeed("systemctl kill -s STOP nidril-executor")
+    told = host.succeed(f"{admin} submit {state} host r3 'rollback blog {c}'").strip()
+    host.wait_until_succeeds(f"{admin} job {state} {told} | grep -qx Running", timeout=60)
+    host.succeed("sleep 2")
+    host.succeed("systemctl kill -s STOP nidril-agent")
+    host.succeed("systemctl kill -s CONT nidril-executor")
+    host.wait_until_succeeds("test \"$(journalctl -u nidril-executor | grep -c 'done: rollback blog')\" = 2", timeout=60)
+    host.succeed("systemctl kill -s KILL nidril-agent")
+
+    host.wait_until_succeeds(f"{admin} job {state} {told} | grep -qx Unknown", timeout=60)
+    host.succeed("grep -qx A /var/lib/nidril/current/index.html")
+    host.succeed(f"{admin} reconcile {state} {told} applied")
+    host.succeed(f"{admin} job {state} {told} | grep -qx Succeeded")
+    host.succeed("sleep 15")
+    host.succeed("grep -qx A /var/lib/nidril/current/index.html")
+    host.succeed("test \"$(journalctl -u nidril-executor | grep -c 'done: rollback blog')\" = 2")
   '';
 }

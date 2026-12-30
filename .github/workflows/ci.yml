@@ -46,8 +46,8 @@ jobs:
         with:
           persist-credentials: false
       # The oldest Rust the project says it builds with.
-      - run: rustup toolchain install 1.85 --profile minimal
-      - run: cargo +1.85 test --workspace --locked
+      - run: rustup toolchain install 1.89 --profile minimal
+      - run: cargo +1.89 test --workspace --locked
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 15

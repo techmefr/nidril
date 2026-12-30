@@ -64,7 +64,7 @@ sequenceDiagram
 
 ## Try it
 
-Rust 1.85 or later, on Linux:
+Rust 1.89 or later, on Linux:
 
 ```bash
 cargo test --workspace --locked

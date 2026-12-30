@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: cargo +stable install cargo-audit --locked --version "^0.21"
+      - run: cargo +stable install cargo-audit --locked --version "^0.22"
       - run: cargo +stable audit
   web:
     runs-on: ubuntu-latest

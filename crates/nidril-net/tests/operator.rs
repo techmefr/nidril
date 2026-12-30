@@ -424,5 +424,8 @@ fn a_change_to_a_protected_environment_waits_for_someone_else() {
 
     let read = json!({ "agent": "host", "key": "look", "action": "status blog" });
     let look = call(&ana, "submit", read).1["id"].clone();
-    assert_eq!(call(&ana, "job", json!({ "id": look })).1["state"], "queued");
+    assert_eq!(
+        call(&ana, "job", json!({ "id": look })).1["state"],
+        "queued"
+    );
 }

@@ -73,7 +73,9 @@ fn rows(connection: &Connection) -> Result<Vec<(i64, Decision, String)>, StoreEr
                     allowed: row.get(6)?,
                     at: u64::try_from(row.get::<_, i64>(7)?).unwrap_or_default(),
                 },
-                row.get::<_, Option<String>>(8).unwrap_or_default().unwrap_or_default(),
+                row.get::<_, Option<String>>(8)
+                    .unwrap_or_default()
+                    .unwrap_or_default(),
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;

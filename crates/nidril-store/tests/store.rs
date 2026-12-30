@@ -179,7 +179,10 @@ fn an_altered_or_shortened_audit_trail_is_seen() {
     let path = std::env::temp_dir().join(format!("nidril-trail-{}.db", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let mut store = Store::open(&path).unwrap();
-    let job = store.submit_by("lab", "k1", "status blog", "ana").unwrap().job;
+    let job = store
+        .submit_by("lab", "k1", "status blog", "ana")
+        .unwrap()
+        .job;
     for (reference, allowed) in [("k1", true), ("k2", false), ("k3", true)] {
         store
             .record_decision(&nidril_store::Decision {

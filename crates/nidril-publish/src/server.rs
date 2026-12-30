@@ -15,7 +15,8 @@ use std::{
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_HEAD: u64 = 8 * 1024;
-const MAX_BODY: usize = 1024 * 1024;
+/// The largest delivery GitHub makes.
+const MAX_BODY: usize = 25 * 1024 * 1024;
 
 struct Request {
     path: String,
@@ -110,10 +111,10 @@ fn answer(publisher: &Publisher, mut stream: TcpStream) -> io::Result<()> {
 
 /// Settle what a crash left, then receive events and publish, until stopped.
 pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
-    publisher.recover()?;
     let worker = publisher.clone();
     thread::spawn(move || loop {
-        match worker.run_next() {
+        // Also settles a job a failed write left open.
+        match worker.recover().and_then(|_| worker.run_next()) {
             Ok(Some(id)) => eprintln!("job {id} finished"),
             Ok(None) => thread::sleep(Duration::from_secs(1)),
             Err(e) => {
@@ -123,8 +124,11 @@ pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
         }
     });
     for stream in listener.incoming() {
-        if let Err(e) = answer(&publisher, stream?) {
+        let result = stream.and_then(|stream| answer(&publisher, stream));
+        if let Err(e) = result {
             eprintln!("request lost: {e}");
+            // A lasting fault must not spin.
+            thread::sleep(Duration::from_millis(100));
         }
     }
     Ok(())

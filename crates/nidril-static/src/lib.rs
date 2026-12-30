@@ -439,6 +439,21 @@ pub fn rollback(root: &Path) -> Result<Status> {
     roll_back(root, None)
 }
 
+/// Take down a first release, one with nothing to roll back to. The release is
+/// kept on disk.
+pub fn withdraw(root: &Path, expected: &Revision) -> Result<Status> {
+    let root = open_root(root)?;
+    let _lock = Lock::acquire(&root)?;
+    let before = status(&root)?;
+    if before.current.as_ref() != Some(expected) || before.previous.is_some() {
+        return Err(invalid("only a first release can be withdrawn"));
+    }
+    audit(&root, "withdraw_requested", expected)?;
+    fs::remove_file(root.join("current"))?;
+    sync_dir(&root)?;
+    status(&root)
+}
+
 /// Roll back only while `expected` is still the live revision, checked under
 /// the lock: repeating a rollback must not undo it.
 pub fn rollback_from(root: &Path, expected: &Revision) -> Result<Status> {

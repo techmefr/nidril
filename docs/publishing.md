@@ -29,11 +29,16 @@ branch is never built.
       "check": "127.0.0.1:8080",
       "check_host": "example.org",
       "exclude": ["preview"],
-      "environment": { "CMS_REQUIRED": "true" }
+      "environment": { "CMS_REQUIRED": "true" },
+      "secret_environment": { "CMS_TOKEN": "cms-read" }
     }
 
+A token the build needs goes in `secret_environment`, never in `environment`:
+only then is it searched for in the artifact.
+
 Serve only `root/current`. The check asks `/nidril-release.txt` there: an older
-release that still answers 200 is rolled back.
+release that still answers 200 is rolled back, and a first release that is not
+served is withdrawn.
 
     nidril-publish job <config.json> <secrets-dir> <id>
 
@@ -51,7 +56,9 @@ included, until the build is sandboxed.
 
 - Listen on the loopback, behind a proxy that does TLS. Nidril opens no port.
 - One request is read at a time.
-- A commit is published once. To go back, push a revert.
+- A commit is published once, and never over a newer one. To go back, push a
+  revert. `nidril-publish retry` asks again for a failed publication.
+- Each content call must differ from the last, or it counts as a replay.
 - After a crash during activation, `nidril doctor <root>` may report a lock to
   remove by hand.
 - There is no NixOS module for it yet.

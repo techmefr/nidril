@@ -33,6 +33,10 @@ pub struct Config {
     /// The whole environment of the build, besides `PATH` and `HOME`.
     #[serde(default)]
     pub environment: BTreeMap<String, String>,
+    /// Secrets the build needs: variable name to file name in the secrets
+    /// directory. Their values are searched for in the artifact.
+    #[serde(default)]
+    pub secret_environment: BTreeMap<String, String>,
 }
 
 impl Config {
@@ -57,6 +61,8 @@ impl Config {
 pub struct Secrets {
     pub webhook: Vec<u8>,
     pub cms: Option<Vec<u8>>,
+    /// Handed to the build under these variable names.
+    pub build: BTreeMap<String, String>,
 }
 
 impl Secrets {
@@ -73,6 +79,19 @@ impl Secrets {
         Ok(Self {
             webhook: read("webhook")?.ok_or("no webhook secret")?,
             cms: read("cms")?,
+            build: BTreeMap::new(),
         })
+    }
+
+    /// Also read what `config` hands to the build.
+    pub fn with_build(mut self, config: &Config, dir: &Path) -> Outcome<Self> {
+        for (variable, file) in &config.secret_environment {
+            let value = fs::read_to_string(dir.join(file))?.trim().to_string();
+            if value.len() < 16 {
+                return Err(format!("{file}: at least 16 characters").into());
+            }
+            self.build.insert(variable.clone(), value);
+        }
+        Ok(self)
     }
 }

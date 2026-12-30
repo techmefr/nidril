@@ -3,7 +3,8 @@ use std::{net::TcpListener, path::Path, sync::Arc};
 
 const USAGE: &str = "usage:
   nidril-publish serve <config.json> <secrets-dir>
-  nidril-publish job <config.json> <secrets-dir> <id>";
+  nidril-publish job <config.json> <secrets-dir> <id>
+  nidril-publish retry <config.json> <secrets-dir> <id>";
 
 fn run() -> Outcome<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -11,7 +12,8 @@ fn run() -> Outcome<()> {
     let load = |config: &str, secrets: &str| -> Outcome<Publisher> {
         Publisher::new(
             Config::load(Path::new(config))?,
-            Secrets::load(Path::new(secrets))?,
+            Secrets::load(Path::new(secrets))?
+                .with_build(&Config::load(Path::new(config))?, Path::new(secrets))?,
         )
     };
     match args.as_slice() {
@@ -23,6 +25,10 @@ fn run() -> Outcome<()> {
         ["job", config, secrets, id] => {
             let (state, report) = load(config, secrets)?.job(id.parse()?)?;
             println!("{state:?}\n{report}");
+            Ok(())
+        }
+        ["retry", config, secrets, id] => {
+            println!("job {}", load(config, secrets)?.retry(id.parse()?)?);
             Ok(())
         }
         _ => Err(USAGE.into()),

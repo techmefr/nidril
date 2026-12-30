@@ -6,9 +6,14 @@ use std::{fs, path::Path};
 
 /// The digest of every file and its name, in a stable order. Fails if a secret
 /// appears in any of them.
-pub fn seal(directory: &Path, secrets: &[&[u8]]) -> Outcome<String> {
+pub fn seal(directory: &Path, excluded: &[String], secrets: &[&[u8]]) -> Outcome<String> {
     let mut files = Vec::new();
     list(directory, directory, &mut files)?;
+    // The digest describes what is published, no more.
+    files.retain(|name| {
+        let top = name.split_once('/').map(|(top, _)| top);
+        !excluded.iter().any(|e| top == Some(e.as_str()))
+    });
     files.sort();
     let mut context = Context::new(&SHA256);
     for name in files {

@@ -2,6 +2,8 @@
 //! target; a job in doubt stays active until it is reconciled.
 
 mod error;
+mod trail;
+pub use trail::{Entry, Trail};
 mod fleet;
 
 pub use error::StoreError;
@@ -13,7 +15,7 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 11;
+pub const SCHEMA_VERSION: i64 = 12;
 
 const ADD_AUDIT: &str = "
 CREATE TABLE audit (
@@ -462,22 +464,6 @@ impl Store {
         Ok(found > 0)
     }
 
-    pub fn record_decision(&mut self, decision: &Decision) -> Result<(), StoreError> {
-        self.connection.execute(
-            "INSERT INTO audit (actor, verb, target, resource, reference, allowed)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                decision.actor,
-                decision.verb,
-                decision.target,
-                decision.resource,
-                decision.reference,
-                decision.allowed
-            ],
-        )?;
-        Ok(())
-    }
-
     /// Every decision, oldest first.
     pub fn decisions(&self) -> Result<Vec<Decision>, StoreError> {
         let decisions = self
@@ -565,6 +551,10 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 11 {
         tx.execute_batch(ADD_APPROVED)?;
+    }
+    if from < 12 {
+        tx.execute_batch("ALTER TABLE audit ADD COLUMN seal TEXT NOT NULL DEFAULT ''")?;
+        trail::seal_all(&tx)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

@@ -6,5 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+aws-lc-rs = "1.20.0"
 nidril-core = { path = "../nidril-core" }
 rusqlite = { version = "0.44.0", features = ["bundled"] }

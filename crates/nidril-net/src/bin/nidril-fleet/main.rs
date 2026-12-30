@@ -4,6 +4,7 @@
 
 mod access;
 mod agent;
+mod audit;
 mod controller;
 mod files;
 mod identity;
@@ -37,6 +38,8 @@ const USAGE: &str = "usage:
   nidril-fleet backup <controller-dir> <new-dir>
   nidril-fleet restore <backup-dir> <empty-controller-dir>
   nidril-fleet export <controller-dir>
+  nidril-fleet audit-verify <controller-dir> [<head-noted-earlier>]
+  nidril-fleet audit-export <controller-dir>
   nidril-fleet agent-keys <dir>
   nidril-fleet agent-run <dir> <controller-address> [<executor-socket>]";
 
@@ -62,6 +65,9 @@ fn run(args: &[&str]) -> Outcome {
         ["cancel", dir, id] => controller::cancel(dir.as_ref(), id.parse()?),
         ["reconcile", dir, id, seen] => controller::reconcile(dir.as_ref(), id.parse()?, seen),
         ["agents", dir] => access::agents(dir.as_ref()),
+        ["audit-verify", dir] => audit::verify(dir.as_ref(), None),
+        ["audit-verify", dir, head] => audit::verify(dir.as_ref(), Some(head)),
+        ["audit-export", dir] => audit::export(dir.as_ref()),
         ["place", dir, agent, organisation, project, env] => {
             access::place(dir.as_ref(), agent, organisation, project, env)
         }

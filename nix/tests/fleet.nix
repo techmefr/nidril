@@ -25,9 +25,15 @@ pkgs.testers.runNixOSTest {
     state = "/var/lib/nidril-controller"
     host.succeed("install -m 0644 /var/lib/nidril-agent/agent.csr /tmp/agent.csr")
     host.succeed("install -d -o nidril-controller /tmp/out")
-    host.succeed(f"{admin} issue {state} /tmp/agent.csr host /tmp/out/agent.crt")
+    host.succeed(f"{admin} issue {state} /tmp/agent.csr host /tmp/out/agent.crt 10")
     host.succeed("install -o nidril-agent -m 0600 /tmp/out/agent.crt /tmp/out/ca.crt /var/lib/nidril-agent/")
     host.succeed("systemctl start nidril-agent")
+
+    # Ten days left is inside the renewal window: the agent replaces its key.
+    identity = "/var/lib/nidril-agent/agent.identity"
+    host.wait_until_succeeds(f"test -f {identity}", timeout=60)
+    host.succeed(f"test \"$(stat -c %U:%a {identity})\" = nidril-agent:600")
+    host.succeed("systemctl restart nidril-agent")
 
     host.succeed("test \"$(ps -o user= -C nidril-executor)\" = nidril")
 
@@ -46,5 +52,10 @@ pkgs.testers.runNixOSTest {
     host.succeed("test \"$(stat -c %U:%a /var/lib/nidril-controller/ca.key)\" = nidril-controller:600")
     host.fail("runuser -u nobody -- test -r /run/nidril-executor/socket")
     host.succeed("journalctl -u nidril-executor | grep -q 'done: rollback blog'")
+
+    host.succeed(f"{admin} revoke {state} host")
+    late = host.succeed(f"{admin} submit {state} host r2 'status blog'").strip()
+    host.wait_until_succeeds("journalctl -u nidril-agent | grep -q 'controller refused: 403'", timeout=60)
+    host.succeed(f"{admin} job {state} {late} | grep -qx Queued")
   '';
 }

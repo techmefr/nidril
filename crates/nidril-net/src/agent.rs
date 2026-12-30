@@ -1,6 +1,10 @@
 use crate::wire;
 use nidril_exec::{Action, RequestError};
-use rustls::{pki_types::ServerName, ClientConfig, ClientConnection, StreamOwned};
+use nidril_pki::{Keys, PkiError};
+use rustls::{
+    pki_types::{CertificateDer, ServerName},
+    ClientConfig, ClientConnection, StreamOwned,
+};
 use std::{
     fmt, io,
     net::{SocketAddr, TcpStream},
@@ -22,6 +26,7 @@ pub enum AgentError {
     Rejected(u16),
     /// The job may or may not have run: it is deliberately left unreported.
     InDoubt(i64),
+    Pki(PkiError),
 }
 
 impl fmt::Display for AgentError {
@@ -33,6 +38,7 @@ impl fmt::Display for AgentError {
             Self::BadReply => f.write_str("unreadable reply"),
             Self::Rejected(status) => write!(f, "controller refused: {status}"),
             Self::InDoubt(id) => write!(f, "outcome of job {id} is unknown"),
+            Self::Pki(e) => e.fmt(f),
         }
     }
 }
@@ -61,10 +67,14 @@ pub fn execute(action: &str) -> Result<String, Refused> {
     }
 }
 
+/// Keeps a renewed key and certificate, then says how to connect with them.
+type Adopt = Box<dyn Fn(&Keys, &CertificateDer<'static>) -> io::Result<ClientConfig> + Send + Sync>;
+
 pub struct Agent {
     address: SocketAddr,
     name: ServerName<'static>,
-    tls: Arc<ClientConfig>,
+    tls: Mutex<Arc<ClientConfig>>,
+    adopt: Option<Adopt>,
     executor: Option<PathBuf>,
     /// A verdict the controller has not acknowledged yet. Lost if the agent
     /// stops: the job then ends in doubt.
@@ -82,7 +92,8 @@ impl Agent {
         Ok(Self {
             address,
             name,
-            tls: Arc::new(tls),
+            tls: Mutex::new(Arc::new(tls)),
+            adopt: None,
             executor: None,
             pending: Mutex::new(None),
         })
@@ -93,6 +104,35 @@ impl Agent {
     pub fn with_executor(mut self, socket: PathBuf) -> Self {
         self.executor = Some(socket);
         self
+    }
+
+    /// Renew the certificate when the controller asks. `adopt` must have the
+    /// pair on disk before it returns: the old one stops working once the new
+    /// one is used.
+    pub fn with_renewal(
+        mut self,
+        adopt: impl Fn(&Keys, &CertificateDer<'static>) -> io::Result<ClientConfig>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        self.adopt = Some(Box::new(adopt));
+        self
+    }
+
+    /// Replace the key and certificate, if the controller finds it is time.
+    pub fn renew(&self) -> Result<(), AgentError> {
+        let adopt = self.adopt.as_ref().ok_or(AgentError::Rejected(205))?;
+        let keys = Keys::generate().map_err(AgentError::Pki)?;
+        let request = keys.signing_request().map_err(AgentError::Pki)?;
+        let (status, body) = self.send("/renew", &wire::to_hex(&request))?;
+        if status != 200 {
+            return Err(AgentError::Rejected(status));
+        }
+        let certificate = CertificateDer::from(wire::from_hex(&body).ok_or(AgentError::BadReply)?);
+        let tls = adopt(&keys, &certificate)?;
+        *self.tls.lock().unwrap_or_else(|p| p.into_inner()) = Arc::new(tls);
+        Ok(())
     }
 
     fn delegate(&self, id: i64, action: &str) -> Result<Result<String, String>, AgentError> {
@@ -114,6 +154,7 @@ impl Agent {
         let (status, body) = self.send("/poll", "")?;
         match status {
             204 => Ok(None),
+            205 => self.renew().map(|()| None),
             200 => {
                 let (id, action) = body.split_once(' ').ok_or(AgentError::BadReply)?;
                 let id = id.parse().map_err(|_| AgentError::BadReply)?;
@@ -164,8 +205,8 @@ impl Agent {
         let socket = TcpStream::connect_timeout(&self.address, TIMEOUT)?;
         socket.set_read_timeout(Some(TIMEOUT))?;
         socket.set_write_timeout(Some(TIMEOUT))?;
-        let connection =
-            ClientConnection::new(self.tls.clone(), self.name.clone()).map_err(AgentError::Tls)?;
+        let tls = self.tls.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let connection = ClientConnection::new(tls, self.name.clone()).map_err(AgentError::Tls)?;
         let mut stream = StreamOwned::new(connection, socket);
         wire::write(&mut stream, &format!("POST {path} HTTP/1.1"), body)?;
         let reply = wire::read(&mut stream)?;

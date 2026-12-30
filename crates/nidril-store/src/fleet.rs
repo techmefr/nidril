@@ -33,6 +33,8 @@ CREATE TABLE rules (
 
 pub(crate) const ADD_EXPIRY: &str = "ALTER TABLE enrolments ADD COLUMN expires_at INTEGER";
 
+pub(crate) const ADD_REPLACES: &str = "ALTER TABLE enrolments ADD COLUMN replaces BLOB";
+
 /// Where an agent's host belongs, for the access rules.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Place {
@@ -120,6 +122,62 @@ impl Store {
         )?;
         let mut rows = statement.query(params![fingerprint, now])?;
         Ok(rows.next()?.map(|row| row.get(0)).transpose()?)
+    }
+
+    /// When this certificate's enrolment ends, if it ends by itself.
+    pub fn expiry_of(&self, fingerprint: &[u8]) -> Result<Option<u64>, StoreError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT expires_at FROM enrolments WHERE fingerprint = ?1")?;
+        let mut rows = statement.query([fingerprint])?;
+        let at = rows.next()?.map(|row| row.get(0)).transpose()?;
+        read(at.flatten())
+    }
+
+    /// Register `next` as the successor of `current`, which keeps working until
+    /// `next` is used. A successor never used is dropped by the following one.
+    /// `false` if `current` is not enrolled for this agent.
+    pub fn renew(
+        &mut self,
+        current: &[u8],
+        next: &[u8],
+        agent: &str,
+        expires_at: u64,
+    ) -> Result<bool, StoreError> {
+        let expires_at = stored(Some(expires_at))?;
+        let tx = self.write()?;
+        let known: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM enrolments WHERE fingerprint = ?1 AND agent = ?2",
+            params![current, agent],
+            |row| row.get(0),
+        )?;
+        if known == 0 {
+            return Ok(false);
+        }
+        tx.execute("DELETE FROM enrolments WHERE replaces = ?1", [current])?;
+        tx.execute(
+            "INSERT INTO enrolments (fingerprint, agent, expires_at, replaces)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![next, agent, expires_at, current],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// The certificate was used: the one it replaces is retired.
+    pub fn settle(&mut self, fingerprint: &[u8]) -> Result<(), StoreError> {
+        let tx = self.write()?;
+        tx.execute(
+            "DELETE FROM enrolments WHERE fingerprint =
+                 (SELECT replaces FROM enrolments WHERE fingerprint = ?1)",
+            [fingerprint],
+        )?;
+        tx.execute(
+            "UPDATE enrolments SET replaces = NULL WHERE fingerprint = ?1",
+            [fingerprint],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Remove every rule equal to this one; returns how many.

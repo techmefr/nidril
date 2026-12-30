@@ -35,6 +35,15 @@ struct Lab {
 
 impl Lab {
     fn new() -> Self {
+        Self::build(false)
+    }
+
+    /// A controller that renews certificates with less than an hour left.
+    fn renewing() -> Self {
+        Self::build(true)
+    }
+
+    fn build(renews: bool) -> Self {
         let dir = std::env::temp_dir().join(format!(
             "nidril-net-{}-{}",
             std::process::id(),
@@ -52,7 +61,15 @@ impl Lab {
             )
             .unwrap();
         let tls = controller_tls(authority.certificate(), certificate, &keys).unwrap();
-        let controller = Arc::new(Controller::new(Store::open(&dir.join("state.db")).unwrap()));
+        let mut controller = Controller::new(Store::open(&dir.join("state.db")).unwrap());
+        if renews {
+            let issuer =
+                Authority::restore(&authority.key_der(), authority.certificate(), validity())
+                    .unwrap();
+            let hour = Duration::from_secs(3600);
+            controller = controller.renewing(issuer, hour * 24, hour);
+        }
+        let controller = Arc::new(controller);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let served = controller.clone();
@@ -296,4 +313,129 @@ fn a_client_sending_byte_after_byte_is_cut_off() {
         };
     }
     assert!(closed);
+}
+
+fn seconds_from_now(seconds: i64) -> u64 {
+    u64::try_from(OffsetDateTime::now_utc().unix_timestamp() + seconds).unwrap()
+}
+
+/// Two agents holding the same identity, enrolled for `left` more seconds.
+fn twins(lab: &Lab, left: i64) -> (Agent, Agent) {
+    let keys = Keys::generate().unwrap();
+    let certificate = lab
+        .authority
+        .issue(
+            &keys.signing_request().unwrap(),
+            "lab",
+            Role::Agent,
+            validity(),
+        )
+        .unwrap();
+    lab.controller
+        .enrol_until(&certificate, "lab", seconds_from_now(left))
+        .unwrap();
+    let agent = || {
+        let tls = agent_tls(lab.authority.certificate(), certificate.clone(), &keys).unwrap();
+        Agent::new(lab.address, NAME, tls).unwrap()
+    };
+    (agent(), agent())
+}
+
+fn renewable(lab: &Lab, agent: Agent) -> Agent {
+    let root = lab.authority.certificate();
+    agent.with_renewal(move |keys, certificate| {
+        Ok(agent_tls(root.clone(), certificate.clone(), keys).unwrap())
+    })
+}
+
+#[test]
+fn a_certificate_close_to_its_end_is_replaced_and_the_old_one_retired() {
+    let lab = Lab::renewing();
+    let (agent, old) = twins(&lab, 100);
+    let agent = renewable(&lab, agent);
+    assert_eq!(agent.run_once().unwrap(), None);
+    // Not used yet: the old certificate still works.
+    assert!(matches!(old.run_once(), Err(AgentError::Rejected(205))));
+    let id = lab.controller.submit("lab", "1").unwrap();
+    assert_eq!(agent.run_once().unwrap(), Some(id));
+    assert!(matches!(old.run_once(), Err(AgentError::Rejected(403))));
+    let decisions = lab.controller.decisions().unwrap();
+    assert!(decisions.iter().any(|d| d.verb == "renew" && d.allowed));
+}
+
+#[test]
+fn a_renewal_that_cannot_be_kept_changes_nothing_and_work_goes_on() {
+    let lab = Lab::renewing();
+    let (agent, _) = twins(&lab, 100);
+    let agent = agent.with_renewal(|_, _| Err(std::io::Error::other("disk full")));
+    assert!(matches!(agent.run_once(), Err(AgentError::Io(_))));
+    assert!(matches!(agent.run_once(), Err(AgentError::Io(_))));
+    let id = lab.controller.submit("lab", "1").unwrap();
+    assert_eq!(agent.run_once().unwrap(), Some(id));
+}
+
+#[test]
+fn a_renewal_is_refused_when_not_due_revoked_or_expired() {
+    let lab = Lab::renewing();
+    let (early, _) = twins(&lab, 100_000);
+    let early = renewable(&lab, early);
+    assert!(matches!(early.renew(), Err(AgentError::Rejected(409))));
+
+    lab.controller.revoke("lab").unwrap();
+    assert!(matches!(early.renew(), Err(AgentError::Rejected(403))));
+
+    let (late, _) = twins(&lab, -1);
+    let late = renewable(&lab, late);
+    assert!(matches!(late.renew(), Err(AgentError::Rejected(403))));
+}
+
+#[test]
+fn an_expired_certificate_does_not_connect() {
+    let lab = Lab::new();
+    let keys = Keys::generate().unwrap();
+    let past = Validity {
+        from: OffsetDateTime::now_utc() - time::Duration::hours(3),
+        lifetime: time::Duration::hours(1),
+    };
+    let certificate = lab
+        .authority
+        .issue(&keys.signing_request().unwrap(), "lab", Role::Agent, past)
+        .unwrap();
+    lab.controller.enrol(&certificate, "lab").unwrap();
+    let tls = agent_tls(lab.authority.certificate(), certificate, &keys).unwrap();
+    let agent = Agent::new(lab.address, NAME, tls).unwrap();
+    assert!(matches!(agent.run_once(), Err(AgentError::Io(_))));
+}
+
+#[test]
+fn a_job_is_not_handed_to_a_poll_its_agent_abandoned() {
+    use std::io::Write;
+    let lab = Lab::new();
+    let keys = Keys::generate().unwrap();
+    let certificate = lab
+        .authority
+        .issue(
+            &keys.signing_request().unwrap(),
+            "lab",
+            Role::Agent,
+            validity(),
+        )
+        .unwrap();
+    lab.controller.enrol(&certificate, "lab").unwrap();
+    let tls = agent_tls(lab.authority.certificate(), certificate.clone(), &keys).unwrap();
+    let agent = Agent::new(lab.address, NAME, tls.clone()).unwrap();
+
+    let name = rustls::pki_types::ServerName::try_from(NAME).unwrap();
+    let connection = rustls::ClientConnection::new(Arc::new(tls), name).unwrap();
+    let socket = std::net::TcpStream::connect(lab.address).unwrap();
+    let mut poll = rustls::StreamOwned::new(connection, socket);
+    poll.write_all(b"POST /poll HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+        .unwrap();
+    poll.flush().unwrap();
+    drop(poll);
+
+    let id = lab.controller.submit("lab", "1").unwrap();
+    thread::sleep(Duration::from_millis(400));
+    assert_eq!(lab.controller.job_state(id).unwrap(), JobState::Queued);
+    assert_eq!(agent.run_once().unwrap(), Some(id));
 }

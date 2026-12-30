@@ -5,13 +5,15 @@
 mod agent;
 mod controller;
 mod files;
+mod identity;
 
 use std::{env, error::Error, process::ExitCode};
 
 const USAGE: &str = "usage:
   nidril-fleet controller-init <dir>
   nidril-fleet controller-serve <dir> <listen-address>
-  nidril-fleet issue <controller-dir> <request-file> <agent> <out-certificate>
+  nidril-fleet issue <controller-dir> <request-file> <agent> <out-certificate> [<days>]
+  nidril-fleet revoke <controller-dir> <agent>
   nidril-fleet submit <controller-dir> <agent> <key> <action>
   nidril-fleet job <controller-dir> <id>
   nidril-fleet agent-keys <dir>
@@ -24,8 +26,16 @@ fn run(args: &[&str]) -> Outcome {
         ["controller-init", dir] => controller::init(dir.as_ref()),
         ["controller-serve", dir, listen] => controller::serve(dir.as_ref(), listen),
         ["issue", dir, request, agent, out] => {
-            controller::issue(dir.as_ref(), request.as_ref(), agent, out.as_ref())
+            controller::issue(dir.as_ref(), request.as_ref(), agent, out.as_ref(), None)
         }
+        ["issue", dir, request, agent, out, days] => controller::issue(
+            dir.as_ref(),
+            request.as_ref(),
+            agent,
+            out.as_ref(),
+            Some(days.parse()?),
+        ),
+        ["revoke", dir, agent] => controller::revoke(dir.as_ref(), agent),
         ["submit", dir, agent, key, action] => controller::submit(dir.as_ref(), agent, key, action),
         ["job", dir, id] => controller::job(dir.as_ref(), id.parse()?),
         ["agent-keys", dir] => agent::keys(dir.as_ref()),

@@ -368,3 +368,61 @@ fn an_agent_that_never_called_counts_as_silent() {
     assert_eq!(health["status"], "degraded");
     assert_eq!(health["agents"], json!({ "online": 0, "offline": 1 }));
 }
+
+#[test]
+fn a_change_to_a_protected_environment_waits_for_someone_else() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let bo = lab.registered("bo");
+    let _agent = lab.agent("host");
+    lab.controller
+        .place(
+            "host",
+            nidril_net::Place {
+                organisation: "home".into(),
+                project: "site".into(),
+                environment: "production".into(),
+            },
+        )
+        .unwrap();
+    lab.controller.protect("home", "production", true).unwrap();
+    let change = json!({
+        "agent": "host",
+        "key": "back",
+        "action": "rollback blog aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    });
+    let (status, reply) = call(&ana, "submit", change.clone());
+    assert_eq!(status, 200, "{reply}");
+    let id = reply["id"].clone();
+    let state = |operator: &Operator| call(operator, "job", json!({ "id": id })).1["state"].clone();
+    assert_eq!(state(&ana), "awaiting_approval");
+    assert_eq!(call(&ana, "submit", change).1["id"], id);
+    assert_eq!(state(&ana), "awaiting_approval");
+
+    assert_ne!(call(&ana, "approve", json!({ "id": id })).0, 200, "own job");
+    assert_ne!(call(&bo, "approve", json!({ "id": id })).0, 200, "no right");
+    assert_eq!(state(&ana), "awaiting_approval");
+
+    lab.controller
+        .add_rule(&nidril_core::access::Rule {
+            principal: "bo".into(),
+            effect: nidril_core::access::Effect::Allow,
+            verb: nidril_core::access::Verb::Approve,
+            scope: nidril_core::access::Scope {
+                organisation: "home".into(),
+                ..Default::default()
+            },
+            not_before: None,
+            expires_at: None,
+        })
+        .unwrap();
+    assert_eq!(
+        call(&bo, "approve", json!({ "id": id })),
+        (200, json!({ "state": "queued" }))
+    );
+    assert_eq!(call(&bo, "approve", json!({ "id": id })).0, 409);
+
+    let read = json!({ "agent": "host", "key": "look", "action": "status blog" });
+    let look = call(&ana, "submit", read).1["id"].clone();
+    assert_eq!(call(&ana, "job", json!({ "id": look })).1["state"], "queued");
+}

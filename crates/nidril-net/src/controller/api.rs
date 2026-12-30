@@ -222,6 +222,7 @@ fn summary(job: &Job) -> Value {
         "key": job.key,
         "state": word(job.state),
         "attempts": job.attempts,
+        "author": job.author,
     })
 }
 
@@ -296,6 +297,12 @@ impl Controller {
             "cancel" => {
                 let state = self
                     .cancel_as(caller, parse::<ById>(body)?.id)
+                    .map_err(hidden)?;
+                Ok(json!({ "state": word(state) }))
+            }
+            "approve" => {
+                let state = self
+                    .approve_as(caller, parse::<ById>(body)?.id)
                     .map_err(hidden)?;
                 Ok(json!({ "state": word(state) }))
             }

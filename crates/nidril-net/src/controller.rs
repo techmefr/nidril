@@ -4,6 +4,7 @@ use crate::{inventory, wire};
 use aws_lc_rs::digest::{digest, SHA256};
 use nidril_core::{
     access::{decide, may_add, Effect, Object, Rule, Verb},
+    approval::{approve, Plan},
     job::{JobState, Observation},
 };
 use nidril_exec::Action;
@@ -276,16 +277,36 @@ impl Controller {
         key: &str,
         action: &str,
     ) -> Result<i64, ControllerError> {
-        if action != "diagnose" && action.parse::<nidril_exec::Action>().is_err() {
-            return Err(ControllerError::UnknownAction);
-        }
+        self.submit_from(agent, key, action, "local")
+    }
+
+    fn submit_from(
+        &self,
+        agent: &str,
+        key: &str,
+        action: &str,
+        author: &str,
+    ) -> Result<i64, ControllerError> {
+        let (verb, _) = need(action)?;
         let mut state = self.state();
-        let mut job = state.store.submit_action(agent, key, action)?.job;
+        let mut job = state.store.submit_by(agent, key, action, author)?.job;
         if job.state == JobState::Requested {
             job = state.store.advance(job.id, JobState::Planned)?;
         }
         if job.state == JobState::Planned {
-            job = state.store.advance(job.id, JobState::Queued)?;
+            let guarded = verb != Verb::Read
+                && match state.store.place_of(agent)? {
+                    Some(place) => state
+                        .store
+                        .is_protected(&place.organisation, &place.environment)?,
+                    None => false,
+                };
+            let next = if guarded {
+                JobState::AwaitingApproval
+            } else {
+                JobState::Queued
+            };
+            job = state.store.advance(job.id, next)?;
         }
         Ok(job.id)
     }
@@ -423,7 +444,60 @@ impl Controller {
     ) -> Result<i64, ControllerError> {
         let (verb, resource) = need(action)?;
         self.authorise(caller, verb, agent, &resource, key)?;
-        self.submit_action(agent, key, action)
+        self.submit_from(agent, key, action, caller.principal)
+    }
+
+    /// From this computer, like the other choices that loosen or tighten what
+    /// operators can do.
+    pub fn protect(
+        &self,
+        organisation: &str,
+        environment: &str,
+        protected: bool,
+    ) -> Result<(), ControllerError> {
+        self.state()
+            .store
+            .protect(organisation, environment, protected)?;
+        Ok(())
+    }
+
+    /// Let a waiting job run. It takes the right to approve there, and it is
+    /// never the job's own author who does.
+    pub fn approve_as(&self, caller: Caller<'_>, id: i64) -> Result<JobState, ControllerError> {
+        let mut state = self.state();
+        let job = state.store.job(id)?;
+        let (_, resource) = need(&job.action)?;
+        let rules = state.store.rules()?;
+        let approved = state.store.place_of(&job.target)?.is_some_and(|place| {
+            let plan = Plan {
+                author: job.author.clone(),
+                target: Object {
+                    organisation: place.organisation,
+                    project: place.project,
+                    environment: place.environment,
+                    host: job.target.clone(),
+                    resource: resource.clone(),
+                },
+                changes: vec![job.action.clone()],
+            };
+            approve(&rules, caller.principal, &plan, false, caller.now).is_ok()
+        });
+        state.store.record_decision(&Decision {
+            actor: caller.principal.into(),
+            verb: "approve".into(),
+            target: job.target.clone(),
+            resource,
+            reference: id.to_string(),
+            allowed: approved,
+            at: 0,
+        })?;
+        if !approved {
+            return Err(ControllerError::Refused);
+        }
+        if job.state != JobState::AwaitingApproval {
+            return Err(ControllerError::NotExpected);
+        }
+        Ok(state.store.advance(id, JobState::Queued)?.state)
     }
 
     /// Cancelling needs the same right as asking for the job.

@@ -13,7 +13,7 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
 
 const ADD_AUDIT: &str = "
 CREATE TABLE audit (
@@ -35,6 +35,15 @@ ALTER TABLE jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE jobs ADD COLUMN ready_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE jobs ADD COLUMN output TEXT;
 CREATE INDEX transitions_by_job ON transitions (job);
+";
+
+const ADD_APPROVAL: &str = "
+ALTER TABLE jobs ADD COLUMN author TEXT NOT NULL DEFAULT 'local';
+CREATE TABLE protected (
+    organisation TEXT NOT NULL,
+    environment TEXT NOT NULL,
+    PRIMARY KEY (organisation, environment)
+);
 ";
 
 const SCHEMA: &str = "
@@ -64,6 +73,8 @@ pub struct Job {
     pub action: String,
     /// Attempts that failed and were put back in the queue.
     pub attempts: u32,
+    /// Who first asked. `local` is the controller's own host.
+    pub author: String,
 }
 
 /// Who asked for what, and what was decided.
@@ -168,6 +179,16 @@ impl Store {
         key: &str,
         action: &str,
     ) -> Result<Submission, StoreError> {
+        self.submit_by(target, key, action, "local")
+    }
+
+    pub fn submit_by(
+        &mut self,
+        target: &str,
+        key: &str,
+        action: &str,
+        author: &str,
+    ) -> Result<Submission, StoreError> {
         if target.is_empty() || key.is_empty() || action.is_empty() {
             return Err(StoreError::EmptyField);
         }
@@ -184,8 +205,9 @@ impl Store {
             None => {
                 let state = name(JobState::Requested);
                 tx.execute(
-                    "INSERT INTO jobs (target, idempotency_key, state, action) VALUES (?1, ?2, ?3, ?4)",
-                    params![target, key, state, action],
+                    "INSERT INTO jobs (target, idempotency_key, state, action, author)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![target, key, state, action, author],
                 )?;
                 let id = tx.last_insert_rowid();
                 record(&tx, id, state)?;
@@ -367,6 +389,32 @@ impl Store {
         Ok(ids.len())
     }
 
+    /// Changes to a protected environment wait for someone to approve them.
+    pub fn protect(
+        &mut self,
+        organisation: &str,
+        environment: &str,
+        protected: bool,
+    ) -> Result<(), StoreError> {
+        let sql = if protected {
+            "INSERT OR IGNORE INTO protected (organisation, environment) VALUES (?1, ?2)"
+        } else {
+            "DELETE FROM protected WHERE organisation = ?1 AND environment = ?2"
+        };
+        self.connection
+            .execute(sql, params![organisation, environment])?;
+        Ok(())
+    }
+
+    pub fn is_protected(&self, organisation: &str, environment: &str) -> Result<bool, StoreError> {
+        let found = self.connection.query_row(
+            "SELECT COUNT(*) FROM protected WHERE organisation = ?1 AND environment = ?2",
+            params![organisation, environment],
+            |row| row.get::<_, i64>(0),
+        )?;
+        Ok(found > 0)
+    }
+
     pub fn record_decision(&mut self, decision: &Decision) -> Result<(), StoreError> {
         self.connection.execute(
             "INSERT INTO audit (actor, verb, target, resource, reference, allowed)
@@ -464,6 +512,9 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 9 {
         tx.execute_batch(ADD_ATTEMPTS)?;
+    }
+    if from < 10 {
+        tx.execute_batch(ADD_APPROVAL)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;
@@ -473,7 +524,8 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
 fn load(connection: &Connection, id: i64) -> Result<Job, StoreError> {
     let row = connection
         .query_row(
-            "SELECT target, idempotency_key, state, action, attempts FROM jobs WHERE id = ?1",
+            "SELECT target, idempotency_key, state, action, attempts, author
+             FROM jobs WHERE id = ?1",
             [id],
             |row| {
                 Ok((
@@ -482,11 +534,12 @@ fn load(connection: &Connection, id: i64) -> Result<Job, StoreError> {
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, u32>(4)?,
+                    row.get::<_, String>(5)?,
                 ))
             },
         )
         .optional()?;
-    let (target, key, state, action, attempts) = row.ok_or(StoreError::UnknownJob(id))?;
+    let (target, key, state, action, attempts, author) = row.ok_or(StoreError::UnknownJob(id))?;
     Ok(Job {
         id,
         target,
@@ -494,6 +547,7 @@ fn load(connection: &Connection, id: i64) -> Result<Job, StoreError> {
         state: parse(&state)?,
         action,
         attempts,
+        author,
     })
 }
 

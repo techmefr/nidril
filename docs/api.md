@@ -86,3 +86,10 @@ risk of showing a secret, it does not remove it.
 
 Serves the tools `agents`, `jobs`, `audit` and `logs` on standard input and
 output, with the rights of that operator. Nothing it offers changes a host.
+
+## Inspection
+
+Reading actions, with the right to read the resource `host`:
+`inspect <unit>` (state, restarts, memory, CPU of a declared service, never its
+environment), `ports` (listening TCP ports) and `capabilities`. MCP offers the
+same as tools. Nothing here changes a host.

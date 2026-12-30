@@ -27,7 +27,7 @@ fn tool(name: &str, arguments: Value) -> Value {
 fn logs_are_read_through_the_operator_api_and_nothing_else_is_done() {
     let mut calls = Vec::new();
     let list = send(json!({ "id": 1, "method": "tools/list" }), &mut calls).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 4);
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 7);
     assert!(send(json!({ "method": "notifications/initialized" }), &mut calls).is_none());
 
     let read = send(

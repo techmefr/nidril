@@ -91,6 +91,9 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Status(application)) => Ok((Verb::Read, application)),
         // A right of its own: reading a status is not reading journals.
         Ok(Action::Logs(_)) => Ok((Verb::Read, "logs".into())),
+        Ok(Action::Inspect(_) | Action::Ports | Action::Capabilities) => {
+            Ok((Verb::Read, "host".into()))
+        }
         Ok(Action::Rollback { application, .. }) => Ok((Verb::Rollback, application)),
         Err(_) => Err(ControllerError::UnknownAction),
     }

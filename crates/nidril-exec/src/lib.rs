@@ -45,6 +45,12 @@ pub enum Action {
     },
     /// The last lines of the journal of one declared service.
     Logs(String),
+    /// State and resource use of one declared service.
+    Inspect(String),
+    /// The TCP ports this host listens on.
+    Ports,
+    /// What this executor accepts to act on.
+    Capabilities,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -73,6 +79,9 @@ impl FromStr for Action {
         match words.as_slice() {
             ["status", name] if is_name(name) => Ok(Self::Status((*name).into())),
             ["logs", name] if is_name(name) => Ok(Self::Logs((*name).into())),
+            ["inspect", name] if is_name(name) => Ok(Self::Inspect((*name).into())),
+            ["ports"] => Ok(Self::Ports),
+            ["capabilities"] => Ok(Self::Capabilities),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
                 from: from.parse().map_err(|_| Refused)?,
@@ -87,6 +96,9 @@ impl fmt::Display for Action {
         match self {
             Self::Status(name) => write!(f, "status {name}"),
             Self::Logs(name) => write!(f, "logs {name}"),
+            Self::Inspect(name) => write!(f, "inspect {name}"),
+            Self::Ports => f.write_str("ports"),
+            Self::Capabilities => f.write_str("capabilities"),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
         }
     }
@@ -100,6 +112,9 @@ pub struct Executor {
     /// Services whose journal may be read.
     journals: BTreeSet<String>,
     journalctl: PathBuf,
+    systemctl: PathBuf,
+    /// Where the kernel lists its sockets.
+    net: PathBuf,
 }
 
 impl Executor {
@@ -116,6 +131,8 @@ impl Executor {
             callers: None,
             journals: BTreeSet::new(),
             journalctl: "journalctl".into(),
+            systemctl: "systemctl".into(),
+            net: "/proc/net".into(),
         };
         valid.then_some(executor).ok_or(Refused)
     }
@@ -154,9 +171,66 @@ impl Executor {
         Ok(newest(&String::from_utf8_lossy(&read.stdout)))
     }
 
+    /// The program that describes services, and where sockets are listed.
+    pub fn system(mut self, systemctl: PathBuf, net: PathBuf) -> Self {
+        (self.systemctl, self.net) = (systemctl, net);
+        self
+    }
+
+    fn inspect(&self, name: &str) -> Result<String, String> {
+        if !self.journals.contains(name) {
+            return Err("service not declared".into());
+        }
+        // Named properties only: the environment of a service is never asked.
+        let shown = Command::new(&self.systemctl)
+            .args(["show", &format!("{name}.service"), "--no-pager"])
+            .arg(format!("--property={}", PROPERTIES.join(",")))
+            .output()
+            .map_err(|e| format!("service unreadable: {e}"))?;
+        if !shown.status.success() {
+            return Err("service unreadable".into());
+        }
+        let shown = String::from_utf8_lossy(&shown.stdout);
+        let kept = shown.lines().filter(|line| {
+            line.split_once('=')
+                .is_some_and(|(key, _)| PROPERTIES.contains(&key))
+        });
+        Ok(kept.collect::<Vec<_>>().join("\n"))
+    }
+
+    fn ports(&self) -> Result<String, String> {
+        let mut found = BTreeSet::new();
+        for table in ["tcp", "tcp6"] {
+            let text = fs::read_to_string(self.net.join(table))
+                .map_err(|e| format!("sockets unreadable: {e}"))?;
+            found.extend(text.lines().skip(1).filter_map(listening));
+        }
+        let lines: Vec<String> = found
+            .into_iter()
+            .map(|(port, open)| {
+                let reach = if open { "all addresses" } else { "one address" };
+                format!("{port} {reach}")
+            })
+            .collect();
+        Ok(lines.join("\n"))
+    }
+
+    fn capabilities(&self) -> String {
+        let applications: Vec<&str> = self.applications.keys().map(String::as_str).collect();
+        let services: Vec<&str> = self.journals.iter().map(String::as_str).collect();
+        format!(
+            "applications={}\nservices={}\nreads=status,logs,inspect,ports\nchanges=rollback",
+            applications.join(","),
+            services.join(",")
+        )
+    }
+
     pub fn execute(&self, action: &Action) -> Result<String, String> {
         let name = match action {
             Action::Logs(name) => return self.journal(name),
+            Action::Inspect(name) => return self.inspect(name),
+            Action::Ports => return self.ports(),
+            Action::Capabilities => return Ok(self.capabilities()),
             Action::Status(name) => name,
             Action::Rollback { application, .. } => application,
         };
@@ -167,7 +241,9 @@ impl Executor {
         let status = match action {
             Action::Status(_) => nidril_static::status(root),
             Action::Rollback { from, .. } => nidril_static::rollback_from(root, from),
-            Action::Logs(_) => return Err("not an application action".into()),
+            Action::Logs(_) | Action::Inspect(_) | Action::Ports | Action::Capabilities => {
+                return Err("not an application action".into())
+            }
         }
         .map_err(|e| e.to_string())?;
         let text = |r: Option<Revision>| r.map_or_else(|| "none".into(), |r| r.to_string());
@@ -223,6 +299,28 @@ impl Executor {
         }
         Ok(())
     }
+}
+
+const PROPERTIES: [&str; 8] = [
+    "ActiveState",
+    "SubState",
+    "MainPID",
+    "NRestarts",
+    "MemoryCurrent",
+    "CPUUsageNSec",
+    "TasksCurrent",
+    "ActiveEnterTimestamp",
+];
+
+/// The port of a listening socket, and whether it is bound to every address.
+fn listening(line: &str) -> Option<(u16, bool)> {
+    let mut fields = line.split_whitespace();
+    let (address, port) = fields.nth(1)?.split_once(':')?;
+    if fields.nth(1)? != "0A" {
+        return None;
+    }
+    let port = u16::from_str_radix(port, 16).ok()?;
+    Some((port, address.bytes().all(|b| b == b'0')))
 }
 
 /// Mask what looks like a secret. This lowers the risk, it does not remove it.

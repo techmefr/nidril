@@ -102,6 +102,10 @@ pkgs.testers.runNixOSTest {
     hidden = host.succeed(f"{admin} submit {state} host j2 'logs sshd'").strip()
     host.wait_until_succeeds(f"{admin} job {state} {hidden} | grep -qx Failed", timeout=60)
 
+    for key, asked in [("i1", "inspect nidril-controller"), ("i2", "ports"), ("i3", "capabilities")]:
+        number = host.succeed(f"{admin} submit {state} host {key} '{asked}'").strip()
+        host.wait_until_succeeds(f"{admin} job {state} {number} | grep -qx Succeeded", timeout=60)
+
     host.succeed(f"{admin} revoke {state} host")
     late = host.succeed(f"{admin} submit {state} host r2 'status blog'").strip()
     host.wait_until_succeeds("journalctl -u nidril-agent | grep -q 'controller refused: 403'", timeout=60)

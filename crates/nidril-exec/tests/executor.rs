@@ -207,3 +207,39 @@ fn only_a_declared_journal_is_read_and_secrets_in_it_are_masked() {
         .is_err());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn services_and_ports_are_described_without_their_environment() {
+    let dir = std::env::temp_dir().join(format!("nidril-inspect-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let systemctl = dir.join("systemctl");
+    fs::write(
+        &systemctl,
+        "#!/bin/sh\necho ActiveState=active\necho Environment=KEY=canary-41\necho MemoryCurrent=1024\n",
+    )
+    .unwrap();
+    fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o700)).unwrap();
+    let head = "  sl  local_address rem_address   st\n";
+    fs::write(
+        dir.join("tcp"),
+        format!("{head}   0: 00000000:01BB 00000000:0000 0A\n   1: 0100007F:1D4C 00000000:0000 0A\n   2: 0100007F:9999 0100007F:01BB 01\n"),
+    )
+    .unwrap();
+    fs::write(dir.join("tcp6"), head).unwrap();
+    let executor = Executor::new([])
+        .unwrap()
+        .journals(["nginx".to_string()])
+        .unwrap()
+        .system(systemctl, dir.clone());
+    let run = |text: &str| executor.execute(&text.parse().unwrap());
+
+    assert_eq!(
+        run("inspect nginx").unwrap(),
+        "ActiveState=active\nMemoryCurrent=1024"
+    );
+    assert!(run("inspect sshd").is_err());
+    assert_eq!(run("ports").unwrap(), "443 all addresses\n7500 one address");
+    let told = run("capabilities").unwrap();
+    assert!(told.contains("services=nginx") && told.contains("changes=rollback"));
+    fs::remove_dir_all(dir).unwrap();
+}

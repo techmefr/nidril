@@ -1,6 +1,8 @@
 //! Domain types. No transport, shell execution or filesystem I/O here.
 
+pub mod graph;
 pub mod job;
+pub mod variables;
 
 use std::{fmt, str::FromStr};
 

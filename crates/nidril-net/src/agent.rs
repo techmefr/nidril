@@ -1,8 +1,10 @@
 use crate::wire;
+use nidril_exec::{Action, RequestError};
 use rustls::{pki_types::ServerName, ClientConfig, ClientConnection, StreamOwned};
 use std::{
     fmt, io,
     net::{SocketAddr, TcpStream},
+    path::PathBuf,
     sync::Arc,
     time::Duration,
 };
@@ -18,6 +20,8 @@ pub enum AgentError {
     BadReply,
     /// The controller answered with this HTTP status.
     Rejected(u16),
+    /// The job may or may not have run: it is deliberately left unreported.
+    InDoubt(i64),
 }
 
 impl fmt::Display for AgentError {
@@ -28,6 +32,7 @@ impl fmt::Display for AgentError {
             Self::BadName => f.write_str("invalid controller name"),
             Self::BadReply => f.write_str("unreadable reply"),
             Self::Rejected(status) => write!(f, "controller refused: {status}"),
+            Self::InDoubt(id) => write!(f, "outcome of job {id} is unknown"),
         }
     }
 }
@@ -60,6 +65,7 @@ pub struct Agent {
     address: SocketAddr,
     name: ServerName<'static>,
     tls: Arc<ClientConfig>,
+    executor: Option<PathBuf>,
 }
 
 impl Agent {
@@ -74,7 +80,27 @@ impl Agent {
             address,
             name,
             tls: Arc::new(tls),
+            executor: None,
         })
+    }
+
+    /// Hand typed actions to the executor listening on this socket. Without
+    /// one, the agent only diagnoses.
+    pub fn with_executor(mut self, socket: PathBuf) -> Self {
+        self.executor = Some(socket);
+        self
+    }
+
+    fn delegate(&self, id: i64, action: &str) -> Result<Result<String, String>, AgentError> {
+        let refused = || Ok(Err("action refused".into()));
+        let (Some(socket), Ok(action)) = (&self.executor, action.parse::<Action>()) else {
+            return refused();
+        };
+        match nidril_exec::request(socket, &action) {
+            Ok(verdict) => Ok(verdict),
+            Err(e @ RequestError::NotSent(_)) => Ok(Err(e.to_string())),
+            Err(RequestError::InDoubt(_)) => Err(AgentError::InDoubt(id)),
+        }
     }
 
     /// Poll once, do the task if there is one, report it. Returns its id.
@@ -85,9 +111,13 @@ impl Agent {
             200 => {
                 let (id, action) = body.split_once(' ').ok_or(AgentError::BadReply)?;
                 let id = id.parse().map_err(|_| AgentError::BadReply)?;
-                match execute(action) {
+                let verdict = match execute(action) {
+                    Ok(output) => Ok(output),
+                    Err(_) => self.delegate(id, action)?,
+                };
+                match verdict {
                     Ok(output) => self.report(id, true, &output)?,
-                    Err(_) => self.report(id, false, "action refused")?,
+                    Err(reason) => self.report(id, false, &reason)?,
                 }
                 Ok(Some(id))
             }

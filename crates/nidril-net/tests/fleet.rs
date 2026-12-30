@@ -153,3 +153,44 @@ fn only_listed_actions_exist() {
         assert_eq!(execute(action), Err(Refused(action.into())));
     }
 }
+
+#[test]
+fn a_rollback_reaches_the_executor_and_only_through_it() {
+    let lab = Lab::new();
+    let (root, source) = (lab.dir.join("deploy"), lab.dir.join("dist"));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&source).unwrap();
+    for n in ["a", "b"] {
+        fs::write(source.join("index.html"), n).unwrap();
+        let revision = n.repeat(40).parse().unwrap();
+        nidril_static::deploy(&root, &source, &revision, &Default::default()).unwrap();
+    }
+    let socket = lab.dir.join("x.sock");
+    let listener = nidril_exec::bind(&socket).unwrap();
+    let executor = nidril_exec::Executor::new([("blog".to_string(), root.clone())]).unwrap();
+    thread::spawn(move || executor.serve(listener));
+    let live = || fs::read_to_string(root.join("current/index.html")).unwrap();
+
+    let bare = lab.agent("bare");
+    let refused = lab
+        .controller
+        .submit_action("bare", "1", "rollback blog")
+        .unwrap();
+    assert_eq!(bare.run_once().unwrap(), Some(refused));
+    assert_eq!(lab.controller.job_state(refused).unwrap(), JobState::Failed);
+    assert_eq!(live(), "b");
+
+    let agent = lab.agent("lab").with_executor(socket);
+    let id = lab
+        .controller
+        .submit_action("lab", "2", "rollback blog")
+        .unwrap();
+    assert_eq!(agent.run_once().unwrap(), Some(id));
+    assert_eq!(lab.controller.job_state(id).unwrap(), JobState::Succeeded);
+    assert_eq!(live(), "a");
+    assert_eq!(agent.run_once().unwrap(), None);
+    assert!(lab
+        .controller
+        .submit_action("lab", "3", "sh -c id")
+        .is_err());
+}

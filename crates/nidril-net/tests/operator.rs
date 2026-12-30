@@ -374,7 +374,7 @@ fn a_change_to_a_protected_environment_waits_for_someone_else() {
     let lab = Lab::new();
     let ana = lab.administrator();
     let bo = lab.registered("bo");
-    let _agent = lab.agent("host");
+    let agent = lab.agent("host");
     lab.controller
         .place(
             "host",
@@ -399,8 +399,9 @@ fn a_change_to_a_protected_environment_waits_for_someone_else() {
     assert_eq!(call(&ana, "submit", change).1["id"], id);
     assert_eq!(state(&ana), "awaiting_approval");
 
-    assert_ne!(call(&ana, "approve", json!({ "id": id })).0, 200, "own job");
-    assert_ne!(call(&bo, "approve", json!({ "id": id })).0, 200, "no right");
+    let digest = call(&ana, "job", json!({ "id": id })).1["digest"].clone();
+    assert_ne!(call(&ana, "approve", json!({ "id": id, "digest": digest })).0, 200, "own job");
+    assert_ne!(call(&bo, "approve", json!({ "id": id, "digest": digest })).0, 200, "no right");
     assert_eq!(state(&ana), "awaiting_approval");
 
     lab.controller
@@ -416,11 +417,31 @@ fn a_change_to_a_protected_environment_waits_for_someone_else() {
             expires_at: None,
         })
         .unwrap();
+    let wrong = json!({ "id": id, "digest": "another plan" });
+    assert_eq!(call(&bo, "approve", wrong).0, 409);
+    assert_eq!(state(&ana), "awaiting_approval");
+    let agreed = json!({ "id": id, "digest": digest });
     assert_eq!(
-        call(&bo, "approve", json!({ "id": id })),
+        call(&bo, "approve", agreed.clone()),
         (200, json!({ "state": "queued" }))
     );
-    assert_eq!(call(&bo, "approve", json!({ "id": id })).0, 409);
+    assert_eq!(call(&bo, "approve", agreed).0, 409);
+
+    lab.controller
+        .place(
+            "host",
+            nidril_net::Place {
+                organisation: "home".into(),
+                project: "site".into(),
+                environment: "staging".into(),
+            },
+        )
+        .unwrap();
+    agent.run_once().unwrap();
+    let after = call(&ana, "job", json!({ "id": id })).1;
+    assert_eq!(after["state"], "failed");
+    assert_eq!(after["output"], "the plan changed, or was never approved");
+    assert_ne!(after["digest"], digest);
 
     let read = json!({ "agent": "host", "key": "look", "action": "status blog" });
     let look = call(&ana, "submit", read).1["id"].clone();

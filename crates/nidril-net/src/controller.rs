@@ -101,6 +101,41 @@ struct State {
     store: Store,
 }
 
+const STALE: &str = "the plan changed, or was never approved";
+
+/// Who asked, where it would run and what it would do.
+fn digest_of(job: &Job, place: &Place) -> String {
+    let plan = serde_json::json!([
+        job.author,
+        job.target,
+        place.organisation,
+        place.project,
+        place.environment,
+        job.action,
+    ]);
+    digest(&SHA256, plan.to_string().as_bytes())
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// An approval holds for the plan it was given for. A change queued before its
+/// environment was protected has none.
+fn stale(store: &Store, job: &Job) -> Result<bool, ControllerError> {
+    let place = store.place_of(&job.target)?;
+    if let Some(approved) = store.approved(job.id)? {
+        return Ok(place.map(|place| digest_of(job, &place)) != Some(approved));
+    }
+    let (verb, _) = need(&job.action)?;
+    Ok(match place {
+        Some(place) if verb != Verb::Read => {
+            store.is_protected(&place.organisation, &place.environment)?
+        }
+        _ => false,
+    })
+}
+
 pub struct Controller {
     state: Mutex<State>,
     open: AtomicUsize,
@@ -461,14 +496,30 @@ impl Controller {
         Ok(())
     }
 
-    /// Let a waiting job run. It takes the right to approve there, and it is
-    /// never the job's own author who does.
-    pub fn approve_as(&self, caller: Caller<'_>, id: i64) -> Result<JobState, ControllerError> {
+    /// What an approver is asked to agree to, as one digest. `None` for a job
+    /// on a host that has no place.
+    pub fn plan_digest(&self, id: i64) -> Result<Option<String>, ControllerError> {
+        let state = self.state();
+        let job = state.store.job(id)?;
+        let place = state.store.place_of(&job.target)?;
+        Ok(place.map(|place| digest_of(&job, &place)))
+    }
+
+    /// Let a waiting job run. It takes the right to approve there, it is never
+    /// the job's own author who does, and the approval is of the plan shown.
+    pub fn approve_as(
+        &self,
+        caller: Caller<'_>,
+        id: i64,
+        plan_shown: &str,
+    ) -> Result<JobState, ControllerError> {
         let mut state = self.state();
         let job = state.store.job(id)?;
         let (_, resource) = need(&job.action)?;
         let rules = state.store.rules()?;
-        let approved = state.store.place_of(&job.target)?.is_some_and(|place| {
+        let place = state.store.place_of(&job.target)?;
+        let current = place.as_ref().map(|place| digest_of(&job, place));
+        let approved = place.is_some_and(|place| {
             let plan = Plan {
                 author: job.author.clone(),
                 target: Object {
@@ -494,10 +545,10 @@ impl Controller {
         if !approved {
             return Err(ControllerError::Refused);
         }
-        if job.state != JobState::AwaitingApproval {
+        if job.state != JobState::AwaitingApproval || current.as_deref() != Some(plan_shown) {
             return Err(ControllerError::NotExpected);
         }
-        Ok(state.store.advance(id, JobState::Queued)?.state)
+        Ok(state.store.approve(id, plan_shown)?.state)
     }
 
     /// Cancelling needs the same right as asking for the job.
@@ -575,8 +626,15 @@ impl Controller {
         let Some(agent) = state.store.enrolled_at(peer, now())? else {
             return Ok(None);
         };
-        let Some(job) = state.store.next_queued(&agent)? else {
-            return Ok(None);
+        let job = loop {
+            let Some(job) = state.store.next_queued(&agent)? else {
+                return Ok(None);
+            };
+            if !stale(&state.store, &job)? {
+                break job;
+            }
+            state.store.set_output(job.id, STALE)?;
+            state.store.advance(job.id, JobState::Failed)?;
         };
         match state.store.advance(job.id, JobState::Running) {
             Ok(job) => Ok(Some(job)),

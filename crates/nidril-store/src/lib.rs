@@ -13,7 +13,7 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 10;
+pub const SCHEMA_VERSION: i64 = 11;
 
 const ADD_AUDIT: &str = "
 CREATE TABLE audit (
@@ -45,6 +45,8 @@ CREATE TABLE protected (
     PRIMARY KEY (organisation, environment)
 );
 ";
+
+const ADD_APPROVED: &str = "ALTER TABLE jobs ADD COLUMN approved TEXT";
 
 const SCHEMA: &str = "
 CREATE TABLE jobs (
@@ -389,6 +391,30 @@ impl Store {
         Ok(ids.len())
     }
 
+    /// Queue a waiting job, keeping the digest of the plan that was approved.
+    pub fn approve(&mut self, id: i64, digest: &str) -> Result<Job, StoreError> {
+        let tx = self.write()?;
+        let job = load(&tx, id)?;
+        let next = job.state.advance(JobState::Queued)?;
+        tx.execute(
+            "UPDATE jobs SET approved = ?1 WHERE id = ?2",
+            params![digest, id],
+        )?;
+        let job = set(&tx, job, next)?;
+        tx.commit()?;
+        Ok(job)
+    }
+
+    pub fn approved(&self, id: i64) -> Result<Option<String>, StoreError> {
+        let digest = self
+            .connection
+            .query_row("SELECT approved FROM jobs WHERE id = ?1", [id], |row| {
+                row.get::<_, Option<String>>(0)
+            })
+            .optional()?;
+        Ok(digest.flatten())
+    }
+
     /// Changes to a protected environment wait for someone to approve them.
     pub fn protect(
         &mut self,
@@ -515,6 +541,9 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 10 {
         tx.execute_batch(ADD_APPROVAL)?;
+    }
+    if from < 11 {
+        tx.execute_batch(ADD_APPROVED)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

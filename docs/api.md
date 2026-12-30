@@ -8,7 +8,7 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 | `me`, `health`, `agents`, `jobs`, `rules`, `audit` | `{}` |
 | `job`, `cancel` | `{"id"}` |
 | `submit` | `{"agent","key","action"}` |
-| `approve` | `{"id"}` |
+| `approve` | `{"id","digest"}` |
 | `reconcile` | `{"id","applied"}` |
 | `place` | `{"agent","organisation","project","environment"}` |
 | `enrol` | `{"agent","request","days"}`, request in hexadecimal |
@@ -49,4 +49,7 @@ Nothing waits by default. On the controller's computer,
 `nidril-fleet protect <dir> <organisation> <environment>` makes every change to
 that environment wait in `awaiting_approval`. Reads do not wait. `approve` takes
 the right to approve there, and the author of a job can never approve it.
-`cancel` drops a waiting job. The web console has no button for it yet.
+The approver sends
+back the `digest` that `job` shows: it covers the author, the host, its place and
+the action. It is checked again when the job is handed out, and a job whose plan
+changed since fails without running. `cancel` drops a waiting job. The web console has no button for it yet.

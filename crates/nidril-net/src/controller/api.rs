@@ -88,6 +88,13 @@ struct ById {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Approve {
+    id: i64,
+    digest: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Reconcile {
     id: i64,
     applied: bool,
@@ -301,8 +308,9 @@ impl Controller {
                 Ok(json!({ "state": word(state) }))
             }
             "approve" => {
+                let call: Approve = parse(body)?;
                 let state = self
-                    .approve_as(caller, parse::<ById>(body)?.id)
+                    .approve_as(caller, call.id, &call.digest)
                     .map_err(hidden)?;
                 Ok(json!({ "state": word(state) }))
             }
@@ -436,6 +444,7 @@ impl Controller {
         }
         let mut value = summary(&job);
         value["output"] = self.output(id).into();
+        value["digest"] = self.plan_digest(id)?.into();
         value["cancel_requested"] = self.state().store.cancel_requested(id)?.into();
         Ok(value)
     }

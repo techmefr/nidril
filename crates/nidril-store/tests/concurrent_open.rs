@@ -12,7 +12,10 @@ fn many_openers_of_a_new_database_all_succeed() {
             for _ in 0..8 {
                 scope.spawn(|| {
                     start.wait();
-                    Store::open(&path).map(drop).map_err(|e| e.to_string()).unwrap();
+                    Store::open(&path)
+                        .map(drop)
+                        .map_err(|e| e.to_string())
+                        .unwrap();
                 });
             }
         });

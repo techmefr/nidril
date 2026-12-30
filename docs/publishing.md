@@ -56,6 +56,8 @@ included, until the build is sandboxed.
 
 - Listen on the loopback, behind a proxy that does TLS. Nidril opens no port.
 - One request is read at a time.
+- `keep_releases` (3) old releases are kept besides the live one and the one
+  before it.
 - A commit is published once, and never over a newer one. To go back, push a
   revert. `nidril-publish retry` asks again for a failed publication.
 - Each content call must differ from the last, or it counts as a replay.

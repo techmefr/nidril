@@ -27,6 +27,9 @@ pub struct Config {
     pub check: SocketAddr,
     /// The `Host` header it expects.
     pub check_host: String,
+    /// Old releases kept besides the live one and the one before it.
+    #[serde(default = "keep")]
+    pub keep_releases: usize,
     /// Directories at the top of the artifact that are never published.
     #[serde(default)]
     pub exclude: Vec<String>,
@@ -37,6 +40,10 @@ pub struct Config {
     /// directory. Their values are searched for in the artifact.
     #[serde(default)]
     pub secret_environment: BTreeMap<String, String>,
+}
+
+fn keep() -> usize {
+    3
 }
 
 impl Config {

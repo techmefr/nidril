@@ -33,5 +33,11 @@ States: `requested`, `planned`, `awaiting_approval`, `queued`, `running`,
 - Cancelling a running job only marks it: its real outcome is recorded.
 - There is no dead-letter queue yet: a job out of attempts stays `failed`.
 
+## From a script
+
+`nidril-fleet api` prints one JSON value and ends with: 0 done, 2 refused,
+3 not found, 4 not possible now, 5 bad request, 6 controller unreachable,
+7 no answer in time (the call may have been applied), 1 anything else.
+
 `health` carries `"api": 1`. The number changes only when an existing client
 would break.

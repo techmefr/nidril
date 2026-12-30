@@ -439,6 +439,45 @@ pub fn rollback(root: &Path) -> Result<Status> {
     roll_back(root, None)
 }
 
+/// Remove old releases, keeping the live one, the one to roll back to, and the
+/// `keep` most recently activated besides. Returns how many were removed.
+pub fn prune(root: &Path, keep: usize) -> Result<usize> {
+    let events = history(root)?;
+    let root = open_root(root)?;
+    let _lock = Lock::acquire(&root)?;
+    let live = status(&root)?;
+    let mut kept: Vec<Revision> = live.current.into_iter().chain(live.previous).collect();
+    let mut others = 0;
+    for event in events.iter().rev() {
+        if others == keep {
+            break;
+        }
+        if event.action == "deploy_activated" && !kept.contains(&event.revision) {
+            kept.push(event.revision.clone());
+            others += 1;
+        }
+    }
+    let releases = root.join("releases");
+    let mut removed = 0;
+    for entry in fs::read_dir(&releases)? {
+        let entry = entry?;
+        // Only complete releases: what an interrupted mutation left is not ours.
+        let Some(revision) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<Revision>().ok())
+        else {
+            continue;
+        };
+        if entry.file_type()?.is_dir() && !kept.contains(&revision) {
+            fs::remove_dir_all(entry.path())?;
+            removed += 1;
+        }
+    }
+    sync_dir(&releases)?;
+    Ok(removed)
+}
+
 /// Take down a first release, one with nothing to roll back to. The release is
 /// kept on disk.
 pub fn withdraw(root: &Path, expected: &Revision) -> Result<Status> {

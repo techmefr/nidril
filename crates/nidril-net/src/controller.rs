@@ -19,6 +19,8 @@ const MAX_CONNECTIONS: usize = 32;
 /// Long polls leave room for result reports.
 const MAX_POLLS: usize = 24;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
+/// For the handshake and the whole request, however slowly it arrives.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 const STEP: Duration = Duration::from_millis(50);
 
 #[derive(Debug)]
@@ -235,10 +237,13 @@ impl Controller {
     }
 
     fn answer(&self, socket: TcpStream, tls: Arc<ServerConfig>, wait: Duration) -> io::Result<()> {
-        socket.set_read_timeout(Some(IO_TIMEOUT))?;
         socket.set_write_timeout(Some(IO_TIMEOUT))?;
         let connection = ServerConnection::new(tls).map_err(io::Error::other)?;
-        let mut stream = StreamOwned::new(connection, socket);
+        let timed = Timed {
+            socket,
+            until: Instant::now() + REQUEST_DEADLINE,
+        };
+        let mut stream = StreamOwned::new(connection, timed);
         let request = wire::read(&mut stream)?;
         let peer = stream
             .conn
@@ -297,7 +302,35 @@ impl Controller {
     }
 }
 
-type Tls = StreamOwned<ServerConnection, TcpStream>;
+/// A socket whose reads share one deadline: a timeout per read would let a
+/// client hold its slot for ever by sending a byte now and then.
+struct Timed {
+    socket: TcpStream,
+    until: Instant,
+}
+
+impl io::Read for Timed {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.socket.set_read_timeout(Some(left))?;
+        io::Read::read(&mut self.socket, buffer)
+    }
+}
+
+impl io::Write for Timed {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        io::Write::write(&mut self.socket, buffer)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        io::Write::flush(&mut self.socket)
+    }
+}
+
+type Tls = StreamOwned<ServerConnection, Timed>;
 
 fn finish(stream: &mut Tls, status: &str, body: &str) -> io::Result<()> {
     wire::write(stream, &format!("HTTP/1.1 {status}"), body)?;

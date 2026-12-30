@@ -277,3 +277,23 @@ fn an_interrupted_submission_is_completed_by_submitting_again() {
     let id = controller.submit("lab", "1").unwrap();
     assert_eq!(controller.job_state(id).unwrap(), JobState::Queued);
 }
+
+#[test]
+fn a_client_sending_byte_after_byte_is_cut_off() {
+    use std::io::{ErrorKind, Read, Write};
+    let lab = Lab::new();
+    let mut slow = std::net::TcpStream::connect(lab.address).unwrap();
+    slow.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    // The header of a handshake record whose body never completes.
+    slow.write_all(&[0x16, 0x03, 0x01, 0x02, 0x00]).unwrap();
+    let started = std::time::Instant::now();
+    let mut closed = false;
+    while !closed && started.elapsed() < Duration::from_secs(18) {
+        let _ = slow.write_all(&[0]);
+        closed = match slow.read(&mut [0u8; 64]) {
+            Ok(n) => n == 0,
+            Err(e) => !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
+        };
+    }
+    assert!(closed);
+}

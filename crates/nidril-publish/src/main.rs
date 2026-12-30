@@ -4,6 +4,8 @@ use std::{net::TcpListener, path::Path, sync::Arc};
 const USAGE: &str = "usage:
   nidril-publish serve <config.json> <secrets-dir>
   nidril-publish publish <config.json> <secrets-dir> <commit>
+  nidril-publish promote <config.json> <secrets-dir> <release>
+  nidril-publish history <config.json> <secrets-dir>
   nidril-publish job <config.json> <secrets-dir> <id>
   nidril-publish retry <config.json> <secrets-dir> <id>";
 
@@ -28,6 +30,22 @@ fn run() -> Outcome<()> {
             let event = Event::Git(commit.parse()?);
             let (id, _) = load(config, secrets)?.accept_by(&event, "operator")?;
             println!("job {id}");
+            Ok(())
+        }
+        ["promote", config, secrets, release] => {
+            let event = Event::Promote(release.parse()?);
+            let (id, _) = load(config, secrets)?.accept_by(&event, "operator")?;
+            println!("job {id}");
+            Ok(())
+        }
+        ["history", config, secrets] => {
+            for (id, state, report) in load(config, secrets)?.history()? {
+                let told: Vec<&str> = report
+                    .lines()
+                    .filter(|l| l.starts_with("release=") || l.starts_with("initiator="))
+                    .collect();
+                println!("{id} {state:?} {}", told.join(" "));
+            }
             Ok(())
         }
         ["job", config, secrets, id] => {

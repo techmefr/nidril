@@ -10,6 +10,8 @@ pub enum Event {
     Git(Revision),
     /// The content changed: publish the branch again.
     Content(String),
+    /// An operator brings a release over from another environment.
+    Promote(Revision),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -26,6 +28,7 @@ impl Event {
         match self {
             Self::Git(commit) => format!("git {commit}"),
             Self::Content(seed) => format!("content {seed}"),
+            Self::Promote(release) => format!("promote {release}"),
         }
     }
 

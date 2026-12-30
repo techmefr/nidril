@@ -15,6 +15,12 @@ pub struct Config {
     /// Publish only when an operator asks: events are answered and ignored.
     #[serde(default)]
     pub manual: bool,
+    /// The deployment root of another environment, releases are promoted from.
+    #[serde(default)]
+    pub promote_from: Option<PathBuf>,
+    /// Leave a release that is not served as expected, for an operator to undo.
+    #[serde(default)]
+    pub manual_rollback: bool,
     /// What `git clone` is given.
     pub source: String,
     /// The build command and its arguments, run in the checked out tree.

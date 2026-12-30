@@ -1,10 +1,18 @@
 //! Domain types. No transport, shell execution or filesystem I/O here.
 
 pub mod access;
+pub mod alerts;
 pub mod approval;
 pub mod graph;
+pub mod health;
 pub mod job;
+pub mod pipeline;
+pub mod project;
+pub mod promotion;
+pub mod script;
+pub mod trust;
 pub mod variables;
+pub mod workload;
 
 use std::{fmt, str::FromStr};
 

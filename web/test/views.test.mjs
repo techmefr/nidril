@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { client, takeToken } from '../api.mjs'
 import { demo } from '../demo.mjs'
 import { messages } from '../i18n.mjs'
-import { actionText, fromHex, jobCommands, matches, memoryUsed, ruleBody, scopeText, serviceTiles, toHex, VERBS } from '../views.mjs'
+import { actionText, fromHex, jobCommands, matches, memoryUsed, projects, ruleBody, scopeText, serviceTiles, toHex, usage, VERBS } from '../views.mjs'
 
 test('only a job that has not ended can be cancelled, only a doubtful one settled', () => {
   assert.deepEqual(jobCommands('queued'), ['cancel'])
@@ -60,6 +60,10 @@ test('the sample shows every screen and changes nothing', async () => {
 
 test('every word the screens use exists in both languages', () => {
   assert.deepEqual(Object.keys(messages.en), Object.keys(messages.fr))
+  for (const [language, words] of Object.entries(messages)) {
+    assert.deepEqual(Object.keys(words).sort(), Object.keys(messages.fr).sort(), language)
+    for (const [word, text] of Object.entries(words)) assert.equal(text.includes('{n}'), messages.fr[word].includes('{n}'), `${language} ${word}`)
+  }
   const source = readFileSync(new URL('../app.mjs', import.meta.url), 'utf8')
   const words = [...source.matchAll(/\bt\('([A-Za-z0-9_-]+)'\)/g)].map((match) => match[1])
   for (const word of [...words, ...VERBS]) assert.ok(word in messages.fr, word)
@@ -79,4 +83,24 @@ test('only web addresses become tiles', () => {
   ])
   assert.deepEqual(tiles, [{ name: 'blog', url: 'https://blog.example/admin', address: 'blog.example' }])
   assert.deepEqual(serviceTiles({}), [])
+})
+
+test('services are grouped by project, the unnamed ones last', () => {
+  const tiles = serviceTiles([
+    { name: 'notes', url: 'https://notes.example' },
+    { name: 'shop', url: 'https://shop.example', project: 'Shop' },
+  ])
+  assert.deepEqual(
+    projects(tiles).map((group) => [group.name, group.services.length]),
+    [
+      ['Shop', 1],
+      [null, 1],
+    ],
+  )
+})
+
+test('usage averages only the machines that answer', () => {
+  const machine = (online, free) => ({ online, inventory: { memory_kb: '100', memory_free_kb: free, disk_free_percent: '40' } })
+  assert.deepEqual(usage([machine(true, '50'), machine(true, '30'), machine(false, '0')]), { memory: 60, disk: 60 })
+  assert.deepEqual(usage([]), { memory: null, disk: null })
 })

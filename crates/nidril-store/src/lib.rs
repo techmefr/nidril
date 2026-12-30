@@ -13,7 +13,7 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 const ADD_AUDIT: &str = "
 CREATE TABLE audit (
@@ -67,6 +67,8 @@ pub struct Decision {
     /// The request key, or the job acted on.
     pub reference: String,
     pub allowed: bool,
+    /// Set by the store when it records; ignored on the way in.
+    pub at: u64,
 }
 
 /// The job for a request, and whether this request created it.
@@ -254,7 +256,7 @@ impl Store {
         let decisions = self
             .connection
             .prepare(
-                "SELECT actor, verb, target, resource, reference, allowed FROM audit ORDER BY id",
+                "SELECT actor, verb, target, resource, reference, allowed, at FROM audit ORDER BY id",
             )?
             .query_map([], |row| {
                 Ok(Decision {
@@ -264,6 +266,7 @@ impl Store {
                     resource: row.get(3)?,
                     reference: row.get(4)?,
                     allowed: row.get(5)?,
+                    at: u64::try_from(row.get::<_, i64>(6)?).unwrap_or_default(),
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -295,6 +298,9 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 4 {
         tx.execute_batch(fleet::ADD_FLEET)?;
+    }
+    if from < 5 {
+        tx.execute_batch(fleet::ADD_EXPIRY)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

@@ -1,7 +1,7 @@
 use crate::wire;
 use aws_lc_rs::digest::{digest, SHA256};
 use nidril_core::{
-    access::{decide, may_add, Object, Rule, Verb},
+    access::{decide, may_add, Effect, Object, Rule, Verb},
     job::{JobState, Observation},
 };
 use nidril_exec::Action;
@@ -18,7 +18,7 @@ use std::{
         Arc, Mutex, MutexGuard,
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const MAX_CONNECTIONS: usize = 32;
@@ -89,6 +89,13 @@ pub struct Controller {
     state: Mutex<State>,
     open: AtomicUsize,
     polling: AtomicUsize,
+}
+
+/// A clock before 1970 reads as the far future: every dated right has expired.
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(i64::MAX as u64, |d| d.as_secs())
 }
 
 fn fingerprint(certificate: &CertificateDer<'_>) -> Vec<u8> {
@@ -179,11 +186,69 @@ impl Controller {
             resource: rule.scope.resource.clone().unwrap_or_default(),
             reference: format!("{:?} {:?} to {}", rule.effect, rule.verb, rule.principal),
             allowed,
+            at: 0,
         })?;
         if !allowed {
             return Err(ControllerError::Refused);
         }
         state.store.add_rule(rule)?;
+        Ok(())
+    }
+
+    /// Register a certificate until a date. Needs the right to grant on the host.
+    pub fn enrol_as(
+        &self,
+        caller: Caller<'_>,
+        certificate: &CertificateDer<'_>,
+        agent: &str,
+        expires_at: u64,
+    ) -> Result<(), ControllerError> {
+        self.authorise(
+            caller,
+            Verb::Grant,
+            agent,
+            "agent",
+            &format!("until {expires_at}"),
+        )?;
+        self.state()
+            .store
+            .enrol_until(&fingerprint(certificate), agent, expires_at)?;
+        Ok(())
+    }
+
+    pub fn revoke_as(&self, caller: Caller<'_>, agent: &str) -> Result<(), ControllerError> {
+        self.authorise(caller, Verb::Grant, agent, "agent", "revoke")?;
+        self.revoke(agent)
+    }
+
+    /// Taking a rule away needs the same standing as writing its opposite:
+    /// lifting a denial is handing out a right, so never more than one holds.
+    pub fn remove_rule_as(&self, caller: Caller<'_>, rule: &Rule) -> Result<(), ControllerError> {
+        let mut state = self.state();
+        let mut others = state.store.rules()?;
+        others.retain(|r| r != rule);
+        let effect = match rule.effect {
+            Effect::Allow => Effect::Deny,
+            Effect::Deny => Effect::Allow,
+        };
+        let opposite = Rule {
+            effect,
+            ..rule.clone()
+        };
+        let allowed = may_add(&others, caller.principal, &opposite, caller.now);
+        state.store.record_decision(&Decision {
+            actor: caller.principal.into(),
+            verb: "ungrant".into(),
+            target: rule.scope.host.clone().unwrap_or_default(),
+            resource: rule.scope.resource.clone().unwrap_or_default(),
+            reference: format!("{:?} {:?} to {}", rule.effect, rule.verb, rule.principal),
+            allowed,
+            at: 0,
+        })?;
+        if !allowed {
+            return Err(ControllerError::Refused);
+        }
+        state.store.remove_rule(rule)?;
         Ok(())
     }
 
@@ -216,6 +281,7 @@ impl Controller {
             resource: resource.into(),
             reference: reference.into(),
             allowed,
+            at: 0,
         })?;
         allowed.then_some(()).ok_or(ControllerError::Refused)
     }
@@ -286,7 +352,7 @@ impl Controller {
 
     /// An unreadable store lets nobody in.
     fn agent_of(&self, peer: &[u8]) -> Option<String> {
-        self.state().store.enrolled(peer).ok().flatten()
+        self.state().store.enrolled_at(peer, now()).ok().flatten()
     }
 
     /// An agent asks for work only once it has dealt with the previous job:
@@ -303,7 +369,7 @@ impl Controller {
     /// revocation also stops a poll already open.
     fn take(&self, peer: &[u8]) -> Result<Option<Job>, ControllerError> {
         let mut state = self.state();
-        let Some(agent) = state.store.enrolled(peer)? else {
+        let Some(agent) = state.store.enrolled_at(peer, now())? else {
             return Ok(None);
         };
         let Some(job) = state.store.next_queued(&agent)? else {
@@ -502,7 +568,7 @@ mod tests {
 #[cfg(test)]
 mod authorization {
     use super::*;
-    use nidril_core::access::{Effect, Scope};
+    use nidril_core::access::Scope;
 
     fn rule(verb: Verb, resource: &str) -> Rule {
         Rule {
@@ -581,6 +647,43 @@ mod authorization {
                 line("ana", "grant", false),
             ]
         );
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn enrolling_and_lifting_a_denial_are_bounded_by_the_grant_one_holds() {
+        let path = std::env::temp_dir().join(format!("nidril-grant-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let controller = Controller::new(Store::open(&path).unwrap());
+        let place = Place {
+            organisation: "home".into(),
+            project: "site".into(),
+            environment: "production".into(),
+        };
+        controller.place("lab", place).unwrap();
+        let denial = Rule {
+            principal: "bob".into(),
+            effect: Effect::Deny,
+            ..rule(Verb::Rollback, "agent")
+        };
+        controller.add_rule(&denial).unwrap();
+        controller.add_rule(&rule(Verb::Grant, "agent")).unwrap();
+        let ana = Caller {
+            principal: "ana",
+            now: 1,
+        };
+        let certificate = CertificateDer::from(vec![9]);
+        assert!(matches!(
+            controller.remove_rule_as(ana, &denial),
+            Err(ControllerError::Refused)
+        ));
+        controller.add_rule(&rule(Verb::Rollback, "agent")).unwrap();
+        controller.remove_rule_as(ana, &denial).unwrap();
+        controller
+            .enrol_as(ana, &certificate, "lab", u32::MAX.into())
+            .unwrap();
+        controller.revoke_as(ana, "lab").unwrap();
+        assert!(controller.decisions().unwrap().iter().all(|d| d.at > 0));
         std::fs::remove_file(&path).unwrap();
     }
 }

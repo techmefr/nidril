@@ -31,6 +31,8 @@ CREATE TABLE rules (
 );
 ";
 
+pub(crate) const ADD_EXPIRY: &str = "ALTER TABLE enrolments ADD COLUMN expires_at INTEGER";
+
 /// Where an agent's host belongs, for the access rules.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Place {
@@ -85,10 +87,61 @@ impl Store {
         }
         self.connection.execute(
             "INSERT INTO enrolments (fingerprint, agent) VALUES (?1, ?2)
-             ON CONFLICT (fingerprint) DO UPDATE SET agent = excluded.agent",
+             ON CONFLICT (fingerprint) DO UPDATE SET agent = excluded.agent, expires_at = NULL",
             params![fingerprint, agent],
         )?;
         Ok(())
+    }
+
+    /// An enrolment that ends by itself at `expires_at`.
+    pub fn enrol_until(
+        &mut self,
+        fingerprint: &[u8],
+        agent: &str,
+        expires_at: u64,
+    ) -> Result<(), StoreError> {
+        let expires_at = stored(Some(expires_at))?;
+        let tx = self.write()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO enrolments (fingerprint, agent, expires_at)
+             VALUES (?1, ?2, ?3)",
+            params![fingerprint, agent, expires_at],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The agent this certificate stands for at `now`.
+    pub fn enrolled_at(&self, fingerprint: &[u8], now: u64) -> Result<Option<String>, StoreError> {
+        let now = stored(Some(now))?;
+        let mut statement = self.connection.prepare(
+            "SELECT agent FROM enrolments
+             WHERE fingerprint = ?1 AND (expires_at IS NULL OR expires_at > ?2)",
+        )?;
+        let mut rows = statement.query(params![fingerprint, now])?;
+        Ok(rows.next()?.map(|row| row.get(0)).transpose()?)
+    }
+
+    /// Remove every rule equal to this one; returns how many.
+    pub fn remove_rule(&mut self, rule: &Rule) -> Result<usize, StoreError> {
+        let removed = self.connection.execute(
+            "DELETE FROM rules WHERE principal = ?1 AND effect = ?2 AND verb = ?3
+                 AND organisation = ?4 AND project IS ?5 AND environment IS ?6
+                 AND host IS ?7 AND resource IS ?8 AND not_before IS ?9 AND expires_at IS ?10",
+            params![
+                rule.principal,
+                word(&EFFECTS, rule.effect)?,
+                word(&VERBS, rule.verb)?,
+                rule.scope.organisation,
+                rule.scope.project,
+                rule.scope.environment,
+                rule.scope.host,
+                rule.scope.resource,
+                stored(rule.not_before)?,
+                stored(rule.expires_at)?,
+            ],
+        )?;
+        Ok(removed)
     }
 
     /// Forget every certificate of this agent.

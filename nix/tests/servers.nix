@@ -9,7 +9,7 @@ let
         def do_GET(self):
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(f"{text} {os.environ.get('GREETING', '')}".encode())
+            self.wfile.write(f"{text} {os.environ.get("GREETING", "")}".encode())
     http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
   '';
 in

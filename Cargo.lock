@@ -312,14 +312,13 @@ name = "nidril-exec"
 version = "0.1.0"
 dependencies = [
  "nidril-core",
-name = "nidril-exec"
-version = "0.1.0"
-dependencies = [
- "nidril-core",
  "nidril-static",
  "rustix",
  "serde_json",
+]
 
+[[package]]
+name = "nidril-net"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",

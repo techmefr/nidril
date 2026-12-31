@@ -94,6 +94,9 @@ Reading actions, with the right to read the resource `host`:
 environment), `ports` (listening TCP ports) and `capabilities`. MCP offers the
 same as tools. Nothing here changes a host.
 
+`probes`, with the same right, tells which applications answer; see
+[bricks](bricks.md).
+
 `vulnerabilities <application>` needs the right to read the resource
 `vulnerabilities`; see [known vulnerabilities](vulnerabilities.md).
 

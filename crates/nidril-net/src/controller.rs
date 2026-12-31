@@ -103,7 +103,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Rollback { application, .. }) => Ok((Verb::Rollback, application)),
         // Creating or removing an application is deploying it.
         Ok(Action::Declare(change)) => Ok((Verb::Deploy, change.name().into())),
-        Ok(Action::Declared) => Ok((Verb::Read, "host".into())),
+        Ok(Action::Declared | Action::Probes) => Ok((Verb::Read, "host".into())),
         Err(_) => Err(ControllerError::UnknownAction),
     }
 }

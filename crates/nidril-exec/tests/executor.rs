@@ -289,6 +289,13 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!(told.len() > 3000 && told.lines().all(|line| line == "<é"));
     assert!(run("explanation wiki").is_err());
 
+    fs::write(dir.join("status"), "tool=gatus\nshop up 12 100 60\n").unwrap();
+    let probed = Executor::new([]).unwrap().probed(dir.clone());
+    let asked = |text: &str| probed.execute(&text.parse().unwrap());
+    assert_eq!(asked("probes").unwrap(), "tool=gatus\nshop up 12 100 60");
+    assert!(asked("capabilities").unwrap().ends_with("\nprobes=on"));
+    assert!(run("probes").is_err());
+
     let without = Executor::new([]).unwrap();
     assert!(without
         .execute(&"vulnerabilities shop".parse().unwrap())

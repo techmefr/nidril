@@ -29,5 +29,6 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Known vulnerabilities of applications and images, ordered by exposure
 - [x] Flaws explained by a local model or a provider
 - [ ] Vulnerabilities of the system, accepted flaws
-- [ ] Monitoring, alerts
+- [x] Availability of applications, by a tool that can be changed
+- [ ] Metrics over time, other bricks
 - [ ] Script catalogue, optional MCP access

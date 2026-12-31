@@ -51,6 +51,12 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    def images():
+        return sorted(set(machine.succeed("podman images --quiet --all").split()))
+
+    def only_one_image():
+        assert len(images()) == 1, machine.succeed("podman images --all; podman ps --all")
+
     git = "runuser -u nidril-ship-web -- git -C /var/lib/site -c user.name=t -c user.email=t@example.invalid "
 
     def commit(page):
@@ -92,12 +98,19 @@ pkgs.testers.runNixOSTest {
         machine.succeed("curl -fsS http://web.test/ | grep -q 'three salut'")
         seen = machine.succeed("curl -fsS http://web.test/seen").split()
         assert seen[0] == "one" and seen[-1] == "three", seen
-        assert machine.succeed("podman images --quiet --all | sort -u | wc -l").strip() == "1"
+        only_one_image()
+
+    with subtest("an image still held when its version changes goes at the next start"):
+        machine.succeed("podman create --name hold localhost/nidril/web:live")
+        publish(commit("four"), "Succeeded")
+        assert len(images()) == 2, images()
+        machine.succeed("podman rm hold && systemctl restart nidril-app-web")
+        only_one_image()
 
     with subtest("it can be stopped and started again"):
         machine.succeed("systemctl stop nidril-app-web")
         machine.fail("curl -fsS http://127.0.0.1:8300/")
         machine.succeed("systemctl start nidril-app-web")
-        machine.wait_until_succeeds("curl -fsS http://web.test/ | grep -q three", timeout=60)
+        machine.wait_until_succeeds("curl -fsS http://web.test/ | grep -q four", timeout=60)
   '';
 }

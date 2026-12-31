@@ -56,10 +56,24 @@ pub enum Change {
         port: u16,
         data: Option<String>,
     },
+    /// Give a role to one of the tools that can hold it, instead of another.
+    Use {
+        role: String,
+        tool: String,
+    },
     /// Take what the tag of an image points to now.
     Update(String),
     /// Stop serving it. Databases and files stay on the host.
     Remove(String),
+}
+
+/// The roles of a host, and the tools that can hold each.
+const ROLES: [(&str, &[&str]); 1] = [("probes", &["gatus", "uptime-kuma"])];
+
+fn is_brick(role: &str, tool: &str) -> bool {
+    ROLES
+        .iter()
+        .any(|(name, tools)| *name == role && tools.contains(&tool))
 }
 
 /// Short enough to be part of a user name.
@@ -164,6 +178,10 @@ impl Change {
             ["remove", name] if is_name(name) => Some(Self::Remove((*name).into())),
             ["create", "database", name] if is_name(name) => Some(Self::Database((*name).into())),
             ["update", name] if is_name(name) => Some(Self::Update((*name).into())),
+            ["use", role, tool] if is_brick(role, tool) => Some(Self::Use {
+                role: (*role).into(),
+                tool: (*tool).into(),
+            }),
             ["create", "image", name, image, port, data @ ..]
                 if is_name(name) && is_image(image) =>
             {
@@ -227,6 +245,7 @@ impl Change {
             | Self::Dockerfile { name, .. }
             | Self::Compose { name, .. }
             | Self::Image { name, .. }
+            | Self::Use { role: name, .. }
             | Self::Database(name)
             | Self::Update(name)
             | Self::Remove(name) => name,
@@ -247,6 +266,12 @@ impl Change {
                     .filter(|app| app["kind"] == "image")
                     .ok_or("no image declared under this name")?;
                 app["asked"] = json!(app["asked"].as_u64().unwrap_or(0) + 1);
+            }
+            Self::Use { role, tool } => {
+                if apps.get(role).is_some_and(|app| app["kind"] != "brick") {
+                    return Err("this name is already taken".into());
+                }
+                apps.insert(role.clone(), json!({ "kind": "brick", "tool": tool }));
             }
             _ if apps.contains_key(self.name()) => return Err("this name is already taken".into()),
             Self::Database(name) => {
@@ -355,7 +380,13 @@ fn read(file: &Path) -> Result<Map<String, Value>, String> {
 pub(crate) fn list(file: &Path) -> Result<String, String> {
     let mut lines: Vec<String> = read(file)?
         .iter()
-        .map(|(name, app)| format!("{name} {}", app["kind"].as_str().unwrap_or("unknown")))
+        .map(|(name, app)| {
+            let kind = app["kind"].as_str().unwrap_or("unknown");
+            match app["tool"].as_str() {
+                Some(tool) => format!("{name} {kind} {tool}"),
+                None => format!("{name} {kind}"),
+            }
+        })
         .collect();
     if let Ok(status) = fs::read_to_string(file.with_file_name("status")) {
         lines.push(format!("status={}", status.trim()));
@@ -372,6 +403,7 @@ impl fmt::Display for Change {
         match self {
             Self::Remove(name) => write!(f, "remove {name}"),
             Self::Update(name) => write!(f, "update {name}"),
+            Self::Use { role, tool } => write!(f, "use {role} {tool}"),
             Self::Database(name) => write!(f, "create database {name}"),
             Self::Image {
                 name,

@@ -1017,6 +1017,7 @@ pre.terminal {
 
 .block-text {
   display: block;
+  font-weight: 400;
 }
 #screen .prose table td {
   min-width: 7rem;

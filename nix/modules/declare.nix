@@ -138,7 +138,8 @@ in
     }] ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" ]
+        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" ]
+        && (app.kind != "brick" || (name == "probes" && lib.elem app.tool [ "gatus" "uptime-kuma" ]))
         && (app.kind != "image" || (
           builtins.match imageShape app.image != null
           && builtins.match "sha256:[0-9a-f]{64}" app.digest != null
@@ -149,7 +150,7 @@ in
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
-        && (lib.elem app.kind [ "database" "image" ] || (
+        && (lib.elem app.kind [ "database" "image" "brick" ] || (
           builtins.match "https://[A-Za-z0-9._/-]+" app.source != null
           && builtins.match "[A-Za-z0-9._/-]+" app.repository != null
           && builtins.match "[A-Za-z0-9._][A-Za-z0-9._/-]*" app.branch != null));
@@ -211,6 +212,14 @@ in
         forceSSL = true;
         useACMEHost = cfg.certificate;
       })) images;
+    };
+
+    # A role held by a tool that can be changed for another.
+    services.nidril.probes = {
+      enable = lib.mkIf (of "brick" ? probes) true;
+      tool = lib.mkIf (of "brick" ? probes) (of "brick").probes.tool;
+      # A page that asks to sign in is an answer.
+      targets = lib.mapAttrs (_: app: { url = lib.mkDefault "http://127.0.0.1:${toString app.port}/"; below = lib.mkDefault 500; }) images;
     };
 
     services.nidril.vulnerabilities.exposure = lib.mapAttrs (_: _: lib.mkDefault "private") images;

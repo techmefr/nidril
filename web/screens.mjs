@@ -24,6 +24,9 @@ const MODELS = [
   { kind: 'database', letter: 'P', help: 'databaseHelp' },
 ]
 
+// A role of the host and the tools that can hold it, one instead of another.
+export const ROLES = [{ role: 'probes', tools: [{ name: 'gatus', isAutomatic: true }, { name: 'uptime-kuma', isAutomatic: false }] }]
+const PROBE_BADGES = { up: 'online', down: 'failed', unknown: 'unmeasured' }
 const SCAN = 'nidril-scan'
 const SHOWN_WEAKNESSES = 200
 const URGENCY_BADGES = { now: 'failed', soon: 'awaiting_approval', plan: 'cancelled', watch: '' }
@@ -421,14 +424,40 @@ export function screens({ t, element, button, when, soon, act }) {
     ]
   }
 
-  const cataloguePage = () => {
+  const bricksPanel = (data) => {
+    const hosts = data.agents.filter(({ agent }) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('create'))
+    const choicesOf = ({ agent }) => ROLES.map(({ role, tools }) => {
+      const used = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output).bricks.get(role) ?? null
+      const target = { name: t(`role_${role}`), agent }
+      const verbOf = () => (used ? 'swap' : 'use')
+      const options = tools.map((tool) => {
+        const isUsed = tool.name === used
+        const command = isUsed ? button(t('remove'), () => act.change(target, `remove ${role}`, 'remove'), 'danger') : button(t(verbOf()), () => act.change(target, `use ${role} ${tool.name}`, verbOf()))
+        const about = box('div', null, element('b', tool.name), element('small', t(tool.isAutomatic ? 'toolAutomatic' : 'toolManual'), 'muted block-text'))
+        return [about, isUsed ? t('used') : '—', command]
+      })
+      return box('div', 'prose', element('h3', `${t(`role_${role}`)} · ${agent}`), element('p', t(`role_${role}Help`), 'muted'), table(`${t(`role_${role}`)} · ${agent}`, ['tool', 'state', ''], options))
+    })
+    return panel(t('bricks'), box('div', 'panel-body', ...(hosts.length ? hosts.flatMap(choicesOf) : [nothing('noBrickHost')])), null, t('bricksNote'))
+  }
+
+  const probesPanel = (data) => {
+    const rows = data.agents.flatMap(({ agent }) => {
+      const reading = data.readings.get(facts.readingKey(agent, 'probes'))
+      const { tool, items } = facts.probes(reading?.output)
+      return items.map((item) => [element('b', item.name), badge(PROBE_BADGES[item.state]), item.latency === null ? '—' : `${item.latency} ms`, item.share === null ? '—' : `${percent(item.share)} (${item.count})`, `${tool ?? '—'} · ${agent}`])
+    })
+    return panel(t('role_probes'), table(t('role_probes'), ['service', 'state', 'latency', 'answered', 'tool'], rows, 'noProbe'), link(t('bricks'), '#catalogue', 'quiet'), t('role_probesHelp'))
+  }
+
+  const cataloguePage = (data) => {
     const models = MODELS.filter((model) => act.matches([t(model.kind), t(model.help)]))
     const cards = models.map((model) => {
       const mark = element('span', model.letter, 'initial')
       mark.setAttribute('aria-hidden', 'true')
       return box('article', 'project-card', mark, element('h3', t(model.kind)), element('p', t(model.help), 'muted'), box('div', 'project-foot', element('span'), button(t('configure'), () => act.create(model.kind))))
     })
-    return [searchBar(t('search'), cards.length), cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch')]
+    return [searchBar(t('search'), cards.length), cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch'), bricksPanel(data)]
   }
 
   const machinesPage = (data) => {
@@ -491,6 +520,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const down = boardOf(data).filter((item) => item.level === 'bad')
     return [
       stats(stat('chart', t('load'), percent(last.load), t('allMachines')), stat('data', t('memory'), percent(last.memory), t('allMachines')), stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length), stat('warning', t('levelBad'), String(down.length), t('board'))),
+      probesPanel(data),
       resources(data),
       everything(data),
     ]

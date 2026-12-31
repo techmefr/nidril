@@ -830,3 +830,47 @@ fn an_env_file_is_previewed_masked_and_imported_whole_or_not_at_all() {
     let mode = fs::metadata(dir.join("db")).unwrap().permissions().mode();
     assert_eq!(mode & 0o077, 0);
 }
+
+#[test]
+fn a_restarted_application_is_kept_only_if_it_answers() {
+    let lab = Lab::new("restarted");
+    let count = lab.dir.join("restarts");
+    let path = lab.dir.join("config.json");
+    lab.config();
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    // The "application" is healthy when the live page says so.
+    let live = lab.dir.join("root/current/index.html");
+    json["restart"] = serde_json::json!([
+        "sh",
+        "-c",
+        format!("echo again >> {}", count.display())
+    ]);
+    json["readiness"] = serde_json::json!([
+        { "type": "command", "run": ["grep", "-q", "healthy", live] }
+    ]);
+    json["start_seconds"] = serde_json::json!(1);
+    fs::write(&path, json.to_string()).unwrap();
+    let publisher = Publisher::new(Config::load(&path).unwrap(), lab.secrets()).unwrap();
+    let publish = |commit: &str| {
+        let event = Event::Git(commit.parse().unwrap());
+        let (id, _) = publisher.accept(&event).unwrap();
+        publisher.run_next().unwrap();
+        publisher.job(id).unwrap()
+    };
+    let script = "mkdir -p dist && cp page dist/index.html";
+
+    let good = lab.commit(script, "healthy one");
+    assert_eq!(publish(&good).0, JobState::Succeeded);
+    let bad = lab.commit(script, "broken two");
+    let (state, report) = publish(&bad);
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("readiness probe 1 failed"), "{report}");
+    assert!(report.contains("is back and verified"), "{report}");
+    assert_eq!(lab.live(), "healthy one");
+    // Started, restarted on the broken release, restarted on the old one.
+    assert_eq!(fs::read_to_string(&count).unwrap().lines().count(), 3);
+
+    json["readiness"] = serde_json::json!([]);
+    fs::write(&path, json.to_string()).unwrap();
+    assert!(Config::load(&path).is_err());
+}

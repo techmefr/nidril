@@ -1,5 +1,8 @@
 //! The queue and what happens to each job. One publication at a time.
 
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+use std::thread;
 use crate::{
     artifact, build,
     check::{self, Served},
@@ -247,19 +250,45 @@ impl Publisher {
             .collect()
     }
 
-    /// Roll back unless the server really serves the new release.
-    fn verify(&self, release: &Revision) -> Outcome<()> {
-        let served = check::serves(&self.config, release.as_str()) == Served::Release;
-        let unready = served
-            .then(|| check::failing(&self.config, &self.config.readiness))
-            .flatten();
-        if served && unready.is_none() {
-            return Ok(());
+    /// Ask the server, or restart the application, and say what is wrong.
+    fn answers(&self, release: &Revision) -> Result<(), String> {
+        let unready = |probe| format!("readiness probe {probe} failed");
+        if self.config.restart.is_empty() {
+            if check::serves(&self.config, release.as_str()) != check::Served::Release {
+                return Err("the release was not served".into());
+            }
+            return check::failing(&self.config, &self.config.readiness)
+                .map_or(Ok(()), |probe| Err(unready(probe)));
         }
-        let why = unready.map_or_else(
-            || "the release was not served".to_string(),
-            |probe| format!("readiness probe {probe} failed"),
-        );
+        self.restart()?;
+        let limit = Duration::from_secs(self.config.start_seconds);
+        let started = Instant::now();
+        loop {
+            let Some(probe) = check::failing(&self.config, &self.config.readiness) else {
+                return Ok(());
+            };
+            if started.elapsed() >= limit {
+                return Err(unready(probe));
+            }
+            thread::sleep(Duration::from_millis(500));
+        }
+    }
+
+    fn restart(&self) -> Result<(), String> {
+        let mut command = Command::new(&self.config.restart[0]);
+        command.args(&self.config.restart[1..]).stdin(Stdio::null());
+        let limit = Duration::from_secs(self.config.start_seconds.max(1));
+        match build::bounded(&mut command, limit) {
+            Ok(Some(status)) if status.success() => Ok(()),
+            _ => Err("the application was not restarted".into()),
+        }
+    }
+
+    /// Roll back unless the new release really answers.
+    fn verify(&self, release: &Revision) -> Outcome<()> {
+        let Err(why) = self.answers(release) else {
+            return Ok(());
+        };
         if self.config.manual_rollback {
             return Err(format!("{why}; it is left for an operator").into());
         }
@@ -270,7 +299,7 @@ impl Publisher {
         let restored = nidril_static::rollback_from(&self.config.root, release)
             .map_err(|e| format!("the release is not served, and cannot be undone: {e}"))?;
         let old = restored.current.ok_or("no release left")?;
-        if check::serves(&self.config, old.as_str()) == Served::Release {
+        if self.answers(&old).is_ok() {
             Err(format!("{why}; {old} is back and verified").into())
         } else {
             Err(format!("{why}; {old} is back but NOT verified").into())
@@ -292,6 +321,15 @@ impl Publisher {
             let live = nidril_static::status(&self.config.root)?.current;
             let observed = match release {
                 Some(release) if live.as_ref() == Some(&release) => {
+                    if !self.config.restart.is_empty() {
+                        match self.verify(&release) {
+                            Ok(()) => Observation::Applied,
+                            Err(e) => {
+                                store.set_output(job.id, &format!("{report}\n{e}"))?;
+                                Observation::NotApplied
+                            }
+                        }
+                    } else {
                     match check::serves(&self.config, release.as_str()) {
                         // A server not started yet says nothing: wait for it.
                         Served::Unreachable => continue,
@@ -304,6 +342,7 @@ impl Publisher {
                                 Observation::Applied
                             }
                         }
+                    }
                     }
                 }
                 _ => Observation::NotApplied,

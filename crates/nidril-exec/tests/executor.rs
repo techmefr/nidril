@@ -243,3 +243,37 @@ fn services_and_ports_are_described_without_their_environment() {
     assert!(told.contains("services=nginx") && told.contains("changes=rollback"));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn only_a_managed_service_is_started_stopped_or_restarted() {
+    let dir = std::env::temp_dir().join(format!("nidril-manage-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let asked = dir.join("asked");
+    let systemctl = dir.join("systemctl");
+    fs::write(
+        &systemctl,
+        format!("#!/bin/sh\necho \"$*\" >> {}\n", asked.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o700)).unwrap();
+    let executor = Executor::new([])
+        .unwrap()
+        .managing(["nginx".to_string()])
+        .unwrap()
+        .system(systemctl, dir.clone());
+    for verb in ["start", "stop", "restart"] {
+        let action = format!("{verb} nginx").parse().unwrap();
+        executor.execute(&action).unwrap();
+    }
+    assert!(executor
+        .execute(&"restart sshd".parse().unwrap())
+        .is_err());
+    for text in ["enable nginx", "restart nginx sshd", "restart ../x"] {
+        assert!(text.parse::<Action>().is_err(), "{text}");
+    }
+    assert_eq!(
+        fs::read_to_string(asked).unwrap(),
+        "--no-ask-password start nginx.service\n--no-ask-password stop nginx.service\n--no-ask-password restart nginx.service\n"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

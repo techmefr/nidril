@@ -93,3 +93,13 @@ Reading actions, with the right to read the resource `host`:
 `inspect <unit>` (state, restarts, memory, CPU of a declared service, never its
 environment), `ports` (listening TCP ports) and `capabilities`. MCP offers the
 same as tools. Nothing here changes a host.
+
+## Services and containers
+
+`start`, `stop` and `restart <unit>` act only on
+`services.nidril.executor.managed`, need the right to deploy that unit, and are
+approved like any change in a protected environment. A polkit rule limited to
+those units lets the executor do it without root. MCP offers none of them.
+
+`services.nidril.containers.<name>` declares a container with its pinned image,
+ports on the loopback unless `expose`, volumes, limits and health command.

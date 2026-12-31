@@ -51,6 +51,25 @@ pub enum Action {
     Ports,
     /// What this executor accepts to act on.
     Capabilities,
+    /// Start, stop or restart one declared service.
+    Service { verb: Verb, name: String },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Verb {
+    Start,
+    Stop,
+    Restart,
+}
+
+impl Verb {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Stop => "stop",
+            Self::Restart => "restart",
+        }
+    }
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -81,6 +100,14 @@ impl FromStr for Action {
             ["logs", name] if is_name(name) => Ok(Self::Logs((*name).into())),
             ["inspect", name] if is_name(name) => Ok(Self::Inspect((*name).into())),
             ["ports"] => Ok(Self::Ports),
+            [word @ ("start" | "stop" | "restart"), name] if is_name(name) => Ok(Self::Service {
+                verb: match *word {
+                    "start" => Verb::Start,
+                    "stop" => Verb::Stop,
+                    _ => Verb::Restart,
+                },
+                name: (*name).into(),
+            }),
             ["capabilities"] => Ok(Self::Capabilities),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
@@ -99,6 +126,7 @@ impl fmt::Display for Action {
             Self::Inspect(name) => write!(f, "inspect {name}"),
             Self::Ports => f.write_str("ports"),
             Self::Capabilities => f.write_str("capabilities"),
+            Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
         }
     }
@@ -113,6 +141,8 @@ pub struct Executor {
     journals: BTreeSet<String>,
     journalctl: PathBuf,
     systemctl: PathBuf,
+    /// Services that may be started, stopped and restarted.
+    managed: BTreeSet<String>,
     /// Where the kernel lists its sockets.
     net: PathBuf,
 }
@@ -132,6 +162,7 @@ impl Executor {
             journals: BTreeSet::new(),
             journalctl: "journalctl".into(),
             systemctl: "systemctl".into(),
+            managed: BTreeSet::new(),
             net: "/proc/net".into(),
         };
         valid.then_some(executor).ok_or(Refused)
@@ -169,6 +200,26 @@ impl Executor {
             return Err("journal unreadable".into());
         }
         Ok(newest(&String::from_utf8_lossy(&read.stdout)))
+    }
+
+    /// Allow starting, stopping and restarting these services, and no other.
+    pub fn managing<I: IntoIterator<Item = String>>(mut self, names: I) -> Result<Self, Refused> {
+        self.managed = names.into_iter().collect();
+        let valid = self.managed.iter().all(|name| is_name(name));
+        valid.then_some(self).ok_or(Refused)
+    }
+
+    fn manage(&self, verb: Verb, name: &str) -> Result<String, String> {
+        if !self.managed.contains(name) {
+            return Err("service not managed".into());
+        }
+        let done = Command::new(&self.systemctl)
+            .args(["--no-ask-password", verb.word(), &format!("{name}.service")])
+            .status()
+            .map_err(|e| format!("service manager unreachable: {e}"))?;
+        done.success()
+            .then(|| format!("{} {name}: done", verb.word()))
+            .ok_or_else(|| format!("{} {name}: failed", verb.word()))
     }
 
     /// The program that describes services, and where sockets are listed.
@@ -219,9 +270,10 @@ impl Executor {
         let applications: Vec<&str> = self.applications.keys().map(String::as_str).collect();
         let services: Vec<&str> = self.journals.iter().map(String::as_str).collect();
         format!(
-            "applications={}\nservices={}\nreads=status,logs,inspect,ports\nchanges=rollback",
+            "applications={}\nservices={}\nreads=status,logs,inspect,ports\nchanges=rollback\nmanaged={}",
             applications.join(","),
-            services.join(",")
+            services.join(","),
+            self.managed.iter().map(String::as_str).collect::<Vec<_>>().join(",")
         )
     }
 
@@ -231,6 +283,7 @@ impl Executor {
             Action::Inspect(name) => return self.inspect(name),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
+            Action::Service { verb, name } => return self.manage(*verb, name),
             Action::Status(name) => name,
             Action::Rollback { application, .. } => application,
         };
@@ -241,7 +294,11 @@ impl Executor {
         let status = match action {
             Action::Status(_) => nidril_static::status(root),
             Action::Rollback { from, .. } => nidril_static::rollback_from(root, from),
-            Action::Logs(_) | Action::Inspect(_) | Action::Ports | Action::Capabilities => {
+            Action::Logs(_)
+            | Action::Inspect(_)
+            | Action::Ports
+            | Action::Capabilities
+            | Action::Service { .. } => {
                 return Err("not an application action".into())
             }
         }

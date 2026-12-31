@@ -58,6 +58,8 @@ pub enum Action {
     Vulnerabilities(String),
     /// What a model said of that report, and what it was sent.
     Explanation(String),
+    /// Which applications answer, as the tool in charge last saw them.
+    Probes,
     /// The TCP ports this host listens on.
     Ports,
     /// What this executor accepts to act on.
@@ -115,6 +117,7 @@ impl FromStr for Action {
             ["inspect", name] if is_name(name) => Ok(Self::Inspect((*name).into())),
             ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
             ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
+            ["probes"] => Ok(Self::Probes),
             ["ports"] => Ok(Self::Ports),
             [word @ ("start" | "stop" | "restart"), name] if is_name(name) => Ok(Self::Service {
                 verb: match *word {
@@ -126,7 +129,7 @@ impl FromStr for Action {
             }),
             ["capabilities"] => Ok(Self::Capabilities),
             ["declared"] => Ok(Self::Declared),
-            words @ (["create", ..] | ["update", ..] | ["remove", ..]) => {
+            words @ (["create", ..] | ["update", ..] | ["use", ..] | ["remove", ..]) => {
                 Change::parse(words).map(Self::Declare).ok_or(Refused)
             }
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
@@ -150,6 +153,7 @@ impl fmt::Display for Action {
             Self::Capabilities => f.write_str("capabilities"),
             Self::Declare(change) => change.fmt(f),
             Self::Declared => f.write_str("declared"),
+            Self::Probes => f.write_str("probes"),
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
         }
@@ -173,6 +177,7 @@ pub struct Executor {
     declarations: Option<PathBuf>,
     scans: Option<PathBuf>,
     explanations: Option<PathBuf>,
+    probes: Option<PathBuf>,
 }
 
 impl Executor {
@@ -195,6 +200,7 @@ impl Executor {
             declarations: None,
             scans: None,
             explanations: None,
+            probes: None,
         };
         valid.then_some(executor).ok_or(Refused)
     }
@@ -227,6 +233,12 @@ impl Executor {
     /// Show what a model said of these reports, kept in this directory.
     pub fn explained(mut self, explanations: PathBuf) -> Self {
         self.explanations = Some(explanations);
+        self
+    }
+
+    /// Show what the probes saw, kept in this directory.
+    pub fn probed(mut self, results: PathBuf) -> Self {
+        self.probes = Some(results);
         self
     }
 
@@ -374,6 +386,7 @@ impl Executor {
                 format!("\n{word}={}", names.join(","))
             })
             .collect::<String>()
+            + self.probes.as_ref().map_or("", |_| "\nprobes=on")
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -382,6 +395,7 @@ impl Executor {
             Action::Inspect(name) => return self.inspect(name),
             Action::Vulnerabilities(name) => return Self::report(self.scans.as_deref(), name),
             Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
+            Action::Probes => return Self::report(self.probes.as_deref(), PROBES),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
             Action::Declare(change) => return change.write(self.declarations()?),
@@ -401,6 +415,7 @@ impl Executor {
             | Action::Inspect(_)
             | Action::Vulnerabilities(_)
             | Action::Explanation(_)
+            | Action::Probes
             | Action::Ports
             | Action::Capabilities
             | Action::Declare(_)
@@ -464,6 +479,7 @@ impl Executor {
 }
 
 const SCAN: &str = "nidril-scan";
+const PROBES: &str = "status";
 
 const PROPERTIES: [&str; 8] = [
     "ActiveState",

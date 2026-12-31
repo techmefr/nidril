@@ -26,6 +26,8 @@ fn only_a_plain_declaration_is_an_action() {
         "create dockerfile shop https://github.com/me/shop main 80 /data",
         "create compose stack https://github.com/me/stack main web 3000",
         "update wiki",
+        "use probes gatus",
+        "use probes uptime-kuma",
         "remove blog",
         "declared",
     ];
@@ -68,6 +70,10 @@ fn only_a_plain_declaration_is_an_action() {
         "create compose stack https://github.com/me/stack main web 80 /data",
         "update",
         "update wiki now",
+        "use probes",
+        "use probes nginx",
+        "use proxy gatus",
+        "use probes gatus now",
     ] {
         assert!(text.parse::<Action>().is_err(), "{text}");
     }
@@ -165,6 +171,20 @@ fn a_compose_file_says_which_service_answers() {
     assert_eq!(all["apps"]["stack"]["repository"], "me/stack");
     assert_eq!(all["apps"]["stack"]["entry"], "web");
     assert_eq!(all["apps"]["stack"]["inner"], 3000);
+}
+
+#[test]
+fn a_role_goes_from_one_tool_to_another_and_never_takes_the_name_of_an_application() {
+    let (_, executor) = lab("brick");
+    run(&executor, "use probes gatus").unwrap();
+    assert_eq!(run(&executor, "declared").unwrap(), "probes brick gatus");
+    run(&executor, "use probes uptime-kuma").unwrap();
+    let told = run(&executor, "declared").unwrap();
+    assert_eq!(told, "probes brick uptime-kuma");
+    assert!(run(&executor, "create database probes").is_err());
+    run(&executor, "remove probes").unwrap();
+    run(&executor, "create database probes").unwrap();
+    assert!(run(&executor, "use probes gatus").is_err());
 }
 
 #[test]

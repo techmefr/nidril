@@ -165,6 +165,19 @@ test('what a model answers never passes for what it was sent, nor for a fact', (
   assert.deepEqual(facts.explanation(null).answer, [])
 })
 
+test('a brick is a role and its tool, not a service', () => {
+  const { items, bricks } = facts.declared('shop node\nprobes brick gatus\nstatus=applied')
+  assert.deepEqual(items.map((item) => item.name), ['shop'])
+  assert.equal(bricks.get('probes'), 'gatus')
+  assert.equal(facts.declared('').bricks.size, 0)
+})
+
+test('a probe that says nothing known is not shown as up', () => {
+  const { tool, items } = facts.probes('tool=gatus\nshop up 12 100 60\nwiki unknown - - -\nodd fine 1 1 1')
+  assert.equal(tool, 'gatus')
+  assert.deepEqual(items.map((item) => [item.name, item.state, item.latency]), [['shop', 'up', 12], ['wiki', 'unknown', null], ['odd', 'unknown', 1]])
+})
+
 test('a Dockerfile needs a repository, a port, and an acceptable folder', () => {
   const values = { kind: 'dockerfile', source: 'https://forge.example/me/shop', branch: 'main', innerPort: '3000', dataPath: '' }
   assert.equal(facts.wizardProblem(0, values), null)

@@ -2,8 +2,8 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation']
-const CHANGES = ['create', 'update', 'remove', 'rollback', 'start', 'stop', 'restart']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation', 'probes']
+const CHANGES = ['create', 'update', 'use', 'remove', 'rollback', 'start', 'stop', 'restart']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained) }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on' }
 }
 
 export function declared(output) {
@@ -46,8 +46,9 @@ export function declared(output) {
   const items = lines
     .filter((line) => !line.startsWith('status='))
     .map((line) => line.split(' '))
-    .map(([name, kind]) => ({ name, kind }))
-  return { items, status }
+    .map(([name, kind, tool]) => ({ name, kind, tool }))
+  const isBrick = (item) => item.kind === 'brick'
+  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), status }
 }
 
 export function openPorts(output) {
@@ -230,7 +231,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`)].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -270,6 +271,16 @@ export function report(output) {
 export function urgency({ severity, isExploited }, exposure) {
   const levels = URGENCY_OF[exposure] ?? URGENCY_OF.public
   return (isExploited && levels.exploited) || levels[severity] || 'watch'
+}
+
+export function probes(output) {
+  const lines = (output ?? '').split('\n').filter(Boolean)
+  const facts = pairs(lines.filter((line) => /^[a-z]+=/.test(line)).join('\n'))
+  const items = lines
+    .map((line) => line.split(' '))
+    .filter((words) => words.length === 5)
+    .map(([name, state, latency, share, count]) => ({ name, state: state === 'up' || state === 'down' ? state : 'unknown', latency: quantity(latency), share: quantity(share), count: quantity(count) }))
+  return { tool: facts.tool ?? null, at: quantity(facts.at), items }
 }
 
 // Each line says whose it is: ">" was sent, "<" is the answer, "+" goes on.

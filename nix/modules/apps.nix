@@ -7,6 +7,7 @@ let
   # Name, where it comes from, the loopback port it is reached on.
   catalogue = {
     uptime-kuma = { package = pkgs.uptime-kuma; port = 3001; about = "Availability monitoring"; };
+    gatus = { package = pkgs.gatus; port = 3002; about = "Availability monitoring, configured by Nidril"; };
     forgejo = { package = pkgs.forgejo; port = 3000; about = "Git forge"; };
     ntfy = { package = pkgs.ntfy-sh; port = 2586; about = "Push notifications to phones"; };
   };
@@ -93,6 +94,15 @@ in
       services.uptime-kuma = {
         enable = true;
         settings = { HOST = "127.0.0.1"; PORT = "3001"; };
+      };
+    })
+    (lib.mkIf cfg.apps.gatus.enable {
+      services.gatus = {
+        enable = true;
+        settings = {
+          web = { address = "127.0.0.1"; port = 3002; };
+          storage = { type = "sqlite"; path = "/var/lib/gatus/data.db"; };
+        };
       };
     })
     (lib.mkIf cfg.apps.forgejo.enable {

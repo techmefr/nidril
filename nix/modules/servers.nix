@@ -37,7 +37,15 @@ let
     old=$(${podman} image inspect --format '{{.Id}}' ${live name} 2>/dev/null || true)
     new=$(${podman} pull --quiet oci-archive:image.tar)
     ${podman} tag "$new" ${live name}
-    [ -z "$old" ] || [ "$old" = "$new" ] || ${podman} rmi "$old" >/dev/null 2>&1 || true
+    [ -z "$old" ] || [ "$old" = "$new" ] || ${podman} tag "$old" "${stale name}:''${old:0:12}"
+  '';
+  # The previous container may still hold its image when the next one starts:
+  # what cannot go now keeps its tag, and goes at a later start.
+  stale = name: "localhost/nidril/${name}-stale";
+  imageClean = name: pkgs.writeShellScript "nidril-clean-${name}" ''
+    for tag in $(${podman} image ls --filter reference=${stale name} --format '{{.Repository}}:{{.Tag}}'); do
+      ${podman} rmi "$tag" >/dev/null || echo "$tag is still in use, it stays until the next start"
+    done
   '';
   imageRun = name: app: [
     podman "run" "--detach" "--rm" "--replace" "--name=${service name}" "--log-driver=passthrough"
@@ -140,6 +148,7 @@ let
       WorkingDirectory = "-${base name}/root/current";
       ExecStartPre = imageLoad name;
       ExecStart = lib.escapeShellArgs (imageRun name app);
+      ExecStartPost = "-${imageClean name}";
       ExecStop = "${podman} stop --ignore --time=10 ${service name}";
       KillMode = "mixed";
       TimeoutStartSec = app.startSeconds;

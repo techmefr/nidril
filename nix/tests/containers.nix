@@ -46,7 +46,7 @@ pkgs.testers.runNixOSTest {
     };
     specialisation.removed.configuration = {
       services.nidril.containers = lib.mkForce { };
-      services.nidril.executor.journals = lib.mkForce [ ];
+      services.nidril.executor.journals = lib.mkForce [ "nidril-controller" ];
       services.nidril.executor.managed = lib.mkForce [ ];
     };
     systemd.tmpfiles.rules = [ "d /srv/web 0755 root root -" "f /srv/web/index.html 0644 root root - kept" ];

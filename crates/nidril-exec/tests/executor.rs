@@ -263,6 +263,56 @@ fn services_and_ports_are_described_without_their_environment() {
 }
 
 #[test]
+fn a_report_is_shown_from_its_start_in_whole_lines() {
+    let dir = std::env::temp_dir().join(format!("nidril-reports-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let line = "CVE-2020-8203 high 7.4 - lodash 4.17.15 4.17.19";
+    let report = format!("scanned=1767225600\n{}", format!("{line}\n").repeat(200));
+    fs::write(dir.join("shop"), report).unwrap();
+    fs::write(dir.join("Not.A.Report"), "x").unwrap();
+    let executor = Executor::new([]).unwrap().scanned(dir.clone());
+    let run = |text: &str| executor.execute(&text.parse().unwrap());
+
+    let told = run("vulnerabilities shop").unwrap();
+    assert!(told.starts_with("scanned=1767225600\n") && told.len() < 4000);
+    assert!(told.lines().skip(1).all(|shown| shown == line));
+    assert!(run("vulnerabilities absent").is_err());
+    assert!("vulnerabilities ../shop".parse::<Action>().is_err());
+    assert!(run("capabilities").unwrap().ends_with("\nscanned=shop"));
+
+    let without = Executor::new([]).unwrap();
+    assert!(without
+        .execute(&"vulnerabilities shop".parse().unwrap())
+        .is_err());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_scan_is_asked_for_without_waiting_for_its_end() {
+    let dir = std::env::temp_dir().join(format!("nidril-scan-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let asked = dir.join("asked");
+    let systemctl = dir.join("systemctl");
+    program(
+        &systemctl,
+        format!("#!/bin/sh\necho \"$*\" >> {}\n", asked.display()),
+    );
+    let executor = Executor::new([])
+        .unwrap()
+        .managing(["nidril-scan".to_string(), "nginx".to_string()])
+        .unwrap()
+        .system(systemctl, dir.clone());
+    let run = |text: &str| executor.execute(&text.parse().unwrap()).unwrap();
+    assert_eq!(run("start nidril-scan"), "start nidril-scan: asked");
+    assert_eq!(run("start nginx"), "start nginx: done");
+    assert_eq!(
+        fs::read_to_string(asked).unwrap(),
+        "--no-ask-password --no-block start nidril-scan.service\n--no-ask-password start nginx.service\n"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn only_a_managed_service_is_started_stopped_or_restarted() {
     let dir = std::env::temp_dir().join(format!("nidril-manage-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();

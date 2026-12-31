@@ -28,7 +28,12 @@ fn tools() -> Value {
         { "name": "logs",
           "description": "Last journal lines of a declared service on a host",
           "inputSchema": { "type": "object", "required": ["agent", "unit"],
-            "properties": { "agent": { "type": "string" }, "unit": { "type": "string" } } } }
+            "properties": { "agent": { "type": "string" }, "unit": { "type": "string" } } } },
+        { "name": "vulnerabilities",
+          "description": "Known vulnerabilities of an application on a host, most urgent first",
+          "inputSchema": { "type": "object", "required": ["agent", "unit"],
+            "properties": { "agent": { "type": "string" },
+              "unit": { "type": "string", "description": "The application, as capabilities lists it under scanned" } } } }
     ])
 }
 
@@ -40,7 +45,7 @@ fn ask(call: &mut Call<'_>, name: &str, body: &Value) -> Result<Value, String> {
     serde_json::from_str(&reply).map_err(|_| "unreadable answer".into())
 }
 
-/// The queued action behind a reading tool: nothing but these four.
+/// The queued action behind a reading tool: nothing but these five.
 fn action(tool: &str, arguments: &Value) -> Result<String, String> {
     if tool == "ports" || tool == "capabilities" {
         return Ok(tool.into());
@@ -97,9 +102,9 @@ pub fn mcp_message(line: &str, key: &str, wait: Duration, call: &mut Call<'_>) -
         Some("tools/call") => {
             let params = &message["params"];
             let done = match params["name"].as_str() {
-                Some(tool @ ("logs" | "inspect" | "ports" | "capabilities")) => {
-                    read(call, tool, &params["arguments"], key, wait)
-                }
+                Some(
+                    tool @ ("logs" | "inspect" | "ports" | "capabilities" | "vulnerabilities"),
+                ) => read(call, tool, &params["arguments"], key, wait),
                 Some(name @ ("agents" | "jobs" | "audit")) => {
                     ask(call, name, &json!({})).map(|answer| answer.to_string())
                 }

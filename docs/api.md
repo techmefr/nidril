@@ -94,6 +94,9 @@ Reading actions, with the right to read the resource `host`:
 environment), `ports` (listening TCP ports) and `capabilities`. MCP offers the
 same as tools. Nothing here changes a host.
 
+`vulnerabilities <application>` needs the right to read the resource
+`vulnerabilities`; see [known vulnerabilities](vulnerabilities.md).
+
 ## Services and containers
 
 `start`, `stop` and `restart <unit>` act only on

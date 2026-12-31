@@ -2,7 +2,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities']
 const CHANGES = ['create', 'update', 'remove', 'rollback', 'start', 'stop', 'restart']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes) }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned) }
 }
 
 export function declared(output) {
@@ -230,5 +230,62 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`)].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`)].map((action) => ({ agent, action }))
+}
+
+const SEVERITIES = ['critical', 'high', 'medium', 'low']
+export const URGENCIES = ['now', 'soon', 'plan', 'watch']
+const URGENCY_OF = {
+  public: { exploited: 'now', critical: 'now', high: 'soon', medium: 'plan' },
+  private: { exploited: 'soon', critical: 'plan', high: 'plan' },
+  none: { exploited: 'plan', critical: 'plan' },
+}
+
+export function report(output) {
+  const lines = (output ?? '').split('\n').filter(Boolean)
+  const facts = pairs(lines.filter((line) => /^[a-z]+=/.test(line)).join('\n'))
+  const known = (value) => (value && value !== '-' ? value : null)
+  const items = lines
+    .map((line) => line.split(' '))
+    .filter((words) => words.length === 7)
+    .map(([id, severity, score, exploited, name, version, fixed]) => ({
+      id,
+      severity,
+      score: known(score),
+      isExploited: exploited === 'exploited',
+      package: name,
+      version: known(version),
+      fixed: known(fixed),
+    }))
+  return {
+    scanned: quantity(facts.scanned),
+    database: facts.database ?? null,
+    exposure: Object.hasOwn(URGENCY_OF, facts.exposure ?? '') ? facts.exposure : 'unknown',
+    total: quantity(facts.total) ?? items.length,
+    items,
+  }
+}
+
+// An access nobody described counts as public: the doubt never hides a risk.
+export function urgency({ severity, isExploited }, exposure) {
+  const levels = URGENCY_OF[exposure] ?? URGENCY_OF.public
+  return (isExploited && levels.exploited) || levels[severity] || 'watch'
+}
+
+const place = (list, value) => (list.includes(value) ? list.indexOf(value) : list.length)
+
+export function weaknesses(agents, readings) {
+  const reports = agents.flatMap(({ agent }) =>
+    capabilities(readings.get(readingKey(agent, 'capabilities'))?.output).scanned.flatMap((name) => {
+      const reading = readings.get(readingKey(agent, `vulnerabilities ${name}`))
+      return reading ? [{ agent, name, ...report(reading.output) }] : []
+    }),
+  )
+  const items = reports.flatMap(({ agent, name, exposure, items: found }) => found.map((item) => ({ ...item, agent, name, exposure, urgency: urgency(item, exposure) })))
+  const order = (a, b) =>
+    place(URGENCIES, a.urgency) - place(URGENCIES, b.urgency) ||
+    Number(b.isExploited) - Number(a.isExploited) ||
+    place(SEVERITIES, a.severity) - place(SEVERITIES, b.severity) ||
+    Number(b.score ?? 0) - Number(a.score ?? 0)
+  return { reports, items: items.sort(order) }
 }

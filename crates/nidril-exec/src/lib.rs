@@ -54,6 +54,8 @@ pub enum Action {
     Logs(String),
     /// State and resource use of one declared service.
     Inspect(String),
+    /// Known vulnerabilities of one application, as last written by the scan.
+    Vulnerabilities(String),
     /// The TCP ports this host listens on.
     Ports,
     /// What this executor accepts to act on.
@@ -109,6 +111,7 @@ impl FromStr for Action {
             ["status", name] if is_name(name) => Ok(Self::Status((*name).into())),
             ["logs", name] if is_name(name) => Ok(Self::Logs((*name).into())),
             ["inspect", name] if is_name(name) => Ok(Self::Inspect((*name).into())),
+            ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
             ["ports"] => Ok(Self::Ports),
             [word @ ("start" | "stop" | "restart"), name] if is_name(name) => Ok(Self::Service {
                 verb: match *word {
@@ -138,6 +141,7 @@ impl fmt::Display for Action {
             Self::Status(name) => write!(f, "status {name}"),
             Self::Logs(name) => write!(f, "logs {name}"),
             Self::Inspect(name) => write!(f, "inspect {name}"),
+            Self::Vulnerabilities(name) => write!(f, "vulnerabilities {name}"),
             Self::Ports => f.write_str("ports"),
             Self::Capabilities => f.write_str("capabilities"),
             Self::Declare(change) => change.fmt(f),
@@ -163,6 +167,7 @@ pub struct Executor {
     net: PathBuf,
     /// Where creations asked from the console are written.
     declarations: Option<PathBuf>,
+    scans: Option<PathBuf>,
 }
 
 impl Executor {
@@ -183,6 +188,7 @@ impl Executor {
             managed: BTreeSet::new(),
             net: "/proc/net".into(),
             declarations: None,
+            scans: None,
         };
         valid.then_some(executor).ok_or(Refused)
     }
@@ -204,6 +210,40 @@ impl Executor {
     pub fn declaring(mut self, file: PathBuf) -> Self {
         self.declarations = Some(file);
         self
+    }
+
+    /// Show the reports the scan leaves in this directory.
+    pub fn scanned(mut self, reports: PathBuf) -> Self {
+        self.scans = Some(reports);
+        self
+    }
+
+    fn vulnerabilities(&self, name: &str) -> Result<String, String> {
+        let reports = self
+            .scans
+            .as_deref()
+            .ok_or("vulnerabilities are not looked for on this host")?;
+        let mut text = String::new();
+        fs::File::open(reports.join(name))
+            .map_err(|_| "no report for this application yet")?
+            .take(MAX_REPLY)
+            .read_to_string(&mut text)
+            .map_err(|e| format!("report unreadable: {e}"))?;
+        Ok(first_lines(&text))
+    }
+
+    /// The applications that have a report.
+    fn reported(&self) -> Vec<String> {
+        let entries = self.scans.as_deref().map(fs::read_dir);
+        let Some(Ok(entries)) = entries else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .filter(|name| is_name(name))
+            .collect();
+        names.sort();
+        names
     }
 
     fn declarations(&self) -> Result<&std::path::Path, String> {
@@ -244,12 +284,19 @@ impl Executor {
         if !self.managed.contains(name) {
             return Err("service not managed".into());
         }
+        // A scan lasts longer than anyone waits: it is asked for, not followed.
+        let is_asked = name == SCAN;
         let done = Command::new(&self.systemctl)
-            .args(["--no-ask-password", verb.word(), &format!("{name}.service")])
+            .arg("--no-ask-password")
+            .args(is_asked.then_some("--no-block"))
+            .args([verb.word(), &format!("{name}.service")])
             .status()
             .map_err(|e| format!("service manager unreachable: {e}"))?;
         done.success()
-            .then(|| format!("{} {name}: done", verb.word()))
+            .then(|| {
+                let end = if is_asked { "asked" } else { "done" };
+                format!("{} {name}: {end}", verb.word())
+            })
             .ok_or_else(|| format!("{} {name}: failed", verb.word()))
     }
 
@@ -310,13 +357,17 @@ impl Executor {
             applications.join(","),
             services.join(","),
             self.managed.iter().map(String::as_str).collect::<Vec<_>>().join(",")
-        )
+        ) + &match self.scans {
+            Some(_) => format!("\nscanned={}", self.reported().join(",")),
+            None => String::new(),
+        }
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
         let name = match action {
             Action::Logs(name) => return self.journal(name),
             Action::Inspect(name) => return self.inspect(name),
+            Action::Vulnerabilities(name) => return self.vulnerabilities(name),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
             Action::Declare(change) => return change.write(self.declarations()?),
@@ -334,6 +385,7 @@ impl Executor {
             Action::Rollback { from, .. } => nidril_static::rollback_from(root, from),
             Action::Logs(_)
             | Action::Inspect(_)
+            | Action::Vulnerabilities(_)
             | Action::Ports
             | Action::Capabilities
             | Action::Declare(_)
@@ -396,6 +448,8 @@ impl Executor {
     }
 }
 
+const SCAN: &str = "nidril-scan";
+
 const PROPERTIES: [&str; 8] = [
     "ActiveState",
     "SubState",
@@ -406,6 +460,19 @@ const PROPERTIES: [&str; 8] = [
     "TasksCurrent",
     "ActiveEnterTimestamp",
 ];
+
+/// Whole lines from the start of a report, the most urgent ones, that fit.
+fn first_lines(text: &str) -> String {
+    let mut kept = String::new();
+    for line in text.lines() {
+        if kept.len() + line.len() >= JOURNAL_BYTES {
+            break;
+        }
+        kept.push_str(line);
+        kept.push('\n');
+    }
+    kept.trim_end().into()
+}
 
 /// The port of a listening socket, and whether it is bound to every address.
 fn listening(line: &str) -> Option<(u16, bool)> {

@@ -101,9 +101,10 @@ fn is_image(image: &str) -> bool {
 /// Where the image keeps its data: an absolute directory, not the root.
 fn is_directory(path: &str) -> bool {
     path.len() <= 100
-        && path
-            .strip_prefix('/')
-            .is_some_and(|rest| rest.split('/').all(|part| !part.is_empty() && is_plain(part)))
+        && path.strip_prefix('/').is_some_and(|rest| {
+            rest.split('/')
+                .all(|part| !part.is_empty() && is_plain(part))
+        })
 }
 
 fn port_of(text: &str) -> Option<u16> {

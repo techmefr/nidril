@@ -95,6 +95,7 @@ export default {
   verify: "A verificar",
   alertOffline: "Máquina offline",
   alertDisk: "Disco quase cheio",
+  alertReboot: "Reinício necessário",
   alertUnknown: "Tarefa com resultado desconhecido",
   alertApproval: "Tarefa a aprovar",
   alertFailed: "Tarefa falhada",

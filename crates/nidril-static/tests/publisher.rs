@@ -270,3 +270,65 @@ fn the_history_tells_what_happened_and_skips_torn_lines() {
     assert_eq!(actions, ["deploy_requested", "deploy_activated"]);
     assert_eq!(events[0].revision, Lab::rev('a'));
 }
+
+fn nothing_outside_is_published_while(
+    swap: impl Fn(&std::path::Path, &std::path::Path) + Send + Sync,
+) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let base = std::env::temp_dir().join(format!(
+        "nidril-swap-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let (root, source, outside) = (base.join("deploy"), base.join("dist"), base.join("out"));
+    for dir in [&root, &source.join("d"), &outside] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(source.join("index.html"), "page").unwrap();
+    std::fs::write(source.join("d/x"), "public").unwrap();
+    std::fs::write(outside.join("x"), "secret").unwrap();
+    let done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(Ordering::Relaxed) {
+                swap(&base, &source);
+            }
+        });
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            for n in 0..400 {
+                let revision = format!("{n:040x}").parse().unwrap();
+                if deploy(&root, &source, &revision, &Policy::default()).is_ok() {
+                    let release = root.join("current/d/x");
+                    if let Ok(text) = std::fs::read_to_string(release) {
+                        assert_eq!(text, "public", "deployment {n}");
+                    }
+                }
+            }
+        }));
+        done.store(true, Ordering::Relaxed);
+        outcome.unwrap();
+    });
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn a_file_swapped_for_a_link_during_the_copy_never_publishes_what_it_points_to() {
+    nothing_outside_is_published_while(|base, source| {
+        let next = base.join("next");
+        std::os::unix::fs::symlink(base.join("out/x"), &next).unwrap();
+        std::fs::rename(&next, source.join("d/x")).unwrap();
+        std::fs::write(&next, "public").unwrap();
+        std::fs::rename(&next, source.join("d/x")).unwrap();
+    });
+}
+
+#[test]
+fn a_directory_swapped_for_a_link_during_the_copy_never_publishes_what_it_points_to() {
+    nothing_outside_is_published_while(|base, source| {
+        let kept = base.join("kept");
+        std::fs::rename(source.join("d"), &kept).unwrap();
+        std::os::unix::fs::symlink(base.join("out"), source.join("d")).unwrap();
+        std::fs::remove_file(source.join("d")).unwrap();
+        std::fs::rename(&kept, source.join("d")).unwrap();
+    });
+}

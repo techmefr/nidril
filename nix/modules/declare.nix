@@ -229,6 +229,7 @@ in
       # It must not be restarted by the switch it is making.
       restartIfChanged = false;
       startLimitIntervalSec = 0;
+      environment.HOME = "/root";
       serviceConfig = { Type = "oneshot"; ExecStart = apply; };
     };
   };

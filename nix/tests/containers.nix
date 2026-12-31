@@ -20,6 +20,7 @@ pkgs.testers.runNixOSTest {
     virtualisation.oci-containers.backend = "podman";
     virtualisation.memorySize = 2048;
     virtualisation.diskSize = 4096;
+    virtualisation.podman.dockerSocket.enable = true;
     services.nidril = {
       enable = true;
       controller.enable = true;
@@ -60,6 +61,14 @@ pkgs.testers.runNixOSTest {
     host.wait_until_succeeds("podman inspect web --format {{.State.Health.Status}} | grep -qx healthy", timeout=120)
     host.succeed("test \"$(podman inspect web --format '{{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}')\" = '67108864 50'")
     host.fail("ss -ltn | grep -E '(0.0.0.0|\\*):8080'")
+
+    # The runtime's socket is there, and no account of the platform reaches it.
+    ping = "curl -fs -m 10 http://d/_ping --unix-socket"
+    for socket in ["/run/docker.sock", "/run/podman/podman.sock"]:
+        host.succeed(f"{ping} {socket}")
+        for account in ["nidril", "nidril-agent", "nidril-controller"]:
+            host.fail(f"runuser -u {account} -- {ping} {socket}")
+    host.fail("podman inspect web --format '{{json .Mounts}}' | grep -q '[.]sock'")
 
     admin = "runuser -u nidril-controller -- nidril-fleet"
     state = "/var/lib/nidril-controller"

@@ -7,7 +7,10 @@ use nidril_core::Revision;
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
-    os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{symlink, OpenOptionsExt, PermissionsExt},
+    },
     path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -176,6 +179,11 @@ fn visit(
             if let Some(t) = target {
                 // Refuse existing destination paths; the staging directory is exclusively owned.
                 let mut input = File::open(&path)?;
+                // A link swapped in since the check must not be followed out.
+                if !fs::read_link(format!("/proc/self/fd/{}", input.as_raw_fd()))?.starts_with(root)
+                {
+                    return Err(invalid("artifact changed during copy"));
+                }
                 let mut output = OpenOptions::new()
                     .write(true)
                     .create_new(true)

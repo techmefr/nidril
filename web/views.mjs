@@ -99,6 +99,7 @@ export function alerts(agents, jobs, seen = []) {
     if (!agent.online) add(`offline:${agent.agent}:${agent.seen_at}`, 'attention', 'alertOffline', agent.agent, agent.agent)
     const free = Number(agent.inventory?.disk_free_percent || 100)
     if (free < 10) add(`disk:${agent.agent}`, 'attention', 'alertDisk', agent.agent, agent.agent)
+    if (agent.inventory?.reboot === 'required') add(`reboot:${agent.agent}`, 'attention', 'alertReboot', agent.agent, agent.agent)
   }
   const EVENTS = { unknown: ['verify', 'alertUnknown'], awaiting_approval: ['verify', 'alertApproval'], failed: ['attention', 'alertFailed'] }
   for (const agent of agents)
@@ -126,8 +127,12 @@ export function board({ agents, jobs, releases, tiles }) {
     for (const unit of crashed(agent)) add('bad', unit, 'service', 'boardCrashed', { detail: agent.agent })
     const free = Number(agent.inventory?.disk_free_percent || 100)
     if (!agent.online) add('bad', agent.agent, 'server', 'boardOffline', { since: agent.seen_at })
-    else if (free < 10) add('warn', agent.agent, 'server', 'alertDisk', { detail: `${100 - free} %` })
-    else add('ok', agent.agent, 'server', 'boardOnline', { since: agent.seen_at })
+    else {
+      const reboot = agent.inventory?.reboot === 'required'
+      if (free < 10) add('warn', agent.agent, 'server', 'alertDisk', { detail: `${100 - free} %` })
+      if (reboot) add('warn', agent.agent, 'server', 'alertReboot')
+      if (free >= 10 && !reboot) add('ok', agent.agent, 'server', 'boardOnline', { since: agent.seen_at })
+    }
   }
   const latest = new Set()
   for (const release of releases ?? []) {

@@ -95,6 +95,7 @@ export default {
   verify: "확인 필요",
   alertOffline: "머신 오프라인",
   alertDisk: "디스크 거의 가득 참",
+  alertReboot: "재부팅 필요",
   alertUnknown: "결과를 알 수 없는 작업",
   alertApproval: "승인 대기 작업",
   alertFailed: "실패한 작업",

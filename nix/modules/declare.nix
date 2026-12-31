@@ -143,6 +143,7 @@ in
       description = "Apply what was created from the console";
       # It must not be restarted by the switch it is making.
       restartIfChanged = false;
+      environment.HOME = "/root";
       serviceConfig = { Type = "oneshot"; ExecStart = apply; };
     };
   };

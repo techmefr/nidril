@@ -1,9 +1,9 @@
 //! What an agent says about its host. The controller keeps only the fields it
 //! knows, with plain values: the text comes from another machine.
 
-use std::{fs, process::Command, thread};
+use std::{fs, path::Path, process::Command, thread};
 
-const FIELDS: [&str; 11] = [
+const FIELDS: [&str; 12] = [
     "host",
     "os",
     "arch",
@@ -15,6 +15,7 @@ const FIELDS: [&str; 11] = [
     "memory_free_kb",
     "disk_free_percent",
     "failed_units",
+    "reboot",
 ];
 const MAX_VALUE: usize = 64;
 
@@ -36,6 +37,18 @@ fn disk_free() -> Option<String> {
         .saturating_mul(100)
         .checked_div(disk.f_blocks)?;
     Some(percent.to_string())
+}
+
+/// "required" when the kernel that booted is not the one of the current system.
+/// Nothing is said on a host that is not NixOS.
+fn reboot(run: &Path) -> Option<String> {
+    let kernel = |system: &str| fs::canonicalize(run.join(system).join("kernel")).ok();
+    let said = if kernel("booted-system")? == kernel("current-system")? {
+        "no"
+    } else {
+        "required"
+    };
+    Some(said.to_string())
 }
 
 /// The units that crashed, joined by "+"; "none" when all is well.
@@ -95,6 +108,7 @@ pub fn collect() -> String {
         memory("MemAvailable:"),
         disk_free(),
         failed_units(),
+        reboot(Path::new("/run")),
     ];
     FIELDS
         .iter()
@@ -140,6 +154,30 @@ mod tests {
         assert!(names.len() <= MAX_VALUE, "{names}");
         let line = format!("failed_units={names}\n");
         assert_eq!(clean(&line), line);
+    }
+
+    #[test]
+    fn a_booted_kernel_that_is_no_longer_current_asks_for_a_reboot() {
+        let run = std::env::temp_dir().join(format!("nidril-reboot-{}", std::process::id()));
+        for system in ["old", "new", "rebuilt"] {
+            fs::create_dir_all(run.join(system)).unwrap();
+        }
+        for (system, kernel) in [("old", "6.1"), ("new", "6.2"), ("rebuilt", "6.1")] {
+            fs::write(run.join(kernel), "").unwrap();
+            std::os::unix::fs::symlink(run.join(kernel), run.join(system).join("kernel")).unwrap();
+        }
+        let current = |system: &str| {
+            let _ = fs::remove_file(run.join("current-system"));
+            std::os::unix::fs::symlink(run.join(system), run.join("current-system")).unwrap();
+            reboot(&run)
+        };
+        assert_eq!(reboot(&run), None);
+        std::os::unix::fs::symlink(run.join("old"), run.join("booted-system")).unwrap();
+        assert_eq!(current("old").as_deref(), Some("no"));
+        assert_eq!(current("rebuilt").as_deref(), Some("no"));
+        assert_eq!(current("new").as_deref(), Some("required"));
+        assert_eq!(clean("reboot=required\n"), "reboot=required\n");
+        fs::remove_dir_all(&run).unwrap();
     }
 
     #[test]

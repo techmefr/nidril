@@ -474,7 +474,7 @@ function lead() {
   if (!call || page === 'service') return []
   if (!isDrawn(page)) return [...PAGES[page].toolbar(), button(t('refresh'), load)]
   const creates = ['home', 'projects', 'services', 'deployments', 'data']
-  const measures = ['services', 'nixos', 'network', 'observability', 'security', 'catalogue']
+  const measures = ['services', 'nixos', 'network', 'observability', 'security', 'catalogue', 'backupsPage']
   return [
     ...(page === 'machines' ? [button(t('place'), () => place()), button(t('enrol'), enrol, 'primary')] : []),
     ...(measures.includes(page) ? [drawn.measureButton()] : []),
@@ -507,7 +507,7 @@ async function attention() {
 // The menu names a subject; its tabs are the pages. A name ending in "*" is
 // announced and not built yet.
 const GROUPS = {
-  infrastructure: ['machines', 'nixos', 'network', 'data', 'secrets*', 'backupsPage*'],
+  infrastructure: ['machines', 'nixos', 'network', 'data', 'secrets*', 'backupsPage'],
   operations: ['observability', 'security', 'logs', 'jobs', 'alerts', 'automation*'],
   administration: ['rights', 'audit', 'mcp', 'integrations*', 'settings'],
 }

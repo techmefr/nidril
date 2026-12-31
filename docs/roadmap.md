@@ -28,7 +28,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Address of an application, private or public, from the console
 - [x] Certificates really served, and their end
 - [x] Firewall ports, among those the host leaves to the console
-- [ ] DNS records, backups of application data
+- [x] Backups of application data, restore tried from the console
+- [ ] DNS records, restore of one application
 - [x] Known vulnerabilities of applications and images, ordered by exposure
 - [x] Flaws explained by a local model or a provider
 - [ ] Vulnerabilities of the system, accepted flaws

@@ -64,6 +64,8 @@ pub enum Action {
     Certificates,
     /// What the firewall lets in.
     Firewall,
+    /// What is backed up, when, and whether it was restored.
+    Backups,
     /// The TCP ports this host listens on.
     Ports,
     /// What this executor accepts to act on.
@@ -124,6 +126,7 @@ impl FromStr for Action {
             ["probes"] => Ok(Self::Probes),
             ["certificates"] => Ok(Self::Certificates),
             ["firewall"] => Ok(Self::Firewall),
+            ["backups"] => Ok(Self::Backups),
             ["ports"] => Ok(Self::Ports),
             [word @ ("start" | "stop" | "restart"), name] if is_name(name) => Ok(Self::Service {
                 verb: match *word {
@@ -165,6 +168,7 @@ impl fmt::Display for Action {
             Self::Probes => f.write_str("probes"),
             Self::Certificates => f.write_str("certificates"),
             Self::Firewall => f.write_str("firewall"),
+            Self::Backups => f.write_str("backups"),
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
         }
@@ -191,6 +195,7 @@ pub struct Executor {
     probes: Option<PathBuf>,
     certificates: Option<PathBuf>,
     firewall: Option<PathBuf>,
+    backups: Option<PathBuf>,
     allowed: declare::Allowed,
 }
 
@@ -217,6 +222,7 @@ impl Executor {
             probes: None,
             certificates: None,
             firewall: None,
+            backups: None,
             allowed: declare::Allowed::default(),
         };
         valid.then_some(executor).ok_or(Refused)
@@ -278,6 +284,12 @@ impl Executor {
             .map(|port| declare::port_of(port).ok_or(Refused))
             .collect::<Result<_, _>>()?;
         Ok(self)
+    }
+
+    /// Show the state of the backups, kept in this directory.
+    pub fn saved(mut self, report: PathBuf) -> Self {
+        self.backups = Some(report);
+        self
     }
 
     /// Show what the firewall lets in, kept in this directory.
@@ -349,8 +361,8 @@ impl Executor {
         if !self.managed.contains(name) {
             return Err("service not managed".into());
         }
-        // A scan lasts longer than anyone waits: it is asked for, not followed.
-        let is_asked = name == SCAN;
+        // These last longer than anyone waits: they are asked for, not followed.
+        let is_asked = LONG.contains(&name);
         let done = Command::new(&self.systemctl)
             .arg("--no-ask-password")
             .args(is_asked.then_some("--no-block"))
@@ -435,6 +447,7 @@ impl Executor {
             + self.probes.as_ref().map_or("", |_| "\nprobes=on")
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
+            + self.backups.as_ref().map_or("", |_| "\nbackups=on")
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -446,6 +459,7 @@ impl Executor {
             Action::Probes => return Self::report(self.probes.as_deref(), STATUS),
             Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
+            Action::Backups => return Self::report(self.backups.as_deref(), STATUS),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
             Action::Declare(change) => return change.write(self.declarations()?, &self.allowed),
@@ -468,6 +482,7 @@ impl Executor {
             | Action::Probes
             | Action::Certificates
             | Action::Firewall
+            | Action::Backups
             | Action::Ports
             | Action::Capabilities
             | Action::Declare(_)
@@ -530,7 +545,11 @@ impl Executor {
     }
 }
 
-const SCAN: &str = "nidril-scan";
+const LONG: [&str; 3] = [
+    "nidril-scan",
+    "restic-backups-nidril",
+    "nidril-backup-trial",
+];
 const STATUS: &str = "status";
 
 const PROPERTIES: [&str; 8] = [

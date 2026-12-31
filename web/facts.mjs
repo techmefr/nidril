@@ -2,7 +2,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation', 'probes', 'certificates', 'firewall']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation', 'probes', 'certificates', 'firewall', 'backups']
 const CHANGES = ['create', 'update', 'use', 'route', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on' }
 }
 
 export function declared(output) {
@@ -237,7 +237,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.hasFirewall ? ['firewall'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -302,6 +302,39 @@ export function firewall(output) {
   const isOpen = (port) => rules.some((rule) => rule.protocol === 'tcp' && rule.port === port && !rule.network)
   const isEnabled = values.enabled ? values.enabled === 'yes' : null
   return { isEnabled, rules, trusted, closed: names(values.openable).filter((port) => !isOpen(port)) }
+}
+
+const KEPT = ['database', 'files', 'controller']
+const TRIAL_ENDS = ['ok', 'unreadable', 'space', 'restore', 'database']
+const LATE_HOURS = 26
+const HOUR = 3600
+
+export function backups(output, now) {
+  if (!output) return null
+  const lines = output.split('\n').filter(Boolean)
+  const values = pairs(lines.filter((line) => /^[a-z]+=/.test(line)).join('\n'))
+  const words = lines.filter((line) => !/^[a-z]+=/.test(line)).map((line) => line.split(' '))
+  const [end, at] = (values.trial ?? '').split(' ')
+  const last = quantity(values.last)
+  const missed = words.filter(([kind, , , met]) => kind === 'goal' && met === 'missed').map(([, name]) => name)
+  const failed = quantity(values.failed)
+  const problem = () => {
+    if (values.storage !== 'ok') return 'unreadable'
+    if (failed !== null) return 'failed'
+    if (last === null) return 'never'
+    return now - last > LATE_HOURS * HOUR || missed.length ? 'late' : null
+  }
+  return {
+    last,
+    next: quantity(values.next),
+    size: quantity(values.size),
+    copies: quantity(values.copies),
+    isElsewhere: values.place === 'elsewhere',
+    trial: TRIAL_ENDS.includes(end) ? { isGood: end === 'ok', end, at: quantity(at) } : null,
+    kept: words.filter(([kind, name]) => KEPT.includes(kind) && name).map(([kind, name]) => ({ kind, name })),
+    missed,
+    problem: problem(),
+  }
 }
 
 const DAY = 86400

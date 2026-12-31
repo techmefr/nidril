@@ -1,10 +1,27 @@
 { pkgs, module }:
+let
+  inherit (pkgs) lib;
+  image = pkgs.dockerTools.buildImage {
+    name = "nidril-test";
+    tag = "latest";
+    copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
+  };
+  digest = "sha256:${lib.concatStrings (lib.genList (_: "a") 64)}";
+  declared = pkgs.writeText "declared.json" (builtins.toJSON {
+    apps = {
+      shop = { kind = "database"; };
+      wiki = { kind = "image"; image = "docker.io/me/wiki:1"; port = 8620; inner = 8080; data = "/data"; asked = 1; inherit digest; };
+      stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; };
+    };
+  });
+in
 pkgs.testers.runNixOSTest {
   name = "nidril-backup";
 
   nodes.host = { ... }: {
     imports = [ module ];
-    services.postgresql.enable = true;
+    virtualisation.memorySize = 2048;
+    virtualisation.diskSize = 4096;
     # Stands for the service that reaches the phone.
     systemd.services.receiver = {
       wantedBy = [ "multi-user.target" ];
@@ -23,14 +40,21 @@ pkgs.testers.runNixOSTest {
     };
     environment.etc."notify-token".text = "test-token";
     # Read everything, so that any damage is found at once.
-    services.restic.backups.nidril.checkOpts = pkgs.lib.mkForce [ "--read-data" ];
+    services.restic.backups.nidril.checkOpts = lib.mkForce [ "--read-data" ];
     services.nidril = {
       enable = true;
       controller.enable = true;
+      agent.enable = true;
+      executor.enable = true;
+      declare = { enable = true; file = declared; };
+      containers.wiki = {
+        image = lib.mkForce "localhost/nidril-test:latest";
+        imageFile = image;
+        command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/data" ];
+      };
       backup = {
         enable = true;
         paths = [ "/srv/data" ];
-        dumps.postgres = "runuser -u postgres -- pg_dumpall";
         objectives.shop = { rpoHours = 24; rtoHours = 4; };
         notify = { url = "http://127.0.0.1:9999/backups"; tokenFile = "/etc/notify-token"; };
       };
@@ -101,5 +125,58 @@ pkgs.testers.runNixOSTest {
     host.fail("systemctl start restic-backups-nidril.service")
     host.wait_until_succeeds("(nidril-backup-status || true) | grep -q 'last failure'")
     host.wait_until_succeeds("grep -q 'backup failed' /tmp/told")
+    host.succeed("systemctl reset-failed; systemctl start postgresql.target")
+
+    def ended(unit):
+        host.wait_until_succeeds(f"systemctl show -p ActiveState --value {unit} | grep -Eqx 'inactive|failed'", timeout=120)
+
+    def report():
+        host.succeed("systemctl start nidril-backup-report")
+        return host.succeed("cat /var/lib/nidril-backup-report/status").splitlines()
+
+    def field(name):
+        return next(line for line in report() if line.startswith(name + "=")).split("=", 1)[1]
+
+    def trial(verdict):
+        host.execute("systemctl reset-failed; systemctl start nidril-backup-trial")
+        ended("nidril-backup-trial")
+        assert field("trial").split()[0] == verdict, host.execute("journalctl --no-pager -u nidril-backup-trial | tail -30")[1]
+        host.fail("test -e /var/lib/nidril-backup/drill")
+
+    with subtest("the data of the applications is kept without being named"):
+        host.wait_for_unit("podman-wiki.service")
+        host.succeed("echo canary-wiki > /var/lib/nidril-containers/wiki/page")
+        host.succeed("runuser -u postgres -- psql -d shop -c 'create table t(v text)' -c \"insert into t values ('canary-shop')\"")
+        assert field("failed") != "-"
+        host.succeed("systemctl start restic-backups-nidril.service")
+        told = report()
+        assert {"database shop", "files wiki", "files stack", "controller nidril", "goal shop 24 met"} <= set(told), told
+        assert {"storage=ok", "place=here", "failed=-", "trial=never"} <= set(told), told
+        assert int(field("size")) > 0 and int(field("copies")) > 0 and int(field("next")) > int(field("last")), told
+        host.fail("grep -E 'canary|/var/backup' /var/lib/nidril-backup-report/status")
+        host.succeed("runuser -u nidril -g nidril-exec -- cat /var/lib/nidril-backup-report/status")
+        host.fail("runuser -u nobody -- cat /var/lib/nidril-backup-report/status")
+        host.succeed("nidril-restore-drill /tmp/apps && grep -qx canary-wiki /tmp/apps/var/lib/nidril-containers/wiki/page")
+
+    with subtest("a trial reads the backup back, databases included, and touches nothing"):
+        host.succeed("echo newer > /var/lib/nidril-containers/wiki/page")
+        trial("ok")
+        host.succeed("grep -qx newer /var/lib/nidril-containers/wiki/page")
+        assert host.succeed("runuser -u postgres -- psql -d shop -Atc 'select v from t'").strip() == "canary-shop"
+
+    with subtest("a dump that does not load fails the trial"):
+        host.succeed("mkdir -p /var/lib/nidril-backup/staging/dumps && echo 'select broken from nowhere;' > /var/lib/nidril-backup/staging/dumps/postgres")
+        host.succeed("restic -r /var/backup/nidril --password-file /var/lib/nidril-backup/password backup /var/lib/nidril-backup/staging && rm -rf /var/lib/nidril-backup/staging")
+        trial("database")
+
+    with subtest("without its key, or damaged, nothing is said to be healthy"):
+        host.succeed("cp /var/lib/nidril-backup/password /tmp/key && echo wrong > /var/lib/nidril-backup/password")
+        assert field("storage") == "unreadable"
+        trial("unreadable")
+        host.succeed("cp /tmp/key /var/lib/nidril-backup/password")
+        host.succeed("systemctl start restic-backups-nidril.service")
+        trial("ok")
+        host.succeed("for f in $(find /var/backup/nidril/data -type f); do chmod u+w $f; echo damaged > $f; done")
+        trial("unreadable")
   '';
 }

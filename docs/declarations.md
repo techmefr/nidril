@@ -106,7 +106,8 @@ network or the folders of the host, external networks and volumes, `secrets` and
 behind the private address. Folders of the repository are given read only.
 
 Keep data in named volumes; they are in
-`/var/lib/nidril-servers/<name>/app/containers/volumes`, to add to your backups.
+`/var/lib/nidril-servers/<name>/app/containers/volumes`, which the [backups](recovery.md)
+keep when they are enabled.
 Limits written per service are ignored: all the containers share 2 GiB of memory.
 A release holds the images of all its services, 2 GiB at most.
 
@@ -128,5 +129,5 @@ without a server error, or the previous system comes back. Data written meanwhil
 is not undone.
 
 Variables go in `/var/lib/nidril-secrets/<name>/env`, on the host, one `NAME=value`
-per line, then restart the service. Not covered yet: private registries, and backing up that data by itself: add
-the folder to your backups.
+per line, then restart the service. The data folder is in the [backups](recovery.md)
+when they are enabled. Not covered yet: private registries.

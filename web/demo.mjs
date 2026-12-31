@@ -38,6 +38,7 @@ const DATA = {
     },
   ],
   jobs: [
+    { id: 21, agent: 'web-1', action: 'backups', key: 'u', state: 'succeeded' },
     { id: 20, agent: 'web-1', action: 'firewall', key: 't', state: 'succeeded' },
     { id: 19, agent: 'web-1', action: 'certificates', key: 's', state: 'succeeded' },
     { id: 18, agent: 'web-1', action: 'probes', key: 'r', state: 'succeeded' },
@@ -71,12 +72,13 @@ const DATA = {
 
 const OUTPUTS = {
   7: 'applications=\nservices=nginx\nreads=status,logs,inspect,ports\nchanges=rollback\nmanaged=',
-  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan\nscanned=shop,wiki\nexplained=shop\nprobes=on\ncertificates=on\nfirewall=on',
+  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\nprobes=on\ncertificates=on\nfirewall=on\nbackups=on',
   9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nroute=shop shop.example.org public\nstatus=applied',
   10: '22 one address\n80 all addresses\n443 all addresses\n5432 one address',
   11: `current=${'a'.repeat(40)} previous=${'b'.repeat(40)}`,
   12: 'ActiveState=active\nNRestarts=0\nMemoryCurrent=18874368',
   13: 'ActiveState=active\nNRestarts=1\nMemoryCurrent=134217728',
+  21: 'at=1767225600\nlast=1767225600\nfailed=-\nnext=1767312000\nstorage=ok\nplace=here\nsize=734003200\ncopies=11\ntrial=ok 1767225600 48\ndatabase notes\nfiles wiki\ncontroller nidril',
   20: 'enabled=yes\nopenable=80,443,8443\ntcp 22 host\ntcp 80 console\ntcp 443 console\nudp 51820 host\ntcp 9100 host wg0',
   19: 'at=1767225600\nshop.example.org valid 4102444800\nold.example.org untrusted 4102444800',
   18: 'tool=gatus\nat=1767225600\nshop up 42 100 60\nwiki down 0 35 60',

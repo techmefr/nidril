@@ -101,6 +101,10 @@ same as tools. Nothing here changes a host.
 each HTTPS address: `valid`, `expired`, `untrusted` (a browser warns) or `absent`,
 and its end.
 
+`firewall` and `backups`, with the same right, tell which ports the configuration lets
+in, and what is backed up, when, and whether a restore was tried; see
+[creating from the console](declarations.md) and [backups](recovery.md).
+
 `vulnerabilities <application>` needs the right to read the resource
 `vulnerabilities`; see [known vulnerabilities](vulnerabilities.md).
 

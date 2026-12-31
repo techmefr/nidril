@@ -29,29 +29,11 @@
           <li><a href="#deployments" data-page="deployments"><i class="icon upload" aria-hidden="true"></i><b data-i18n="deployments"></b></a></li>
           <li><span class="off" aria-disabled="true"><i class="icon store" aria-hidden="true"></i><b data-i18n="catalogue"></b><em class="soon" data-i18n="soon"></em></span></li>
         </ul>
-        <details>
-        <summary data-i18n="infrastructure"></summary>
         <ul>
-          <li><a href="#machines" data-page="machines"><i class="icon server" aria-hidden="true"></i><b data-i18n="machines"></b></a></li>
-          <li><a href="#jobs" data-page="jobs"><i class="icon task" aria-hidden="true"></i><b data-i18n="jobs"></b></a></li>
-          <li><span class="off" aria-disabled="true"><i class="icon data" aria-hidden="true"></i><b data-i18n="data"></b><em class="soon" data-i18n="soon"></em></span></li>
+          <li><a href="#machines" data-group="infrastructure"><i class="icon server" aria-hidden="true"></i><b data-i18n="infrastructure"></b></a></li>
+          <li><a href="#alerts" data-group="operations"><i class="icon activity" aria-hidden="true"></i><b data-i18n="operations"></b></a></li>
+          <li><a href="#rights" data-group="administration"><i class="icon shield" aria-hidden="true"></i><b data-i18n="administration"></b></a></li>
         </ul>
-        </details>
-        <details>
-        <summary data-i18n="operations"></summary>
-        <ul>
-          <li><a href="#alerts" data-page="alerts"><i class="icon bell" aria-hidden="true"></i><b data-i18n="alerts"></b></a></li>
-          <li><a href="#audit" data-page="audit"><i class="icon activity" aria-hidden="true"></i><b data-i18n="audit"></b></a></li>
-          <li><span class="off" aria-disabled="true"><i class="icon chart" aria-hidden="true"></i><b data-i18n="observability"></b><em class="soon" data-i18n="soon"></em></span></li>
-        </ul>
-        </details>
-        <details>
-        <summary data-i18n="administration"></summary>
-        <ul>
-          <li><a href="#rights" data-page="rights"><i class="icon shield" aria-hidden="true"></i><b data-i18n="rights"></b></a></li>
-          <li><span class="off" aria-disabled="true"><i class="icon settings" aria-hidden="true"></i><b data-i18n="settings"></b><em class="soon" data-i18n="soon"></em></span></li>
-        </ul>
-        </details>
         <ul class="foot">
           <li><button type="button" id="preferences" popovertarget="prefs" aria-keyshortcuts="P"><i class="icon user" aria-hidden="true"></i><b data-i18n="preferences"></b><kbd aria-hidden="true">P</kbd></button></li>
         </ul>
@@ -77,6 +59,7 @@
           </div>
           <button type="button" id="deploy" class="primary" disabled><span data-i18n="deployNow"></span><em class="soon" data-i18n="soon"></em></button>
         </div>
+        <nav class="tabs" id="tabs" hidden></nav>
         <p class="notice" id="notice" hidden></p>
         <dl class="stats" id="stats"></dl>
         <div id="home" hidden></div>

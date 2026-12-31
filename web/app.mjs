@@ -270,6 +270,41 @@ async function attention() {
   return list
 }
 
+// The menu names a subject; its tabs are the pages. A name ending in "*" is
+// announced and not built yet.
+const GROUPS = {
+  infrastructure: ['machines', 'data*'],
+  operations: ['alerts', 'jobs', 'audit', 'observability*'],
+  administration: ['rights', 'settings*'],
+}
+
+const groupOf = (name) => Object.keys(GROUPS).find((group) => GROUPS[group].includes(name))
+
+// Tabs are links: the address says where one is, and "back" works.
+function tabs() {
+  const group = groupOf(page)
+  $('tabs').hidden = !group
+  $('tabs').setAttribute('aria-label', group ? t(group) : '')
+  $('tabs').replaceChildren(
+    ...(GROUPS[group] ?? []).map((name) => {
+      if (name.endsWith('*')) {
+        const off = element('span', t(name.slice(0, -1)), 'off')
+        off.append(soon())
+        return off
+      }
+      const link = element('a', t(name))
+      link.href = `#${name}`
+      if (name === page) link.setAttribute('aria-current', 'page')
+      return link
+    }),
+  )
+  for (const link of document.querySelectorAll('[data-group]')) {
+    if (link.dataset.group === group) link.setAttribute('aria-current', 'page')
+    else link.removeAttribute('aria-current')
+  }
+  document.title = `${t(page)} · Nidril`
+}
+
 const PAGES = {
   home: {},
   alerts: {
@@ -399,7 +434,8 @@ function render() {
     if (link.dataset.page === page) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
   }
-  $('title').textContent = t(page)
+  tabs()
+  $('title').textContent = t(groupOf(page) ?? page)
   $('crumb').textContent = t(page)
   $('deploy').hidden = page !== 'home'
   if (page === 'alerts') environments(known)
@@ -553,14 +589,6 @@ function openPalette() {
 
 $('bell').addEventListener('click', () => (location.hash = 'alerts'))
 $('theme').addEventListener('click', toggleTheme)
-// Folded groups open where the current page is, and all of them on a phone.
-const phone = matchMedia('(max-width: 48rem)')
-function unfold() {
-  for (const group of document.querySelectorAll('nav details'))
-    if (phone.matches || group.querySelector(`[data-page="${page}"]`)) group.open = true
-}
-phone.addEventListener('change', unfold)
-window.addEventListener('hashchange', unfold)
 $('command').addEventListener('click', () => openPalette())
 $('palette-query').addEventListener('input', () => {
   chosen = 0
@@ -608,4 +636,3 @@ setInterval(() => {
 Object.keys(LOOKS).forEach((name) => look(name))
 route()
 if (call) attention().catch(() => ring(0))
-unfold()

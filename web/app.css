@@ -851,7 +851,7 @@ kbd {
   flex-direction: column;
   gap: 0.25rem;
 }
-.side nav {
+.side > nav {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -905,12 +905,6 @@ nav button kbd {
 nav b {
   font-weight: 400;
 }
-nav summary {
-  padding: 0.55rem 0.75rem;
-  color: var(--muted);
-  font-weight: 700;
-  cursor: pointer;
-}
 .foot {
   margin-top: auto;
 }
@@ -961,19 +955,14 @@ nav summary {
 @media (max-width: 48rem) {
   .space,
   .side .who,
-  nav summary,
   nav button kbd {
     display: none;
   }
   .side {
     display: block;
   }
-  .side nav {
+  .side > nav {
     flex-direction: row;
-  }
-  nav details,
-  nav details::details-content {
-    display: contents;
   }
   .foot {
     margin-top: 0;
@@ -1151,4 +1140,28 @@ nav summary {
 }
 :root[data-type='plex'] :is(h1, h2, .brand) {
   font-family: 'IBM Plex Sans', system-ui, sans-serif;
+}
+/* Tabs of a subject. */
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+}
+.tabs a,
+.tabs .off {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0 0.9rem;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.tabs a[aria-current] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
 }

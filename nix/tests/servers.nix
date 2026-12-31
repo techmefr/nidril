@@ -52,10 +52,10 @@ pkgs.testers.runNixOSTest {
       packages = [ pkgs.postgresql pkgs.redis ];
       schedules.stores = {
         every = "daily";
-        run = '''
+        run = ''
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "create table if not exists seen(at timestamptz)" -c "insert into seen values (now())"
           test "$(redis-cli -s "$REDIS_SOCKET" ping)" = PONG
-        ''';
+        '';
       };
     };
     environment.systemPackages = [ pkgs.git ];

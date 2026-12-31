@@ -42,3 +42,11 @@ remplacez à la main. Notez la date : `nidril-backup-status` la montre.
 - **Autorité et certificats** : `ca.key` est dans la copie du contrôleur. Si elle
   a fuité, ne restaurez pas : créez une nouvelle autorité et réenrôlez tout.
 - **Droits et révocations** modifiés après la sauvegarde : à réappliquer.
+
+## Être prévenu
+
+    services.nidril.backup.notify.url = "https://ntfy.example.org/sauvegardes";
+
+Un échec est signalé tout de suite ; chaque matin, un état en erreur est envoyé.
+Abonnez l'application ntfy du téléphone au même sujet. `tokenFile` porte le
+jeton si le serveur en demande un.

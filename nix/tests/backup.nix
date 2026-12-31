@@ -5,6 +5,23 @@ pkgs.testers.runNixOSTest {
   nodes.host = { ... }: {
     imports = [ module ];
     services.postgresql.enable = true;
+    # Stands for the service that reaches the phone.
+    systemd.services.receiver = {
+      wantedBy = [ "multi-user.target" ];
+      script = "exec ${pkgs.python3}/bin/python3 ${pkgs.writeText "receiver.py" ''
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                with open("/tmp/told", "ab") as told:
+                    told.write((self.headers.get("Authorization") or "").encode() + b" " + body + b"\n")
+                self.send_response(200)
+                self.end_headers()
+        HTTPServer(("127.0.0.1", 9999), Handler).serve_forever()
+      ''}";
+      serviceConfig.PrivateTmp = false;
+    };
+    environment.etc."notify-token".text = "test-token";
     # Read everything, so that any damage is found at once.
     services.restic.backups.nidril.checkOpts = pkgs.lib.mkForce [ "--read-data" ];
     services.nidril = {
@@ -15,6 +32,7 @@ pkgs.testers.runNixOSTest {
         paths = [ "/srv/data" ];
         dumps.postgres = "runuser -u postgres -- pg_dumpall";
         objectives.shop = { rpoHours = 24; rtoHours = 4; };
+        notify = { url = "http://127.0.0.1:9999/backups"; tokenFile = "/etc/notify-token"; };
       };
     };
   };
@@ -43,9 +61,15 @@ pkgs.testers.runNixOSTest {
     host.succeed("grep -qx changed /srv/data/file")
     assert "last restore drill: never" not in host.succeed("nidril-backup-status")
 
+    host.wait_for_open_port(9999)
+    host.succeed("systemctl start nidril-backup-check")
+    host.fail("test -e /tmp/told")
+
     # Too old, or without its key: never shown as healthy.
     host.succeed("cp /var/lib/nidril-backup/last-backup /tmp/stamp && echo 1000 > /var/lib/nidril-backup/last-backup")
     assert "RPO missed" in host.fail("nidril-backup-status")
+    host.succeed("systemctl start nidril-backup-check")
+    host.succeed("grep -q 'Bearer test-token' /tmp/told && grep -q 'RPO missed' /tmp/told")
     host.succeed("cp /tmp/stamp /var/lib/nidril-backup/last-backup")
     host.succeed("cp /var/lib/nidril-backup/password /tmp/key && echo wrong > /var/lib/nidril-backup/password")
     assert "storage: unreadable" in host.fail("nidril-backup-status")
@@ -66,5 +90,6 @@ pkgs.testers.runNixOSTest {
     host.succeed("systemctl reset-failed; systemctl stop postgresql")
     host.fail("systemctl start restic-backups-nidril.service")
     host.wait_until_succeeds("(nidril-backup-status || true) | grep -q 'last failure'")
+    host.wait_until_succeeds("grep -q 'backup failed' /tmp/told")
   '';
 }

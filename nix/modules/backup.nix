@@ -20,13 +20,23 @@ let
     else echo "last backup: $(date -d @$last -Is), $age h ago"; fi
     if [ -s ${work}/last-failure ]; then echo "last failure: $(cat ${work}/last-failure)"; late=1; fi
     echo "last restore drill: $(cat ${work}/last-restore 2>/dev/null || echo never)"
-    if stored=$(${restic} stats --mode raw-data 2>/dev/null); then echo "$stored" | grep "Total Size"
+    if stored=$(${restic} --no-cache stats --mode raw-data 2>/dev/null); then echo "$stored" | grep "Total Size"
     else echo "storage: unreadable"; late=1; fi
     ${lib.concatStrings (lib.mapAttrsToList (name: target: ''
       echo "${name}: RPO ${toString target.rpoHours} h, RTO ${toString target.rtoHours} h"
       if [ "$last" = 0 ] || [ "$age" -ge ${toString target.rpoHours} ]; then echo "${name}: RPO missed"; late=1; fi
     '') cfg.objectives)}
     exit $late
+  '';
+
+  # To a phone, through ntfy or anything that takes a POST. The token stays off
+  # the command line.
+  alert = pkgs.writeShellScript "nidril-backup-alert" ''
+    ${lib.optionalString (cfg.notify.tokenFile != null)
+      ''printf 'header = "Authorization: Bearer %s"\n' "$(cat ${toString cfg.notify.tokenFile})" |''}
+      ${pkgs.curl}/bin/curl -fsS -m 20 --retry 3 ${lib.optionalString (cfg.notify.tokenFile != null) "-K -"} \
+        -H "Title: Nidril backup, ${config.networking.hostName}" \
+        --data-binary "$1" ${lib.escapeShellArg (toString cfg.notify.url)}
   '';
 
   # Always into a new directory: nothing that is in use is ever overwritten.
@@ -74,6 +84,15 @@ in
       daily = lib.mkOption { type = lib.types.int; default = 7; };
       weekly = lib.mkOption { type = lib.types.int; default = 4; };
       monthly = lib.mkOption { type = lib.types.int; default = 6; };
+    };
+    notify = {
+      url = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "https://ntfy.example.org/backups";
+        description = "Where a failed or overdue backup is told.";
+      };
+      tokenFile = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
     };
     objectives = lib.mkOption {
       type = lib.types.attrsOf (lib.types.submodule {
@@ -142,7 +161,22 @@ in
     };
     systemd.services.nidril-backup-failed = {
       serviceConfig.Type = "oneshot";
-      script = "date -Is > ${work}/last-failure";
+      script = ''
+        date -Is > ${work}/last-failure
+        ${lib.optionalString (cfg.notify.url != null) ''${alert} "backup failed"''}
+      '';
+    };
+
+    # A backup that never ran says nothing by itself: ask once a day.
+    systemd.services.nidril-backup-check = lib.mkIf (cfg.notify.url != null) {
+      serviceConfig.Type = "oneshot";
+      script = ''
+        said=$(${status}/bin/nidril-backup-status 2>&1) || ${alert} "$said"
+      '';
+    };
+    systemd.timers.nidril-backup-check = lib.mkIf (cfg.notify.url != null) {
+      wantedBy = [ "timers.target" ];
+      timerConfig = { OnCalendar = "09:00"; Persistent = true; };
     };
   };
 }

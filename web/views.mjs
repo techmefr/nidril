@@ -5,11 +5,16 @@ const CANCELLABLE = ['requested', 'planned', 'awaiting_approval', 'queued', 'run
 
 export function jobCommands(state) {
   if (state === 'unknown') return ['applied', 'notApplied']
+  if (state === 'awaiting_approval') return ['approve', 'cancel']
   return CANCELLABLE.includes(state) ? ['cancel'] : []
 }
 
+// What a new job may be; each but the first and `ports` names something.
+export const KINDS = ['diagnose', 'status', 'rollback', 'logs', 'inspect', 'ports', 'start', 'stop', 'restart']
+
 export function actionText({ kind, application, revision }) {
-  if (kind === 'status') return `status ${application}`
+  if (['status', 'logs', 'inspect', 'start', 'stop', 'restart'].includes(kind)) return `${kind} ${application}`
+  if (kind === 'ports') return 'ports'
   if (kind === 'rollback') return `rollback ${application} ${revision}`
   return 'diagnose'
 }

@@ -582,3 +582,43 @@ fn abandoned_jobs_are_listed_apart() {
     let (status, list) = call(&ana, "jobs", json!({ "abandoned": true }));
     assert_eq!((status, list), (200, json!([])));
 }
+
+#[test]
+fn restarting_a_service_takes_the_right_to_deploy_it_and_a_refusal_is_audited() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let _agent = lab.agent("host");
+    lab.controller
+        .place(
+            "host",
+            nidril_net::Place {
+                organisation: "home".into(),
+                project: "site".into(),
+                environment: "production".into(),
+            },
+        )
+        .unwrap();
+    let asked = json!({ "agent": "host", "key": "r1", "action": "restart nginx" });
+    assert_eq!(call(&ana, "submit", asked.clone()).0, 403);
+    let (status, entries) = call(&ana, "audit", json!({ "actor": "ana", "allowed": false }));
+    assert_eq!(status, 200);
+    assert!(entries.to_string().contains("nginx"), "{entries}");
+
+    lab.controller
+        .add_rule(&nidril_core::access::Rule {
+            principal: "ana".into(),
+            effect: nidril_core::access::Effect::Allow,
+            verb: nidril_core::access::Verb::Deploy,
+            scope: nidril_core::access::Scope {
+                organisation: "home".into(),
+                resource: Some("nginx".into()),
+                ..Default::default()
+            },
+            not_before: None,
+            expires_at: None,
+        })
+        .unwrap();
+    assert_eq!(call(&ana, "submit", asked).0, 200);
+    let other = json!({ "agent": "host", "key": "r2", "action": "restart sshd" });
+    assert_eq!(call(&ana, "submit", other).0, 403);
+}

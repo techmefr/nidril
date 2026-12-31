@@ -146,7 +146,7 @@ async function submit() {
   const key = crypto.randomUUID()
   const fields = [
     { name: 'agent' },
-    { name: 'kind', options: ['diagnose', 'status', 'rollback'] },
+    { name: 'kind', options: views.KINDS },
     { name: 'application', optional: true },
     { name: 'revision', optional: true },
   ]
@@ -158,7 +158,18 @@ async function jobCommand(command, job) {
   const text = `#${job.id} ${job.agent} — ${job.action}`
   if (!(await ask(t(command), t(command), [], `${text}. ${t(`${command}Help`)}`))) return
   if (command === 'cancel') await change('cancel', { id: job.id })
+  // The digest is read just before: it covers what was shown, or approval fails.
+  else if (command === 'approve') await approve(job.id)
   else await change('reconcile', { id: job.id, applied: command === 'applied' })
+}
+
+async function approve(id) {
+  try {
+    const { digest } = await call('job', { id })
+    await change('approve', { id, digest })
+  } catch (error) {
+    await ask(t('refused'), '', [], explain(error))
+  }
 }
 
 async function detail(id) {

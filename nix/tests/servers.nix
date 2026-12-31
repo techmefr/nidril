@@ -28,6 +28,7 @@ pkgs.testers.runNixOSTest {
       environmentFile = "/var/lib/web-secrets/env";
       startSeconds = 20;
       domain = "web.test";
+      schedules.note = { every = "daily"; run = "cat page > /tmp/x && echo \"ran $(cat /tmp/x) $GREETING\""; };
     };
     environment.systemPackages = [ pkgs.git ];
     networking.hosts."127.0.0.1" = [ "web.test" ];
@@ -70,6 +71,11 @@ pkgs.testers.runNixOSTest {
 
     publish(commit("three"), "Succeeded")
     machine.succeed("curl -fsS http://web.test/ | grep -q 'three salut'")
+
+    with subtest("a scheduled task runs in the live release with its variables"):
+        machine.succeed("systemctl list-timers --all | grep -q nidril-job-web-note")
+        machine.succeed("systemctl start nidril-job-web-note.service")
+        machine.succeed("journalctl -u nidril-job-web-note.service | grep -q 'ran three salut'")
 
     with subtest("a publisher restarts its application and nothing else"):
         machine.fail("runuser -u nidril-ship-web -- systemctl restart nginx.service")

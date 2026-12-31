@@ -68,6 +68,41 @@ let
     };
   }) apps;
 
+  # One job per schedule, with the application's release and variables.
+  jobs = lib.concatLists (lib.mapAttrsToList (name: app: lib.mapAttrsToList (job: schedule: {
+    inherit name app schedule;
+    unit = "nidril-job-${name}-${job}";
+    title = "${job} of ${name}";
+  }) app.schedules) apps);
+
+  jobServices = lib.listToAttrs (map (j: lib.nameValuePair j.unit {
+    description = "Scheduled task ${j.title}";
+    path = j.app.packages ++ [ pkgs.bash pkgs.coreutils ];
+    unitConfig.ConditionPathExists = "${base j.name}/root/current";
+    environment = { HOME = "/tmp"; } // j.app.environment;
+    serviceConfig = {
+      Type = "oneshot";
+      DynamicUser = true;
+      WorkingDirectory = "-${base j.name}/root/current";
+      ExecStart = lib.escapeShellArgs [ "${pkgs.bash}/bin/bash" "-euc" j.schedule.run ];
+      EnvironmentFile = lib.optional (j.app.environmentFile != null) j.app.environmentFile;
+      TimeoutStartSec = j.schedule.timeoutSeconds;
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateTmp = true;
+    };
+  }) jobs);
+
+  # "15min" is an interval; anything else is a systemd calendar, "daily" for one.
+  timers = lib.listToAttrs (map (j: lib.nameValuePair j.unit {
+    wantedBy = [ "timers.target" ];
+    timerConfig =
+      if builtins.match "[0-9]+(s|min|h)" j.schedule.every != null
+      then { OnActiveSec = j.schedule.every; OnUnitActiveSec = j.schedule.every; AccuracySec = "1s"; }
+      else { OnCalendar = j.schedule.every; Persistent = true; };
+  }) jobs);
+
   command = pkgs.writeShellScriptBin "nidril-server" ''
     set -eu
     name=''${1:?usage: nidril-server <name> <publish|history|job|retry> [argument]}
@@ -103,6 +138,17 @@ in
         secretsDirectory = lib.mkOption { type = lib.types.str; description = "Holds the webhook secret."; };
         timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 900; };
         startSeconds = lib.mkOption { type = lib.types.ints.positive; default = 60; };
+        schedules = lib.mkOption {
+          default = { };
+          description = "Tasks run in the live release.";
+          type = lib.types.attrsOf (lib.types.submodule {
+            options = {
+              every = lib.mkOption { type = lib.types.str; example = "daily"; description = "hourly, daily, weekly, 15min, or a systemd calendar."; };
+              run = lib.mkOption { type = lib.types.str; example = "npm run clean"; };
+              timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 3600; };
+            };
+          });
+        };
         domain = lib.mkOption { type = lib.types.str; default = "${name}.${cfg.domain}"; defaultText = "<name>.<services.nidril.domain>"; };
         certificate = lib.mkOption { type = lib.types.nullOr lib.types.str; default = cfg.certificate; defaultText = "services.nidril.certificate"; };
         public = lib.mkOption { type = lib.types.bool; default = false; description = "Answer anyone, not only the private networks."; };
@@ -120,7 +166,8 @@ in
         "d ${base name}/state 0700 ${ship name} ${ship name} -"
         "d ${base name}/root 0755 ${ship name} ${ship name} -"
       ]) apps);
-    systemd.services = ships // services;
+    systemd.services = ships // services // jobServices;
+    systemd.timers = timers;
 
     # Each publisher may restart its own application, and nothing else.
     security.polkit.enable = true;

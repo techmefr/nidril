@@ -22,6 +22,30 @@ let
     readiness = [ { type = "http"; path = app.healthPath; } ];
   });
 
+  # A database and its owner share a name, which PostgreSQL checks against the
+  # user of the service: no password, nothing listening.
+  role = name: builtins.replaceStrings [ "-" ] [ "_" ] name;
+  withDatabase = lib.filterAttrs (_: app: app.database) apps;
+  withCache = lib.filterAttrs (_: app: app.cache) apps;
+
+  stores = name: app: {
+    environment =
+      lib.optionalAttrs app.database {
+        DATABASE_URL = "postgresql://${role name}@localhost/${role name}?host=/run/postgresql";
+        PGHOST = "/run/postgresql";
+        PGUSER = role name;
+        PGDATABASE = role name;
+      }
+      // lib.optionalAttrs app.cache {
+        REDIS_URL = "unix:///run/redis-${name}/redis.sock";
+        REDIS_SOCKET = "/run/redis-${name}/redis.sock";
+      };
+    units = lib.optional app.database "postgresql.target" ++ lib.optional app.cache "redis-${name}.service";
+    access =
+      lib.optionalAttrs app.database { User = role name; }
+      // lib.optionalAttrs app.cache { SupplementaryGroups = [ "redis-${name}" ]; };
+  };
+
   ships = lib.mapAttrs' (name: app: lib.nameValuePair (ship name) {
     description = "Publisher of ${name}";
     wantedBy = [ "multi-user.target" ];
@@ -46,14 +70,15 @@ let
   services = lib.mapAttrs' (name: app: lib.nameValuePair (service name) {
     description = "Application ${name}";
     wantedBy = [ "multi-user.target" ];
-    after = [ "network.target" ];
+    after = [ "network.target" ] ++ (stores name app).units;
+    wants = (stores name app).units;
     path = app.packages;
     # Nothing to run before the first release.
     unitConfig = {
       ConditionPathExists = "${base name}/root/current";
       StartLimitIntervalSec = 0;
     };
-    environment = { PORT = toString app.port; HOME = "/tmp"; } // app.environment;
+    environment = { PORT = toString app.port; HOME = "/tmp"; } // (stores name app).environment // app.environment;
     serviceConfig = {
       DynamicUser = true;
       WorkingDirectory = "-${base name}/root/current";
@@ -65,7 +90,7 @@ let
       ProtectSystem = "strict";
       ProtectHome = true;
       PrivateTmp = true;
-    };
+    } // (stores name app).access;
   }) apps;
 
   # One job per schedule, with the application's release and variables.
@@ -77,9 +102,11 @@ let
 
   jobServices = lib.listToAttrs (map (j: lib.nameValuePair j.unit {
     description = "Scheduled task ${j.title}";
+    after = (stores j.name j.app).units;
+    wants = (stores j.name j.app).units;
     path = j.app.packages ++ [ pkgs.bash pkgs.coreutils ];
     unitConfig.ConditionPathExists = "${base j.name}/root/current";
-    environment = { HOME = "/tmp"; } // j.app.environment;
+    environment = { HOME = "/tmp"; } // (stores j.name j.app).environment // j.app.environment;
     serviceConfig = {
       Type = "oneshot";
       DynamicUser = true;
@@ -91,7 +118,7 @@ let
       ProtectSystem = "strict";
       ProtectHome = true;
       PrivateTmp = true;
-    };
+    } // (stores j.name j.app).access;
   }) jobs);
 
   # "15min" is an interval; anything else is a systemd calendar, "daily" for one.
@@ -147,6 +174,8 @@ in
         command = lib.mkOption { type = lib.types.nonEmptyListOf lib.types.str; description = "Run in the release; listens on $PORT, on the loopback."; };
         port = lib.mkOption { type = lib.types.port; };
         hookPort = lib.mkOption { type = lib.types.port; description = "Where the publisher receives the forge."; };
+        database = lib.mkOption { type = lib.types.bool; default = false; description = "Its own PostgreSQL database, given as DATABASE_URL."; };
+        cache = lib.mkOption { type = lib.types.bool; default = false; description = "Its own Redis, given as REDIS_URL."; };
         healthPath = lib.mkOption { type = lib.types.str; default = "/"; };
         environment = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; description = "Public variables only."; };
         environmentFile = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Secret variables, a file kept on the host."; };
@@ -172,6 +201,12 @@ in
   };
 
   config = lib.mkIf (apps != { }) {
+    assertions = lib.mapAttrsToList (name: _: {
+      assertion = builtins.match "[a-z][a-z0-9_]*" (role name) != null && !(config.users.users ? ${role name});
+      message = "services.nidril.servers.${name}: a database needs a lower case name that no user of the system has.";
+    }) withDatabase;
+    services.nidril.databases = map role (builtins.attrNames withDatabase);
+    services.nidril.caches = builtins.attrNames withCache;
     environment.systemPackages = [ command ];
     users.users = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) { isSystemUser = true; group = ship name; }) apps;
     users.groups = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) { }) apps;

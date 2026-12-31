@@ -137,3 +137,12 @@ The forge posts to `/hooks/git`, signed with the `webhook` secret.
 built with `npm ci` then `npm run build` if there is one, and run with
 `npm start`, which must listen on `$PORT`. Each of `build`, `output`,
 `packages` and `command` can still be set.
+
+### Its database and cache
+
+`database = true;` gives the application its own PostgreSQL database, owned by a
+role of the same name, and `cache = true;` its own Redis. Neither listens on the
+network and neither has a password: the system checks who is asking. The
+application, and its scheduled tasks, receive `DATABASE_URL` and `REDIS_URL`
+(also `PGHOST`, `PGUSER`, `PGDATABASE` and `REDIS_SOCKET`). Databases are kept
+when an application is removed, and dumped by the backup.

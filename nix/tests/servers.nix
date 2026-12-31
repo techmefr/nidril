@@ -47,6 +47,16 @@ pkgs.testers.runNixOSTest {
       hookPort = 8311;
       secretsDirectory = "/var/lib/web-secrets";
       domain = "api.test";
+      database = true;
+      cache = true;
+      packages = [ pkgs.postgresql pkgs.redis ];
+      schedules.stores = {
+        every = "daily";
+        run = '''
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "create table if not exists seen(at timestamptz)" -c "insert into seen values (now())"
+          test "$(redis-cli -s "$REDIS_SOCKET" ping)" = PONG
+        ''';
+      };
     };
     environment.systemPackages = [ pkgs.git ];
     networking.hosts."127.0.0.1" = [ "web.test" "api.test" ];
@@ -112,6 +122,12 @@ pkgs.testers.runNixOSTest {
         assert told.startswith("Succeeded"), told
         assert machine.succeed("curl -fsS http://api.test/") == "hello from node"
         machine.fail("test -e /var/lib/nidril-servers/api/root/current/.git")
+
+    with subtest("an application reaches its own database and cache, without a password"):
+        machine.succeed("systemctl start nidril-job-api-stores.service")
+        assert machine.succeed("runuser -u postgres -- psql -d api -Atc 'select count(*) from seen'").strip() == "1"
+        assert machine.succeed("runuser -u postgres -- psql -Atc \"select pg_get_userbyid(datdba) from pg_database where datname = 'api'\"").strip() == "api"
+        machine.fail("ss -ltnH | grep -E ':(5432|6379) ' | grep -vE '127.0.0.1|\\[::1\\]'")
 
     with subtest("a publisher restarts its application and nothing else"):
         machine.fail("runuser -u nidril-ship-web -- systemctl restart nginx.service")

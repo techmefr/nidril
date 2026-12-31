@@ -130,3 +130,10 @@ one at once with `systemctl start nidril-job-<name>-<task>`.
 Public variables go in `environment`, secret ones in `environmentFile`, a file
 kept on the host. The output must be self-contained and hold no symbolic link.
 The forge posts to `/hooks/git`, signed with the `webhook` secret.
+
+### Node
+
+`runtime = "node";` is enough for a project with a `package-lock.json`: it is
+built with `npm ci` then `npm run build` if there is one, and run with
+`npm start`, which must listen on `$PORT`. Each of `build`, `output`,
+`packages` and `command` can still be set.

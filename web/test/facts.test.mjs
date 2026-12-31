@@ -130,6 +130,35 @@ test('an image is asked for in full, with its port and its data', () => {
   for (const dataPath of ['/', 'data', '/a/../b', '/a:/b']) assert.equal(facts.wizardProblem(0, { ...values, dataPath }), 'badDataPath')
 })
 
+const REPORT = (exposure, ...lines) => ['scanned=1767225600', 'database=2026-01-01', `exposure=${exposure}`, `total=${lines.length}`, ...lines].join('\n')
+const CRITICAL = 'CVE-2021-44906 critical 9.8 - minimist 1.2.0 1.2.6'
+const EXPLOITED = 'CVE-2023-44487 high 7.5 exploited nghttp2 1.52.0 -'
+
+test('the same flaw is more urgent where anyone can reach it', () => {
+  const [flaw] = facts.report(REPORT('public', CRITICAL)).items
+  assert.deepEqual(['public', 'unknown', 'private', 'none'].map((exposure) => facts.urgency(flaw, exposure)), ['now', 'now', 'plan', 'plan'])
+  assert.deepEqual([flaw.package, flaw.version, flaw.fixed, flaw.isExploited], ['minimist', '1.2.0', '1.2.6', false])
+})
+
+test('an exploited flaw of a public application comes before a critical one behind a private network', () => {
+  const readings = new Map([
+    ['web-1 capabilities', { output: 'scanned=shop,wiki,later' }],
+    ['web-1 vulnerabilities shop', { output: REPORT('private', CRITICAL) }],
+    ['web-1 vulnerabilities wiki', { output: REPORT('public', 'CVE-1 low 2 - a 1 2', EXPLOITED) }],
+  ])
+  const { reports, items } = facts.weaknesses([{ agent: 'web-1' }], readings)
+  assert.deepEqual(reports.map((one) => [one.name, one.exposure, one.total]), [['shop', 'private', 1], ['wiki', 'public', 2]])
+  assert.deepEqual(items.map((one) => [one.name, one.urgency]), [['wiki', 'now'], ['shop', 'plan'], ['wiki', 'watch']])
+  assert.equal(items[0].fixed, null)
+})
+
+test('a report that says something else is not read as safe', () => {
+  assert.equal(facts.report('').exposure, 'unknown')
+  assert.equal(facts.report('exposure=constructor').exposure, 'unknown')
+  assert.deepEqual(facts.report('total=9\n<img src=x>').items, [])
+  assert.equal(facts.report('total=9').total, 9)
+})
+
 test('a Dockerfile needs a repository, a port, and an acceptable folder', () => {
   const values = { kind: 'dockerfile', source: 'https://forge.example/me/shop', branch: 'main', innerPort: '3000', dataPath: '' }
   assert.equal(facts.wizardProblem(0, values), null)

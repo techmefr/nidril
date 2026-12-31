@@ -17,7 +17,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ];
+  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -154,7 +154,8 @@ in {
             (lib.mapAttrsToList (name: root: "${name}=${toString root}") cfg.executor.applications
               ++ map (unit: "@${unit}") cfg.executor.journals
               ++ map (unit: "+${unit}") cfg.executor.managed
-              ++ lib.optional cfg.declare.enable "%/var/lib/nidril-declare/declared.json")}
+              ++ lib.optional cfg.declare.enable "%/var/lib/nidril-declare/declared.json"
+              ++ lib.optional cfg.vulnerabilities.enable "!/var/lib/nidril-scan/reports")}
       '';
       serviceConfig = hardening // {
         User = "nidril";

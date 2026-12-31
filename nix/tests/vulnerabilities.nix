@@ -1,0 +1,124 @@
+{ pkgs, module }:
+let
+  image = pkgs.dockerTools.buildImage {
+    name = "nidril-test";
+    tag = "latest";
+    copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
+  };
+  # Stands for Grype and its database, which a test machine cannot fetch. It
+  # reads its target for real, and tells who it is.
+  scanner = pkgs.writeShellScript "scanner" ''
+    [ ! -e /var/lib/broken ] || exit 1
+    path=''${1#*:}
+    case $1 in
+      dir:*) name=$(cat "$path/package") || exit 1 ;;
+      *) tar -tf "$path" >/dev/null || exit 1; name="''${1%%:*}" ;;
+    esac
+    echo "{\"matches\":[{\"vulnerability\":{\"id\":\"CVE-2021-44906\",\"severity\":\"Critical\",\"fix\":{\"versions\":[\"1.2.6\"]}},\"artifact\":{\"name\":\"$name-$(id -un)-$(basename "$path")\",\"version\":\"1\"}}]}"
+  '';
+  server = port: {
+    repository = "me/app";
+    source = "/var/lib/none";
+    inherit port;
+    hookPort = port + 1;
+    secretsDirectory = "/var/lib/secrets";
+  };
+in
+pkgs.testers.runNixOSTest {
+  name = "nidril-vulnerabilities";
+  nodes.machine = {
+    imports = [ module ];
+    virtualisation.memorySize = 2048;
+    virtualisation.diskSize = 4096;
+    environment.systemPackages = [ pkgs.python3 ];
+    systemd.tmpfiles.rules = [
+      "d /var/lib/secrets 0700 root root -"
+      "f /var/lib/secrets/webhook 0600 root root - a-webhook-secret-for-the-test"
+    ];
+    services.nidril = {
+      enable = true;
+      controller.enable = true;
+      agent.enable = true;
+      executor.enable = true;
+      servers.shop = server 8300 // { runtime = "node"; public = true; };
+      servers.stack = server 8310 // { runtime = "compose"; entry = "web"; };
+      containers.wiki = {
+        image = "localhost/nidril-test:latest";
+        imageFile = image;
+        command = [ "/bin/sleep" "infinity" ];
+      };
+      vulnerabilities = {
+        enable = true;
+        scanner = "${scanner}";
+        database = "echo 2026-01-01T00:00:00Z";
+      };
+    };
+  };
+
+  testScript = ''
+    REPORTS = "/var/lib/nidril-scan/reports"
+
+    def ask(action, user="nidril-agent"):
+        code = f"import socket; s = socket.socket(socket.AF_UNIX); s.connect('/run/nidril-executor/socket'); s.sendall(b'{action}\\n'); print(s.makefile().read())"
+        return machine.succeed(f'runuser -u {user} -- python3 -c "{code}"').strip()
+
+    # A oneshot unit at work is "activating", which is-active calls inactive.
+    def ended():
+        machine.wait_until_succeeds("systemctl show -p ActiveState --value nidril-scan.service | grep -qxE 'inactive|failed'", timeout=60)
+
+    def scan():
+        machine.succeed("systemctl reset-failed nidril-scan.service; systemctl start nidril-scan.service")
+
+    machine.wait_for_unit("multi-user.target")
+    machine.wait_for_unit("podman-wiki.service")
+    machine.wait_for_unit("nidril-executor.service")
+
+    with subtest("a publication is scanned by itself, without rights on the host"):
+        machine.succeed("mkdir -p /var/lib/nidril-servers/shop/root/one && echo lodash > /var/lib/nidril-servers/shop/root/one/package")
+        machine.succeed("ln -s one /var/lib/nidril-servers/shop/root/current")
+        machine.wait_until_succeeds(f"test -s {REPORTS}/shop", timeout=60)
+        report = machine.succeed(f"cat {REPORTS}/shop")
+        assert "exposure=public\n" in report and "lodash-nidril-scan-one 1 1.2.6" in report, report
+
+    with subtest("the image of a container is read, and its copy is not kept"):
+        machine.wait_until_succeeds(f"test -s {REPORTS}/wiki", timeout=60)
+        ended()
+        report = machine.succeed(f"cat {REPORTS}/wiki")
+        assert "docker-archive-nidril-scan-" in report and "exposure=unknown\n" in report, report
+        machine.fail("ls /run/nidril-scan-images/*.tar")
+
+    with subtest("each image of a Compose file is read"):
+        machine.succeed("podman tag localhost/nidril-test:latest localhost/other:latest localhost/third:latest")
+        machine.succeed("echo FROM localhost/nidril-test:latest > /tmp/Dockerfile; echo LABEL a=b >> /tmp/Dockerfile")
+        machine.succeed("podman build -q -t localhost/other:latest -f /tmp/Dockerfile /tmp")
+        machine.succeed("mkdir -p /var/lib/nidril-servers/stack/root/one")
+        machine.succeed("podman save -q -m -o /var/lib/nidril-servers/stack/root/one/nidril-images.tar localhost/other:latest localhost/third:latest")
+        machine.succeed("chmod 0644 /var/lib/nidril-servers/stack/root/one/nidril-images.tar; ln -s one /var/lib/nidril-servers/stack/root/current")
+        machine.wait_until_succeeds(f"grep -qx total=2 {REPORTS}/stack", timeout=60)
+        machine.succeed(f"grep -qx exposure=private {REPORTS}/stack")
+
+    with subtest("the agent reads the reports, and may ask for a scan"):
+        assert "scanned=shop,stack,wiki" in ask("capabilities"), ask("capabilities")
+        assert ask("vulnerabilities shop").startswith("ok\nscanned="), ask("vulnerabilities shop")
+        assert ask("vulnerabilities absent").startswith("failed")
+        ended()
+        machine.succeed(f"rm {REPORTS}/shop")
+        assert ask("start nidril-scan") == "ok\nstart nidril-scan: asked"
+        machine.wait_until_succeeds(f"test -s {REPORTS}/shop", timeout=60)
+
+    with subtest("a scan that fails is said, and keeps the last report"):
+        ended()
+        before = machine.succeed(f"cat {REPORTS}/shop")
+        machine.succeed("touch /var/lib/broken")
+        machine.fail("systemctl start nidril-scan.service")
+        machine.succeed("journalctl -u nidril-scan.service | grep -q 'shop was not scanned'")
+        assert machine.succeed(f"cat {REPORTS}/shop") == before
+        machine.succeed("rm /var/lib/broken")
+
+    with subtest("what is gone has no report, and others cannot read them"):
+        machine.succeed(f"touch {REPORTS}/gone")
+        scan()
+        machine.fail(f"test -e {REPORTS}/gone")
+        machine.fail(f"runuser -u nobody -- cat {REPORTS}/shop")
+  '';
+}

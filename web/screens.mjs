@@ -14,7 +14,7 @@ const SHORT_REVISION = 7
 const NEEDS_ATTENTION = ['failed', 'offline']
 
 export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'network', 'data', 'permissions']
-export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs']
+export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities']
 const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
   { kind: 'node', letter: 'N', help: 'nodeHelp' },
@@ -23,6 +23,10 @@ const MODELS = [
   { kind: 'image', letter: 'C', help: 'imageHelp' },
   { kind: 'database', letter: 'P', help: 'databaseHelp' },
 ]
+
+const SCAN = 'nidril-scan'
+const SHOWN_WEAKNESSES = 200
+const URGENCY_BADGES = { now: 'failed', soon: 'awaiting_approval', plan: 'cancelled', watch: '' }
 
 const STATES = {
   online: ['online', 'online'],
@@ -492,6 +496,36 @@ export function screens({ t, element, button, when, soon, act }) {
     ]
   }
 
+  const whyOf = (item) => [item.isExploited ? t('whyExploited') : null, t({ public: 'whyPublic', private: 'whyPrivate', none: 'whyNone', unknown: 'whyUnknown' }[item.exposure])].filter(Boolean).join(' ')
+  const todoOf = (item, isImage) => {
+    const key = item.fixed ? (isImage ? 'todoImage' : 'todoUpdate') : 'todoNoFix'
+    return t(key).replace('{package}', item.package).replace('{version}', item.fixed ?? '')
+  }
+
+  const securityPage = (data) => {
+    const { reports, items } = facts.weaknesses(data.agents, data.readings)
+    const scanners = data.rows.filter((row) => row.unit === SCAN && row.managed)
+    const scan = scanners.map((row) => button(scanners.length > 1 ? `${t('scanNow')} · ${row.agent}` : t('scanNow'), () => act.change(row, `start ${SCAN}`, 'scanNow'), 'primary'))
+    if (!reports.length) return [element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan)]
+    const isImage = (item) => data.rows.some((row) => row.agent === item.agent && row.name === item.name && row.kind === 'image')
+    const many = (level) => String(items.filter((item) => item.urgency === level).length)
+    const matching = items.filter((item) => act.matches([item.id, item.package, item.name, item.agent]))
+    const rows = matching.slice(0, SHOWN_WEAKNESSES).map((item) => [
+      element('span', t(`urgency_${item.urgency}`), `badge ${URGENCY_BADGES[item.urgency]}`),
+      box('div', null, outside(item.id, `https://osv.dev/vulnerability/${encodeURIComponent(item.id)}`), element('small', `${[item.package, item.version].filter(Boolean).join(' ')} · ${t(`severity_${item.severity}`)}${item.score ? ` ${item.score}` : ''}`, 'muted block-text')),
+      box('div', null, element('b', item.name), element('small', item.agent, 'muted block-text')),
+      whyOf(item),
+      todoOf(item, isImage(item)),
+    ])
+    const seen = reports.map((one) => [`${one.name} · ${one.agent}`, `${t(`reach_${one.exposure}`)} · ${count('knownFlaws', one.total)} · ${one.scanned ? when(one.scanned) : '—'} · ${t('database_date')} ${one.database ?? '—'}`])
+    return [
+      stats(stat('warning', t('urgency_now'), many('now'), t('urgencyNowNote')), stat('bell', t('urgency_soon'), many('soon'), t('urgencySoonNote')), stat('shield', t('exploited'), String(items.filter((item) => item.isExploited).length), t('whyExploited'))),
+      searchBar(t('search'), matching.length, ...scan),
+      panel(t('knownFlawsTitle'), box('div', 'prose', table(t('knownFlawsTitle'), ['urgency', 'flaw', 'service', 'why', 'todo'], rows, 'noFlaw')), null, t('urgencyNote')),
+      panel(t('scanned'), pairs(seen), null, t('scannedNote')),
+    ]
+  }
+
   const logsPage = (data, [agent, name]) => {
     const readable = data.rows.filter((row) => row.readable)
     if (!readable.length) return [nothing('neverMeasured')]
@@ -535,6 +569,7 @@ export function screens({ t, element, button, when, soon, act }) {
     network: networkPage,
     data: dataPage,
     observability: observabilityPage,
+    security: securityPage,
     logs: logsPage,
     mcp: mcpPage,
     settings: settingsPage,

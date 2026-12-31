@@ -24,7 +24,9 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 ## Next
 
 - [ ] Secret stores
-- [ ] Container and Compose workloads
+- [x] Container, Dockerfile and Compose workloads
 - [ ] Domains and certificates, backups of application data
-- [ ] Monitoring, vulnerabilities, alerts
+- [x] Known vulnerabilities of applications and images, ordered by exposure
+- [ ] Vulnerabilities of the system, accepted and explained flaws
+- [ ] Monitoring, alerts
 - [ ] Script catalogue, optional MCP access

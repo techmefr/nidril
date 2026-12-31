@@ -27,7 +27,7 @@ fn tool(name: &str, arguments: Value) -> Value {
 fn logs_are_read_through_the_operator_api_and_nothing_else_is_done() {
     let mut calls = Vec::new();
     let list = send(json!({ "id": 1, "method": "tools/list" }), &mut calls).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 8);
     assert!(send(json!({ "method": "notifications/initialized" }), &mut calls).is_none());
 
     let read = send(
@@ -39,7 +39,20 @@ fn logs_are_read_through_the_operator_api_and_nothing_else_is_done() {
     assert!(calls[0].contains("logs nginx"), "{calls:?}");
 
     calls.clear();
+    let read = send(
+        tool("vulnerabilities", json!({ "agent": "lab", "unit": "shop" })),
+        &mut calls,
+    )
+    .unwrap();
+    assert_eq!(read["result"]["isError"], false);
+    assert!(calls[0].contains("vulnerabilities shop"), "{calls:?}");
+
+    calls.clear();
     for bad in [
+        tool(
+            "vulnerabilities",
+            json!({ "agent": "lab", "unit": "../shop" }),
+        ),
         tool("logs", json!({ "agent": "lab", "unit": "a; reboot" })),
         tool("submit", json!({ "action": "rollback blog" })),
     ] {

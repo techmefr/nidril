@@ -91,6 +91,8 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Status(application)) => Ok((Verb::Read, application)),
         // A right of its own: reading a status is not reading journals.
         Ok(Action::Logs(_)) => Ok((Verb::Read, "logs".into())),
+        // Neither is knowing where an application is weak.
+        Ok(Action::Vulnerabilities(_)) => Ok((Verb::Read, "vulnerabilities".into())),
         // Changing a running service takes the same right as deploying it.
         Ok(Action::Service { name, .. }) => Ok((Verb::Deploy, name)),
         Ok(Action::Inspect(_) | Action::Ports | Action::Capabilities) => {

@@ -1014,3 +1014,11 @@ pre.terminal {
     line-height: 1.25;
   }
 }
+
+.block-text {
+  display: block;
+}
+#screen .prose table td {
+  min-width: 7rem;
+  white-space: normal;
+}

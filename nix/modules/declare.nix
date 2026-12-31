@@ -213,6 +213,8 @@ in
       })) images;
     };
 
+    services.nidril.vulnerabilities.exposure = lib.mapAttrs (_: _: lib.mkDefault "private") images;
+
     # What the console created, it can also read and restart.
     services.nidril.executor.journals = units;
     services.nidril.executor.managed = units;

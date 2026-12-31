@@ -1,8 +1,6 @@
 use aws_lc_rs::hmac;
 use nidril_core::job::JobState;
-use nidril_publish::{
-    serve, Config, Event, Previews, Publisher, Rejected, Secrets, RELEASE_FILE,
-};
+use nidril_publish::{serve, Config, Event, Previews, Publisher, Rejected, Secrets, RELEASE_FILE};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},

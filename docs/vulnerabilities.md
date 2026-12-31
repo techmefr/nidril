@@ -10,7 +10,8 @@ to nobody. Only the database is downloaded, and it takes about 4 GiB on disk.
 
 When the database cannot be refreshed, the last one is used, and the report says
 its date. When a scan fails, the last report stays, with the date of that scan,
-and `nidril-scan.service` fails, which the alerts notice like any other unit.
+and `nidril-scan.service` is listed among the failed units of the host. The
+alerts sent to a phone do not follow it.
 
 ## Who can reach it
 

@@ -6,9 +6,14 @@ use std::{fs, path::Path};
 
 /// The digest of every file and its name, in a stable order. Fails if a secret
 /// appears in any of them.
-pub fn seal(directory: &Path, excluded: &[String], secrets: &[&[u8]]) -> Outcome<String> {
+pub fn seal(
+    directory: &Path,
+    excluded: &[String],
+    secrets: &[&[u8]],
+    links: bool,
+) -> Outcome<String> {
     let mut files = Vec::new();
-    list(directory, directory, &mut files)?;
+    list(directory, directory, links, &mut files)?;
     // The digest describes what is published, no more.
     files.retain(|name| {
         let top = name.split_once('/').map(|(top, _)| top);
@@ -17,7 +22,13 @@ pub fn seal(directory: &Path, excluded: &[String], secrets: &[&[u8]]) -> Outcome
     files.sort();
     let mut context = Context::new(&SHA256);
     for name in files {
-        let content = fs::read(directory.join(&name))?;
+        // A link is its target: what it leads to is listed on its own.
+        let path = directory.join(&name);
+        let content = if fs::symlink_metadata(&path)?.is_symlink() {
+            format!("-> {}", fs::read_link(&path)?.display()).into_bytes()
+        } else {
+            fs::read(&path)?
+        };
         let leaked = secrets
             .iter()
             .any(|s| content.windows(s.len()).any(|window| window == *s));
@@ -29,13 +40,13 @@ pub fn seal(directory: &Path, excluded: &[String], secrets: &[&[u8]]) -> Outcome
     Ok(hex(context.finish().as_ref()))
 }
 
-fn list(base: &Path, directory: &Path, files: &mut Vec<String>) -> Outcome<()> {
+fn list(base: &Path, directory: &Path, links: bool, files: &mut Vec<String>) -> Outcome<()> {
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            list(base, &entry.path(), files)?;
-        } else if kind.is_file() {
+            list(base, &entry.path(), links, files)?;
+        } else if kind.is_file() || (links && kind.is_symlink()) {
             let name = entry.path();
             let name = name.strip_prefix(base)?;
             files.push(name.to_str().ok_or("a file name is not text")?.to_string());

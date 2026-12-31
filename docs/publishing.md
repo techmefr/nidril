@@ -120,6 +120,13 @@ answer within `startSeconds`, the previous release is put back.
 
     nidril-server <name> publish <commit>
 
+A scheduled task runs in the live release, with the same variables:
+
+    schedules.clean = { every = "daily"; run = "npm run clean"; };
+
+`every` takes `hourly`, `daily`, `weekly`, `15min` or a systemd calendar. Start
+one at once with `systemctl start nidril-job-<name>-<task>`.
+
 Public variables go in `environment`, secret ones in `environmentFile`, a file
 kept on the host. The output must be self-contained and hold no symbolic link.
 The forge posts to `/hooks/git`, signed with the `webhook` secret.

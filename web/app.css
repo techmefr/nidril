@@ -663,3 +663,53 @@ h3 {
   unicode-bidi: isolate;
   direction: ltr;
 }
+/* On a phone the menu is a bar under the thumb, with what exists only. */
+@media (max-width: 48rem) {
+  body {
+    padding-bottom: 4.5rem;
+  }
+  .side {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 10;
+    padding: 0.25rem 0.25rem calc(0.25rem + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    border-bottom: 0;
+  }
+  .side .brand,
+  .side .mode,
+  nav li:has(.off) {
+    display: none;
+  }
+  nav {
+    display: flex;
+    overflow-x: auto;
+  }
+  nav ul {
+    display: contents;
+  }
+  nav li {
+    flex: 1 0 4.5rem;
+  }
+  nav a {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.2rem;
+    min-height: 3.25rem;
+    padding: 0.25rem;
+    font-size: 0.75rem;
+    text-align: center;
+  }
+  input,
+  select,
+  button,
+  .top select,
+  .top button {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+  .top button:disabled {
+    display: none;
+  }
+}

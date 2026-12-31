@@ -258,7 +258,7 @@ fn services_and_ports_are_described_without_their_environment() {
     assert!(run("inspect sshd").is_err());
     assert_eq!(run("ports").unwrap(), "443 all addresses\n7500 one address");
     let told = run("capabilities").unwrap();
-    assert!(told.contains("services=nginx") && told.contains("changes=rollback"));
+    assert!(told.contains("services=nginx") && told.contains("changes=rollback\n"));
     fs::remove_dir_all(dir).unwrap();
 }
 

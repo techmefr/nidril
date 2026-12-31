@@ -19,14 +19,14 @@ const DATA = {
       agent: 'web-1',
       seen_at: NOW,
       online: true,
-      inventory: { os: 'linux', arch: 'x86_64', load: '0.42', memory_kb: '8000000', memory_free_kb: '5200000', disk_free_percent: '63', failed_units: 'postgresql' },
+      inventory: { os: 'linux', arch: 'x86_64', load: '0.42', cpus: '4', kernel: '6.12.8', version: '0.1.0', memory_kb: '8000000', memory_free_kb: '5200000', disk_free_percent: '63', failed_units: 'postgresql' },
       place,
     },
     {
       agent: 'web-2',
       seen_at: NOW,
       online: true,
-      inventory: { os: 'linux', arch: 'x86_64', load: '1.10', memory_kb: '16000000', memory_free_kb: '6400000', disk_free_percent: '38', failed_units: 'none' },
+      inventory: { os: 'linux', arch: 'x86_64', load: '1.10', cpus: '2', kernel: '6.12.8', version: '0.1.0', memory_kb: '16000000', memory_free_kb: '6400000', disk_free_percent: '38', failed_units: 'none' },
       place: { organisation: 'exemple', project: 'site', environment: 'preview' },
     },
     {
@@ -38,6 +38,16 @@ const DATA = {
     },
   ],
   jobs: [
+    { id: 14, agent: 'web-1', action: 'logs nidril-app-shop', key: 'n', state: 'succeeded' },
+    { id: 13, agent: 'web-1', action: 'inspect nidril-app-shop', key: 'm', state: 'succeeded' },
+    { id: 12, agent: 'web-1', action: 'inspect nginx', key: 'l', state: 'succeeded' },
+    { id: 11, agent: 'web-1', action: 'status blog', key: 'k', state: 'succeeded' },
+    { id: 10, agent: 'web-1', action: 'ports', key: 'j', state: 'succeeded' },
+    { id: 9, agent: 'web-1', action: 'declared', key: 'i', state: 'succeeded' },
+    { id: 8, agent: 'web-1', action: 'capabilities', key: 'h', state: 'succeeded' },
+    { id: 7, agent: 'web-2', action: 'capabilities', key: 'g', state: 'succeeded' },
+    { id: 6, agent: 'web-1', action: 'restart nidril-app-shop', key: 'f', state: 'succeeded' },
+    { id: 5, agent: 'web-1', action: 'create node shop https://forge.example/demo/shop main database cache', key: 'e', state: 'succeeded' },
     { id: 4, agent: 'web-2', action: 'status shop', key: 'd', state: 'running' },
     { id: 3, agent: 'web-1', action: 'status blog', key: 'c', state: 'queued' },
     { id: 2, agent: 'web-1', action: 'rollback blog ' + 'a'.repeat(40), key: 'b', state: 'unknown' },
@@ -45,10 +55,27 @@ const DATA = {
   ],
   job: { id: 1, agent: 'web-1', action: 'diagnose', key: 'a', state: 'succeeded', output: 'os=linux arch=x86_64', cancel_requested: false },
   rules: [{ principal: 'demo', effect: 'allow', verb: 'read', organisation: 'exemple' }],
-  audit: [{ at: NOW, actor: 'demo', verb: 'read', target: 'web-1', resource: 'blog', reference: 'c', allowed: true }],
+  audit: [
+    { at: NOW, actor: 'demo', verb: 'read', target: 'web-1', resource: 'blog', reference: 'c', allowed: true },
+    { at: NOW - 600, actor: 'demo', verb: 'deploy', target: 'web-1', resource: 'nidril-app-shop', reference: 'f', allowed: true },
+    { at: NOW - 3600, actor: 'demo', verb: 'deploy', target: 'web-1', resource: 'shop', reference: 'e', allowed: true },
+  ],
+  health: { version: '0.1.0', api: 1, status: 'degraded', agents: { online: 2, offline: 1 } },
 }
 
-export async function demo(name) {
+const OUTPUTS = {
+  7: 'applications=\nservices=nginx\nreads=status,logs,inspect,ports\nchanges=rollback\nmanaged=',
+  8: 'applications=blog\nservices=nginx,nidril-app-shop\nreads=status,logs,inspect,ports\nchanges=rollback,create,remove\nmanaged=nidril-app-shop',
+  9: 'shop node\nnotes database\nstatus=applied',
+  10: '22 one address\n80 all addresses\n443 all addresses\n5432 one address',
+  11: `current=${'a'.repeat(40)} previous=${'b'.repeat(40)}`,
+  12: 'ActiveState=active\nNRestarts=0\nMemoryCurrent=18874368',
+  13: 'ActiveState=active\nNRestarts=1\nMemoryCurrent=134217728',
+  14: '2026-01-01T10:00:00 web-1 shop[812]: listening on 8602\n2026-01-01T10:00:04 web-1 shop[812]: GET / 200\n2026-01-01T10:01:12 web-1 shop[812]: token [hidden]',
+}
+
+export async function demo(name, body) {
+  if (name === 'job' && OUTPUTS[body?.id]) return { ...DATA.jobs.find((job) => job.id === body.id), output: OUTPUTS[body.id] }
   if (name in DATA) return structuredClone(DATA[name])
   throw Object.assign(new Error('403'), { status: 403 })
 }

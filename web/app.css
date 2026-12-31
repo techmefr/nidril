@@ -389,7 +389,7 @@ dialog::backdrop {
     scroll-behavior: auto;
   }
 }
-#home > h2 {
+#screen > h2 {
   margin: 1.25rem 0 0.75rem;
 }
 .widget h2 {

@@ -1,0 +1,205 @@
+import { memoryUsed, serviceTiles } from './views.mjs'
+
+const APP_UNIT = 'nidril-app-'
+const PERCENT = 100
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs']
+const CHANGES = ['create', 'remove', 'rollback', 'start', 'stop', 'restart']
+
+export const readingKey = (agent, action) => `${agent} ${action}`
+
+export const shortName = (unit) => (unit.startsWith(APP_UNIT) ? unit.slice(APP_UNIT.length) : unit)
+
+const newestFirst = (jobs) => [...jobs].sort((a, b) => b.id - a.id)
+
+export function latestReadings(jobs) {
+  const found = new Map()
+  for (const job of newestFirst(jobs)) {
+    const key = readingKey(job.agent, job.action)
+    if (job.state !== 'succeeded' || !READINGS.includes(job.action.split(' ')[0]) || found.has(key)) continue
+    found.set(key, job.id)
+  }
+  return found
+}
+
+export function pairs(output) {
+  const values = {}
+  for (const line of (output ?? '').split(/\n/)) {
+    const at = line.indexOf('=')
+    if (at > 0) values[line.slice(0, at)] = line.slice(at + 1)
+  }
+  return values
+}
+
+const names = (text) => (text ?? '').split(',').filter(Boolean)
+
+export function capabilities(output) {
+  const values = pairs(output)
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes) }
+}
+
+export function declared(output) {
+  const lines = (output ?? '').split('\n').filter(Boolean)
+  const status = lines.find((line) => line.startsWith('status='))?.slice('status='.length) ?? null
+  const items = lines
+    .filter((line) => !line.startsWith('status='))
+    .map((line) => line.split(' '))
+    .map(([name, kind]) => ({ name, kind }))
+  return { items, status }
+}
+
+export function openPorts(output) {
+  return (output ?? '')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => ({ port: Number.parseInt(line, 10), everywhere: line.endsWith('all addresses') }))
+}
+
+export function release(output) {
+  const current = /current=([0-9a-f]+)/.exec(output ?? '')?.[1] ?? null
+  const previous = /previous=([0-9a-f]+)/.exec(output ?? '')?.[1] ?? null
+  return { current, previous }
+}
+
+export function loadPercent(inventory) {
+  const load = Number.parseFloat(inventory.load)
+  const cores = Number(inventory.cpus)
+  if (!(load >= 0) || !(cores > 0)) return null
+  return Math.min(PERCENT, Math.round((load / cores) * PERCENT))
+}
+
+export function sample(agents, at) {
+  const online = agents.filter((agent) => agent.online)
+  const mean = (values) => {
+    const known = values.filter((value) => value !== null)
+    return known.length ? Math.round(known.reduce((sum, value) => sum + value, 0) / known.length) : null
+  }
+  return {
+    at,
+    load: mean(online.map((agent) => loadPercent(agent.inventory))),
+    memory: mean(online.map((agent) => memoryUsed(agent.inventory))),
+  }
+}
+
+const crashedUnits = (agent) => (agent.inventory?.failed_units ?? 'none').split('+')
+
+function stateOf(agent, unit, reading, jobs) {
+  if (!agent.online) return 'offline'
+  if (unit && crashedUnits(agent).includes(unit)) return 'failed'
+  if (!reading) return 'unmeasured'
+  const changedSince = jobs.some(
+    (job) =>
+      job.agent === agent.agent &&
+      job.id > reading.id &&
+      job.state === 'succeeded' &&
+      ['start', 'stop', 'restart'].some((verb) => job.action === `${verb} ${unit}`),
+  )
+  if (changedSince) return 'unmeasured'
+  const active = pairs(reading.output).ActiveState
+  if (active === 'active') return 'online'
+  if (active === 'failed') return 'failed'
+  return active === 'inactive' ? 'stopped' : 'unmeasured'
+}
+
+const quantity = (text) => (/^\d+$/.test(text ?? '') ? Number(text) : null)
+
+export function creation(jobs, agent, name) {
+  const job = newestFirst(jobs).find((one) => {
+    const [verb, , named] = one.action.split(' ')
+    return one.agent === agent && one.state === 'succeeded' && verb === 'create' && named === name
+  })
+  if (!job) return null
+  const [, kind, , source = null, branch = null, ...options] = job.action.split(' ')
+  return { kind, source, branch, database: kind === 'database' || options.includes('database'), cache: options.includes('cache') }
+}
+
+export function services({ agents, jobs, readings, tiles }) {
+  const rows = []
+  const links = new Map(serviceTiles(tiles).map((tile) => [tile.name.toLowerCase(), tile]))
+  for (const agent of agents) {
+    const read = (action) => readings.get(readingKey(agent.agent, action)) ?? null
+    const can = capabilities(read('capabilities')?.output)
+    const found = new Map()
+    const at = (name) => {
+      if (!found.has(name)) found.set(name, { name, unit: null, kind: 'service', managed: false, readable: false, application: false })
+      return found.get(name)
+    }
+    for (const unit of can.services) Object.assign(at(shortName(unit)), { unit, readable: true })
+    for (const unit of can.managed) Object.assign(at(shortName(unit)), { unit, managed: true })
+    for (const name of can.applications) Object.assign(at(name), { kind: 'site', application: true })
+    for (const item of declared(read('declared')?.output).items) at(item.name).kind = item.kind
+    for (const row of found.values()) {
+      const inspected = row.unit ? read(`inspect ${row.unit}`) : null
+      const facts = pairs(inspected?.output)
+      const made = creation(jobs, agent.agent, row.name)
+      rows.push({
+        ...row,
+        agent: agent.agent,
+        project: agent.place?.project ?? null,
+        environment: agent.place?.environment ?? null,
+        state: stateOf(agent, row.unit, inspected, jobs),
+        memory: quantity(facts.MemoryCurrent),
+        restarts: quantity(facts.NRestarts),
+        release: release(read(`status ${row.name}`)?.output),
+        url: links.get(row.name.toLowerCase())?.url ?? null,
+        made,
+      })
+    }
+  }
+  return rows
+}
+
+export function projects({ agents, rows, tiles }) {
+  const groups = new Map()
+  const at = (name) => {
+    if (!groups.has(name)) groups.set(name, { name, environments: [], services: [], links: [] })
+    return groups.get(name)
+  }
+  for (const agent of agents) {
+    if (!agent.place) continue
+    const group = at(agent.place.project)
+    if (!group.environments.includes(agent.place.environment)) group.environments.push(agent.place.environment)
+  }
+  for (const row of rows) if (row.project) at(row.project).services.push(row)
+  const known = new Set(rows.map((row) => row.name.toLowerCase()))
+  for (const tile of serviceTiles(tiles)) if (tile.project && !known.has(tile.name.toLowerCase())) at(tile.project).links.push(tile)
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export function changes(jobs, audit) {
+  const dates = new Map(audit.map((entry) => [entry.reference, entry.at]))
+  return newestFirst(jobs)
+    .filter((job) => CHANGES.includes(job.action.split(' ')[0]))
+    .map((job) => {
+      const words = job.action.split(' ')
+      const name = words[0] === 'create' ? words[2] : words[1]
+      return { id: job.id, agent: job.agent, verb: words[0], name: shortName(name ?? ''), state: job.state, at: dates.get(job.key) ?? null }
+    })
+}
+
+export function reaches(rule, row, agent) {
+  const place = agent?.place
+  if (!place || rule.organisation !== place.organisation) return false
+  const wanted = { project: place.project, environment: place.environment, host: agent.agent, resource: row.unit ?? row.name }
+  return Object.entries(wanted).every(([part, value]) => !rule[part] || rule[part] === value || (part === 'resource' && rule[part] === row.name))
+}
+
+const NAME = /^[a-z][a-z0-9-]{0,18}$/
+const BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$/
+const SOURCE = /^https:\/\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+$/
+const SOURCE_MAX = 200
+
+export function wizardProblem(step, values) {
+  if (step === 0 && values.kind !== 'database') {
+    if (!SOURCE.test(values.source) || values.source.includes('..') || values.source.length > SOURCE_MAX) return 'badSource'
+    if (!BRANCH.test(values.branch || 'main') || values.branch.includes('..')) return 'badBranch'
+  }
+  if (step === 1 && !NAME.test(values.name)) return 'badName'
+  if (step === 2 && !values.agent) return 'noHost'
+  return null
+}
+
+export function measures(agent, output) {
+  const can = capabilities(output)
+  const units = [...new Set(can.services)]
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`)].map((action) => ({ agent, action }))
+}

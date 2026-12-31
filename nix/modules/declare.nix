@@ -13,6 +13,7 @@ let
   of = kind: lib.filterAttrs (_: app: app.kind == kind) declared;
   published = of "site" // of "node";
   secrets = name: "/var/lib/nidril-secrets/${name}";
+  unit = name: "nidril-app-${name}";
 
   inbox = "/var/lib/nidril-declare";
 
@@ -110,6 +111,10 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
     }) (of "node");
+
+    # What the console created, it can also read and restart.
+    services.nidril.executor.journals = map unit (builtins.attrNames (of "node"));
+    services.nidril.executor.managed = map unit (builtins.attrNames (of "node"));
 
     services.nidril.databases = map (builtins.replaceStrings [ "-" ] [ "_" ]) (builtins.attrNames (of "database"));
 

@@ -1,8 +1,8 @@
-use std::process::{Command, Stdio};
-use std::path::Path;
 use nidril_core::Revision;
 use nidril_exec::{bind, request, Action, Executor, Refused, RequestError};
 use nidril_static::{deploy, Policy};
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::{
     fs,
     io::{Read, Write},
@@ -260,7 +260,10 @@ fn only_a_managed_service_is_started_stopped_or_restarted() {
     fs::create_dir_all(&dir).unwrap();
     let asked = dir.join("asked");
     let systemctl = dir.join("systemctl");
-    program(&systemctl, format!("#!/bin/sh\necho \"$*\" >> {}\n", asked.display()));
+    program(
+        &systemctl,
+        format!("#!/bin/sh\necho \"$*\" >> {}\n", asked.display()),
+    );
     let executor = Executor::new([])
         .unwrap()
         .managing(["nginx".to_string()])

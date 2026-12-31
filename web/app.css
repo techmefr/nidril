@@ -1165,3 +1165,23 @@ nav b {
   color: var(--text);
   border-bottom-color: var(--accent);
 }
+:root[data-palette='dracula'] {
+  --bg: light-dark(#f4f3f8, #282a36);
+  --side: light-dark(#eeedf4, #21222c);
+  --surface: light-dark(#fff, #2f3140);
+  --line: light-dark(#d5d2e3, #44475a);
+  --text: light-dark(#211d30, #f8f8f2);
+  --muted: light-dark(#696377, #b9bfd6);
+  --accent: light-dark(#51459d, #bd93f9);
+  --accent-soft: light-dark(#e7e2fb, #44475a);
+  --cta: light-dark(#51459d, #bd93f9);
+  --on-cta: light-dark(#fff, #282a36);
+  --ok: light-dark(#207c19, #50fa7b);
+  --bad: light-dark(#a43e48, #ff8080);
+  --warn: light-dark(#946311, #ffb86c);
+  --info: light-dark(#3e659a, #8be9fd);
+}
+.dot[data-dot='dracula'] {
+  background: #282a36;
+  border: 2px solid #ff79c6;
+}

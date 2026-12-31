@@ -23,7 +23,7 @@ let environment = ''
 // The first of each list is what a new visitor gets.
 const LOOKS = {
   theme: ['dark', 'light', 'auto'],
-  palette: ['pulse', 'iris', 'carbon', 'orchid'],
+  palette: ['pulse', 'iris', 'carbon', 'orchid', 'dracula'],
   type: ['asap', 'space', 'manrope', 'plex'],
 }
 

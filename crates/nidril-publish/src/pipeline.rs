@@ -215,11 +215,19 @@ impl Publisher {
         let mut secrets = vec![self.secrets.webhook.as_slice()];
         secrets.extend(self.secrets.cms.as_deref());
         secrets.extend(self.secrets.build.values().map(String::as_bytes));
-        artifact::seal(artifact, &self.config.exclude, &secrets)
+        artifact::seal(
+            artifact,
+            &self.config.exclude,
+            &secrets,
+            !self.config.restart.is_empty(),
+        )
     }
 
     fn activate(&self, artifact: &std::path::Path, release: &Revision) -> Outcome<()> {
-        let policy = Policy::excluding(self.config.exclude.clone())?;
+        let mut policy = Policy::excluding(self.config.exclude.clone())?;
+        if !self.config.restart.is_empty() {
+            policy = policy.application();
+        }
         if let Err(e) = nidril_static::deploy(&self.config.root, artifact, release, &policy) {
             // It may have failed after switching: what is live is still checked.
             if nidril_static::status(&self.config.root)?.current.as_ref() == Some(release) {

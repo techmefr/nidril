@@ -7,8 +7,8 @@ use nidril_core::Revision;
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
-    os::unix::fs::{symlink, OpenOptionsExt},
-    path::{Path, PathBuf},
+    os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt},
+    path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -28,9 +28,18 @@ pub struct Inventory {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Policy {
     excluded: Vec<String>,
+    application: bool,
 }
 
 impl Policy {
+    /// For the release of a program that is run, not served as files: hidden
+    /// names are kept, so are relative links that stay inside the artifact, and
+    /// so is the right to execute.
+    pub fn application(mut self) -> Self {
+        self.application = true;
+        self
+    }
+
     /// Exclude the named directories found at the artifact root. Each name must
     /// be a single visible path component.
     pub fn excluding<I>(names: I) -> Result<Self>
@@ -46,7 +55,10 @@ impl Policy {
                 )));
             }
         }
-        Ok(Self { excluded })
+        Ok(Self {
+            excluded,
+            application: false,
+        })
     }
 }
 
@@ -80,9 +92,36 @@ fn check_index(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Reject hidden files, symlinks, sockets and devices. Root directories named
+/// A link an application may carry: relative, never climbing above the artifact
+/// even on the way, and leading to something inside it.
+fn inner_link(root: &Path, link: &Path) -> Result<PathBuf> {
+    let target = fs::read_link(link)?;
+    let refused = || invalid(format!("link leaving the artifact: {}", link.display()));
+    let mut depth = link
+        .parent()
+        .and_then(|p| p.strip_prefix(root).ok())
+        .ok_or_else(refused)?
+        .components()
+        .count();
+    for part in target.components() {
+        match part {
+            Component::Normal(_) => depth += 1,
+            Component::CurDir => {}
+            Component::ParentDir => depth = depth.checked_sub(1).ok_or_else(refused)?,
+            _ => return Err(refused()),
+        }
+    }
+    if !link.canonicalize()?.starts_with(root.canonicalize()?) {
+        return Err(refused());
+    }
+    Ok(target)
+}
+
+/// Reject hidden files, symlinks, sockets and devices, unless the policy is for
+/// an application. Root directories named
 /// by the policy are neither read nor copied.
 fn visit(
+    root: &Path,
     source: &Path,
     dest: Option<&Path>,
     depth: usize,
@@ -104,7 +143,7 @@ fn visit(
         if depth == 0 && meta.is_dir() && policy.excluded.iter().any(|n| n == name_str) {
             continue;
         }
-        if name_str.starts_with('.') {
+        if !policy.application && name_str.starts_with('.') {
             return Err(invalid(format!("hidden artifact path: {name_str}")));
         }
         let target = dest.map(|d| d.join(&name));
@@ -112,7 +151,16 @@ fn visit(
             if let Some(t) = &target {
                 fs::create_dir(t)?;
             }
-            visit(&path, target.as_deref(), depth + 1, policy, total)?;
+            visit(root, &path, target.as_deref(), depth + 1, policy, total)?;
+        } else if policy.application && meta.file_type().is_symlink() {
+            let to = inner_link(root, &path)?;
+            total.files += 1;
+            if total.files > MAX_FILES {
+                return Err(invalid("artifact size limit exceeded"));
+            }
+            if let Some(t) = target {
+                symlink(to, t)?;
+            }
         } else if meta.is_file() {
             total.files = total
                 .files
@@ -131,7 +179,11 @@ fn visit(
                 let mut output = OpenOptions::new()
                     .write(true)
                     .create_new(true)
-                    .mode(0o644)
+                    .mode(match meta.permissions().mode() & 0o111 {
+                        0 => 0o644,
+                        _ if policy.application => 0o755,
+                        _ => 0o644,
+                    })
                     .open(t)?;
                 let copied = io::copy(&mut input, &mut output)?;
                 if copied != meta.len() {
@@ -156,7 +208,7 @@ pub fn inspect(source: &Path, policy: &Policy) -> Result<Inventory> {
     real_dir(source)?;
     check_index(source)?;
     let mut total = Inventory::default();
-    visit(source, None, 0, policy, &mut total)?;
+    visit(source, source, None, 0, policy, &mut total)?;
     Ok(total)
 }
 
@@ -328,6 +380,8 @@ fn same_tree(a: &Path, b: &Path) -> Result<bool> {
         let other = fs::symlink_metadata(&right)?.file_type();
         let same = if kind.is_dir() && other.is_dir() {
             same_tree(&left, &right)?
+        } else if kind.is_symlink() && other.is_symlink() {
+            fs::read_link(&left)? == fs::read_link(&right)?
         } else {
             kind.is_file() && other.is_file() && fs::read(&left)? == fs::read(&right)?
         };
@@ -394,8 +448,16 @@ pub fn deploy(root: &Path, source: &Path, revision: &Revision, policy: &Policy) 
     fs::create_dir(&staging)?;
     let staged = (|| {
         let mut copied = Inventory::default();
-        visit(&source, Some(&staging), 0, policy, &mut copied)?;
-        if copied != planned || inspect(&staging, &Policy::default())? != planned {
+        visit(&source, &source, Some(&staging), 0, policy, &mut copied)?;
+        if copied != planned
+            || inspect(
+                &staging,
+                &Policy {
+                    excluded: Vec::new(),
+                    application: policy.application,
+                },
+            )? != planned
+        {
             return Err(invalid("staged artifact differs from plan"));
         }
         if exists(&final_path)? {

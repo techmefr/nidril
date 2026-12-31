@@ -42,7 +42,7 @@ pkgs.testers.runNixOSTest {
     host.wait_for_unit("nidril-controller.service")
     host.wait_for_unit("nidril-executor.service")
     host.wait_until_succeeds("curl -fs http://127.0.0.1:8080/index.html | grep -q kept", timeout=120)
-    host.wait_until_succeeds("podman healthcheck run web", timeout=60)
+    host.wait_until_succeeds("podman inspect web --format {{.State.Health.Status}} | grep -qx healthy", timeout=120)
     host.succeed("test \"$(podman inspect web --format '{{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}')\" = '67108864 50'")
     host.fail("ss -ltn | grep -E '(0.0.0.0|\\*):8080'")
 

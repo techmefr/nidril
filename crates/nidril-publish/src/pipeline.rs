@@ -1,8 +1,5 @@
 //! The queue and what happens to each job. One publication at a time.
 
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
-use std::thread;
 use crate::{
     artifact, build,
     check::{self, Served},
@@ -17,6 +14,9 @@ use nidril_core::{
 };
 use nidril_static::Policy;
 use nidril_store::{Job, Store};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 use std::{fs, path::PathBuf};
 
 /// Written into every release, so that the server can be asked which it serves.
@@ -330,19 +330,19 @@ impl Publisher {
                             }
                         }
                     } else {
-                    match check::serves(&self.config, release.as_str()) {
-                        // A server not started yet says nothing: wait for it.
-                        Served::Unreachable => continue,
-                        Served::Release => Observation::Applied,
-                        Served::Other => {
-                            if let Err(e) = self.verify(&release) {
-                                store.set_output(job.id, &format!("{report}\n{e}"))?;
-                                Observation::NotApplied
-                            } else {
-                                Observation::Applied
+                        match check::serves(&self.config, release.as_str()) {
+                            // A server not started yet says nothing: wait for it.
+                            Served::Unreachable => continue,
+                            Served::Release => Observation::Applied,
+                            Served::Other => {
+                                if let Err(e) = self.verify(&release) {
+                                    store.set_output(job.id, &format!("{report}\n{e}"))?;
+                                    Observation::NotApplied
+                                } else {
+                                    Observation::Applied
+                                }
                             }
                         }
-                    }
                     }
                 }
                 _ => Observation::NotApplied,

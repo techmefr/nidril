@@ -840,11 +840,7 @@ fn a_restarted_application_is_kept_only_if_it_answers() {
     let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     // The "application" is healthy when the live page says so.
     let live = lab.dir.join("root/current/index.html");
-    json["restart"] = serde_json::json!([
-        "sh",
-        "-c",
-        format!("echo again >> {}", count.display())
-    ]);
+    json["restart"] = serde_json::json!(["sh", "-c", format!("echo again >> {}", count.display())]);
     json["readiness"] = serde_json::json!([
         { "type": "command", "run": ["grep", "-q", "healthy", live] }
     ]);

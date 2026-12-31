@@ -111,7 +111,8 @@ let
       Type = "oneshot";
       DynamicUser = true;
       WorkingDirectory = "-${base j.name}/root/current";
-      ExecStart = lib.escapeShellArgs [ "${pkgs.bash}/bin/bash" "-euc" j.schedule.run ];
+      # A file: systemd would split a script of several lines and read its "$".
+      ExecStart = pkgs.writeShellScript j.unit "set -eu\n${j.schedule.run}";
       EnvironmentFile = lib.optional (j.app.environmentFile != null) j.app.environmentFile;
       TimeoutStartSec = j.schedule.timeoutSeconds;
       NoNewPrivileges = true;

@@ -139,6 +139,13 @@ impl Publisher {
         if kind == "promote" {
             return self.promotion(store, job, &value.parse()?);
         }
+        if kind == "preview" || kind == "close" {
+            let (value, branch) = value.split_once(' ').ok_or("unknown job")?;
+            return match kind {
+                "preview" => self.preview(store, job, branch, &value.parse()?),
+                _ => self.close(branch),
+            };
+        }
         let commit = match kind {
             "git" => Some(value.parse::<Revision>()?),
             "content" => None,
@@ -159,7 +166,64 @@ impl Publisher {
             "git" => commit.clone(),
             _ => digest(format!("{commit} {value}").as_bytes()).parse()?,
         };
-        let output = build::run(&self.config, &self.secrets.build, &tree, &self.log(job.id))?;
+        self.release(store, job, &tree, &commit, &release, "")
+    }
+
+    /// A branch, built without any build secret and served beside the live site.
+    fn preview(
+        &self,
+        store: &mut Store,
+        job: &Job,
+        branch: &str,
+        commit: &Revision,
+    ) -> Outcome<String> {
+        let previews = self.config.previews.as_ref().ok_or("previews are off")?;
+        let name = preview_name(branch);
+        let root = previews.root.join(&name);
+        if !root.exists() {
+            let taken = fs::read_dir(&previews.root)?.count();
+            if taken >= previews.max {
+                return Err("too many previews: delete a branch first".into());
+            }
+            fs::create_dir(&root)?;
+        }
+        let publisher = Publisher {
+            config: self.config.preview(previews, branch, &name),
+            secrets: Secrets {
+                webhook: self.secrets.webhook.clone(),
+                cms: self.secrets.cms.clone(),
+                build: Default::default(),
+            },
+        };
+        let tree = self.config.state.join("tree");
+        // A branch under review may be rewritten: nothing is too old.
+        let commit = build::checkout(&publisher.config, &tree, Some(commit), None)?;
+        // The keys differ from the live site's, which recovery reads.
+        let report = publisher.release(store, job, &tree, &commit, &commit, "preview_")?;
+        Ok(format!("preview={name}\n{report}"))
+    }
+
+    /// Take the preview of a deleted branch away.
+    fn close(&self, branch: &str) -> Outcome<String> {
+        let previews = self.config.previews.as_ref().ok_or("previews are off")?;
+        let name = preview_name(branch);
+        match fs::remove_dir_all(previews.root.join(&name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(format!("preview={name}\nremoved")),
+        }
+    }
+
+    /// Build the checked out tree, seal it and serve it.
+    fn release(
+        &self,
+        store: &mut Store,
+        job: &Job,
+        tree: &std::path::Path,
+        commit: &Revision,
+        release: &Revision,
+        prefix: &str,
+    ) -> Outcome<String> {
+        let output = build::run(&self.config, &self.secrets.build, tree, &self.log(job.id))?;
         let marker = output.join(RELEASE_FILE);
         // Never write through a link the build may have left there.
         let _ = fs::remove_file(&marker);
@@ -180,14 +244,14 @@ impl Publisher {
             &self.config.secret_environment,
         ))?;
         let provenance = format!(
-            "release={release}\ncommit={commit}\nsha256={sealed}\nrepository={}\nbuild={}\ninitiator={}",
+            "{prefix}release={release}\n{prefix}commit={commit}\nsha256={sealed}\nrepository={}\nbuild={}\ninitiator={}",
             self.config.repository,
             digest(how.as_bytes()),
             job.author,
         );
         // Kept before activating: a restart needs to know what was being done.
         store.set_output(job.id, &provenance)?;
-        self.activate(&output, &release)?;
+        self.activate(&output, release)?;
         Ok(provenance)
     }
 
@@ -367,6 +431,23 @@ impl Publisher {
         }
         Ok(settled)
     }
+}
+
+/// A branch as a host name; a digest keeps "a/b" and "a-b" apart.
+fn preview_name(branch: &str) -> String {
+    let plain: String = branch
+        .chars()
+        .map(|c| match c {
+            c if c.is_ascii_alphanumeric() => c.to_ascii_lowercase(),
+            _ => '-',
+        })
+        .take(30)
+        .collect();
+    let plain = plain.trim_matches('-');
+    if plain == branch {
+        return plain.into();
+    }
+    format!("{plain}-{}", &digest(branch.as_bytes())[..6])
 }
 
 fn field(report: &str, name: &str) -> Option<Revision> {

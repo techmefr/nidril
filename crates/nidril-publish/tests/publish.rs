@@ -839,7 +839,7 @@ fn a_restarted_application_is_kept_only_if_it_answers() {
     lab.config();
     let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     // The "application" is healthy when the live page says so.
-    let live = lab.dir.join("root/current/index.html");
+    let live = lab.dir.join("root/current/page");
     json["restart"] = serde_json::json!(["sh", "-c", format!("echo again >> {}", count.display())]);
     json["readiness"] = serde_json::json!([
         { "type": "command", "run": ["grep", "-q", "healthy", live] }
@@ -853,7 +853,7 @@ fn a_restarted_application_is_kept_only_if_it_answers() {
         publisher.run_next().unwrap();
         publisher.job(id).unwrap()
     };
-    let script = "mkdir -p dist && cp page dist/index.html";
+    let script = "mkdir -p dist && cp page dist/page";
 
     let good = lab.commit(script, "healthy one");
     assert_eq!(publish(&good).0, JobState::Succeeded);
@@ -862,7 +862,10 @@ fn a_restarted_application_is_kept_only_if_it_answers() {
     assert_eq!(state, JobState::Failed);
     assert!(report.contains("readiness probe 1 failed"), "{report}");
     assert!(report.contains("is back and verified"), "{report}");
-    assert_eq!(lab.live(), "healthy one");
+    assert_eq!(
+        fs::read_to_string(lab.dir.join("root/current/page")).unwrap(),
+        "healthy one"
+    );
     // Started, restarted on the broken release, restarted on the old one.
     assert_eq!(fs::read_to_string(&count).unwrap().lines().count(), 3);
 

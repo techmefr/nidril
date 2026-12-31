@@ -164,6 +164,12 @@ impl Publisher {
         // Never write through a link the build may have left there.
         let _ = fs::remove_file(&marker);
         fs::write(&marker, format!("{release}\n"))?;
+        // A release must hold a page; an application has none of its own, and
+        // it is the application that is served, not this directory.
+        let page = output.join("index.html");
+        if !self.config.restart.is_empty() && !page.exists() {
+            fs::write(&page, format!("{release}\n"))?;
+        }
         let sealed = self.seal(&output)?;
         // Names of secrets, never their values.
         let how = serde_json::to_string(&(

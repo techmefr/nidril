@@ -22,7 +22,7 @@ impl Kind {
     }
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Change {
     Application {
         kind: Kind,

@@ -6,6 +6,8 @@ const USAGE: &str = "usage:
   nidril-publish publish <config.json> <secrets-dir> <commit>
   nidril-publish promote <config.json> <secrets-dir> <release>
   nidril-publish history <config.json> <secrets-dir>
+  nidril-publish env <config.json> <secrets-dir> <file.env> [--apply]
+  nidril-publish health <config.json> <secrets-dir>
   nidril-publish job <config.json> <secrets-dir> <id>
   nidril-publish retry <config.json> <secrets-dir> <id>";
 
@@ -46,6 +48,22 @@ fn run() -> Outcome<()> {
                     .collect();
                 println!("{id} {state:?} {}", told.join(" "));
             }
+            Ok(())
+        }
+        // Before the publisher can load: the secrets may not exist yet.
+        ["env", config, secrets, file, rest @ ..] if rest.is_empty() || rest == ["--apply"] => {
+            let told = nidril_publish::import_secrets(
+                &Config::load(Path::new(config))?,
+                Path::new(secrets),
+                &std::fs::read_to_string(file)?,
+                !rest.is_empty(),
+            )?;
+            print!("{told}");
+            Ok(())
+        }
+        ["health", config, secrets] => {
+            load(config, secrets)?.alive()?;
+            println!("alive");
             Ok(())
         }
         ["job", config, secrets, id] => {

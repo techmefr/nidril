@@ -752,3 +752,81 @@ fn a_manual_policy_leaves_an_unserved_release_for_the_operator() {
     assert!(report.contains("left for an operator"), "{report}");
     assert_eq!(lab.live(), "one");
 }
+
+#[test]
+fn a_release_that_fails_a_readiness_probe_is_rolled_back() {
+    use nidril_publish::Probe;
+    let lab = Lab::new();
+    let first = lab.git(&["rev-parse", "HEAD"]);
+    let publisher = lab.publisher();
+    publisher
+        .accept(&Event::Git(first.parse().unwrap()))
+        .unwrap();
+    publisher.run_next().unwrap();
+
+    let second = lab.commit("mkdir -p dist && cp page dist/index.html", "two");
+    let mut config = lab.config();
+    config.readiness = vec![
+        Probe::Tcp { address: lab.web },
+        Probe::Http { path: "/".into() },
+        Probe::Command {
+            run: vec!["false".into()],
+        },
+    ];
+    config.liveness = vec![Probe::Command {
+        run: vec!["true".into()],
+    }];
+    let strict = Publisher::new(config.clone(), lab.secrets()).unwrap();
+    let (id, _) = strict.accept(&Event::Git(second.parse().unwrap())).unwrap();
+    strict.run_next().unwrap();
+    let (state, report) = strict.job(id).unwrap();
+    assert_eq!(state, JobState::Failed, "{report}");
+    assert!(report.contains("readiness probe 3 failed"), "{report}");
+    assert_eq!(lab.live(), "one");
+
+    strict.alive().unwrap();
+    config.probe_seconds = 1;
+    config.liveness.push(Probe::Command {
+        run: vec!["sleep".into(), "30".into()],
+    });
+    let slow = Publisher::new(config, lab.secrets()).unwrap();
+    let said = slow.alive().unwrap_err().to_string();
+    assert!(said.contains("liveness probe 2"), "{said}");
+    assert_eq!(lab.live(), "one");
+}
+
+#[test]
+fn an_env_file_is_previewed_masked_and_imported_whole_or_not_at_all() {
+    use nidril_publish::import_secrets;
+    use std::os::unix::fs::PermissionsExt;
+    let lab = Lab::new();
+    let dir = lab.dir.join("imported");
+    fs::create_dir(&dir).unwrap();
+    let mut config = lab.config();
+    config.secret_environment = [("API_TOKEN", "api"), ("DB_PASSWORD", "db")]
+        .map(|(name, file)| (name.to_string(), file.to_string()))
+        .into();
+    let good = "API_TOKEN=canary-aaaaaaaaaaaaaaaa\nDB_PASSWORD=canary-bbbbbbbbbbbbbbbb\n";
+
+    for bad in [
+        format!("{good}broken line\n"),
+        format!("{good}OTHER=canary-cccccccccccccccc\n"),
+        "API_TOKEN=canary-aaaaaaaaaaaaaaaa\nDB_PASSWORD=short\n".into(),
+    ] {
+        let said = import_secrets(&config, &dir, &bad, true).unwrap_err();
+        assert!(!said.to_string().contains("canary"), "{said}");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    }
+    let preview = import_secrets(&config, &dir, good, false).unwrap();
+    assert!(preview.contains("API_TOKEN=******** new") && !preview.contains("canary"));
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+
+    let done = import_secrets(&config, &dir, good, true).unwrap();
+    assert!(!done.contains("canary"));
+    assert_eq!(
+        fs::read_to_string(dir.join("db")).unwrap(),
+        "canary-bbbbbbbbbbbbbbbb"
+    );
+    let mode = fs::metadata(dir.join("db")).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0);
+}

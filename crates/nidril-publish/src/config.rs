@@ -21,6 +21,15 @@ pub struct Config {
     /// Leave a release that is not served as expected, for an operator to undo.
     #[serde(default)]
     pub manual_rollback: bool,
+    /// Must pass after a release is activated, or it is not kept.
+    #[serde(default)]
+    pub readiness: Vec<Probe>,
+    /// Asked at any time by `health`; a failure changes nothing.
+    #[serde(default)]
+    pub liveness: Vec<Probe>,
+    /// The longest one probe may take.
+    #[serde(default = "probe_seconds")]
+    pub probe_seconds: u64,
     /// What `git clone` is given.
     pub source: String,
     /// The build command and its arguments, run in the checked out tree.
@@ -64,6 +73,22 @@ fn output() -> PathBuf {
     "dist".into()
 }
 
+fn probe_seconds() -> u64 {
+    5
+}
+
+/// One way to ask whether what was published works.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Probe {
+    /// Something accepts a connection there.
+    Tcp { address: SocketAddr },
+    /// The server answers 200 for this path.
+    Http { path: String },
+    /// This program, without a shell, ends with success.
+    Command { run: Vec<String> },
+}
+
 fn keep() -> usize {
     3
 }
@@ -87,6 +112,10 @@ impl Config {
             .all(|p| !p.as_os_str().is_empty() && inside(p))
         {
             return Err("paths are relative to the repository".into());
+        }
+        let empty = |probe: &Probe| matches!(probe, Probe::Command { run } if run.is_empty());
+        if config.readiness.iter().chain(&config.liveness).any(empty) {
+            return Err("a command probe needs a program".into());
         }
         Ok(config)
     }

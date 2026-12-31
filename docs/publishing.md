@@ -91,3 +91,22 @@ is, without a build, then checked like any other:
 
 A release that is not served is rolled back. With `"manual_rollback": true` it
 stays in place and the publication fails. A rollback never touches data.
+
+## Health
+
+`readiness` probes run after a release is served; one failure rolls it back like
+an unserved release. `liveness` probes run with `health` and change nothing.
+
+    "readiness": [ { "type": "http", "path": "/" },
+                   { "type": "tcp", "address": "127.0.0.1:443" },
+                   { "type": "command", "run": ["./check"] } ]
+
+Each probe is bounded by `probe_seconds` (5).
+
+## Several build secrets at once
+
+    nidril-publish env <config.json> <secrets-dir> <file.env> [--apply]
+
+Only the variables named in `secret_environment` are accepted. Values are never
+printed. Without `--apply` nothing is written; one bad line rejects the file.
+Delete the `.env` file afterwards.

@@ -57,6 +57,9 @@ pub struct Config {
     pub root: PathBuf,
     /// Where the queue, the checkouts and the build logs live.
     pub state: PathBuf,
+    /// Publish every other branch of the repository beside the live site.
+    #[serde(default)]
+    pub previews: Option<Previews>,
     /// The server publishing `root/current`, plain HTTP.
     pub check: SocketAddr,
     /// The `Host` header it expects.
@@ -85,6 +88,23 @@ fn start_seconds() -> u64 {
 }
 
 fn probe_seconds() -> u64 {
+    5
+}
+
+/// Where pushed branches are published, each under its own name.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Previews {
+    /// One directory per branch: `root/<name>/current` is served.
+    pub root: PathBuf,
+    /// A preview answers `<name>.<host>`.
+    pub host: String,
+    /// More branches than this are refused.
+    #[serde(default = "previews_max")]
+    pub max: usize,
+}
+
+fn previews_max() -> usize {
     5
 }
 
@@ -131,7 +151,28 @@ impl Config {
         if !config.restart.is_empty() && config.readiness.is_empty() {
             return Err("a restarted application needs a readiness probe".into());
         }
+        if config.previews.is_some() && !config.restart.is_empty() {
+            return Err("previews are for sites, not applications".into());
+        }
         Ok(config)
+    }
+
+    /// The same site, from another branch, under its own name. It gets no
+    /// secret, no probe and no watched paths.
+    pub(crate) fn preview(&self, previews: &Previews, branch: &str, name: &str) -> Self {
+        Self {
+            branch: branch.into(),
+            root: previews.root.join(name),
+            check_host: format!("{name}.{}", previews.host),
+            previews: None,
+            restart: Vec::new(),
+            readiness: Vec::new(),
+            liveness: Vec::new(),
+            paths: Vec::new(),
+            secret_environment: BTreeMap::new(),
+            manual_rollback: false,
+            ..self.clone()
+        }
     }
 }
 

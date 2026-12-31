@@ -158,3 +158,14 @@ export function board({ agents, jobs, releases, tiles }) {
   for (const tile of tiles) add('unknown', tile.name, 'tool', 'boardUnwatched', { detail: tile.address, url: tile.url })
   return rows.sort((a, b) => RANK[a.level] - RANK[b.level])
 }
+
+export const CREATIONS = ['site', 'node', 'database']
+
+// The action of a creation, in the words the executor reads.
+export function creationText({ kind, name, source, branch, database, cache }) {
+  if (kind === 'database') return `create database ${name}`
+  const words = ['create', kind, name, source, branch || 'main']
+  if (kind === 'node' && database === 'yes') words.push('database')
+  if (kind === 'node' && cache === 'yes') words.push('cache')
+  return words.join(' ')
+}

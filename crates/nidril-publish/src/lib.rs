@@ -12,7 +12,7 @@ mod pipeline;
 mod secrets_import;
 mod server;
 
-pub use config::{Config, Probe, Secrets};
+pub use config::{Config, Previews, Probe, Secrets};
 pub use events::{Event, Rejected};
 pub use pipeline::{Publisher, RELEASE_FILE};
 pub use secrets_import::import_secrets;

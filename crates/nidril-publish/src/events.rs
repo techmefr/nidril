@@ -12,6 +12,10 @@ pub enum Event {
     Content(String),
     /// An operator brings a release over from another environment.
     Promote(Revision),
+    /// A commit of another branch, published beside the live site.
+    Preview { branch: String, commit: Revision },
+    /// A branch was deleted: its preview goes. `seed` tells deliveries apart.
+    Closed { branch: String, seed: String },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -29,6 +33,8 @@ impl Event {
             Self::Git(commit) => format!("git {commit}"),
             Self::Content(seed) => format!("content {seed}"),
             Self::Promote(release) => format!("promote {release}"),
+            Self::Preview { branch, commit } => format!("preview {commit} {branch}"),
+            Self::Closed { branch, seed } => format!("close {seed} {branch}"),
         }
     }
 
@@ -59,22 +65,45 @@ impl Event {
         Self::push(config, body, "/project/path_with_namespace")
     }
 
-    /// The commit a push puts on the approved branch of the configured
-    /// repository, named at `repository` in the body.
+    /// What a push of the configured repository, named at `repository` in the
+    /// body, asks for: the approved branch, or a preview of another one.
     fn push(config: &Config, body: &str, repository: &str) -> Result<Self, Rejected> {
         let push: serde_json::Value = serde_json::from_str(body).map_err(|_| Rejected::Ignored)?;
-        let branch = format!("refs/heads/{}", config.branch);
         let named = push.pointer(repository).and_then(|name| name.as_str());
-        if push["ref"] != branch.as_str() || named != Some(config.repository.as_str()) {
+        if named != Some(config.repository.as_str()) {
             return Err(Rejected::Ignored);
         }
-        push["after"]
+        let branch = push["ref"]
+            .as_str()
+            .and_then(|reference| reference.strip_prefix("refs/heads/"))
+            .filter(|branch| plain(branch))
+            .ok_or(Rejected::Ignored)?;
+        let after = push["after"]
             .as_str()
             .and_then(|after| after.parse::<Revision>().ok())
-            // A deleted branch is announced with a commit of zeros.
-            .filter(|commit| commit.as_str().bytes().any(|b| b != b'0'))
-            .map(Self::Git)
-            .ok_or(Rejected::Ignored)
+            .ok_or(Rejected::Ignored)?;
+        // A deleted branch is announced with a commit of zeros.
+        let deleted = after.as_str().bytes().all(|b| b == b'0');
+        if branch == config.branch {
+            return match deleted {
+                true => Err(Rejected::Ignored),
+                false => Ok(Self::Git(after)),
+            };
+        }
+        if config.previews.is_none() {
+            return Err(Rejected::Ignored);
+        }
+        let branch = branch.to_string();
+        Ok(match deleted {
+            true => Self::Closed {
+                branch,
+                seed: digest(body.as_bytes()),
+            },
+            false => Self::Preview {
+                branch,
+                commit: after,
+            },
+        })
     }
 
     /// A content system call, carrying its own token.
@@ -90,6 +119,17 @@ impl Event {
         same_secret(expected, given.as_bytes())?;
         Ok(Self::Content(digest(body.as_bytes())))
     }
+}
+
+/// A branch name that is safe in a command line and in a report.
+fn plain(branch: &str) -> bool {
+    !branch.is_empty()
+        && branch.len() <= 200
+        && !branch.starts_with(['-', '/'])
+        && !branch.contains("..")
+        && branch
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c))
 }
 
 /// Compared as tags of one key: the time taken says nothing of the secret.

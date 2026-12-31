@@ -49,7 +49,15 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      declare = import ./nix/tests/declare.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       servers = import ./nix/tests/servers.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      sites = import ./nix/tests/sites.nix {
         inherit pkgs;
         module = self.nixosModules.default;
       };

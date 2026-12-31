@@ -946,6 +946,9 @@ nav b {
 .sun {
   --shape: url('icons/sun.svg');
 }
+.plus {
+  --shape: url('icons/plus.svg');
+}
 #prefs:popover-open {
   inset: auto auto 1rem 15.5rem;
 }
@@ -1194,4 +1197,10 @@ nav b {
   position: sticky;
   top: 0;
   background: var(--surface);
+}
+
+button.create {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
 }

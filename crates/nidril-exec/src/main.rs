@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>...";
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (allowed, args) = match args {
@@ -15,8 +15,10 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     if declarations.is_empty() {
         return Err(USAGE.into());
     }
+    let (inbox, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.iter().partition(|d| d.starts_with('%'));
     let (managed, rest): (Vec<&String>, Vec<&String>) =
-        declarations.iter().partition(|d| d.starts_with('+'));
+        declarations.into_iter().partition(|d| d.starts_with('+'));
     let (journals, roots): (Vec<&String>, Vec<&String>) =
         rest.into_iter().partition(|d| d.starts_with('@'));
     let applications = roots
@@ -37,6 +39,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 .iter()
                 .map(|d| d.trim_start_matches('+').to_string()),
         )?;
+    if let Some(file) = inbox.first() {
+        executor = executor.declaring(PathBuf::from(file.trim_start_matches('%')));
+    }
     if let Some(uid) = allowed {
         executor = executor.only_from(vec![uid]);
     }

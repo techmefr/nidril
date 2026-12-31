@@ -79,7 +79,6 @@ included, until the build is sandboxed.
 - Each content call must differ from the last, or it counts as a replay.
 - After a crash during activation, `nidril doctor <root>` may report a lock to
   remove by hand.
-- There is no NixOS module for it yet.
 
 ## Promotion, history and rollback policy
 
@@ -146,3 +145,42 @@ network and neither has a password: the system checks who is asking. The
 application, and its scheduled tasks, receive `DATABASE_URL` and `REDIS_URL`
 (also `PGHOST`, `PGUSER`, `PGDATABASE` and `REDIS_SOCKET`). Databases are kept
 when an application is removed, and dumped by the backup.
+
+### Its domain
+
+`domain` is where it answers, `redirectFrom` the other names sent there. With a
+certificate the host already has, name it in `certificate`. For a public
+application, `acme = true;` asks Let's Encrypt for one: the DNS record must point
+to the server, ports 80 and 443 must be open, and `security.acme.acceptTerms` and
+an address are yours to set. Nidril changes neither DNS nor the firewall. Two
+applications asking for one port or one domain are refused at build.
+
+## Static sites on NixOS
+
+    services.nidril.sites.blog = {
+      repository = "owner/blog";
+      source = "https://github.com/owner/blog.git";
+      packages = [ pkgs.nodejs ];
+      secretsDirectory = "/var/lib/blog-secrets";
+      hookPort = 7490;
+      checkPort = 8490;
+      domain = "example.org";
+      public = true;
+      acme = true;
+      previews.enable = true;
+    };
+
+Point the forge's push webhook at `https://<domain>/hooks/git` with the secret of
+`secretsDirectory/webhook`. `nidril-site blog publish <commit>`, `history`, `job`
+and `retry` work by hand.
+
+### Previews
+
+With `previews.enable`, each push to another branch of the same repository is
+built and served at `<branch>.preview.<domain>`, and removed when the branch is
+deleted. A preview is only reachable from the private networks, is built without
+any build secret, and there are at most `previews.max` (5). The preview domain
+needs a wildcard DNS record, and `previews.certificate` a wildcard certificate.
+The build still runs as the publisher: enable previews only for a repository
+whose branch authors you trust. Forks are never built.
+

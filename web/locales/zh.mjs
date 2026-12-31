@@ -85,6 +85,7 @@ export default {
   verify: "待核查",
   alertOffline: "机器离线",
   alertDisk: "磁盘即将写满",
+  alertReboot: "需要重启",
   alertUnknown: "结果未知的任务",
   alertApproval: "待批准的任务",
   alertFailed: "失败的任务",

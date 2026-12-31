@@ -85,6 +85,7 @@ export default {
   verify: "Da verificare",
   alertOffline: "Macchina non in linea",
   alertDisk: "Disco quasi pieno",
+  alertReboot: "Riavvio necessario",
   alertUnknown: "Attività con esito sconosciuto",
   alertApproval: "Attività da approvare",
   alertFailed: "Attività fallita",

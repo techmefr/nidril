@@ -2,11 +2,23 @@
 pkgs.testers.runNixOSTest {
   name = "nidril-recovery";
 
-  nodes.host = { ... }: {
-    imports = [ module ];
-    services.nidril = {
+  nodes = let
+    protected = {
       controller.enable = true;
-      agent.enable = true;
+      backup = {
+        enable = true;
+        objectives.control = { rpoHours = 24; rtoHours = 1; };
+      };
+    };
+  in {
+    host = { ... }: {
+      imports = [ module ];
+      services.nidril = protected // { agent.enable = true; };
+    };
+    # A new machine that only ever gets the repository and its key.
+    fresh = { ... }: {
+      imports = [ module ];
+      services.nidril = protected;
     };
   };
 
@@ -56,5 +68,37 @@ pkgs.testers.runNixOSTest {
     host.wait_until_succeeds(f"({doctor} || true) | grep 'problem agent host: silent'", timeout=150)
     report = host.succeed(f"{doctor} || true")
     assert "ok controller: answers" in report and "ok database: sound" in report, report
+
+    # The machine is lost; a new one is rebuilt from the backup alone.
+    waiting = host.succeed(f"{admin} submit {state} host d diagnose").strip()
+    before = host.succeed(f"{admin} export {state}")
+    host.succeed("systemctl start restic-backups-nidril.service")
+    host.succeed("tar -C /var/backup -cf /tmp/shared/repository.tar nidril")
+    host.succeed("cp /var/lib/nidril-backup/password /tmp/shared/key")
+    host.crash()
+
+    fresh.start()
+    fresh.wait_for_unit("nidril-controller.service")
+    assert fresh.succeed(f"{admin} export {state}") != before
+    fresh.succeed("mkdir -p /var/backup && tar -C /var/backup -xf /tmp/shared/repository.tar")
+    fresh.succeed("echo wrong > /var/lib/nidril-backup/password && chmod 600 /var/lib/nidril-backup/password")
+    fresh.fail("nidril-restore-drill /tmp/refused")
+    said = fresh.succeed("cat /var/lib/nidril-backup/last-drill-report")
+    assert "failure: the restore did not complete" in said and "missed" in said, said
+    fresh.succeed("cat /tmp/shared/key > /var/lib/nidril-backup/password")
+    said = fresh.succeed("nidril-restore-drill /tmp/drill")
+    assert "control: RTO 1 h, measured" in said and "control: RPO 24 h, measured" in said, said
+    assert said.count(": met") == 2 and "failure" not in said, said
+
+    fresh.succeed("systemctl stop nidril-controller")
+    fresh.succeed("cp -r /tmp/drill/var/lib/nidril-backup/staging/controller /tmp/copy && chown -R nidril-controller /tmp/copy")
+    fresh.succeed(f"find {state} -mindepth 1 -delete")
+    fresh.succeed(f"{admin} restore /tmp/copy {state}")
+    fresh.succeed("systemctl start nidril-controller")
+    fresh.wait_for_open_port(7443)
+    assert fresh.succeed(f"{admin} export {state}") == before
+    assert "host " in fresh.succeed(f"{admin} agents {state}")
+    fresh.succeed(f"{admin} job {state} {first} | grep -qx Succeeded")
+    fresh.succeed(f"{admin} job {state} {waiting} | grep -qx Queued")
   '';
 }

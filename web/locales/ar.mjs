@@ -85,6 +85,7 @@ export default {
   verify: "للتحقق",
   alertOffline: "الجهاز غير متصل",
   alertDisk: "القرص شبه ممتلئ",
+  alertReboot: "يلزم إعادة التشغيل",
   alertUnknown: "مهمة بنتيجة غير معروفة",
   alertApproval: "مهمة تنتظر الموافقة",
   alertFailed: "مهمة فاشلة",

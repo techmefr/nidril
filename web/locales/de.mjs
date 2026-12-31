@@ -85,6 +85,7 @@ export default {
   verify: "Zu prüfen",
   alertOffline: "Maschine offline",
   alertDisk: "Festplatte fast voll",
+  alertReboot: "Neustart erforderlich",
   alertUnknown: "Auftrag mit unbekanntem Ergebnis",
   alertApproval: "Auftrag wartet auf Freigabe",
   alertFailed: "Auftrag fehlgeschlagen",

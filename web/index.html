@@ -33,6 +33,7 @@
         </ul>
         <h2 data-i18n="operations"></h2>
         <ul>
+          <li><a href="#alerts" data-page="alerts"><i class="icon bell" aria-hidden="true"></i><b data-i18n="alerts"></b></a></li>
           <li><a href="#audit" data-page="audit"><i class="icon activity" aria-hidden="true"></i><b data-i18n="audit"></b></a></li>
           <li><span class="off" aria-disabled="true"><i class="icon chart" aria-hidden="true"></i><b data-i18n="observability"></b><em class="soon" data-i18n="soon"></em></span></li>
         </ul>
@@ -52,6 +53,7 @@
           <span class="visually-hidden" data-i18n="environment"></span>
           <select id="environment"></select>
         </label>
+        <button type="button" id="bell" class="tool" aria-keyshortcuts="A"><i class="icon bell" aria-hidden="true"></i><span data-i18n="alerts"></span><em id="pending" class="pending" hidden></em><kbd aria-hidden="true">A</kbd></button>
         <button type="button" id="command" class="tool" aria-keyshortcuts="/"><i class="icon search" aria-hidden="true"></i><span data-i18n="command"></span><kbd aria-hidden="true">/</kbd></button>
         <button type="button" id="preferences" class="tool" popovertarget="prefs" aria-keyshortcuts="P"><i class="icon user" aria-hidden="true"></i><span data-i18n="preferences"></span><kbd aria-hidden="true">P</kbd></button>
         <div id="prefs" popover>
@@ -90,7 +92,6 @@
             <li><button type="button" data-font="mono" data-i18n="fontMono"></button></li>
           </ul>
         </div>
-        <button type="button" id="new" class="tool" aria-keyshortcuts="N"><i class="icon plus" aria-hidden="true"></i><span data-i18n="new"></span><kbd aria-hidden="true">N</kbd></button>
       </header>
       <main id="main" tabindex="-1">
         <div class="heading">

@@ -855,9 +855,6 @@ kbd {
   font-family: Inconsolata, ui-monospace, monospace;
 }
 /* A phone has no keyboard to hint at. */
-.plus {
-  --shape: url('icons/plus.svg');
-}
 @media (max-width: 48rem) {
   .top kbd {
     display: none;
@@ -876,4 +873,29 @@ kbd {
     gap: 0.15rem;
     font-size: 0.75rem;
   }
+}
+/* Alerts */
+.bell {
+  --shape: url('icons/bell.svg');
+}
+.pending {
+  min-width: 1.4rem;
+  padding: 0 0.35rem;
+  border-radius: 1rem;
+  background: var(--warn);
+  color: var(--bg);
+  font-style: normal;
+  font-size: 0.8rem;
+  text-align: center;
+}
+.badge.attention,
+.badge.verify {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+/* A shortcut is a hint: small and quiet, as on the mockup. */
+.tool kbd {
+  padding: 0 0.3rem;
+  font: 0.7rem/1.4 Inconsolata, ui-monospace, monospace;
+  color: var(--muted);
 }

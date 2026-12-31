@@ -18,6 +18,7 @@ export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabi
 const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
   { kind: 'node', letter: 'N', help: 'nodeHelp' },
+  { kind: 'image', letter: 'C', help: 'imageHelp' },
   { kind: 'database', letter: 'P', help: 'databaseHelp' },
 ]
 
@@ -354,6 +355,13 @@ export function screens({ t, element, button, when, soon, act }) {
     },
   }
 
+  const originOf = (made) => {
+    if (made?.kind === 'image') return [[t('imageName'), element('code', made.image)]]
+    return [
+      [t('source'), made?.source ? outside(made.source, made.source) : '—'],
+      [t('branch'), shown(made?.branch)],
+    ]
+  }
   const configuration = (row) =>
     pairs([
       [t('project'), shown(row.project)],
@@ -361,8 +369,7 @@ export function screens({ t, element, button, when, soon, act }) {
       [t('kind'), t(row.kind)],
       [t('agent'), row.agent],
       [t('unit'), row.unit ? element('code', `${row.unit}.service`) : '—'],
-      [t('source'), row.made?.source ? outside(row.made.source, row.made.source) : '—'],
-      [t('branch'), shown(row.made?.branch)],
+      ...originOf(row.made),
     ])
 
   const changeTable = (list) =>
@@ -381,6 +388,8 @@ export function screens({ t, element, button, when, soon, act }) {
     const active = SERVICE_TABS.includes(tab) ? tab : 'summary'
     const about = [row.project, row.environment, t(row.kind)].filter(Boolean).join(' · ')
     const commands = row.managed ? ['restart', row.state === 'stopped' ? 'start' : 'stop'].map((verb) => button(t(verb), () => act.change(row, `${verb} ${row.unit}`, verb), verb === 'stop' ? 'danger' : '')) : []
+    if (row.declared && row.kind === 'image') commands.push(button(t('update'), () => act.change(row, `update ${row.name}`, 'update')))
+    if (row.declared) commands.push(button(t('remove'), () => act.change(row, `remove ${row.name}`, 'remove'), 'danger'))
     const head = box('div', 'service-head', initial(row.name), box('div', 'grow-text', box('p', 'service-title', element('strong', row.name), stateBadge(row.state)), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
     const bar = box('nav', 'tabs shown', ...SERVICE_TABS.map((one) => {
       const node = link(t(one), serviceHref(row, one))

@@ -39,7 +39,7 @@ pub use declare::{Change, Kind};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
-    /// Create or remove an application or a database.
+    /// Create, update or remove an application or a database.
     Declare(Change),
     /// What was created from the console.
     Declared,
@@ -120,7 +120,7 @@ impl FromStr for Action {
             }),
             ["capabilities"] => Ok(Self::Capabilities),
             ["declared"] => Ok(Self::Declared),
-            words @ (["create", ..] | ["remove", ..]) => {
+            words @ (["create", ..] | ["update", ..] | ["remove", ..]) => {
                 Change::parse(words).map(Self::Declare).ok_or(Refused)
             }
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
@@ -301,7 +301,7 @@ impl Executor {
         let applications: Vec<&str> = self.applications.keys().map(String::as_str).collect();
         let services: Vec<&str> = self.journals.iter().map(String::as_str).collect();
         let changes = if self.declarations.is_some() {
-            "rollback,create,remove"
+            "rollback,create,update,remove"
         } else {
             "rollback"
         };

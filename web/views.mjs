@@ -154,10 +154,20 @@ export function board({ agents, jobs, releases, tiles }) {
   return rows.sort((a, b) => RANK[a.level] - RANK[b.level])
 }
 
-export const CREATIONS = ['site', 'node', 'database']
+export const CREATIONS = ['site', 'node', 'image', 'database']
+
+const HUB = 'docker.io'
+
+// The registry a short name stands for, said in full: `nginx:1.27` is Docker Hub's.
+export function fullImage(text) {
+  const [first, ...rest] = text.split('/')
+  if (!rest.length) return `${HUB}/library/${text}`
+  return first.includes('.') ? text : `${HUB}/${text}`
+}
 
 // The action of a creation, in the words the executor reads.
-export function creationText({ kind, name, source, branch, database, cache }) {
+export function creationText({ kind, name, source, branch, database, cache, imageName, innerPort, dataPath }) {
+  if (kind === 'image') return ['create', kind, name, fullImage(imageName), innerPort, dataPath].filter(Boolean).join(' ')
   if (kind === 'database') return `create database ${name}`
   const words = ['create', kind, name, source, branch || 'main']
   if (kind === 'node' && database === 'yes') words.push('database')

@@ -33,6 +33,15 @@ pub enum Change {
         cache: bool,
     },
     Database(String),
+    /// A container from a registry, reached on one of its ports.
+    Image {
+        name: String,
+        image: String,
+        port: u16,
+        data: Option<String>,
+    },
+    /// Take what the tag of an image points to now.
+    Update(String),
     /// Stop serving it. Databases and files stay on the host.
     Remove(String),
 }
@@ -65,6 +74,44 @@ fn is_branch(branch: &str) -> bool {
     !branch.is_empty() && branch.len() <= 100 && !branch.starts_with(['-', '/']) && is_plain(branch)
 }
 
+/// `registry.host/path:tag`: nothing is left to a default.
+fn is_image(image: &str) -> bool {
+    let Some((path, tag)) = image.rsplit_once(':') else {
+        return false;
+    };
+    let is_part = |part: &str| {
+        part.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && part
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
+    };
+    let is_tag = tag.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        && tag
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    let host = path.split('/').next().unwrap_or("");
+    image.len() <= 200
+        && is_tag
+        && host.contains('.')
+        && path.contains('/')
+        && !path.contains("..")
+        && path.split('/').all(is_part)
+}
+
+/// Where the image keeps its data: an absolute directory, not the root.
+fn is_directory(path: &str) -> bool {
+    path.len() <= 100
+        && path
+            .strip_prefix('/')
+            .is_some_and(|rest| rest.split('/').all(|part| !part.is_empty() && is_plain(part)))
+}
+
+fn port_of(text: &str) -> Option<u16> {
+    text.parse()
+        .ok()
+        .filter(|port: &u16| *port > 0 && port.to_string() == text)
+}
+
 /// `owner/name`, as the forge sends it.
 fn repository(source: &str) -> &str {
     let path = source
@@ -81,6 +128,22 @@ impl Change {
         match words {
             ["remove", name] if is_name(name) => Some(Self::Remove((*name).into())),
             ["create", "database", name] if is_name(name) => Some(Self::Database((*name).into())),
+            ["update", name] if is_name(name) => Some(Self::Update((*name).into())),
+            ["create", "image", name, image, port, data @ ..]
+                if is_name(name) && is_image(image) =>
+            {
+                let data = match data {
+                    [] => None,
+                    [path] if is_directory(path) => Some((*path).into()),
+                    _ => return None,
+                };
+                Some(Self::Image {
+                    name: (*name).into(),
+                    image: (*image).into(),
+                    port: port_of(port)?,
+                    data,
+                })
+            }
             ["create", kind, name, source, branch, options @ ..]
                 if is_name(name) && is_source(source) && is_branch(branch) =>
             {
@@ -108,7 +171,11 @@ impl Change {
 
     pub fn name(&self) -> &str {
         match self {
-            Self::Application { name, .. } | Self::Database(name) | Self::Remove(name) => name,
+            Self::Application { name, .. }
+            | Self::Image { name, .. }
+            | Self::Database(name)
+            | Self::Update(name)
+            | Self::Remove(name) => name,
         }
     }
 
@@ -120,9 +187,32 @@ impl Change {
                 apps.remove(name)
                     .ok_or("nothing declared under this name")?;
             }
+            Self::Update(name) => {
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["kind"] == "image")
+                    .ok_or("no image declared under this name")?;
+                app["asked"] = json!(app["asked"].as_u64().unwrap_or(0) + 1);
+            }
             _ if apps.contains_key(self.name()) => return Err("this name is already taken".into()),
             Self::Database(name) => {
                 apps.insert(name.clone(), json!({ "kind": "database" }));
+            }
+            Self::Image {
+                name,
+                image,
+                port,
+                data,
+            } => {
+                let app = json!({
+                    "kind": "image",
+                    "image": image,
+                    "port": free_port(&apps),
+                    "inner": port,
+                    "data": data,
+                    "asked": 1,
+                });
+                apps.insert(name.clone(), app);
             }
             Self::Application {
                 kind,
@@ -132,17 +222,12 @@ impl Change {
                 database,
                 cache,
             } => {
-                let taken = apps
-                    .values()
-                    .filter_map(|app| app["port"].as_u64())
-                    .max()
-                    .map_or(FIRST_PORT, |port| port + 2);
                 let app = json!({
                     "kind": kind.word(),
                     "source": source,
                     "repository": repository(source),
                     "branch": branch,
-                    "port": taken,
+                    "port": free_port(&apps),
                     "database": database,
                     "cache": cache,
                 });
@@ -156,6 +241,13 @@ impl Change {
             .map_err(|e| format!("declarations not written: {e}"))?;
         Ok(format!("{self}: recorded, the system is applying it"))
     }
+}
+
+fn free_port(apps: &Map<String, Value>) -> u64 {
+    apps.values()
+        .filter_map(|app| app["port"].as_u64())
+        .max()
+        .map_or(FIRST_PORT, |port| port + 2)
 }
 
 fn read(file: &Path) -> Result<Map<String, Value>, String> {
@@ -185,7 +277,20 @@ impl fmt::Display for Change {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Remove(name) => write!(f, "remove {name}"),
+            Self::Update(name) => write!(f, "update {name}"),
             Self::Database(name) => write!(f, "create database {name}"),
+            Self::Image {
+                name,
+                image,
+                port,
+                data,
+            } => {
+                write!(f, "create image {name} {image} {port}")?;
+                match data {
+                    Some(path) => write!(f, " {path}"),
+                    None => Ok(()),
+                }
+            }
             Self::Application {
                 kind,
                 name,

@@ -20,6 +20,9 @@ fn only_a_plain_declaration_is_an_action() {
         "create site blog https://github.com/me/blog.git main",
         "create node api https://forge.example/me/api main database cache",
         "create database shop",
+        "create image wiki docker.io/library/nginx:1.27 80",
+        "create image files ghcr.io/me/files:v2 8080 /var/lib/files",
+        "update wiki",
         "remove blog",
         "declared",
     ];
@@ -38,6 +41,19 @@ fn only_a_plain_declaration_is_an_action() {
         "create node api https://github.com/me/api main root",
         "create database a-name-that-is-far-too-long",
         "create shell x https://github.com/me/blog main",
+        "create image wiki nginx:1.27 80",
+        "create image wiki docker.io/library/nginx 80",
+        "create image wiki docker.io/library/nginx:-x 80",
+        "create image wiki docker.io/../nginx:1 80",
+        "create image wiki docker.io/library/nginx:1;reboot 80",
+        "create image wiki docker.io/library/nginx:1 0",
+        "create image wiki docker.io/library/nginx:1 +80",
+        "create image wiki docker.io/library/nginx:1 70000",
+        "create image wiki docker.io/library/nginx:1 80 /",
+        "create image wiki docker.io/library/nginx:1 80 /data:/etc",
+        "create image wiki docker.io/library/nginx:1 80 /data/../etc",
+        "update",
+        "update wiki now",
     ] {
         assert!(text.parse::<Action>().is_err(), "{text}");
     }
@@ -71,6 +87,31 @@ fn declarations_get_their_own_ports_and_names_are_not_reused() {
 }
 
 #[test]
+fn an_image_is_declared_then_updated_only_when_asked() {
+    let (file, executor) = lab("image");
+    run(
+        &executor,
+        "create image wiki docker.io/me/wiki:2 3000 /data",
+    )
+    .unwrap();
+    run(&executor, "create database shop").unwrap();
+    let wiki = || {
+        let text = fs::read_to_string(&file).unwrap();
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        all["apps"]["wiki"].clone()
+    };
+    assert_eq!(wiki()["image"], "docker.io/me/wiki:2");
+    assert_eq!(wiki()["inner"], 3000);
+    assert_eq!(wiki()["port"], 8600);
+    assert_eq!(wiki()["data"], "/data");
+    assert_eq!(wiki()["asked"], 1);
+    run(&executor, "update wiki").unwrap();
+    assert_eq!(wiki()["asked"], 2);
+    assert!(run(&executor, "update shop").is_err());
+    assert!(run(&executor, "update absent").is_err());
+}
+
+#[test]
 fn a_host_that_did_not_ask_for_it_declares_nothing() {
     let executor = Executor::new([]).unwrap();
     assert!(run(&executor, "create database shop").is_err());
@@ -80,7 +121,7 @@ fn a_host_that_did_not_ask_for_it_declares_nothing() {
 fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
-    assert!(told.contains("changes=rollback,create,remove\n"));
+    assert!(told.contains("changes=rollback,create,update,remove\n"));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
     assert!(told.contains("changes=rollback\n"));

@@ -52,8 +52,8 @@
           <span class="visually-hidden" data-i18n="environment"></span>
           <select id="environment"></select>
         </label>
-        <button type="button" id="command" aria-keyshortcuts="/"><span data-i18n="command"></span><kbd>/</kbd></button>
-        <button type="button" popovertarget="prefs" data-i18n="preferences"></button>
+        <button type="button" id="command" class="tool" aria-keyshortcuts="/"><i class="icon search" aria-hidden="true"></i><span data-i18n="command"></span><kbd aria-hidden="true">/</kbd></button>
+        <button type="button" id="preferences" class="tool" popovertarget="prefs" aria-keyshortcuts="P"><i class="icon user" aria-hidden="true"></i><span data-i18n="preferences"></span><kbd aria-hidden="true">P</kbd></button>
         <div id="prefs" popover>
           <h2 data-i18n="language"></h2>
           <ul class="languages">
@@ -90,7 +90,7 @@
             <li><button type="button" data-font="mono" data-i18n="fontMono"></button></li>
           </ul>
         </div>
-        <button type="button" id="new" class="gear" data-i18n-label="new" aria-keyshortcuts="N"><i class="icon plus" aria-hidden="true"></i><kbd>N</kbd></button>
+        <button type="button" id="new" class="tool" aria-keyshortcuts="N"><i class="icon plus" aria-hidden="true"></i><span data-i18n="new"></span><kbd aria-hidden="true">N</kbd></button>
       </header>
       <main id="main" tabindex="-1">
         <div class="heading">

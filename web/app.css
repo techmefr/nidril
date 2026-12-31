@@ -774,9 +774,13 @@ kbd {
 #palette-list li[aria-selected='true'] {
   background: var(--accent-soft);
 }
-.gear .icon {
-  display: inline-block;
-  vertical-align: middle;
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.tool kbd {
+  margin: 0;
 }
 .choices,
 .swatches {
@@ -857,5 +861,19 @@ kbd {
 @media (max-width: 48rem) {
   .top kbd {
     display: none;
+  }
+}
+.search {
+  --shape: url('icons/search.svg');
+}
+.user {
+  --shape: url('icons/user.svg');
+}
+/* Narrow screens keep the icon and the name under it. */
+@media (max-width: 48rem) {
+  .top .tool {
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: 0.75rem;
   }
 }

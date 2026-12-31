@@ -547,7 +547,8 @@ document.addEventListener('keydown', (event) => {
   const wanted = opens(event, event.target.tagName, $('dialog').open || $('palette').open)
   if (wanted) {
     event.preventDefault()
-    openPalette(wanted === 'new')
+    if (wanted === 'prefs') $('prefs').togglePopover()
+    else openPalette(wanted === 'new')
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()

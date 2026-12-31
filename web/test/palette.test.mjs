@@ -17,6 +17,7 @@ test('the arrows go round the list', () => {
 test('a key opens the palette only outside fields, dialogs and browser shortcuts', () => {
   assert.equal(opens({ key: '/' }, 'BODY', false), 'all')
   assert.equal(opens({ key: 'N' }, 'BODY', false), 'new')
+  assert.equal(opens({ key: 'p' }, 'BODY', false), 'prefs')
   assert.equal(opens({ key: '/' }, 'INPUT', false), null)
   assert.equal(opens({ key: 'n' }, 'BODY', true), null)
   assert.equal(opens({ key: 'n', ctrlKey: true }, 'BODY', false), null)

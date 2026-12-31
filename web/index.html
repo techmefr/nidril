@@ -29,29 +29,11 @@
           <li><a href="#deployments" data-page="deployments"><i class="icon upload" aria-hidden="true"></i><b data-i18n="deployments"></b></a></li>
           <li><span class="off" aria-disabled="true"><i class="icon store" aria-hidden="true"></i><b data-i18n="catalogue"></b><em class="soon" data-i18n="soon"></em></span></li>
         </ul>
-        <details>
-        <summary data-i18n="infrastructure"></summary>
         <ul>
-          <li><a href="#machines" data-page="machines"><i class="icon server" aria-hidden="true"></i><b data-i18n="machines"></b></a></li>
-          <li><a href="#jobs" data-page="jobs"><i class="icon task" aria-hidden="true"></i><b data-i18n="jobs"></b></a></li>
-          <li><span class="off" aria-disabled="true"><i class="icon data" aria-hidden="true"></i><b data-i18n="data"></b><em class="soon" data-i18n="soon"></em></span></li>
+          <li><a href="#machines" data-group="infrastructure"><i class="icon server" aria-hidden="true"></i><b data-i18n="infrastructure"></b></a></li>
+          <li><a href="#alerts" data-group="operations"><i class="icon activity" aria-hidden="true"></i><b data-i18n="operations"></b></a></li>
+          <li><a href="#rights" data-group="administration"><i class="icon shield" aria-hidden="true"></i><b data-i18n="administration"></b></a></li>
         </ul>
-        </details>
-        <details>
-        <summary data-i18n="operations"></summary>
-        <ul>
-          <li><a href="#alerts" data-page="alerts"><i class="icon bell" aria-hidden="true"></i><b data-i18n="alerts"></b></a></li>
-          <li><a href="#audit" data-page="audit"><i class="icon activity" aria-hidden="true"></i><b data-i18n="audit"></b></a></li>
-          <li><span class="off" aria-disabled="true"><i class="icon chart" aria-hidden="true"></i><b data-i18n="observability"></b><em class="soon" data-i18n="soon"></em></span></li>
-        </ul>
-        </details>
-        <details>
-        <summary data-i18n="administration"></summary>
-        <ul>
-          <li><a href="#rights" data-page="rights"><i class="icon shield" aria-hidden="true"></i><b data-i18n="rights"></b></a></li>
-          <li><span class="off" aria-disabled="true"><i class="icon settings" aria-hidden="true"></i><b data-i18n="settings"></b><em class="soon" data-i18n="soon"></em></span></li>
-        </ul>
-        </details>
         <ul class="foot">
           <li><button type="button" id="preferences" popovertarget="prefs" aria-keyshortcuts="P"><i class="icon user" aria-hidden="true"></i><b data-i18n="preferences"></b><kbd aria-hidden="true">P</kbd></button></li>
         </ul>
@@ -77,6 +59,7 @@
           </div>
           <button type="button" id="deploy" class="primary" disabled><span data-i18n="deployNow"></span><em class="soon" data-i18n="soon"></em></button>
         </div>
+        <nav class="tabs" id="tabs" hidden></nav>
         <p class="notice" id="notice" hidden></p>
         <dl class="stats" id="stats"></dl>
         <div id="home" hidden></div>
@@ -123,19 +106,19 @@
         <li><button type="button" data-theme="auto" data-i18n="auto"></button></li>
       </ul>
       <h2 data-i18n="color"></h2>
-      <ul class="swatches">
-        <li><button type="button" data-accent="violet" data-i18n-label="violet"></button></li>
-        <li><button type="button" data-accent="blue" data-i18n-label="blue"></button></li>
-        <li><button type="button" data-accent="green" data-i18n-label="green"></button></li>
-        <li><button type="button" data-accent="orange" data-i18n-label="orange"></button></li>
-        <li><button type="button" data-accent="pink" data-i18n-label="pink"></button></li>
+      <ul class="choices">
+        <li><button type="button" data-palette="pulse"><i class="dot" data-dot="pulse" aria-hidden="true"></i>Pulse</button></li>
+        <li><button type="button" data-palette="iris"><i class="dot" data-dot="iris" aria-hidden="true"></i>Iris</button></li>
+        <li><button type="button" data-palette="carbon"><i class="dot" data-dot="carbon" aria-hidden="true"></i>Carbon</button></li>
+        <li><button type="button" data-palette="orchid"><i class="dot" data-dot="orchid" aria-hidden="true"></i>Orchid</button></li>
+        <li><button type="button" data-palette="dracula"><i class="dot" data-dot="dracula" aria-hidden="true"></i>Dracula</button></li>
       </ul>
       <h2 data-i18n="font"></h2>
       <ul class="choices">
-        <li><button type="button" data-font="nidril" data-i18n="fontNidril"></button></li>
-        <li><button type="button" data-font="system" data-i18n="fontSystem"></button></li>
-        <li><button type="button" data-font="serif" data-i18n="fontSerif"></button></li>
-        <li><button type="button" data-font="mono" data-i18n="fontMono"></button></li>
+        <li><button type="button" data-type="asap">Asap</button></li>
+        <li><button type="button" data-type="space">Space Grotesk</button></li>
+        <li><button type="button" data-type="manrope">Manrope</button></li>
+        <li><button type="button" data-type="plex">IBM Plex</button></li>
       </ul>
     </div>
     <dialog id="dialog" aria-labelledby="dialog-title">

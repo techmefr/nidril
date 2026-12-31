@@ -70,6 +70,7 @@ pkgs.testers.runNixOSTest {
     assert "ok controller: answers" in report and "ok database: sound" in report, report
 
     # The machine is lost; a new one is rebuilt from the backup alone.
+    host.succeed(f"{admin} place {state} host home site production")
     waiting = host.succeed(f"{admin} submit {state} host d diagnose").strip()
     before = host.succeed(f"{admin} export {state}")
     host.succeed("systemctl start restic-backups-nidril.service")
@@ -99,6 +100,6 @@ pkgs.testers.runNixOSTest {
     assert fresh.succeed(f"{admin} export {state}") == before
     assert "host " in fresh.succeed(f"{admin} agents {state}")
     fresh.succeed(f"{admin} job {state} {first} | grep -qx Succeeded")
-    fresh.succeed(f"{admin} job {state} {waiting} | grep -qx Queued")
+    fresh.succeed(f"{admin} job {state} {waiting} | grep -qx Cancelled")
   '';
 }

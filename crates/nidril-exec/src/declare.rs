@@ -22,6 +22,16 @@ impl Kind {
     }
 }
 
+/// The one entry that holds the ports opened from the console.
+const FIREWALL: &str = "firewall";
+
+/// What the host lets the console do beyond private applications.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Allowed {
+    pub(crate) is_public: bool,
+    pub(crate) ports: Vec<u16>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Change {
     Application {
@@ -66,6 +76,11 @@ pub enum Change {
         name: String,
         domain: String,
         is_public: bool,
+    },
+    /// Let a TCP port in, or stop doing so.
+    Port {
+        number: u16,
+        is_open: bool,
     },
     /// Take what the tag of an image points to now.
     Update(String),
@@ -178,7 +193,7 @@ fn kept(words: &[&str]) -> Option<Option<String>> {
     }
 }
 
-fn port_of(text: &str) -> Option<u16> {
+pub(crate) fn port_of(text: &str) -> Option<u16> {
     text.parse()
         .ok()
         .filter(|port: &u16| *port > 0 && port.to_string() == text)
@@ -210,6 +225,10 @@ impl Change {
                     is_public: *reach == "public",
                 })
             }
+            [word @ ("open" | "close"), port] => port_of(port).map(|number| Self::Port {
+                number,
+                is_open: *word == "open",
+            }),
             ["use", role, tool] if is_brick(role, tool) => Some(Self::Use {
                 role: (*role).into(),
                 tool: (*tool).into(),
@@ -282,11 +301,12 @@ impl Change {
             | Self::Database(name)
             | Self::Update(name)
             | Self::Remove(name) => name,
+            Self::Port { .. } => FIREWALL,
         }
     }
 
     /// Write the change into the declarations file, atomically.
-    pub(crate) fn write(&self, file: &Path, may_publish: bool) -> Result<String, String> {
+    pub(crate) fn write(&self, file: &Path, allowed: &Allowed) -> Result<String, String> {
         let mut apps = read(file)?;
         match self {
             Self::Remove(name) => {
@@ -305,7 +325,7 @@ impl Change {
                 domain,
                 is_public,
             } => {
-                if *is_public && !may_publish {
+                if *is_public && !allowed.is_public {
                     return Err("this host lets nothing be made public from here".into());
                 }
                 let is_taken = |(other, app): (&String, &Value)| {
@@ -320,6 +340,39 @@ impl Change {
                     .ok_or("no application declared under this name")?;
                 app["domain"] = json!(domain);
                 app["public"] = json!(is_public);
+            }
+            Self::Port { number, is_open } => {
+                if apps
+                    .get(FIREWALL)
+                    .is_some_and(|app| app["kind"] != FIREWALL)
+                {
+                    return Err("this name is already taken".into());
+                }
+                let mut ports: Vec<u64> = apps
+                    .get(FIREWALL)
+                    .and_then(|app| app["ports"].as_array())
+                    .map(|ports| ports.iter().filter_map(Value::as_u64).collect())
+                    .unwrap_or_default();
+                let was_open = ports.contains(&u64::from(*number));
+                if *is_open && !allowed.ports.contains(number) {
+                    return Err("this host does not let this port be opened from here".into());
+                }
+                if *is_open && was_open {
+                    return Err("this port is already open".into());
+                }
+                if !is_open && !was_open {
+                    return Err("this port was not opened from here".into());
+                }
+                ports.retain(|port| *port != u64::from(*number));
+                if *is_open {
+                    ports.push(u64::from(*number));
+                }
+                ports.sort_unstable();
+                if ports.is_empty() {
+                    apps.remove(FIREWALL);
+                } else {
+                    apps.insert(FIREWALL.into(), json!({ "kind": FIREWALL, "ports": ports }));
+                }
             }
             Self::Use { role, tool } => {
                 if apps.get(role).is_some_and(|app| app["kind"] != "brick") {
@@ -435,6 +488,7 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
     let apps = read(file)?;
     let mut lines: Vec<String> = apps
         .iter()
+        .filter(|(_, app)| app["kind"] != FIREWALL)
         .map(|(name, app)| {
             let kind = app["kind"].as_str().unwrap_or("unknown");
             match app["tool"].as_str() {
@@ -474,6 +528,9 @@ impl fmt::Display for Change {
             } => {
                 let reach = if *is_public { "public" } else { "private" };
                 write!(f, "route {name} {domain} {reach}")
+            }
+            Self::Port { number, is_open } => {
+                write!(f, "{} {number}", if *is_open { "open" } else { "close" })
             }
             Self::Use { role, tool } => write!(f, "use {role} {tool}"),
             Self::Database(name) => write!(f, "create database {name}"),

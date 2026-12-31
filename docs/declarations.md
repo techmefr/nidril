@@ -37,7 +37,8 @@ covers the address, otherwise one asked from Let's Encrypt, which needs
 `security.acme.acceptTerms`. `services.nidril.certificate` is taken to cover one
 level under `services.nidril.domain`.
 
-Nothing is written in the DNS and no firewall port is opened. Until the DNS record
+Nothing is written in the DNS, and opening the port is [a step of its own](#a-port).
+Until the DNS record
 points to the host and ports 80 and 443 are open, no certificate can be obtained: a
 temporary one is served, which browsers refuse, and the request is made again later.
 The Network
@@ -46,6 +47,25 @@ on the host.
 
 Two applications never share an address, and an address already served by a host
 written by hand in the configuration is refused.
+
+## A port
+
+    open 443
+    close 443
+
+`services.nidril.declare.openablePorts = [ 80 443 ];` lists the TCP ports the console
+may open in the firewall of the host; none by default, and never the port of SSH,
+which is refused there. Opening needs the right to deploy the resource `firewall`,
+and an approval in a protected environment, like any other change.
+
+The console closes only what it opened: a port opened by the configuration stays
+open, so this cannot cut the access to the host. The firewall of a provider is not
+touched.
+
+The action `firewall` reads what the configuration lets in, with the right to read
+`host`: the ports, the interface when there is only one, the interfaces that are
+trusted entirely, and who opened each port. Rules written by hand outside these
+lists, or added to the running system without the configuration, are not seen.
 
 ## A Dockerfile
 

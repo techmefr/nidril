@@ -308,6 +308,10 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
         .ends_with("\ncertificates=on"));
     assert!(run("certificates").is_err());
 
+    let walled = Executor::new([]).unwrap().walled(dir.clone());
+    assert!(walled.execute(&"firewall".parse().unwrap()).is_ok());
+    assert!(run("firewall").is_err());
+
     let without = Executor::new([]).unwrap();
     assert!(without
         .execute(&"vulnerabilities shop".parse().unwrap())

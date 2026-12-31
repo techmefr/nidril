@@ -2,7 +2,9 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|:public...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:open=<port>,<port>...";
+
+const OPEN: &str = ":open=";
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (allowed, args) = match args {
@@ -23,6 +25,10 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         declarations.into_iter().partition(|d| d.starts_with('^'));
     let (certificates, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with('~'));
+    let (walls, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with('&'));
+    let (ports, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with(OPEN));
     let (opened, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| *d == ":public");
     let (inbox, declarations): (Vec<&String>, Vec<&String>) =
@@ -63,6 +69,12 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = certificates.first() {
         executor = executor.certified(PathBuf::from(directory.trim_start_matches('~')));
+    }
+    if let Some(directory) = walls.first() {
+        executor = executor.walled(PathBuf::from(directory.trim_start_matches('&')));
+    }
+    if let Some(list) = ports.first().and_then(|d| d.strip_prefix(OPEN)) {
+        executor = executor.opening(list)?;
     }
     if !opened.is_empty() {
         executor = executor.publishing();

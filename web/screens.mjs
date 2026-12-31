@@ -524,6 +524,30 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('certificates'), table(t('certificates'), ['address', 'state', 'validUntil', 'agent'], rows, 'noCertificate'), null, t('certificatesHelp'))
   }
 
+  const firewallPanel = (data) => {
+    const named = (port, protocol) => box('span', null, element('b', port), element('small', ` ${protocol.toUpperCase()}`, 'muted'))
+    const rows = data.agents.flatMap(({ agent }) => {
+      const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+      const wall = facts.firewall(read('firewall'))
+      if (wall.isEnabled === null) return []
+      if (!wall.isEnabled) return [['—', element('span', t('firewallOff'), 'badge failed'), '—', agent, '']]
+      const { changes } = facts.capabilities(read('capabilities'))
+      const listening = facts.openPorts(read('ports')).filter((one) => one.everywhere).map((one) => String(one.port))
+      const change = (port, isOpen) => {
+        const node = button(t(isOpen ? 'open' : 'close'), () => act.port({ agent, port, isOpen, isListening: listening.includes(port) }), isOpen ? '' : 'danger')
+        node.setAttribute('aria-label', `${t(isOpen ? 'openPort' : 'closePort')} ${port}`)
+        return node
+      }
+      const from = (network) => (network ? `${t('through')} ${network}` : t('everywhere'))
+      return [
+        ...wall.rules.map((rule) => [named(rule.port, rule.protocol), element('span', from(rule.network), `badge ${rule.network ? '' : 'unknown'}`), t(rule.isFromConsole ? 'byConsole' : 'byConfiguration'), agent, rule.isFromConsole ? change(rule.port, false) : '']),
+        ...wall.trusted.map((network) => [t('allPorts'), element('span', from(network), 'badge'), t('byConfiguration'), agent, '']),
+        ...wall.closed.map((port) => [named(port, 'tcp'), element('span', t('portClosed'), 'badge'), '—', agent, changes.includes('open') ? change(port, true) : '']),
+      ]
+    })
+    return panel(t('firewall'), table(t('firewall'), ['port', 'reach', 'openedBy', 'agent', ''], rows, 'noFirewall'), null, t('firewallHelp'))
+  }
+
   const networkPage = (data) => {
     const ports = data.agents.flatMap((agent) => facts.openPorts(data.readings.get(facts.readingKey(agent.agent, 'ports'))?.output).map((one) => ({ ...one, agent: agent.agent })))
     const tiles = serviceTiles(data.tiles)
@@ -534,6 +558,7 @@ export function screens({ t, element, button, when, soon, act }) {
       stats(stat('globe', t('address'), String(tiles.length), t('servicesNote')), stat('plug', t('ports'), String(ports.length), t('allMachines')), stat('shield', t('exposedPorts'), String(open), t('firewallNote'))),
       addressesPanel(data),
       certificatesPanel(data),
+      firewallPanel(data),
       panel(t('ports'), table(t('ports'), ['agent', 'port', 'reach'], portRows, 'neverMeasured'), null, t('firewallNote')),
       panel(t('links'), table(t('links'), ['address', 'service', 'project', 'protocol'], routes, 'noServices')),
     ]

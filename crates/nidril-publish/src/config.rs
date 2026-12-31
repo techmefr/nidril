@@ -27,6 +27,13 @@ pub struct Config {
     /// Asked at any time by `health`; a failure changes nothing.
     #[serde(default)]
     pub liveness: Vec<Probe>,
+    /// For a server application: run, without a shell, each time the live
+    /// release changes. The release is then judged by the readiness probes.
+    #[serde(default)]
+    pub restart: Vec<String>,
+    /// How long a restarted application has to pass them.
+    #[serde(default = "start_seconds")]
+    pub start_seconds: u64,
     /// The longest one probe may take.
     #[serde(default = "probe_seconds")]
     pub probe_seconds: u64,
@@ -73,6 +80,10 @@ fn output() -> PathBuf {
     "dist".into()
 }
 
+fn start_seconds() -> u64 {
+    30
+}
+
 fn probe_seconds() -> u64 {
     5
 }
@@ -116,6 +127,9 @@ impl Config {
         let empty = |probe: &Probe| matches!(probe, Probe::Command { run } if run.is_empty());
         if config.readiness.iter().chain(&config.liveness).any(empty) {
             return Err("a command probe needs a program".into());
+        }
+        if !config.restart.is_empty() && config.readiness.is_empty() {
+            return Err("a restarted application needs a readiness probe".into());
         }
         Ok(config)
     }

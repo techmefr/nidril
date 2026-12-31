@@ -1,0 +1,154 @@
+# Server applications from Git: built by their publisher, run by their own
+# service, restarted on each release and put back if they stop answering.
+{ config, lib, pkgs, ... }:
+let
+  cfg = config.services.nidril;
+  apps = cfg.servers;
+
+  base = name: "/var/lib/nidril-servers/${name}";
+  service = name: "nidril-app-${name}";
+  ship = name: "nidril-ship-${name}";
+
+  settings = name: app: pkgs.writeText "nidril-server-${name}.json" (builtins.toJSON {
+    listen = "127.0.0.1:${toString app.hookPort}";
+    inherit (app) repository branch source build directory output;
+    timeout_seconds = app.timeoutSeconds;
+    start_seconds = app.startSeconds;
+    root = "${base name}/root";
+    state = "${base name}/state";
+    check = "127.0.0.1:${toString app.port}";
+    check_host = app.domain;
+    restart = [ "${config.systemd.package}/bin/systemctl" "restart" "${service name}.service" ];
+    readiness = [ { type = "http"; path = app.healthPath; } ];
+  });
+
+  ships = lib.mapAttrs' (name: app: lib.nameValuePair (ship name) {
+    description = "Publisher of ${name}";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "network.target" ];
+    path = [ pkgs.git pkgs.bash pkgs.coreutils ] ++ app.packages;
+    environment.HOME = "${base name}/state";
+    serviceConfig = {
+      User = ship name;
+      Group = ship name;
+      UMask = "0022";
+      ExecStart = "${cfg.package}/bin/nidril-publish serve ${settings name app} %d";
+      LoadCredential = [ "webhook:${app.secretsDirectory}/webhook" ];
+      Restart = "on-failure";
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateTmp = true;
+      ReadWritePaths = [ (base name) ];
+    };
+  }) apps;
+
+  services = lib.mapAttrs' (name: app: lib.nameValuePair (service name) {
+    description = "Application ${name}";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "network.target" ];
+    path = app.packages;
+    # Nothing to run before the first release.
+    unitConfig = {
+      ConditionPathExists = "${base name}/root/current";
+      StartLimitIntervalSec = 0;
+    };
+    environment = { PORT = toString app.port; HOME = "/tmp"; } // app.environment;
+    serviceConfig = {
+      DynamicUser = true;
+      WorkingDirectory = "-${base name}/root/current";
+      ExecStart = lib.escapeShellArgs app.command;
+      EnvironmentFile = lib.optional (app.environmentFile != null) app.environmentFile;
+      Restart = "on-failure";
+      RestartSec = 2;
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateTmp = true;
+    };
+  }) apps;
+
+  command = pkgs.writeShellScriptBin "nidril-server" ''
+    set -eu
+    name=''${1:?usage: nidril-server <name> <publish|history|job|retry> [argument]}
+    verb=''${2:?usage: nidril-server <name> <publish|history|job|retry> [argument]}
+    shift 2
+    case "$name" in
+    ${lib.concatStrings (lib.mapAttrsToList (name: app: ''
+      ${name}) exec ${pkgs.util-linux}/bin/runuser -u ${ship name} -- ${cfg.package}/bin/nidril-publish "$verb" ${settings name app} /run/credentials/${ship name}.service "$@" ;;
+    '') apps)}
+    *) echo "unknown application $name" >&2; exit 1 ;;
+    esac
+  '';
+in
+{
+  options.services.nidril.servers = lib.mkOption {
+    default = { };
+    description = "Server applications published from a Git repository.";
+    type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
+      options = {
+        repository = lib.mkOption { type = lib.types.str; description = "owner/name, as the forge sends it."; };
+        branch = lib.mkOption { type = lib.types.str; default = "main"; };
+        source = lib.mkOption { type = lib.types.str; description = "What git clone is given."; };
+        build = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Empty: found from the lock file."; };
+        directory = lib.mkOption { type = lib.types.str; default = ""; };
+        output = lib.mkOption { type = lib.types.str; default = "dist"; description = "What is run. Self-contained, without links."; };
+        packages = lib.mkOption { type = lib.types.listOf lib.types.package; default = [ ]; description = "Tools to build and run it."; };
+        command = lib.mkOption { type = lib.types.nonEmptyListOf lib.types.str; description = "Run in the release; listens on $PORT, on the loopback."; };
+        port = lib.mkOption { type = lib.types.port; };
+        hookPort = lib.mkOption { type = lib.types.port; description = "Where the publisher receives the forge."; };
+        healthPath = lib.mkOption { type = lib.types.str; default = "/"; };
+        environment = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; description = "Public variables only."; };
+        environmentFile = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Secret variables, a file kept on the host."; };
+        secretsDirectory = lib.mkOption { type = lib.types.str; description = "Holds the webhook secret."; };
+        timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 900; };
+        startSeconds = lib.mkOption { type = lib.types.ints.positive; default = 60; };
+        domain = lib.mkOption { type = lib.types.str; default = "${name}.${cfg.domain}"; defaultText = "<name>.<services.nidril.domain>"; };
+        certificate = lib.mkOption { type = lib.types.nullOr lib.types.str; default = cfg.certificate; defaultText = "services.nidril.certificate"; };
+        public = lib.mkOption { type = lib.types.bool; default = false; description = "Answer anyone, not only the private networks."; };
+      };
+    }));
+  };
+
+  config = lib.mkIf (apps != { }) {
+    environment.systemPackages = [ command ];
+    users.users = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) { isSystemUser = true; group = ship name; }) apps;
+    users.groups = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) { }) apps;
+    systemd.tmpfiles.rules = [ "d /var/lib/nidril-servers 0755 root root -" ]
+      ++ lib.concatLists (lib.mapAttrsToList (name: _: [
+        "d ${base name} 0755 ${ship name} ${ship name} -"
+        "d ${base name}/state 0700 ${ship name} ${ship name} -"
+        "d ${base name}/root 0755 ${ship name} ${ship name} -"
+      ]) apps);
+    systemd.services = ships // services;
+
+    # Each publisher may restart its own application, and nothing else.
+    security.polkit.enable = true;
+    security.polkit.extraConfig = lib.concatStrings (lib.mapAttrsToList (name: _: ''
+      polkit.addRule(function(action, subject) {
+        if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "${ship name}"
+            && action.lookup("unit") == "${service name}.service" && action.lookup("verb") == "restart") {
+          return polkit.Result.YES;
+        }
+      });
+    '') apps);
+
+    services.nginx.enable = true;
+    services.nginx.recommendedProxySettings = true;
+    services.nginx.virtualHosts = lib.mapAttrs' (name: app: lib.nameValuePair app.domain ({
+      locations."/" = {
+        proxyPass = "http://127.0.0.1:${toString app.port}";
+        proxyWebsockets = true;
+        extraConfig = lib.optionalString (!app.public) ''
+          ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}
+          deny all;
+        '';
+      };
+      # The forge is not on a private network: it signs what it sends.
+      locations."= /hooks/git".proxyPass = "http://127.0.0.1:${toString app.hookPort}";
+    } // lib.optionalAttrs (app.certificate != null) {
+      forceSSL = true;
+      useACMEHost = app.certificate;
+    })) apps;
+  };
+}

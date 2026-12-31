@@ -110,3 +110,16 @@ Each probe is bounded by `probe_seconds` (5).
 Only the variables named in `secret_environment` are accepted. Values are never
 printed. Without `--apply` nothing is written; one bad line rejects the file.
 Delete the `.env` file afterwards.
+
+## Server applications
+
+`services.nidril.servers.<name>` builds a repository and runs the result as its
+own service, behind nginx on `<name>.<services.nidril.domain>`. The command
+listens on `$PORT`. Each release restarts the service; if `healthPath` does not
+answer within `startSeconds`, the previous release is put back.
+
+    nidril-server <name> publish <commit>
+
+Public variables go in `environment`, secret ones in `environmentFile`, a file
+kept on the host. The output must be self-contained and hold no symbolic link.
+The forge posts to `/hooks/git`, signed with the `webhook` secret.

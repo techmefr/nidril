@@ -49,6 +49,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      servers = import ./nix/tests/servers.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       containers = import ./nix/tests/containers.nix {
         inherit pkgs;
         module = self.nixosModules.default;

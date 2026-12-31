@@ -47,6 +47,9 @@ pkgs.testers.runNixOSTest {
       hookPort = 8311;
       secretsDirectory = "/var/lib/web-secrets";
       domain = "api.test";
+      public = true;
+      acme = true;
+      redirectFrom = [ "www.api.test" ];
       database = true;
       cache = true;
       packages = [ pkgs.postgresql pkgs.redis ];
@@ -58,8 +61,9 @@ pkgs.testers.runNixOSTest {
         '';
       };
     };
+    security.acme = { acceptTerms = true; defaults.email = "ops@example.invalid"; };
     environment.systemPackages = [ pkgs.git ];
-    networking.hosts."127.0.0.1" = [ "web.test" "api.test" ];
+    networking.hosts."127.0.0.1" = [ "web.test" "api.test" "www.api.test" ];
     systemd.tmpfiles.rules = [
       "d /var/lib/web-secrets 0700 root root -"
       "f /var/lib/web-secrets/webhook 0600 root root - a-webhook-secret-for-the-test"
@@ -120,7 +124,11 @@ pkgs.testers.runNixOSTest {
         if not told.startswith("Succeeded"):
             print(machine.execute("journalctl --no-pager -u nidril-ship-api -u nidril-app-api | tail -60")[1])
         assert told.startswith("Succeeded"), told
-        assert machine.succeed("curl -fsS http://api.test/") == "hello from node"
+        # No authority is reachable here: the certificate is a temporary one,
+        # and TLS stays on.
+        assert machine.succeed("curl -fsSk https://api.test/") == "hello from node"
+        assert "https://api.test/" in machine.succeed("curl -sI http://api.test/")
+        assert "api.test/" in machine.succeed("curl -skI https://www.api.test/")
         machine.fail("test -e /var/lib/nidril-servers/api/root/current/.git")
 
     with subtest("an application reaches its own database and cache, without a password"):

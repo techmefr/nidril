@@ -146,3 +146,12 @@ network and neither has a password: the system checks who is asking. The
 application, and its scheduled tasks, receive `DATABASE_URL` and `REDIS_URL`
 (also `PGHOST`, `PGUSER`, `PGDATABASE` and `REDIS_SOCKET`). Databases are kept
 when an application is removed, and dumped by the backup.
+
+### Its domain
+
+`domain` is where it answers, `redirectFrom` the other names sent there. With a
+certificate the host already has, name it in `certificate`. For a public
+application, `acme = true;` asks Let's Encrypt for one: the DNS record must point
+to the server, ports 80 and 443 must be open, and `security.acme.acceptTerms` and
+an address are yours to set. Nidril changes neither DNS nor the firewall. Two
+applications asking for one port or one domain are refused at build.

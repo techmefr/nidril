@@ -131,6 +131,14 @@ let
       else { OnCalendar = j.schedule.every; Persistent = true; };
   }) jobs);
 
+  # Its own certificate from the authority, or one the host already has.
+  tls = app:
+    lib.optionalAttrs app.acme { forceSSL = true; enableACME = true; }
+    // lib.optionalAttrs (!app.acme && app.certificate != null) { forceSSL = true; useACMEHost = app.certificate; };
+
+  ports = lib.concatMap (app: [ app.port app.hookPort ]) (lib.attrValues apps);
+  domains = lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues apps);
+
   command = pkgs.writeShellScriptBin "nidril-server" ''
     set -eu
     name=''${1:?usage: nidril-server <name> <publish|history|job|retry> [argument]}
@@ -196,6 +204,8 @@ in
         };
         domain = lib.mkOption { type = lib.types.str; default = "${name}.${cfg.domain}"; defaultText = "<name>.<services.nidril.domain>"; };
         certificate = lib.mkOption { type = lib.types.nullOr lib.types.str; default = cfg.certificate; defaultText = "services.nidril.certificate"; };
+        acme = lib.mkOption { type = lib.types.bool; default = false; description = "Its own certificate, asked to Let's Encrypt. Needs a public domain pointing here, and security.acme."; };
+        redirectFrom = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Other names sent to the domain, \"www.\" for one."; };
         public = lib.mkOption { type = lib.types.bool; default = false; description = "Answer anyone, not only the private networks."; };
       };
     }));
@@ -206,6 +216,16 @@ in
       assertion = builtins.match "[a-z][a-z0-9_]*" (role name) != null && !(config.users.users ? ${role name});
       message = "services.nidril.servers.${name}: a database needs a lower case name that no user of the system has.";
     }) withDatabase;
+    ++ lib.mapAttrsToList (name: app: {
+      assertion = !app.acme || app.public;
+      message = "services.nidril.servers.${name}: acme needs public = true, the authority has to reach the domain.";
+    }) apps
+    ++ [
+      { assertion = lib.length (lib.unique ports) == lib.length ports;
+        message = "services.nidril.servers: two applications ask for the same port."; }
+      { assertion = lib.length (lib.unique domains) == lib.length domains;
+        message = "services.nidril.servers: two applications ask for the same domain."; }
+    ];
     services.nidril.databases = map role (builtins.attrNames withDatabase);
     services.nidril.caches = builtins.attrNames withCache;
     environment.systemPackages = [ command ];
@@ -244,9 +264,9 @@ in
       };
       # The forge is not on a private network: it signs what it sends.
       locations."= /hooks/git".proxyPass = "http://127.0.0.1:${toString app.hookPort}";
-    } // lib.optionalAttrs (app.certificate != null) {
-      forceSSL = true;
-      useACMEHost = app.certificate;
-    })) apps;
+    } // tls app)) apps
+      // lib.listToAttrs (lib.concatLists (lib.mapAttrsToList (_: app: map (from: lib.nameValuePair from ({
+        globalRedirect = app.domain;
+      } // tls app)) app.redirectFrom) apps));
   };
 }

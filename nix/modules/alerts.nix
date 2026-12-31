@@ -84,6 +84,7 @@ in
     environment.systemPackages = [ status ];
     systemd.tmpfiles.rules = [ "d ${work} 0700 root root -" ];
     systemd.services.nidril-alerts = {
+      unitConfig.StartLimitIntervalSec = 0;
       serviceConfig = { Type = "oneshot"; ExecStart = check; };
     };
     systemd.timers.nidril-alerts = {

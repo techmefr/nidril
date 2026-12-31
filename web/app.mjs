@@ -245,7 +245,7 @@ function renderHome() {
   const agents = data.agents.filter((agent) => !environment || agent.place?.environment === environment)
   const names = new Set(agents.map((agent) => agent.agent))
   const jobs = environment ? data.jobs.filter((job) => names.has(job.agent)) : data.jobs
-  $('home').replaceChildren(...overview({ ...data, agents, jobs }, { t, element, badge, soon }))
+  $('home').replaceChildren(...overview({ ...data, agents, jobs }, { t, element, when, soon }))
 }
 
 // Acknowledged alerts, kept in this browser.

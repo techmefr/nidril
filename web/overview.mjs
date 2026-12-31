@@ -1,8 +1,8 @@
-import { memoryUsed, projects, serviceTiles, usage } from './views.mjs'
+import { board, memoryUsed, serviceTiles, usage } from './views.mjs'
 
 const STEPS = 10
 
-export function overview(data, { t, element, badge, soon }) {
+export function overview(data, { t, element, when, soon }) {
   const { agents, jobs, services, releases } = data
   const tiles = serviceTiles(services)
   const online = agents.filter((agent) => agent.online).length
@@ -31,37 +31,11 @@ export function overview(data, { t, element, badge, soon }) {
     figure('shield', t('backups'), soon(), t('backupsNote')),
   )
 
-  const card = (project) => {
-    const box = element('article', null, 'card')
-    const head = element('h3', project.name ?? t('otherServices'))
-    const initial = element('span', (project.name ?? t('otherServices')).slice(0, 1).toUpperCase(), 'initial')
-    initial.setAttribute('aria-hidden', 'true')
-    head.prepend(initial)
-    const list = element('ul')
-    list.append(
-      ...project.services.map((service) => {
-        const link = element('a', service.name)
-        link.href = service.url
-        link.target = '_blank'
-        link.rel = 'noreferrer noopener'
-        const item = element('li')
-        item.append(link, element('small', service.address, 'muted'))
-        return item
-      }),
-    )
-    box.append(head, list, element('p', t('serviceCount').replace('{n}', String(project.services.length)), 'muted'))
-    return box
-  }
-
   const heading = (title, ...extra) => {
     const head = element('div', null, 'heading')
     head.append(element('h2', title), ...extra)
     return head
   }
-
-  const list = projects(tiles)
-  const cards = element('div', null, 'cards')
-  cards.append(...list.map(card))
 
   const meter = (label, percent) => {
     const column = element('li')
@@ -101,36 +75,50 @@ export function overview(data, { t, element, badge, soon }) {
   history.append(soon())
   resources.append(heading(t('resources')), agents.length ? graphs : element('p', t('empty'), 'muted'), history)
 
-  const rows = releases
-    ? releases.slice(0, 4).map((r) => [r.application, t(r.kind === 'deploy' ? 'publication' : 'rollback'), r.state])
-    : jobs.slice(0, 4).map((j) => [j.action.split(' ').slice(0, 2).join(' '), j.agent, j.state])
-  const recent = element('section', null, 'widget')
-  const all = element('a', t('seeAll'))
-  all.href = releases ? '#deployments' : '#jobs'
-  const items = element('ul')
-  items.append(
-    ...rows.map(([name, detail, state]) => {
-      const item = element('li')
-      const text = element('div')
-      text.append(element('b', name), element('small', detail, 'muted'))
-      item.append(text, badge(state))
-      return item
-    }),
-  )
-  recent.append(heading(t(releases ? 'recentDeployments' : 'latestJobs'), all), rows.length ? items : element('p', t('empty'), 'muted'))
+  const LEVELS = { bad: ['failed', 'levelBad'], warn: ['unknown', 'levelWarn'], ok: ['succeeded', 'levelOk'], unknown: ['', 'levelUnknown'] }
+  const row = (item) => {
+    const tr = element('tr')
+    const name = element('th')
+    name.scope = 'row'
+    if (item.url) {
+      const link = element('a', item.name)
+      link.href = item.url
+      link.target = '_blank'
+      link.rel = 'noreferrer noopener'
+      name.append(link)
+    } else name.append(element('b', item.name))
+    if (item.detail) name.append(element('small', ` ${item.detail}`, 'muted'))
+    const [style, word] = LEVELS[item.level]
+    const state = element('td')
+    state.append(element('span', t(word), `badge ${style}`))
+    tr.append(
+      name,
+      element('td', t(item.kind)),
+      state,
+      element('td', t(item.event)),
+      element('td', item.version || '—'),
+      element('td', item.since ? when(item.since) : '—'),
+    )
+    return tr
+  }
+  const rows = board({ agents, jobs, releases, tiles })
+  const head = element('tr')
+  head.append(...['name', 'kind', 'state', 'happening', 'version', 'since'].map((word) => {
+    const th = element('th', t(word))
+    th.scope = 'col'
+    return th
+  }))
+  const thead = element('thead')
+  thead.append(head)
+  const tbody = element('tbody')
+  tbody.append(...rows.map(row))
+  const table = element('table')
+  table.append(element('caption', t('board'), 'visually-hidden'), thead, tbody)
+  const scroll = element('div', null, 'scroll board')
+  scroll.tabIndex = 0
+  scroll.append(table)
+  const status = element('section', null, 'panel')
+  status.append(rows.length ? scroll : element('p', t('empty'), 'muted'))
 
-  const below = element('div', null, 'below')
-  below.append(resources, recent)
-
-  const newProject = element('button', t('newProject'))
-  newProject.type = 'button'
-  newProject.disabled = true
-  newProject.append(soon())
-
-  return [
-    figures,
-    heading(t('projects'), newProject),
-    list.length ? cards : element('p', t('noServices'), 'muted'),
-    below,
-  ]
+  return [figures, heading(t('board')), status, resources]
 }

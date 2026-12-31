@@ -1185,3 +1185,13 @@ nav b {
   background: #282a36;
   border: 2px solid #ff79c6;
 }
+/* The state of everything, one row each. */
+.board {
+  max-height: 65vh;
+  overflow: auto;
+}
+.board thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}

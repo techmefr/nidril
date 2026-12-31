@@ -101,10 +101,55 @@ export function alerts(agents, jobs, seen = []) {
     if (free < 10) add(`disk:${agent.agent}`, 'attention', 'alertDisk', agent.agent, agent.agent)
   }
   const EVENTS = { unknown: ['verify', 'alertUnknown'], awaiting_approval: ['verify', 'alertApproval'], failed: ['attention', 'alertFailed'] }
+  for (const agent of agents)
+    for (const unit of crashed(agent)) add(`unit:${agent.agent}:${unit}`, 'attention', 'boardCrashed', `${unit} · ${agent.agent}`, agent.agent)
   for (const job of jobs) {
     if (!EVENTS[job.state]) continue
     const [level, event] = EVENTS[job.state]
     add(`job:${job.id}:${job.state}`, level, event, `${job.agent} · #${job.id}`, job.agent, job.id)
   }
   return list.filter((alert) => !seen.includes(alert.id))
+}
+
+const crashed = (agent) => {
+  const units = agent.inventory?.failed_units
+  return !units || units === 'none' ? [] : units.split('+')
+}
+
+const RANK = { bad: 0, warn: 1, unknown: 2, ok: 3 }
+
+// One row for each thing watched, what is wrong first.
+export function board({ agents, jobs, releases, tiles }) {
+  const rows = []
+  const add = (level, name, kind, event, more = {}) => rows.push({ level, name, kind, event, detail: '', version: '', since: null, ...more })
+  for (const agent of agents) {
+    for (const unit of crashed(agent)) add('bad', unit, 'service', 'boardCrashed', { detail: agent.agent })
+    const free = Number(agent.inventory?.disk_free_percent || 100)
+    if (!agent.online) add('bad', agent.agent, 'server', 'boardOffline', { since: agent.seen_at })
+    else if (free < 10) add('warn', agent.agent, 'server', 'alertDisk', { detail: `${100 - free} %` })
+    else add('ok', agent.agent, 'server', 'boardOnline', { since: agent.seen_at })
+  }
+  const latest = new Set()
+  for (const release of releases ?? []) {
+    if (latest.has(release.application)) continue
+    latest.add(release.application)
+    const [level, event] =
+      release.state === 'failed'
+        ? ['bad', 'boardDeployFailed']
+        : release.state === 'unconfirmed'
+          ? ['warn', 'boardUnconfirmed']
+          : release.kind === 'rollback'
+            ? ['warn', 'boardRolledBack']
+            : ['ok', 'boardDeployed']
+    add(level, release.application, 'application', event, { version: release.revision.slice(0, 7), since: release.at })
+  }
+  const EVENTS = { failed: ['bad', 'alertFailed'], unknown: ['warn', 'alertUnknown'], awaiting_approval: ['warn', 'alertApproval'] }
+  for (const job of jobs) {
+    const [verb, application, revision] = job.action.split(' ')
+    if (EVENTS[job.state]) add(EVENTS[job.state][0], `#${job.id} ${job.action.slice(0, 40)}`, 'job', EVENTS[job.state][1], { detail: job.agent })
+    else if (job.state === 'succeeded' && verb === 'rollback')
+      add('warn', application, 'application', 'boardRolledBack', { detail: job.agent, version: (revision ?? '').slice(0, 7) })
+  }
+  for (const tile of tiles) add('unknown', tile.name, 'tool', 'boardUnwatched', { detail: tile.address, url: tile.url })
+  return rows.sort((a, b) => RANK[a.level] - RANK[b.level])
 }

@@ -15,7 +15,7 @@ use std::{
 };
 
 /// Wait at most `limit`, then kill the whole group. `None` means out of time.
-fn bounded(command: &mut Command, limit: Duration) -> Outcome<Option<ExitStatus>> {
+pub(crate) fn bounded(command: &mut Command, limit: Duration) -> Outcome<Option<ExitStatus>> {
     // Its own group, so that nothing left hanging survives it.
     let mut child = command.process_group(0).spawn()?;
     let started = Instant::now();

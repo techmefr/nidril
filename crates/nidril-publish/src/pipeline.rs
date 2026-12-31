@@ -226,6 +226,14 @@ impl Publisher {
         Ok(())
     }
 
+    /// Run the liveness probes. Nothing is changed, whatever they say.
+    pub fn alive(&self) -> Outcome<()> {
+        match check::failing(&self.config, &self.config.liveness) {
+            None => Ok(()),
+            Some(probe) => Err(format!("liveness probe {probe} failed").into()),
+        }
+    }
+
     /// Every publication asked for, oldest first.
     pub fn history(&self) -> Outcome<Vec<(i64, JobState, String)>> {
         let store = self.store()?;
@@ -241,23 +249,31 @@ impl Publisher {
 
     /// Roll back unless the server really serves the new release.
     fn verify(&self, release: &Revision) -> Outcome<()> {
-        if check::serves(&self.config, release.as_str()) == Served::Release {
+        let served = check::serves(&self.config, release.as_str()) == Served::Release;
+        let unready = served
+            .then(|| check::failing(&self.config, &self.config.readiness))
+            .flatten();
+        if served && unready.is_none() {
             return Ok(());
         }
+        let why = unready.map_or_else(
+            || "the release was not served".to_string(),
+            |probe| format!("readiness probe {probe} failed"),
+        );
         if self.config.manual_rollback {
-            return Err("the release is not served; it is left for an operator".into());
+            return Err(format!("{why}; it is left for an operator").into());
         }
         if nidril_static::status(&self.config.root)?.previous.is_none() {
             nidril_static::withdraw(&self.config.root, release)?;
-            return Err("the first release was not served; it is withdrawn".into());
+            return Err(format!("{why}; the first release is withdrawn").into());
         }
         let restored = nidril_static::rollback_from(&self.config.root, release)
             .map_err(|e| format!("the release is not served, and cannot be undone: {e}"))?;
         let old = restored.current.ok_or("no release left")?;
         if check::serves(&self.config, old.as_str()) == Served::Release {
-            Err(format!("the release was not served; {old} is back and verified").into())
+            Err(format!("{why}; {old} is back and verified").into())
         } else {
-            Err(format!("the release was not served; {old} is back but NOT verified").into())
+            Err(format!("{why}; {old} is back but NOT verified").into())
         }
     }
 

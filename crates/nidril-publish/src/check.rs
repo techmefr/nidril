@@ -1,9 +1,10 @@
 //! Ask the web server what it is really serving.
 
-use crate::config::Config;
+use crate::{build, config::Config, config::Probe};
 use std::{
     io::{Read, Write},
     net::TcpStream,
+    process::{Command, Stdio},
     thread,
     time::Duration,
 };
@@ -57,4 +58,32 @@ pub fn serves(config: &Config, release: &str) -> Served {
         seen = Served::Other;
     }
     seen
+}
+
+fn passes(config: &Config, probe: &Probe) -> bool {
+    let limit = Duration::from_secs(config.probe_seconds.max(1));
+    match probe {
+        Probe::Tcp { address } => TcpStream::connect_timeout(address, limit).is_ok(),
+        Probe::Http { path } => {
+            // A path with a line break would add headers to the request.
+            !path.contains(['\r', '\n', ' ']) && get(config, path).is_some_and(|(ok, _)| ok)
+        }
+        Probe::Command { run } => {
+            let mut command = Command::new(&run[0]);
+            command
+                .args(&run[1..])
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            matches!(build::bounded(&mut command, limit), Ok(Some(status)) if status.success())
+        }
+    }
+}
+
+/// The position, from one, of the first probe that fails.
+pub fn failing(config: &Config, probes: &[Probe]) -> Option<usize> {
+    let failed = probes.iter().position(|probe| !passes(config, probe));
+    failed.map(|at| at + 1)
 }

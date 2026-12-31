@@ -9,9 +9,11 @@ mod config;
 pub mod detect;
 mod events;
 mod pipeline;
+mod secrets_import;
 mod server;
 
-pub use config::{Config, Secrets};
+pub use config::{Config, Probe, Secrets};
+pub use secrets_import::import_secrets;
 pub use events::{Event, Rejected};
 pub use pipeline::{Publisher, RELEASE_FILE};
 pub use server::serve;

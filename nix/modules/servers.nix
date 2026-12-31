@@ -131,7 +131,8 @@ in
           tar --exclude=./.git --exclude=./.npm --exclude=./nidril-release -cf - . | tar -xf - -C nidril-release
         '' ];
         output = lib.mkDefault "nidril-release";
-        packages = [ pkgs.nodejs pkgs.gnutar ];
+        # npm start runs its script through sh.
+        packages = [ pkgs.nodejs pkgs.gnutar pkgs.bash ];
         command = lib.mkDefault [ "${pkgs.nodejs}/bin/npm" "start" ];
       };
       options = {

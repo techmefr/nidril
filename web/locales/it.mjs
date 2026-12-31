@@ -52,6 +52,8 @@ export default {
   language: "Lingua",
   preferences: "Preferenze",
   command: "Vai a… o agisci",
+  myInfra: "La mia infrastruttura",
+  personal: "Spazio personale",
   alerts: "Avvisi",
   alertsHelp: "Eventi che richiedono attenzione.",
   level: "Livello",

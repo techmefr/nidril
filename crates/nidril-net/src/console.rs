@@ -83,6 +83,7 @@ const PAGES: &[(&str, &str, &[u8])] = &[
     page!("icons/chart.svg", "image/svg+xml"),
     page!("icons/settings.svg", "image/svg+xml"),
     page!("icons/bell.svg", "image/svg+xml"),
+    page!("icons/sun.svg", "image/svg+xml"),
     page!("icons/search.svg", "image/svg+xml"),
     page!("icons/user.svg", "image/svg+xml"),
 ];

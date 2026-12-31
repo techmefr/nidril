@@ -52,6 +52,8 @@ export default {
   language: "语言",
   preferences: "偏好设置",
   command: "前往… 或操作",
+  myInfra: "我的基础设施",
+  personal: "个人空间",
   alerts: "告警",
   alertsHelp: "需要您关注的事件。",
   level: "级别",

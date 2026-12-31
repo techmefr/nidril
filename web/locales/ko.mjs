@@ -52,6 +52,8 @@ export default {
   language: "언어",
   preferences: "환경설정",
   command: "이동 또는 실행…",
+  myInfra: "내 인프라",
+  personal: "개인 공간",
   alerts: "알림",
   alertsHelp: "확인이 필요한 이벤트입니다.",
   level: "수준",

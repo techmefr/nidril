@@ -552,6 +552,15 @@ function openPalette() {
 }
 
 $('bell').addEventListener('click', () => (location.hash = 'alerts'))
+$('theme').addEventListener('click', toggleTheme)
+// Folded groups open where the current page is, and all of them on a phone.
+const phone = matchMedia('(max-width: 48rem)')
+function unfold() {
+  for (const group of document.querySelectorAll('nav details'))
+    if (phone.matches || group.querySelector(`[data-page="${page}"]`)) group.open = true
+}
+phone.addEventListener('change', unfold)
+window.addEventListener('hashchange', unfold)
 $('command').addEventListener('click', () => openPalette())
 $('palette-query').addEventListener('input', () => {
   chosen = 0
@@ -599,3 +608,4 @@ setInterval(() => {
 Object.keys(LOOKS).forEach((name) => look(name))
 route()
 if (call) attention().catch(() => ring(0))
+unfold()

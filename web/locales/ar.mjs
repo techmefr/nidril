@@ -52,6 +52,8 @@ export default {
   language: "اللغة",
   preferences: "التفضيلات",
   command: "انتقل إلى… أو نفّذ",
+  myInfra: "بنيتي التحتية",
+  personal: "مساحة شخصية",
   alerts: "التنبيهات",
   alertsHelp: "أحداث تحتاج إلى انتباهك.",
   level: "المستوى",

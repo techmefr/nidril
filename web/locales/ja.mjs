@@ -52,6 +52,8 @@ export default {
   language: "言語",
   preferences: "個人設定",
   command: "移動または操作…",
+  myInfra: "マイインフラ",
+  personal: "個人ワークスペース",
   alerts: "アラート",
   alertsHelp: "対応が必要なイベントです。",
   level: "レベル",

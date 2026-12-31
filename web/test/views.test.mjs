@@ -110,3 +110,16 @@ test('services are started, stopped and restarted from the console, and a waitin
   assert.equal(actionText({ kind: 'ports', application: '' }), 'ports')
   assert.deepEqual(jobCommands('awaiting_approval'), ['approve', 'cancel'])
 })
+
+test('alerts come from offline machines, full disks and jobs that wait', async () => {
+  const { alerts } = await import('../views.mjs')
+  const agents = [
+    { agent: 'a', online: false, seen_at: 5, inventory: {}, place: { environment: 'production' } },
+    { agent: 'b', online: true, seen_at: 9, inventory: { disk_free_percent: '4' } },
+  ]
+  const jobs = [{ id: 1, agent: 'b', state: 'unknown' }, { id: 2, agent: 'b', state: 'succeeded' }]
+  const all = alerts(agents, jobs)
+  assert.deepEqual(all.map((alert) => alert.id), ['offline:a:5', 'disk:b', 'job:1:unknown'])
+  assert.equal(all[0].environment, 'production')
+  assert.deepEqual(alerts(agents, jobs, ['offline:a:5', 'disk:b', 'job:1:unknown']), [])
+})

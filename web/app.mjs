@@ -248,8 +248,42 @@ function renderHome() {
   $('home').replaceChildren(...overview({ ...data, agents, jobs }, { t, element, badge, soon }))
 }
 
+// Acknowledged alerts, kept in this browser.
+const seen = () => JSON.parse(localStorage.getItem('acknowledged') ?? '[]')
+let known = []
+
+function acknowledge(ids) {
+  localStorage.setItem('acknowledged', JSON.stringify([...seen(), ...ids].slice(-500)))
+  load()
+}
+
+function ring(count) {
+  $('pending').textContent = String(count)
+  $('pending').hidden = !count
+}
+
+async function attention() {
+  const [agents, jobs] = await Promise.all([call('agents'), call('jobs')])
+  known = agents
+  const list = views.alerts(agents, jobs, seen())
+  ring(list.length)
+  return list
+}
+
 const PAGES = {
   home: {},
+  alerts: {
+    columns: ['level', 'event', 'resource', 'commands'],
+    toolbar: () => [button(t('acknowledgeAll'), () => acknowledge((data ?? []).map((alert) => alert.id)), 'primary')],
+    texts: (a) => [t(a.event), a.resource, t(a.level)],
+    stats: () => [],
+    row: (alert) => [
+      cell(badge(alert.level)),
+      element('th', t(alert.event)),
+      element('td', alert.resource),
+      cell(...(alert.job ? [button(t('detail'), () => detail(alert.job))] : []), button(t('acknowledge'), () => acknowledge([alert.id]))),
+    ],
+  },
   machines: {
     call: 'agents',
     columns: ['agent', 'state', 'placement', 'load', 'memory', 'disk', 'seen', 'commands'],
@@ -368,7 +402,8 @@ function render() {
   $('title').textContent = t(page)
   $('crumb').textContent = t(page)
   $('deploy').hidden = page !== 'home'
-  $('environment').parentElement.hidden = page !== 'home' || $('environment').options.length < 2
+  if (page === 'alerts') environments(known)
+  $('environment').parentElement.hidden = !['home', 'alerts'].includes(page) || $('environment').options.length < 2
   $('subtitle').textContent = t(`${page}Help`)
   $('who').textContent = principal
   $('notice').textContent = sample ? t('sample') : ''
@@ -383,7 +418,7 @@ function render() {
     return
   }
   const view = PAGES[page]
-  const all = data ?? []
+  const all = (data ?? []).filter((item) => page !== 'alerts' || !environment || item.environment === environment)
   const shown = all.filter((item) => views.matches(view.texts(item), $('search').value))
   $('caption').textContent = t(page)
   $('actions').replaceChildren(
@@ -413,7 +448,7 @@ function render() {
   $('count').textContent = t('count').replace('{n}', String(shown.length))
   let message = problem
   if (!message && data === null) message = t('loading')
-  else if (!message && !all.length) message = t(page === 'deployments' && call && !sample ? 'noHistory' : 'empty')
+  else if (!message && !all.length) message = t(page === 'alerts' ? 'noAlerts' : page === 'deployments' && call && !sample ? 'noHistory' : 'empty')
   else if (!message && !shown.length) message = t('noMatch')
   $('message').textContent = message
 }
@@ -428,6 +463,7 @@ async function read(wanted) {
   }
   if (!call) throw Object.assign(new Error(), { status: 401 })
   if (!principal) principal = (await call('me')).principal
+  if (wanted === 'alerts') return attention()
   if (wanted === 'home') {
     const [agents, jobs, services] = await Promise.all([call('agents'), call('jobs'), call('services')])
     // Only the sample has a deployment history: the controller does not collect it yet.
@@ -475,14 +511,11 @@ for (const choice of document.querySelectorAll('[data-language]'))
   })
 
 let chosen = 0
-let creating = false
 
 // Every entry runs what its button runs, so the rights are the same.
 function entries() {
   const pages = Object.keys(PAGES).map((name) => ({ label: t(name), run: () => (location.hash = name) }))
-  const creations = call ? [['enrol', enrol], ['newJob', submit], ['addRule', addRule]] : []
-  const actions = call ? [['place', () => place()], ...creations, ['refresh', load]] : []
-  if (creating) return creations.map(([name, run]) => ({ label: t(name), run }))
+  const actions = call ? [['place', () => place()], ['enrol', enrol], ['newJob', submit], ['addRule', addRule], ['refresh', load]] : []
   return [
     ...pages,
     ...actions.map(([name, run]) => ({ label: t(name), run })),
@@ -511,16 +544,24 @@ function suggest() {
   )
 }
 
-function openPalette(onlyNew) {
-  creating = onlyNew === true
+function openPalette() {
   $('palette-query').value = ''
   chosen = 0
   suggest()
   $('palette').showModal()
 }
 
+$('bell').addEventListener('click', () => (location.hash = 'alerts'))
+$('theme').addEventListener('click', toggleTheme)
+// Folded groups open where the current page is, and all of them on a phone.
+const phone = matchMedia('(max-width: 48rem)')
+function unfold() {
+  for (const group of document.querySelectorAll('nav details'))
+    if (phone.matches || group.querySelector(`[data-page="${page}"]`)) group.open = true
+}
+phone.addEventListener('change', unfold)
+window.addEventListener('hashchange', unfold)
 $('command').addEventListener('click', () => openPalette())
-$('new').addEventListener('click', () => openPalette(true))
 $('palette-query').addEventListener('input', () => {
   chosen = 0
   suggest()
@@ -548,7 +589,8 @@ document.addEventListener('keydown', (event) => {
   if (wanted) {
     event.preventDefault()
     if (wanted === 'prefs') $('prefs').togglePopover()
-    else openPalette(wanted === 'new')
+    else if (wanted === 'alerts') location.hash = 'alerts'
+    else openPalette()
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
@@ -559,8 +601,11 @@ window.addEventListener('hashchange', route)
 // Not while a dialog is open or a control in the table has the focus.
 setInterval(() => {
   const busy = $('dialog').open || $('rows').contains(document.activeElement)
-  if (!document.hidden && !busy && call && !sample && ['home', 'machines', 'jobs'].includes(page)) load()
+  if (!document.hidden && !busy && call && !sample && ['home', 'alerts', 'machines', 'jobs'].includes(page)) load()
+  else if (!busy && !document.hidden && call) attention().catch(() => ring(0))
 }, REFRESH)
 
 Object.keys(LOOKS).forEach((name) => look(name))
 route()
+if (call) attention().catch(() => ring(0))
+unfold()

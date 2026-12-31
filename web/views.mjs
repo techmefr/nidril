@@ -87,3 +87,24 @@ export function usage(agents) {
     ),
   }
 }
+
+// What asks for attention, from what the controller already tells. The id
+// changes when the thing happens again, so an acknowledgement does not hide it.
+export function alerts(agents, jobs, seen = []) {
+  const places = new Map(agents.map((agent) => [agent.agent, agent.place?.environment]))
+  const list = []
+  const add = (id, level, event, resource, agent, job) =>
+    list.push({ id, level, event, resource, environment: places.get(agent), job })
+  for (const agent of agents) {
+    if (!agent.online) add(`offline:${agent.agent}:${agent.seen_at}`, 'attention', 'alertOffline', agent.agent, agent.agent)
+    const free = Number(agent.inventory?.disk_free_percent || 100)
+    if (free < 10) add(`disk:${agent.agent}`, 'attention', 'alertDisk', agent.agent, agent.agent)
+  }
+  const EVENTS = { unknown: ['verify', 'alertUnknown'], awaiting_approval: ['verify', 'alertApproval'], failed: ['attention', 'alertFailed'] }
+  for (const job of jobs) {
+    if (!EVENTS[job.state]) continue
+    const [level, event] = EVENTS[job.state]
+    add(`job:${job.id}:${job.state}`, level, event, `${job.agent} · #${job.id}`, job.agent, job.id)
+  }
+  return list.filter((alert) => !seen.includes(alert.id))
+}

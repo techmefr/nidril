@@ -33,37 +33,37 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #111019;
-  --side: #0d0c14;
-  --surface: #191822;
-  --line: #39364c;
-  --text: #f5f4fa;
-  --muted: #b3b0c2;
+  --bg: #111116;
+  --side: #14141a;
+  --surface: #181820;
+  --line: #30313e;
+  --text: #f4f3f8;
+  --muted: #b1b1bf;
   --accent: #afa9ec;
-  --accent-soft: #302a55;
-  --cta: #afa9ec;
+  --accent-soft: #26215c;
+  --cta: #cfcaed;
   --on-cta: #161127;
   --ok: #44d62c;
-  --bad: #ff8d85;
-  --warn: #f0c060;
+  --bad: #f0a2a3;
+  --warn: #e6c27e;
   --info: #a39df2;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --bg: #111019;
-    --side: #0d0c14;
-    --surface: #191822;
-    --line: #39364c;
-    --text: #f5f4fa;
-    --muted: #b3b0c2;
+    --bg: #111116;
+    --side: #14141a;
+    --surface: #181820;
+    --line: #30313e;
+    --text: #f4f3f8;
+    --muted: #b1b1bf;
     --accent: #afa9ec;
-    --accent-soft: #302a55;
-    --cta: #afa9ec;
+    --accent-soft: #26215c;
+    --cta: #cfcaed;
     --on-cta: #161127;
     --ok: #44d62c;
-    --bad: #ff8d85;
-    --warn: #f0c060;
+    --bad: #f0a2a3;
+    --warn: #e6c27e;
     --info: #a39df2;
   }
 }
@@ -855,9 +855,6 @@ kbd {
   font-family: Inconsolata, ui-monospace, monospace;
 }
 /* A phone has no keyboard to hint at. */
-.plus {
-  --shape: url('icons/plus.svg');
-}
 @media (max-width: 48rem) {
   .top kbd {
     display: none;
@@ -875,5 +872,182 @@ kbd {
     flex-direction: column;
     gap: 0.15rem;
     font-size: 0.75rem;
+  }
+}
+/* Alerts */
+.bell {
+  --shape: url('icons/bell.svg');
+}
+.pending {
+  min-width: 1.4rem;
+  padding: 0 0.35rem;
+  border-radius: 1rem;
+  background: var(--warn);
+  color: var(--bg);
+  font-style: normal;
+  font-size: 0.8rem;
+  text-align: center;
+}
+.badge.attention,
+.badge.verify {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+/* A shortcut is a hint: small and quiet, as on the mockup. */
+.tool kbd {
+  padding: 0 0.3rem;
+  font: 0.7rem/1.4 Inconsolata, ui-monospace, monospace;
+  color: var(--muted);
+}
+/* The shell of the mockup. */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.side nav {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.brand {
+  margin-bottom: 0.75rem;
+}
+.space {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+.space i {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  background: var(--accent-soft);
+  font-style: normal;
+  font-weight: 700;
+}
+.space small {
+  display: block;
+  color: var(--muted);
+}
+nav button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  text-align: start;
+}
+.find button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+nav button kbd {
+  margin-inline-start: auto;
+  padding: 0 0.3rem;
+  font: 0.7rem/1.4 Inconsolata, ui-monospace, monospace;
+}
+nav b {
+  font-weight: 400;
+}
+nav summary {
+  padding: 0.55rem 0.75rem;
+  color: var(--muted);
+  font-weight: 700;
+  cursor: pointer;
+}
+.foot {
+  margin-top: auto;
+}
+.who {
+  margin: 0.25rem 0.75rem;
+  color: var(--muted);
+}
+.who:empty {
+  display: none;
+}
+.env {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.env::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.square {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+}
+.square .icon {
+  display: block;
+}
+.square .pending {
+  position: absolute;
+  top: -0.35rem;
+  inset-inline-end: -0.35rem;
+}
+.sun {
+  --shape: url('icons/sun.svg');
+}
+#prefs:popover-open {
+  inset: auto auto 1rem 15.5rem;
+}
+[dir='rtl'] #prefs:popover-open {
+  inset: auto 15.5rem 1rem auto;
+}
+@media (max-width: 48rem) {
+  .space,
+  .side .who,
+  nav summary,
+  nav button kbd {
+    display: none;
+  }
+  .side {
+    display: block;
+  }
+  .side nav {
+    flex-direction: row;
+  }
+  nav details,
+  nav details::details-content {
+    display: contents;
+  }
+  .foot {
+    margin-top: 0;
+  }
+  nav button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.2rem;
+    min-height: 3.25rem;
+    padding: 0.25rem;
+    font-size: 0.75rem;
+    text-align: center;
+  }
+  .find button {
+    border: 0;
+    background: none;
+  }
+  #prefs:popover-open,
+  [dir='rtl'] #prefs:popover-open {
+    inset: auto 0.5rem 5rem;
+    width: auto;
   }
 }

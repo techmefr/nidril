@@ -17,6 +17,7 @@ pkgs.testers.runNixOSTest {
           ntfy = { enable = true; public = true; };
         };
         databases = [ "shop" ];
+        backup.enable = true;
         caches = [ "shop" ];
       };
       users.users.shop = { isSystemUser = true; group = "shop"; };
@@ -46,6 +47,10 @@ pkgs.testers.runNixOSTest {
     outside.fail("curl -s -m 5 http://host:3001/")
 
     host.succeed("runuser -u shop -- ${pkgs.postgresql}/bin/psql -d shop -c 'create table t(v int)'")
+    host.fail("runuser -u nobody -- ${pkgs.postgresql}/bin/psql -d shop -c 'select 1'")
+    host.succeed("systemctl start restic-backups-nidril.service")
+    host.succeed("nidril-restore-drill /tmp/drill")
+    host.succeed("grep -q 'CREATE TABLE public.t' /tmp/drill/var/lib/nidril-backup/staging/dumps/postgres")
     host.succeed("test -S /run/redis-shop/redis.sock")
     host.fail("ss -ltn | grep -E ':(5432|6379)\\b' | grep -vE '127.0.0.1|\\[::1\\]'")
   '';

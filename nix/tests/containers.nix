@@ -5,11 +5,17 @@ let
     tag = "latest";
     copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
   };
+  next = pkgs.dockerTools.buildImage {
+    name = "nidril-next";
+    tag = "latest";
+    copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
+    config.Env = [ "NEXT=1" ];
+  };
 in
 pkgs.testers.runNixOSTest {
   name = "nidril-containers";
 
-  nodes.host = { ... }: {
+  nodes.host = { lib, ... }: {
     imports = [ module ];
     virtualisation.oci-containers.backend = "podman";
     virtualisation.memorySize = 2048;
@@ -33,6 +39,15 @@ pkgs.testers.runNixOSTest {
         pids = 50;
         healthCommand = "wget -q -O /dev/null http://127.0.0.1:8080/index.html";
       };
+    };
+    specialisation.replaced.configuration.services.nidril.containers.web = {
+      image = lib.mkForce "localhost/nidril-next:latest";
+      imageFile = lib.mkForce next;
+    };
+    specialisation.removed.configuration = {
+      services.nidril.containers = lib.mkForce { };
+      services.nidril.executor.journals = lib.mkForce [ ];
+      services.nidril.executor.managed = lib.mkForce [ ];
     };
     systemd.tmpfiles.rules = [ "d /srv/web 0755 root root -" "f /srv/web/index.html 0644 root root - kept" ];
   };
@@ -67,6 +82,14 @@ pkgs.testers.runNixOSTest {
     # Only what was declared, even for the same account.
     done("s4", "restart nidril-controller", "Failed")
     host.fail("runuser -u nidril -- systemctl restart nidril-controller")
-    host.succeed("test -f /srv/web/index.html")
+    # The data outlives the image, and the service itself.
+    host.succeed("echo written > /srv/web/kept")
+    switch = "/run/booted-system/specialisation/{}/bin/switch-to-configuration test"
+    host.succeed(switch.format("replaced"))
+    host.wait_until_succeeds("podman inspect web --format {{.ImageName}} | grep -q nidril-next", timeout=120)
+    host.wait_until_succeeds("curl -fs http://127.0.0.1:8080/kept | grep -q written", timeout=60)
+    host.succeed(switch.format("removed"))
+    host.wait_until_fails("curl -fs http://127.0.0.1:8080/kept")
+    host.succeed("grep -qx written /srv/web/kept")
   '';
 }

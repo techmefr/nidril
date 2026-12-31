@@ -33,6 +33,14 @@ pub enum Change {
         cache: bool,
     },
     Database(String),
+    /// A repository whose Dockerfile is built on the host.
+    Dockerfile {
+        name: String,
+        source: String,
+        branch: String,
+        port: u16,
+        data: Option<String>,
+    },
     /// A container from a registry, reached on one of its ports.
     Image {
         name: String,
@@ -107,6 +115,15 @@ fn is_directory(path: &str) -> bool {
         })
 }
 
+/// The folder to keep, if one is given. `None` when it is not acceptable.
+fn kept(words: &[&str]) -> Option<Option<String>> {
+    match words {
+        [] => Some(None),
+        [path] if is_directory(path) => Some(Some((*path).into())),
+        _ => None,
+    }
+}
+
 fn port_of(text: &str) -> Option<u16> {
     text.parse()
         .ok()
@@ -133,16 +150,22 @@ impl Change {
             ["create", "image", name, image, port, data @ ..]
                 if is_name(name) && is_image(image) =>
             {
-                let data = match data {
-                    [] => None,
-                    [path] if is_directory(path) => Some((*path).into()),
-                    _ => return None,
-                };
                 Some(Self::Image {
                     name: (*name).into(),
                     image: (*image).into(),
                     port: port_of(port)?,
-                    data,
+                    data: kept(data)?,
+                })
+            }
+            ["create", "dockerfile", name, source, branch, port, data @ ..]
+                if is_name(name) && is_source(source) && is_branch(branch) =>
+            {
+                Some(Self::Dockerfile {
+                    name: (*name).into(),
+                    source: (*source).into(),
+                    branch: (*branch).into(),
+                    port: port_of(port)?,
+                    data: kept(data)?,
                 })
             }
             ["create", kind, name, source, branch, options @ ..]
@@ -173,6 +196,7 @@ impl Change {
     pub fn name(&self) -> &str {
         match self {
             Self::Application { name, .. }
+            | Self::Dockerfile { name, .. }
             | Self::Image { name, .. }
             | Self::Database(name)
             | Self::Update(name)
@@ -198,6 +222,24 @@ impl Change {
             _ if apps.contains_key(self.name()) => return Err("this name is already taken".into()),
             Self::Database(name) => {
                 apps.insert(name.clone(), json!({ "kind": "database" }));
+            }
+            Self::Dockerfile {
+                name,
+                source,
+                branch,
+                port,
+                data,
+            } => {
+                let app = json!({
+                    "kind": "dockerfile",
+                    "source": source,
+                    "repository": repository(source),
+                    "branch": branch,
+                    "port": free_port(&apps),
+                    "inner": port,
+                    "data": data,
+                });
+                apps.insert(name.clone(), app);
             }
             Self::Image {
                 name,
@@ -274,6 +316,10 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
+fn keep(f: &mut fmt::Formatter<'_>, data: Option<&str>) -> fmt::Result {
+    data.map_or(Ok(()), |path| write!(f, " {path}"))
+}
+
 impl fmt::Display for Change {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -287,10 +333,17 @@ impl fmt::Display for Change {
                 data,
             } => {
                 write!(f, "create image {name} {image} {port}")?;
-                match data {
-                    Some(path) => write!(f, " {path}"),
-                    None => Ok(()),
-                }
+                keep(f, data.as_deref())
+            }
+            Self::Dockerfile {
+                name,
+                source,
+                branch,
+                port,
+                data,
+            } => {
+                write!(f, "create dockerfile {name} {source} {branch} {port}")?;
+                keep(f, data.as_deref())
             }
             Self::Application {
                 kind,

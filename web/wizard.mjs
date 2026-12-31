@@ -38,18 +38,22 @@ export function wizard({ t, element, button, dialog, agents, kind }) {
   const isDatabase = () => values.kind === 'database'
 
   const isImage = () => values.kind === 'image'
+  const isDockerfile = () => values.kind === 'dockerfile'
+  const containerFields = () => [text('innerPort', isDockerfile() ? 'portGiven' : null), text('dataPath', 'dataPathHelp', '/data')]
+  const containerLines = () => [['innerPort', values.innerPort], ['dataPath', values.dataPath || '—']]
   const sourceFields = () => {
     if (isDatabase()) return [element('p', t('databaseHelp'), 'muted')]
-    if (isImage()) return [element('p', t('imageHelp'), 'muted'), text('imageName', null, 'nginx:1.27'), text('innerPort'), text('dataPath', 'dataPathHelp', '/data')]
-    return [text('source', null, 'https://'), text('branch')]
+    if (isImage()) return [element('p', t('imageHelp'), 'muted'), text('imageName', null, 'nginx:1.27'), ...containerFields()]
+    const git = [text('source', null, 'https://'), text('branch')]
+    return isDockerfile() ? [element('p', t('dockerfileHelp'), 'muted'), ...git, ...containerFields()] : git
   }
   const sourceLines = () => {
     if (isDatabase()) return []
-    if (isImage()) return [['imageName', fullImage(values.imageName)], ['innerPort', values.innerPort], ['dataPath', values.dataPath || '—']]
-    return [['source', values.source], ['branch', values.branch || 'main']]
+    if (isImage()) return [['imageName', fullImage(values.imageName)], ...containerLines()]
+    return [['source', values.source], ['branch', values.branch || 'main'], ...(isDockerfile() ? containerLines() : [])]
   }
 
-  const sourceStep = () => {
+  const sourceStep = (draw) => {
     const kinds = element('div', null, 'source-grid')
     kinds.append(...CREATIONS.map((one) => {
       const node = button(t(one), () => {
@@ -119,7 +123,7 @@ export function wizard({ t, element, button, dialog, agents, kind }) {
       next.type = 'submit'
       const actions = element('div', null, 'actions end')
       actions.append(button(t(step ? 'previous' : 'close'), back), next)
-      form.append(heading, element('p', t('step').replace('{n}', String(step + 1)), 'muted'), progress, element('h3', t(title)), ...body(), alert, actions)
+      form.append(heading, element('p', t('step').replace('{n}', String(step + 1)), 'muted'), progress, element('h3', t(title)), ...body(draw), alert, actions)
       form.addEventListener('submit', (event) => {
         event.preventDefault()
         forward()

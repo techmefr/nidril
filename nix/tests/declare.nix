@@ -21,6 +21,7 @@ let
       blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; };
       api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; database = false; cache = false; };
       shop = { kind = "database"; };
+      box = { kind = "dockerfile"; source = "https://forge.invalid/me/box"; repository = "me/box"; branch = "main"; port = 8630; inner = 3000; data = "/data"; };
       web = webApp;
     };
   });
@@ -73,6 +74,14 @@ pkgs.testers.runNixOSTest {
         started = machine.succeed("systemctl cat nidril-executor.service; grep -hs nidril-app- /nix/store/*unit-script-nidril-executor-start/bin/* || true") + script
         assert "@nidril-app-api" in started and "+nidril-app-api" in started, started
         assert "nidril-app-blog" not in started, started
+
+    with subtest("a declared Dockerfile has its publisher, its variables and its data"):
+        machine.wait_for_unit("nidril-ship-box.service")
+        assert "@nidril-app-box" in started and "+nidril-app-box" in started, started
+        machine.succeed("test -s /var/lib/nidril-secrets/box/webhook && test -f /var/lib/nidril-secrets/box/env")
+        machine.succeed("test -d /var/lib/nidril-containers/box")
+        run = machine.succeed("systemctl cat nidril-app-box.service")
+        assert "127.0.0.1:8630:3000" in run and "/var/lib/nidril-containers/box:/data" in run, run
         assert "@podman-web" in started and "+podman-web" in started, started
 
     with subtest("a declared image answers privately, with its data and variables"):

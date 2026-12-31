@@ -129,9 +129,11 @@ impl FromStr for Action {
             }),
             ["capabilities"] => Ok(Self::Capabilities),
             ["declared"] => Ok(Self::Declared),
-            words @ (["create", ..] | ["update", ..] | ["use", ..] | ["remove", ..]) => {
-                Change::parse(words).map(Self::Declare).ok_or(Refused)
-            }
+            words @ (["create", ..]
+            | ["update", ..]
+            | ["use", ..]
+            | ["route", ..]
+            | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
                 from: from.parse().map_err(|_| Refused)?,
@@ -178,6 +180,7 @@ pub struct Executor {
     scans: Option<PathBuf>,
     explanations: Option<PathBuf>,
     probes: Option<PathBuf>,
+    may_publish: bool,
 }
 
 impl Executor {
@@ -201,6 +204,7 @@ impl Executor {
             scans: None,
             explanations: None,
             probes: None,
+            may_publish: false,
         };
         valid.then_some(executor).ok_or(Refused)
     }
@@ -239,6 +243,12 @@ impl Executor {
     /// Show what the probes saw, kept in this directory.
     pub fn probed(mut self, results: PathBuf) -> Self {
         self.probes = Some(results);
+        self
+    }
+
+    /// Let an application be opened to anyone, which is refused otherwise.
+    pub fn publishing(mut self) -> Self {
+        self.may_publish = true;
         self
     }
 
@@ -368,10 +378,10 @@ impl Executor {
     fn capabilities(&self) -> String {
         let applications: Vec<&str> = self.applications.keys().map(String::as_str).collect();
         let services: Vec<&str> = self.journals.iter().map(String::as_str).collect();
-        let changes = if self.declarations.is_some() {
-            "rollback,create,update,remove"
-        } else {
-            "rollback"
+        let changes = match (&self.declarations, self.may_publish) {
+            (Some(_), true) => "rollback,create,update,remove,route,public",
+            (Some(_), false) => "rollback,create,update,remove,route",
+            (None, _) => "rollback",
         };
         format!(
             "applications={}\nservices={}\nreads=status,logs,inspect,ports\nchanges={changes}\nmanaged={}",
@@ -398,7 +408,7 @@ impl Executor {
             Action::Probes => return Self::report(self.probes.as_deref(), PROBES),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
-            Action::Declare(change) => return change.write(self.declarations()?),
+            Action::Declare(change) => return change.write(self.declarations()?, self.may_publish),
             Action::Declared => return declare::list(self.declarations()?),
             Action::Service { verb, name } => return self.manage(*verb, name),
             Action::Status(name) => name,

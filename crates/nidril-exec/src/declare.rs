@@ -61,6 +61,12 @@ pub enum Change {
         role: String,
         tool: String,
     },
+    /// The address of an application, and whether anyone may reach it.
+    Route {
+        name: String,
+        domain: String,
+        is_public: bool,
+    },
     /// Take what the tag of an image points to now.
     Update(String),
     /// Stop serving it. Databases and files stay on the host.
@@ -74,6 +80,23 @@ fn is_brick(role: &str, tool: &str) -> bool {
     ROLES
         .iter()
         .any(|(name, tools)| *name == role && tools.contains(&tool))
+}
+
+/// A full name of the DNS, in its plain form.
+fn is_domain(text: &str) -> bool {
+    let is_label = |label: &str| {
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    let is_numeric = |label: &str| label.bytes().all(|b| b.is_ascii_digit());
+    text.len() <= 253
+        && text.contains('.')
+        && text.split('.').all(is_label)
+        && !text.rsplit('.').next().is_some_and(is_numeric)
 }
 
 /// Short enough to be part of a user name.
@@ -178,6 +201,15 @@ impl Change {
             ["remove", name] if is_name(name) => Some(Self::Remove((*name).into())),
             ["create", "database", name] if is_name(name) => Some(Self::Database((*name).into())),
             ["update", name] if is_name(name) => Some(Self::Update((*name).into())),
+            ["route", name, domain, reach @ ("private" | "public")]
+                if is_name(name) && is_domain(domain) =>
+            {
+                Some(Self::Route {
+                    name: (*name).into(),
+                    domain: (*domain).into(),
+                    is_public: *reach == "public",
+                })
+            }
             ["use", role, tool] if is_brick(role, tool) => Some(Self::Use {
                 role: (*role).into(),
                 tool: (*tool).into(),
@@ -246,6 +278,7 @@ impl Change {
             | Self::Compose { name, .. }
             | Self::Image { name, .. }
             | Self::Use { role: name, .. }
+            | Self::Route { name, .. }
             | Self::Database(name)
             | Self::Update(name)
             | Self::Remove(name) => name,
@@ -253,7 +286,7 @@ impl Change {
     }
 
     /// Write the change into the declarations file, atomically.
-    pub(crate) fn write(&self, file: &Path) -> Result<String, String> {
+    pub(crate) fn write(&self, file: &Path, may_publish: bool) -> Result<String, String> {
         let mut apps = read(file)?;
         match self {
             Self::Remove(name) => {
@@ -266,6 +299,27 @@ impl Change {
                     .filter(|app| app["kind"] == "image")
                     .ok_or("no image declared under this name")?;
                 app["asked"] = json!(app["asked"].as_u64().unwrap_or(0) + 1);
+            }
+            Self::Route {
+                name,
+                domain,
+                is_public,
+            } => {
+                if *is_public && !may_publish {
+                    return Err("this host lets nothing be made public from here".into());
+                }
+                let is_taken = |(other, app): (&String, &Value)| {
+                    other != name && app["domain"].as_str() == Some(domain)
+                };
+                if apps.iter().any(is_taken) {
+                    return Err("this address is already taken".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["port"].is_u64())
+                    .ok_or("no application declared under this name")?;
+                app["domain"] = json!(domain);
+                app["public"] = json!(is_public);
             }
             Self::Use { role, tool } => {
                 if apps.get(role).is_some_and(|app| app["kind"] != "brick") {
@@ -378,7 +432,8 @@ fn read(file: &Path) -> Result<Map<String, Value>, String> {
 
 /// What is declared, and how the last application of it ended.
 pub(crate) fn list(file: &Path) -> Result<String, String> {
-    let mut lines: Vec<String> = read(file)?
+    let apps = read(file)?;
+    let mut lines: Vec<String> = apps
         .iter()
         .map(|(name, app)| {
             let kind = app["kind"].as_str().unwrap_or("unknown");
@@ -388,6 +443,15 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             }
         })
         .collect();
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let domain = app["domain"].as_str()?;
+        let reach = if app["public"] == true {
+            "public"
+        } else {
+            "private"
+        };
+        Some(format!("route={name} {domain} {reach}"))
+    }));
     if let Ok(status) = fs::read_to_string(file.with_file_name("status")) {
         lines.push(format!("status={}", status.trim()));
     }
@@ -403,6 +467,14 @@ impl fmt::Display for Change {
         match self {
             Self::Remove(name) => write!(f, "remove {name}"),
             Self::Update(name) => write!(f, "update {name}"),
+            Self::Route {
+                name,
+                domain,
+                is_public,
+            } => {
+                let reach = if *is_public { "public" } else { "private" };
+                write!(f, "route {name} {domain} {reach}")
+            }
             Self::Use { role, tool } => write!(f, "use {role} {tool}"),
             Self::Database(name) => write!(f, "create database {name}"),
             Self::Image {

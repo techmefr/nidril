@@ -136,7 +136,10 @@ function ask(title, ok, fields = [], text = '') {
       }
       finish(values)
     }
-    dialog.onclose = () => finish(null)
+    // The end of a previous dialog is told late, once this one is open.
+    dialog.onclose = () => {
+      if (!dialog.open) finish(null)
+    }
   })
 }
 
@@ -300,6 +303,29 @@ async function changeService(row, action, verb) {
   if (await ask(t(verb), t(verb), [], `${row.name} · ${row.agent} — ${action}`)) await send(row.agent, action)
 }
 
+// What will change is shown before it is sent, with what is left to do by hand.
+async function changeRoute({ agent, name, kind, domain, isPublic, mayPublish }) {
+  const fields = [
+    { name: 'address', value: domain ?? '' },
+    { name: 'access', options: mayPublish ? ['reach_private', 'reach_public'] : ['reach_private'], value: isPublic && mayPublish ? 'reach_public' : 'reach_private' },
+  ]
+  const values = await ask(`${t('route')} · ${name}`, t('preview'), fields, t(mayPublish ? 'routeHelp' : 'publicOff'))
+  if (!values) return
+  const address = values.address.toLowerCase()
+  if (!facts.isDomain(address)) return toast('failed', t('refused'), t('badAddress'))
+  const willBePublic = values.access === 'reach_public'
+  const reachOf = (isOpen) => t(isOpen ? 'reach_public' : 'reach_private')
+  const preview = [
+    `${t('today')} : ${domain ?? t('defaultAddress')} · ${reachOf(isPublic)}`,
+    `${t('afterwards')} : ${address} · ${reachOf(willBePublic)}`,
+    t('routeDns').replace('{address}', address).replace('{agent}', agent),
+    ...(willBePublic ? [t('routePublic')] : []),
+    ...(kind === 'image' ? [] : [t('routeHook').replace('{address}', address)]),
+  ]
+  const action = `route ${name} ${address} ${willBePublic ? 'public' : 'private'}`
+  if (await ask(`${t('route')} · ${name}`, t('route'), [], preview.join('\n'))) await send(agent, action)
+}
+
 // The one button that creates, with its picture and its key.
 function createButton() {
   const node = button('', () => createApp(), 'primary create')
@@ -404,6 +430,7 @@ const drawn = screens({
     measure,
     read: readNow,
     change: changeService,
+    route: changeRoute,
     create: createApp,
     detail,
     place,

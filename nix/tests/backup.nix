@@ -57,6 +57,16 @@ pkgs.testers.runNixOSTest {
     host.succeed("nidril-restore-drill /tmp/drill")
     host.succeed("grep -qx canary-volume /tmp/drill/srv/data/file")
     host.succeed("grep -q canary-row /tmp/drill/var/lib/nidril-backup/staging/dumps/postgres")
+    # The dump loads into an empty server, and the row is asked back from it.
+    host.succeed("install -m 0644 /tmp/drill/var/lib/nidril-backup/staging/dumps/postgres /tmp/dump.sql")
+    pg = "runuser -u postgres --"
+    at = "-h /tmp -p 5433 -d postgres"
+    host.succeed(f"{pg} initdb -D /tmp/fresh")
+    host.succeed(f"{pg} pg_ctl -D /tmp/fresh -o '-k /tmp -p 5433 -c listen_addresses=' -l /tmp/fresh.log -w start")
+    host.fail(f"{pg} psql {at} -Atc 'select v from t'")
+    host.succeed(f"{pg} psql {at} -f /tmp/dump.sql")
+    assert host.succeed(f"{pg} psql {at} -Atc 'select v from t'").strip() == "canary-row"
+    host.succeed(f"{pg} pg_ctl -D /tmp/fresh -w stop")
     host.succeed("test -s /tmp/drill/var/lib/nidril-backup/staging/controller/state.db")
     host.succeed("grep -qx changed /srv/data/file")
     assert "last restore drill: never" not in host.succeed("nidril-backup-status")

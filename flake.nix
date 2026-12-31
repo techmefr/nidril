@@ -37,6 +37,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      alerts = import ./nix/tests/alerts.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       apps = import ./nix/tests/apps.nix {
         inherit pkgs;
         module = self.nixosModules.default;

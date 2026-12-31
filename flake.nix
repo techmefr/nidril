@@ -59,6 +59,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      firewall = import ./nix/tests/firewall.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       probes = import ./nix/tests/probes.nix {
         inherit pkgs;
         module = self.nixosModules.default;

@@ -28,6 +28,8 @@ fn only_a_plain_declaration_is_an_action() {
         "update wiki",
         "route blog www.example.org private",
         "route blog example.org public",
+        "open 443",
+        "close 443",
         "use probes gatus",
         "use probes uptime-kuma",
         "remove blog",
@@ -82,6 +84,14 @@ fn only_a_plain_declaration_is_an_action() {
         "route blog example.org;deny private",
         "route blog example..org private",
         "route blog example.org private now",
+        "open",
+        "open 0",
+        "open 0443",
+        "open +443",
+        "open 65536",
+        "open 80-90",
+        "open 443 udp",
+        "close all",
         "use probes",
         "use probes nginx",
         "use proxy gatus",
@@ -225,6 +235,39 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     assert!(told.contains("remove,route,public\n"), "{told}");
     let told = run(&open, "declared").unwrap();
     assert!(told.contains("route=blog www.example.org public"), "{told}");
+}
+
+#[test]
+fn a_port_is_opened_only_when_listed_and_closed_only_when_opened_from_here() {
+    let (file, none) = lab("firewall");
+    assert!(run(&none, "open 443").is_err());
+    assert!(!file.exists());
+    assert!(!run(&none, "capabilities").unwrap().contains("open"));
+
+    let host = Executor::new([]).unwrap().declaring(file.clone());
+    let host = host.opening("80,443").unwrap();
+    assert!(run(&host, "capabilities").unwrap().contains(",open\n"));
+    assert!(run(&host, "open 22").is_err());
+    assert!(run(&host, "close 22").is_err());
+    run(&host, "open 443").unwrap();
+    run(&host, "open 80").unwrap();
+    assert!(run(&host, "open 80").is_err());
+    let text = fs::read_to_string(&file).unwrap();
+    let kept: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        kept["apps"]["firewall"]["ports"],
+        serde_json::json!([80, 443])
+    );
+    assert_eq!(run(&host, "declared").unwrap(), "");
+
+    run(&none, "close 443").unwrap();
+    run(&host, "close 80").unwrap();
+    assert!(run(&host, "close 80").is_err());
+    run(&host, "create database firewall").unwrap();
+    assert!(run(&host, "open 80").is_err());
+    for bad in ["", "80,", "ssh", "0"] {
+        assert!(Executor::new([]).unwrap().opening(bad).is_err(), "{bad}");
+    }
 }
 
 #[test]

@@ -326,6 +326,12 @@ async function changeRoute({ agent, name, kind, domain, isPublic, mayPublish }) 
   if (await ask(`${t('route')} · ${name}`, t('route'), [], preview.join('\n'))) await send(agent, action)
 }
 
+async function changePort({ agent, port, isOpen, isListening }) {
+  const title = `${t(isOpen ? 'openPort' : 'closePort')} · ${port}`
+  const preview = isOpen ? [t('openHelp').replace('{agent}', agent), t(isListening ? 'portHeard' : 'portSilent'), t('providerWall')] : [t('closeHelp')]
+  if (await ask(title, t(isOpen ? 'openPort' : 'closePort'), [], preview.join('\n'))) await send(agent, `${isOpen ? 'open' : 'close'} ${port}`)
+}
+
 // The one button that creates, with its picture and its key.
 function createButton() {
   const node = button('', () => createApp(), 'primary create')
@@ -431,6 +437,7 @@ const drawn = screens({
     read: readNow,
     change: changeService,
     route: changeRoute,
+    port: changePort,
     create: createApp,
     detail,
     place,

@@ -17,7 +17,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./certificates.nix ];
+  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./certificates.nix ./firewall.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -159,7 +159,9 @@ in {
               ++ lib.optional cfg.vulnerabilities.enable "!/var/lib/nidril-scan/reports"
               ++ lib.optional cfg.explanations.enable "?/var/lib/nidril-explain/answers"
               ++ lib.optional cfg.probes.enable "^/var/lib/nidril-probes"
-              ++ lib.optional cfg.certificates.enable "~/var/lib/nidril-certificates")}
+              ++ lib.optional cfg.certificates.enable "~/var/lib/nidril-certificates"
+              ++ [ "&${cfg.firewallReport}" ]
+              ++ lib.optional (cfg.declare.enable && cfg.declare.openablePorts != [ ]) ":open=${lib.concatMapStringsSep "," toString cfg.declare.openablePorts}")}
       '';
       serviceConfig = hardening // {
         User = "nidril";

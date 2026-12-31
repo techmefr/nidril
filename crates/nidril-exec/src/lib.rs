@@ -62,6 +62,8 @@ pub enum Action {
     Probes,
     /// The certificate served for each address, and its end.
     Certificates,
+    /// What the firewall lets in.
+    Firewall,
     /// The TCP ports this host listens on.
     Ports,
     /// What this executor accepts to act on.
@@ -121,6 +123,7 @@ impl FromStr for Action {
             ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
             ["probes"] => Ok(Self::Probes),
             ["certificates"] => Ok(Self::Certificates),
+            ["firewall"] => Ok(Self::Firewall),
             ["ports"] => Ok(Self::Ports),
             [word @ ("start" | "stop" | "restart"), name] if is_name(name) => Ok(Self::Service {
                 verb: match *word {
@@ -136,6 +139,7 @@ impl FromStr for Action {
             | ["update", ..]
             | ["use", ..]
             | ["route", ..]
+            | ["open" | "close", ..]
             | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
@@ -160,6 +164,7 @@ impl fmt::Display for Action {
             Self::Declared => f.write_str("declared"),
             Self::Probes => f.write_str("probes"),
             Self::Certificates => f.write_str("certificates"),
+            Self::Firewall => f.write_str("firewall"),
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
         }
@@ -185,7 +190,8 @@ pub struct Executor {
     explanations: Option<PathBuf>,
     probes: Option<PathBuf>,
     certificates: Option<PathBuf>,
-    may_publish: bool,
+    firewall: Option<PathBuf>,
+    allowed: declare::Allowed,
 }
 
 impl Executor {
@@ -210,7 +216,8 @@ impl Executor {
             explanations: None,
             probes: None,
             certificates: None,
-            may_publish: false,
+            firewall: None,
+            allowed: declare::Allowed::default(),
         };
         valid.then_some(executor).ok_or(Refused)
     }
@@ -260,7 +267,22 @@ impl Executor {
 
     /// Let an application be opened to anyone, which is refused otherwise.
     pub fn publishing(mut self) -> Self {
-        self.may_publish = true;
+        self.allowed.is_public = true;
+        self
+    }
+
+    /// Let these TCP ports be opened, and no other.
+    pub fn opening(mut self, ports: &str) -> Result<Self, Refused> {
+        self.allowed.ports = ports
+            .split(',')
+            .map(|port| declare::port_of(port).ok_or(Refused))
+            .collect::<Result<_, _>>()?;
+        Ok(self)
+    }
+
+    /// Show what the firewall lets in, kept in this directory.
+    pub fn walled(mut self, report: PathBuf) -> Self {
+        self.firewall = Some(report);
         self
     }
 
@@ -390,11 +412,13 @@ impl Executor {
     fn capabilities(&self) -> String {
         let applications: Vec<&str> = self.applications.keys().map(String::as_str).collect();
         let services: Vec<&str> = self.journals.iter().map(String::as_str).collect();
-        let changes = match (&self.declarations, self.may_publish) {
-            (Some(_), true) => "rollback,create,update,remove,route,public",
-            (Some(_), false) => "rollback,create,update,remove,route",
-            (None, _) => "rollback",
-        };
+        let mut changes = vec!["rollback"];
+        if self.declarations.is_some() {
+            changes.extend(["create", "update", "remove", "route"]);
+            changes.extend(self.allowed.is_public.then_some("public"));
+            changes.extend((!self.allowed.ports.is_empty()).then_some("open"));
+        }
+        let changes = changes.join(",");
         format!(
             "applications={}\nservices={}\nreads=status,logs,inspect,ports\nchanges={changes}\nmanaged={}",
             applications.join(","),
@@ -410,6 +434,7 @@ impl Executor {
             .collect::<String>()
             + self.probes.as_ref().map_or("", |_| "\nprobes=on")
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
+            + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -420,9 +445,10 @@ impl Executor {
             Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
             Action::Probes => return Self::report(self.probes.as_deref(), STATUS),
             Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
+            Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
-            Action::Declare(change) => return change.write(self.declarations()?, self.may_publish),
+            Action::Declare(change) => return change.write(self.declarations()?, &self.allowed),
             Action::Declared => return declare::list(self.declarations()?),
             Action::Service { verb, name } => return self.manage(*verb, name),
             Action::Status(name) => name,
@@ -441,6 +467,7 @@ impl Executor {
             | Action::Explanation(_)
             | Action::Probes
             | Action::Certificates
+            | Action::Firewall
             | Action::Ports
             | Action::Capabilities
             | Action::Declare(_)

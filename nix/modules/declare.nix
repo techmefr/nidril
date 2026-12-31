@@ -141,6 +141,18 @@ in
       default = false;
       description = "Let the console open an application to anyone. No firewall port is opened and no DNS record is written for you.";
     };
+    openablePorts = lib.mkOption {
+      type = lib.types.listOf lib.types.port;
+      default = [ ];
+      example = [ 80 443 ];
+      description = "TCP ports the console may open in the firewall of this host, and close again. Never those of SSH.";
+    };
+    openedPorts = lib.mkOption {
+      type = lib.types.listOf lib.types.port;
+      internal = true;
+      readOnly = true;
+      default = if own.enable && of "firewall" ? firewall then (of "firewall").firewall.ports else [ ];
+    };
     flake = lib.mkOption { type = lib.types.str; default = "/etc/nixos"; description = "What is rebuilt."; };
     rebuild = lib.mkOption {
       type = lib.types.str;
@@ -163,6 +175,12 @@ in
       assertion = cfg.executor.enable;
       message = "services.nidril.declare needs services.nidril.executor.";
     } {
+      assertion = lib.all (port: lib.elem port own.openablePorts) own.openedPorts;
+      message = "services.nidril.declare: a port was opened from the console and is not in openablePorts.";
+    } {
+      assertion = !config.services.openssh.enable || lib.intersectLists own.openablePorts config.services.openssh.ports == [ ];
+      message = "services.nidril.declare.openablePorts: the port of SSH is not left to the console.";
+    } {
       assertion = lib.length (lib.unique addresses) == lib.length addresses;
       message = "services.nidril.declare: two applications ask for the same address.";
     } {
@@ -179,7 +197,8 @@ in
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" ]
+        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" ]
+        && (app.kind != "firewall" || name == "firewall")
         && (app.kind != "brick" || (name == "probes" && lib.elem app.tool [ "gatus" "uptime-kuma" ]))
         && (app.kind != "image" || (
           builtins.match imageShape app.image != null
@@ -191,7 +210,7 @@ in
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
-        && (lib.elem app.kind [ "database" "image" "brick" ] || (
+        && (lib.elem app.kind [ "database" "image" "brick" "firewall" ] || (
           builtins.match "https://[A-Za-z0-9._/-]+" app.source != null
           && builtins.match "[A-Za-z0-9._/-]+" app.repository != null
           && builtins.match "[A-Za-z0-9._][A-Za-z0-9._/-]*" app.branch != null));
@@ -257,6 +276,8 @@ in
         enableACME = true;
       })) images;
     };
+
+    networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
     services.nidril.probes = {

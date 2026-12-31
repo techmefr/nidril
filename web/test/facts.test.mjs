@@ -192,6 +192,15 @@ test('a certificate is judged by the host, and by its end since then', () => {
   assert.ok(!facts.measures('web-1', '').some((one) => one.action === 'certificates'))
 })
 
+test('the firewall says who opened a port, and which ones may still be opened', () => {
+  const wall = facts.firewall('enabled=yes\nopenable=80,443,5432\ntcp 22 host\ntcp 80 console\nudp 5000-5010 host\ntcp 5432 host wg0\ntrusted wg1\nodd 1 host')
+  assert.equal(wall.isEnabled, true)
+  assert.deepEqual(wall.rules.map((rule) => [rule.protocol, rule.port, rule.isFromConsole, rule.network]), [['tcp', '22', false, null], ['tcp', '80', true, null], ['udp', '5000-5010', false, null], ['tcp', '5432', false, 'wg0']])
+  assert.deepEqual([wall.trusted, wall.closed], [['wg1'], ['443', '5432']])
+  assert.equal(facts.firewall('enabled=no\nopenable=').isEnabled, false)
+  assert.deepEqual(facts.firewall(undefined), { isEnabled: null, rules: [], trusted: [], closed: [] })
+})
+
 test('only a full plain name is an address', () => {
   for (const good of ['example.org', 'a.b-c.example.org', 'xn--bcher-kva.example']) assert.ok(facts.isDomain(good), good)
   for (const bad of ['', 'example', 'Example.org', '10.0.0.1', '*.example.org', '-a.example.org', 'a..org', 'a.org;', 'a.org b', `${'a'.repeat(64)}.org`]) assert.ok(!facts.isDomain(bad), bad)

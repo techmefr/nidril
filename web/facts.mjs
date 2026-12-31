@@ -2,8 +2,8 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation', 'probes', 'certificates']
-const CHANGES = ['create', 'update', 'use', 'route', 'remove', 'rollback', 'start', 'stop', 'restart']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation', 'probes', 'certificates', 'firewall']
+const CHANGES = ['create', 'update', 'use', 'route', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', isCertified: values.certificates === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on' }
 }
 
 export function declared(output) {
@@ -237,7 +237,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.isCertified ? ['certificates'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.hasFirewall ? ['firewall'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -287,6 +287,21 @@ export function probes(output) {
     .filter((words) => words.length === 5)
     .map(([name, state, latency, share, count]) => ({ name, state: state === 'up' || state === 'down' ? state : 'unknown', latency: quantity(latency), share: quantity(share), count: quantity(count) }))
   return { tool: facts.tool ?? null, at: quantity(facts.at), items }
+}
+
+const RULE = /^(tcp|udp) (\d+(?:-\d+)?) (console|host)(?: (\S+))?$/
+
+export function firewall(output) {
+  const lines = (output ?? '').split('\n').filter(Boolean)
+  const values = pairs(lines.filter((line) => /^[a-z]+=/.test(line)).join('\n'))
+  const rules = lines
+    .map((line) => RULE.exec(line))
+    .filter(Boolean)
+    .map(([, protocol, port, from, network]) => ({ protocol, port, isFromConsole: from === 'console', network: network ?? null }))
+  const trusted = lines.filter((line) => line.startsWith('trusted ')).map((line) => line.slice('trusted '.length))
+  const isOpen = (port) => rules.some((rule) => rule.protocol === 'tcp' && rule.port === port && !rule.network)
+  const isEnabled = values.enabled ? values.enabled === 'yes' : null
+  return { isEnabled, rules, trusted, closed: names(values.openable).filter((port) => !isOpen(port)) }
 }
 
 const DAY = 86400

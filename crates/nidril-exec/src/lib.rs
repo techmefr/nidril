@@ -52,7 +52,10 @@ pub enum Action {
     /// What this executor accepts to act on.
     Capabilities,
     /// Start, stop or restart one declared service.
-    Service { verb: Verb, name: String },
+    Service {
+        verb: Verb,
+        name: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -298,9 +301,7 @@ impl Executor {
             | Action::Inspect(_)
             | Action::Ports
             | Action::Capabilities
-            | Action::Service { .. } => {
-                return Err("not an application action".into())
-            }
+            | Action::Service { .. } => return Err("not an application action".into()),
         }
         .map_err(|e| e.to_string())?;
         let text = |r: Option<Revision>| r.map_or_else(|| "none".into(), |r| r.to_string());

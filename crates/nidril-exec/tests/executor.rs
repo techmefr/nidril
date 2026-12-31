@@ -265,9 +265,7 @@ fn only_a_managed_service_is_started_stopped_or_restarted() {
         let action = format!("{verb} nginx").parse().unwrap();
         executor.execute(&action).unwrap();
     }
-    assert!(executor
-        .execute(&"restart sshd".parse().unwrap())
-        .is_err());
+    assert!(executor.execute(&"restart sshd".parse().unwrap()).is_err());
     for text in ["enable nginx", "restart nginx sshd", "restart ../x"] {
         assert!(text.parse::<Action>().is_err(), "{text}");
     }

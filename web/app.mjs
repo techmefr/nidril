@@ -176,6 +176,34 @@ async function submit() {
   if (values) await change('submit', { agent: values.agent, key, action: views.actionText(values) })
 }
 
+async function createApp() {
+  const key = crypto.randomUUID()
+  const agents = await call('agents')
+  const fields = [
+    { name: 'agent', value: agents[0]?.agent },
+    { name: 'kind', options: views.CREATIONS },
+    { name: 'name' },
+    { name: 'source', optional: true },
+    { name: 'branch', value: 'main', optional: true },
+    { name: 'database', options: ['no', 'yes'] },
+    { name: 'cache', options: ['no', 'yes'] },
+  ]
+  const values = await ask(t('create'), t('create'), fields, t('createHelp'))
+  if (values) await change('submit', { agent: values.agent, key, action: views.creationText(values) })
+}
+
+// The one button that creates, with its picture and its key.
+function createButton() {
+  const node = button('', createApp, 'primary')
+  const mark = element('i', null, 'icon plus')
+  mark.setAttribute('aria-hidden', 'true')
+  const key = element('kbd', 'C')
+  key.setAttribute('aria-hidden', 'true')
+  node.append(mark, element('b', t('create')), key)
+  node.setAttribute('aria-keyshortcuts', 'C')
+  return node
+}
+
 async function jobCommand(command, job) {
   const text = `#${job.id} ${job.agent} — ${job.action}`
   if (!(await ask(t(command), t(command), [], `${text}. ${t(`${command}Help`)}`))) return
@@ -245,7 +273,7 @@ function renderHome() {
   const agents = data.agents.filter((agent) => !environment || agent.place?.environment === environment)
   const names = new Set(agents.map((agent) => agent.agent))
   const jobs = environment ? data.jobs.filter((job) => names.has(job.agent)) : data.jobs
-  $('home').replaceChildren(...overview({ ...data, agents, jobs }, { t, element, when, soon }))
+  $('home').replaceChildren(...overview({ ...data, agents, jobs }, { t, element, when, soon, create: call && !sample ? createButton() : null }))
 }
 
 // Acknowledged alerts, kept in this browser.
@@ -551,7 +579,7 @@ let chosen = 0
 // Every entry runs what its button runs, so the rights are the same.
 function entries() {
   const pages = Object.keys(PAGES).map((name) => ({ label: t(name), run: () => (location.hash = name) }))
-  const actions = call ? [['place', () => place()], ['enrol', enrol], ['newJob', submit], ['addRule', addRule], ['refresh', load]] : []
+  const actions = call ? [['place', () => place()], ['enrol', enrol], ['create', createApp], ['newJob', submit], ['addRule', addRule], ['refresh', load]] : []
   return [
     ...pages,
     ...actions.map(([name, run]) => ({ label: t(name), run })),
@@ -618,6 +646,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault()
     if (wanted === 'prefs') $('prefs').togglePopover()
     else if (wanted === 'alerts') location.hash = 'alerts'
+    else if (wanted === 'create') call && !sample && createApp()
     else openPalette()
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {

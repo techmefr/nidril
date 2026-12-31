@@ -2,7 +2,7 @@ import { board, memoryUsed, serviceTiles, usage } from './views.mjs'
 
 const STEPS = 10
 
-export function overview(data, { t, element, when, soon }) {
+export function overview(data, { t, element, when, soon, create }) {
   const { agents, jobs, services, releases } = data
   const tiles = serviceTiles(services)
   const online = agents.filter((agent) => agent.online).length
@@ -120,5 +120,5 @@ export function overview(data, { t, element, when, soon }) {
   const status = element('section', null, 'panel')
   status.append(rows.length ? scroll : element('p', t('empty'), 'muted'))
 
-  return [figures, heading(t('board')), status, resources]
+  return [figures, heading(t('board'), ...(create ? [create] : [])), status, resources]
 }

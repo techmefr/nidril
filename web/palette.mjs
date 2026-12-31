@@ -10,9 +10,9 @@ export const step = (index, key, length) => {
   return index
 }
 
-// "/" opens everything, "p" the preferences, "a" the alerts, except
+// "/" opens everything, "p" the preferences, "a" the alerts, "c" creates, except
 // while something is being typed.
 export function opens({ key, ctrlKey, metaKey, altKey }, tag, busy) {
   if (busy || ctrlKey || metaKey || altKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return null
-  return { '/': 'all', p: 'prefs', a: 'alerts' }[key.toLowerCase()] ?? null
+  return { '/': 'all', p: 'prefs', a: 'alerts', c: 'create' }[key.toLowerCase()] ?? null
 }

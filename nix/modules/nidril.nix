@@ -161,6 +161,7 @@ in {
               ++ lib.optional cfg.probes.enable "^/var/lib/nidril-probes"
               ++ lib.optional cfg.certificates.enable "~/var/lib/nidril-certificates"
               ++ [ "&${cfg.firewallReport}" ]
+              ++ lib.optional cfg.backup.enable ":backup=/var/lib/nidril-backup-report"
               ++ lib.optional (cfg.declare.enable && cfg.declare.openablePorts != [ ]) ":open=${lib.concatMapStringsSep "," toString cfg.declare.openablePorts}")}
       '';
       serviceConfig = hardening // {

@@ -312,6 +312,10 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!(walled.execute(&"firewall".parse().unwrap()).is_ok());
     assert!(run("firewall").is_err());
 
+    let saved = Executor::new([]).unwrap().saved(dir.clone());
+    assert!(saved.execute(&"backups".parse().unwrap()).is_ok());
+    assert!(run("backups").is_err());
+
     let without = Executor::new([]).unwrap();
     assert!(without
         .execute(&"vulnerabilities shop".parse().unwrap())
@@ -331,15 +335,17 @@ fn a_scan_is_asked_for_without_waiting_for_its_end() {
     );
     let executor = Executor::new([])
         .unwrap()
-        .managing(["nidril-scan".to_string(), "nginx".to_string()])
+        .managing(["nidril-scan", "nidril-backup-trial", "nginx"].map(String::from))
         .unwrap()
         .system(systemctl, dir.clone());
     let run = |text: &str| executor.execute(&text.parse().unwrap()).unwrap();
     assert_eq!(run("start nidril-scan"), "start nidril-scan: asked");
     assert_eq!(run("start nginx"), "start nginx: done");
+    let trial = "start nidril-backup-trial";
+    assert_eq!(run(trial), format!("{trial}: asked"));
     assert_eq!(
         fs::read_to_string(asked).unwrap(),
-        "--no-ask-password --no-block start nidril-scan.service\n--no-ask-password start nginx.service\n"
+        "--no-ask-password --no-block start nidril-scan.service\n--no-ask-password start nginx.service\n--no-ask-password --no-block start nidril-backup-trial.service\n"
     );
     fs::remove_dir_all(dir).unwrap();
 }

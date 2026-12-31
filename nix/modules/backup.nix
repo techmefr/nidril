@@ -2,6 +2,21 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril.backup;
+  nidril = config.services.nidril;
+  told = "/var/lib/nidril-backup-report";
+  wait = "--retry-lock=1h";
+
+  # What the applications of this host keep. A folder may not exist yet.
+  boxes = lib.filterAttrs (_: app: app.runtime == "dockerfile" && app.data != null) nidril.servers;
+  stacks = lib.filterAttrs (_: app: app.runtime == "compose") nidril.servers;
+  images = lib.filterAttrs (name: box: lib.any (lib.hasPrefix "/var/lib/nidril-containers/${name}:") box.volumes) nidril.containers;
+  folders = lib.optionalAttrs cfg.applications (
+    lib.mapAttrs (name: _: "/var/lib/nidril-containers/${name}") (boxes // images)
+    // lib.mapAttrs (name: _: "/var/lib/nidril-servers/${name}/app/containers/volumes") stacks);
+  existing = lib.concatStrings (lib.mapAttrsToList (_: path: ''
+    if [ -d ${path} ]; then echo ${path}; fi
+  '') folders);
+  hasDatabases = nidril.databases != [ ] && cfg.dumps ? postgres;
   work = "/var/lib/nidril-backup";
   staging = "${work}/staging";
   restic = "${pkgs.restic}/bin/restic -r ${lib.escapeShellArg cfg.repository} --password-file ${cfg.passwordFile}";
@@ -49,7 +64,7 @@ let
     started=$(date +%s)
     taken=$(${restic} --no-cache snapshots latest --json 2>/dev/null | ${pkgs.jq}/bin/jq -r '.[-1].time // empty')
     failed=0
-    ${restic} restore latest --target "$target" || failed=1
+    ${restic} --no-cache ${wait} restore latest --verify --target "$target" || failed=1
     seconds=$(( $(date +%s) - started ))
     {
       echo "restore drill: $(date -Is)"
@@ -74,6 +89,96 @@ let
     date -Is > ${work}/last-restore
     echo "restored into $target; check it before replacing anything"
   '';
+
+  # Loaded by a server made for this, without network, thrown away at the end.
+  load = pkgs.writeShellScript "nidril-load-dump" ''
+    set -eu
+    export PATH=${lib.makeBinPath [ pkgs.coreutils config.services.postgresql.finalPackage ]}
+    cd /tmp
+    cat > dump.sql
+    initdb -U nidril_drill -D db >/dev/null
+    pg_ctl -D db -o "-k /tmp -c listen_addresses=" -l log -w start >/dev/null
+    trap 'pg_ctl -D db -m immediate stop >/dev/null' EXIT
+    psql -h /tmp -U nidril_drill -d postgres -v ON_ERROR_STOP=1 -q -f dump.sql >/dev/null
+    ${lib.concatMapStrings (name: ''
+      psql -h /tmp -U nidril_drill -d ${name} -Atqc 'select 1' >/dev/null
+    '') nidril.databases}
+  '';
+
+  # The last backup, read back whole: it replaces nothing and leaves nothing.
+  trial = pkgs.writeShellScript "nidril-backup-trial" ''
+    set -uo pipefail
+    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.jq config.systemd.package drill ]}
+    ${credentials}
+    target=${work}/drill
+    started=$(date +%s)
+    end() {
+      rm -rf "$target"
+      echo "$1 $(date +%s) $(( $(date +%s) - started ))" > ${work}/last-trial
+      systemctl start --no-block nidril-backup-report.service
+      [ "$1" = ok ]
+      exit
+    }
+    rm -rf "$target"
+    needed=$(${restic} --no-cache ${wait} stats latest --mode restore-size --json | jq -r '.total_size') || end unreadable
+    free=$(df --output=avail -B1 ${work} | tail -1)
+    [ "$free" -gt "$((needed * 2))" ] || end space
+    nidril-restore-drill "$target" || end restore
+    ${lib.optionalString hasDatabases ''
+      dump=$target${staging}/dumps/postgres
+      [ -s "$dump" ] || end database
+      systemd-run --wait --collect --quiet --pipe -p DynamicUser=yes -p PrivateNetwork=yes -p PrivateTmp=yes \
+        -p ProtectHome=yes -p ProtectSystem=strict -p NoNewPrivileges=yes -p InaccessiblePaths=-/run/postgresql \
+        ${load} < "$dump" || end database
+    ''}
+    end ok
+  '';
+
+  # For the console: what was seen, without the address of the repository.
+  report = pkgs.writeShellScript "nidril-backup-report" ''
+    set -u
+    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.jq config.systemd.package ]}
+    umask 0027
+    ${credentials}
+    last=$(cat ${work}/last-backup 2>/dev/null || echo -)
+    known=$(cat ${work}/measured 2>/dev/null || echo "- - -")
+    if ! timeout 120 ${restic} --no-cache --no-lock cat config >/dev/null 2>&1; then
+      storage=unreadable
+    else
+      storage=ok
+      if [ "''${known%% *}" != "$last" ]; then
+        size=$(${restic} --no-lock stats --mode raw-data --json | jq -r '.total_size')
+        copies=$(${restic} --no-lock snapshots --json | jq length)
+        known="$last ''${size:--} ''${copies:--}"
+        echo "$known" > ${work}/measured
+      fi
+    fi
+    read -r _ size copies <<<"$known"
+    failed=-
+    [ ! -s ${work}/last-failure ] || failed=$(date -d "$(cat ${work}/last-failure)" +%s)
+    next=$(systemctl show -p NextElapseUSecRealtime --value restic-backups-nidril.timer)
+    next=$([ -n "$next" ] && date -d "$next" +%s || echo -)
+    {
+      echo "at=$(date +%s)"
+      echo "last=$last"
+      echo "failed=$failed"
+      echo "next=$next"
+      echo "storage=$storage"
+      echo "place=${if lib.hasPrefix "/" cfg.repository then "here" else "elsewhere"}"
+      echo "size=$size"
+      echo "copies=$copies"
+      echo "trial=$(cat ${work}/last-trial 2>/dev/null || echo never)"
+      ${lib.optionalString hasDatabases (lib.concatMapStrings (name: "echo 'database ${name}'\n") nidril.databases)}
+      ${lib.concatMapStrings (name: "echo 'files ${name}'\n") (builtins.attrNames folders)}
+      ${lib.optionalString nidril.controller.enable "echo 'controller nidril'"}
+      now=$(date +%s)
+      ${lib.concatStrings (lib.mapAttrsToList (name: goal: ''
+        if [ "$last" != - ] && [ $((now - last)) -lt ${toString (goal.rpoHours * 3600)} ]; then met=met; else met=missed; fi
+        echo ${lib.escapeShellArg "goal ${name} ${toString goal.rpoHours}"} "$met"
+      '') cfg.objectives)}
+    } > ${told}/next
+    mv ${told}/next ${told}/status
+  '';
 in
 {
   options.services.nidril.backup = {
@@ -97,6 +202,11 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = "Directories to keep, volumes included.";
+    };
+    applications = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Also keep the data folders of the applications of this host. They are copied while in use.";
     };
     dumps = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
@@ -133,19 +243,29 @@ in
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ status drill pkgs.restic ];
-    systemd.tmpfiles.rules = [ "d ${work} 0700 root root -" ];
+    systemd.tmpfiles.rules = [
+      "d ${work} 0700 root root -"
+      "d ${told} 2750 root ${if nidril.executor.enable then "nidril-exec" else "root"} -"
+    ];
+    services.nidril.executor = lib.mkIf nidril.executor.enable {
+      managed = [ "restic-backups-nidril" "nidril-backup-trial" ];
+      journals = [ "restic-backups-nidril" "nidril-backup-trial" ];
+    };
 
     services.restic.backups.nidril = {
       inherit (cfg) repository passwordFile environmentFile;
       initialize = true;
       paths = cfg.paths ++ [ staging ];
+      dynamicFilesFrom = lib.mkIf (folders != { }) existing;
+      extraBackupArgs = [ wait ];
       timerConfig = { OnCalendar = cfg.schedule; Persistent = true; };
       pruneOpts = [
+        wait
         "--keep-daily ${toString cfg.keep.daily}"
         "--keep-weekly ${toString cfg.keep.weekly}"
         "--keep-monthly ${toString cfg.keep.monthly}"
       ];
-      checkOpts = [ "--read-data-subset=10%" ];
+      checkOpts = [ wait "--read-data-subset=10%" ];
       backupPrepareCommand = ''
         set -eu
         export PATH=${lib.makeBinPath ([ pkgs.coreutils pkgs.util-linux config.systemd.package ]
@@ -182,14 +302,30 @@ in
       serviceConfig.ExecStartPost = pkgs.writeShellScript "nidril-backup-done" ''
         date +%s > ${work}/last-backup
         rm -f ${work}/last-failure
+        ${config.systemd.package}/bin/systemctl start --no-block nidril-backup-report.service
       '';
     };
     systemd.services.nidril-backup-failed = {
       serviceConfig.Type = "oneshot";
       script = ''
         date -Is > ${work}/last-failure
+        systemctl start --no-block nidril-backup-report.service
         ${lib.optionalString (cfg.notify.url != null) ''${alert} "backup failed"''}
       '';
+    };
+
+    systemd.services.nidril-backup-trial = {
+      description = "Restore the last backup into a place of its own, then drop it";
+      serviceConfig = { Type = "oneshot"; ExecStart = trial; UMask = "0077"; };
+    };
+    systemd.services.nidril-backup-report = {
+      description = "Note the state of the backups";
+      startLimitIntervalSec = 0;
+      serviceConfig = { Type = "oneshot"; ExecStart = report; CacheDirectory = "nidril-backup"; Environment = "RESTIC_CACHE_DIR=/var/cache/nidril-backup"; };
+    };
+    systemd.timers.nidril-backup-report = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = { OnActiveSec = "1m"; OnUnitActiveSec = "1h"; };
     };
 
     # A backup that never ran says nothing by itself: ask once a day.

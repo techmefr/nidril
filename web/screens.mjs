@@ -29,6 +29,8 @@ export const ROLES = [{ role: 'probes', tools: [{ name: 'gatus', isAutomatic: tr
 const PROBE_BADGES = { up: 'online', down: 'failed', unknown: 'unmeasured' }
 const CERTIFICATE_BADGES = { valid: 'succeeded', expired: 'failed', untrusted: 'failed', absent: 'failed' }
 const SCAN = 'nidril-scan'
+const SAVE = 'restic-backups-nidril'
+const TRIAL = 'nidril-backup-trial'
 const SHOWN_WEAKNESSES = 200
 const URGENCY_BADGES = { now: 'failed', soon: 'awaiting_approval', plan: 'cancelled', watch: '' }
 
@@ -261,7 +263,7 @@ export function screens({ t, element, button, when, soon, act }) {
       stat('cube', t('services'), String(online), t('online'), data.rows.length),
       stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length),
       stat('task', t('activeJobs'), String(active), t('activeJobsNote')),
-      stat('download', t('backups'), soon(), t('backupsNote')),
+      stat('download', t('backups'), String(savedOf(data).filter(isProven).length), t('backupsNote'), data.agents.length),
     )
     const expert = act.look('mode') === 'expert'
     return [
@@ -570,6 +572,45 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('data'), table(t('data'), ['name', 'kind', 'agent', 'project', 'environment'], rows.map((row) => [link(row.name, serviceHref(row, 'data')), kinds(row), row.agent, shown(row.project), shown(row.environment)]), 'noDatabase'))]
   }
 
+  const savedOf = (data) => {
+    const now = Date.now() / 1000
+    return data.agents.map(({ agent }) => ({ agent, state: facts.backups(data.readings.get(facts.readingKey(agent, 'backups'))?.output, now) })).filter((one) => one.state)
+  }
+  const isProven = ({ state }) => !state.problem && state.trial?.isGood === true
+
+  const hostBackup = (data, { agent, state }) => {
+    const command = (unit, label, style) => data.rows.filter((row) => row.agent === agent && row.unit === unit && row.managed).map((row) => button(t(label), () => act.change(row, `start ${unit}`, label), style))
+    const health = element('span', t(state.problem ? `backup_${state.problem}` : 'backup_ok'), `badge ${state.problem ? 'failed' : 'succeeded'}`)
+    const trial = state.trial ? box('span', null, element('span', t(`trial_${state.trial.end}`), `badge ${state.trial.isGood ? 'succeeded' : 'failed'}`), element('small', ` ${state.trial.at ? when(state.trial.at) : ''}`, 'muted')) : element('span', t('trial_never'), 'badge unknown')
+    const details = pairs([
+      [t('state'), health],
+      [t('lastBackup'), state.last ? when(state.last) : '—'],
+      [t('nextBackup'), state.next ? when(state.next) : '—'],
+      [t('trial'), trial],
+      [t('copies'), `${shown(state.copies)} · ${size(state.size)}`],
+      [t('storedAt'), state.isElsewhere ? t('elsewhere') : box('span', null, element('span', t('sameHost'), 'badge unknown'), element('small', ` ${t('sameHostNote')}`, 'muted'))],
+      ...(state.missed.length ? [[t('missedGoals'), state.missed.join(', ')]] : []),
+    ])
+    const commands = box('div', 'actions', ...command(SAVE, 'saveNow', 'primary'), ...command(TRIAL, 'tryRestore', ''))
+    return panel(agent, box('div', null, details, box('div', 'panel-body', commands)))
+  }
+
+  const backupsPage = (data) => {
+    const saved = savedOf(data)
+    const off = data.agents.map(({ agent }) => ({ agent, output: data.readings.get(facts.readingKey(agent, 'capabilities'))?.output })).filter((one) => one.output && !facts.capabilities(one.output).isSaved).map((one) => one.agent)
+    const without = off.length ? [element('p', `${t('backupOff')} ${off.join(', ')}`, 'notice calm')] : []
+    if (!saved.length) return without.length ? without : [nothing('neverMeasured')]
+    const kept = saved.flatMap(({ agent, state }) => state.kept.map((one) => ({ ...one, agent }))).filter((one) => act.matches([one.name, one.agent, t(`kept_${one.kind}`)]))
+    const rows = kept.map((one) => [element('b', one.name), box('div', null, t(`kept_${one.kind}`), element('small', t(`kept_${one.kind}Note`), 'muted block-text')), one.agent])
+    return [
+      ...without,
+      stats(stat('download', t('backups'), String(saved.filter(isProven).length), t('backupsNote'), data.agents.length), stat('warning', t('toFix'), String(saved.filter((one) => one.state.problem).length), t('allMachines')), stat('data', t('keptData'), String(saved.reduce((total, one) => total + one.state.kept.length, 0)), t('allMachines'))),
+      ...saved.map((one) => hostBackup(data, one)),
+      panel(t('keptData'), table(t('keptData'), ['name', 'kind', 'agent'], rows, 'noMatch'), null, t('keptNote')),
+      element('p', t('restoreNote'), 'notice calm'),
+    ]
+  }
+
   const observabilityPage = (data) => {
     const last = data.samples.at(-1) ?? { load: null, memory: null }
     const down = boardOf(data).filter((item) => item.level === 'bad')
@@ -664,6 +705,7 @@ export function screens({ t, element, button, when, soon, act }) {
     nixos: nixosPage,
     network: networkPage,
     data: dataPage,
+    backupsPage,
     observability: observabilityPage,
     security: securityPage,
     logs: logsPage,

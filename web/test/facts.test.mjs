@@ -201,6 +201,23 @@ test('the firewall says who opened a port, and which ones may still be opened', 
   assert.deepEqual(facts.firewall(undefined), { isEnabled: null, rules: [], trusted: [], closed: [] })
 })
 
+test('a backup is healthy only when it is readable, recent and did not fail', () => {
+  const text = (values) => ['last=100000', 'failed=-', 'storage=ok', 'place=here', 'size=5', 'copies=2', 'trial=ok 100100 3', 'database shop', 'files wiki', 'odd thing', ...values].join('\n')
+  const state = (values, now = 100200) => facts.backups(text(values), now)
+  assert.equal(state([]).problem, null)
+  assert.deepEqual(state([]).trial, { isGood: true, end: 'ok', at: 100100 })
+  assert.deepEqual(state([]).kept, [{ kind: 'database', name: 'shop' }, { kind: 'files', name: 'wiki' }])
+  assert.equal(state(['storage=unreadable']).problem, 'unreadable')
+  assert.equal(state(['failed=100150']).problem, 'failed')
+  assert.equal(state(['last=-']).problem, 'never')
+  assert.equal(state([], 100000 + 27 * 3600).problem, 'late')
+  assert.equal(state(['goal shop 24 missed']).problem, 'late')
+  assert.equal(state(['trial=never']).trial, null)
+  assert.equal(state(['trial=database 100100 3']).trial.isGood, false)
+  assert.equal(facts.backups('', 1), null)
+  assert.equal(facts.backups('last=1', 2).problem, 'unreadable')
+})
+
 test('only a full plain name is an address', () => {
   for (const good of ['example.org', 'a.b-c.example.org', 'xn--bcher-kva.example']) assert.ok(facts.isDomain(good), good)
   for (const bad of ['', 'example', 'Example.org', '10.0.0.1', '*.example.org', '-a.example.org', 'a..org', 'a.org;', 'a.org b', `${'a'.repeat(64)}.org`]) assert.ok(!facts.isDomain(bad), bad)

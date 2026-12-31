@@ -118,16 +118,16 @@ may change, and nothing is wired for it yet.
 | Job | In use | Planned default | Other choices we have in mind |
 | --- | --- | --- | --- |
 | System and releases | NixOS, systemd, Nix | | deploy-rs, Colmena |
-| Web server and TLS | nginx, ACME (wired, untested) | to be decided | Caddy, Traefik |
+| Web server and TLS | nginx, ACME (wired, untested) | — | Caddy, Traefik |
 | Builds | Nix, your build command | Nixpacks, BuildKit | Railpack, Buildpacks, Buildah |
 | Containers | NixOS `oci-containers` | Docker Compose | Podman, Docker |
-| Databases | PostgreSQL, Redis | MariaDB, libSQL | Valkey, FerretDB, MongoDB |
+| Databases | PostgreSQL, Redis | Valkey, FerretDB | MariaDB, libSQL, MongoDB |
 | Backups | restic | pgBackRest | Kopia, BorgBackup, rclone |
 | Secrets | files you provide | OpenBao | sops-nix, agenix |
 | DNS and private network | | DNSControl, WireGuard | OctoDNS, Headscale, NetBird, frp |
-| Availability and alerts | built-in alerts, ntfy, Uptime Kuma as an app | Gatus | Alertmanager, Apprise |
+| Availability and alerts | built-in alerts, ntfy, Uptime Kuma as an app | Uptime Kuma as the probe | Gatus, Alertmanager, Apprise |
 | Metrics, logs, traces | journald | Beszel, VictoriaLogs, OpenTelemetry | Netdata, Prometheus, Loki, Grafana |
-| Login and portal | client certificates | to be decided | Authelia, Pocket ID, Kanidm, Keycloak |
+| Login and portal | client certificates | Pocket ID | Authelia, Kanidm, Keycloak |
 | Git hosting | any forge, Forgejo as an app | | gitolite, Gitea |
 
 Each brick keeps its own licence; some are copyleft or changed theirs recently,

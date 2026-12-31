@@ -12,14 +12,20 @@ let
     else { };
   of = kind: lib.filterAttrs (_: app: app.kind == kind) declared;
   published = of "site" // of "node";
+  images = of "image";
+  backend = config.virtualisation.oci-containers.backend;
+  container = name: "${backend}-${name}";
+  data = name: "/var/lib/nidril-containers/${name}";
   secrets = name: "/var/lib/nidril-secrets/${name}";
-  unit = name: "nidril-app-${name}";
+  units = map (name: "nidril-app-${name}") (builtins.attrNames (of "node"))
+    ++ map container (builtins.attrNames images);
 
   inbox = "/var/lib/nidril-declare";
+  imageShape = "[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)+:[A-Za-z0-9_][A-Za-z0-9._-]*";
 
   apply = pkgs.writeShellScript "nidril-apply" ''
     set -u
-    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.jq pkgs.git pkgs.util-linux config.systemd.package ]}:/run/current-system/sw/bin
+    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.jq pkgs.git pkgs.util-linux pkgs.curl config.systemd.package ]}:/run/current-system/sw/bin
     exec 9>/run/nidril-apply.lock
     flock 9
     say() { echo "$1"; echo "$1" >${inbox}/status; chmod 0644 ${inbox}/status; }
@@ -27,19 +33,51 @@ let
     before=$(mktemp)
     if [ -f "$target" ]; then cp "$target" "$before"; else echo '{"apps":{}}' >"$before"; fi
     jq -e '.apps | type == "object"' ${inbox}/declared.json >/dev/null || { say "refused: not a declaration"; exit 1; }
-    cmp -s ${inbox}/declared.json "$target" && exit 0
-    install -m 0644 ${inbox}/declared.json "$target"
-    say applying
-    running=$(readlink -f /run/current-system)
-    rebuild() { ${own.rebuild} "$1" --flake ${lib.escapeShellArg own.flake}; }
     back() {
       install -m 0644 "$before" "$target"
       install -m 0644 -o nidril -g nidril "$before" ${inbox}/declared.json
       say "$1"
       exit 1
     }
+
+    # An image keeps the digest it was given until another one is asked for. A
+    # digest written by the executor counts for nothing.
+    wanted=$(mktemp)
+    jq --slurpfile old "$before" '.apps |= with_entries(.key as $name | .value |= (
+      del(.digest)
+      | ($old[0].apps[$name] // {}) as $was
+      | if .kind == "image" and .image == $was.image and .asked == $was.asked and $was.digest != null
+        then .digest = $was.digest else . end))' ${inbox}/declared.json >"$wanted"
+    [ "$(jq -S . "$wanted")" = "$(jq -S . "$before")" ] && exit 0
+    say applying
+    for name in $(jq -r '.apps | to_entries[] | select(.value.kind == "image" and .value.digest == null) | .key' "$wanted"); do
+      image=$(jq -r --arg name "$name" '.apps[$name].image' "$wanted")
+      [[ "$image" =~ ^${imageShape}$ ]] || back "failed: the image of $name is not acceptable, nothing changed"
+      digest=$(${own.resolve} "$image") || back "failed: the image of $name was not found, nothing changed"
+      [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || back "failed: the registry gave no digest for $name, nothing changed"
+      next=$(jq --arg name "$name" --arg digest "$digest" '.apps[$name].digest = $digest' "$wanted")
+      echo "$next" >"$wanted"
+    done
+    install -m 0644 "$wanted" "$target"
+    running=$(readlink -f /run/current-system)
+    rebuild() { ${own.rebuild} "$1" --flake ${lib.escapeShellArg own.flake}; }
+
+    # A new or updated container has a minute to answer without a server error.
+    answers() {
+      local port code
+      for port in $(jq -r --slurpfile old "$before" '.apps | to_entries[]
+          | select(.value.kind == "image" and .value.digest != $old[0].apps[.key].digest) | .value.port' "$target"); do
+        code=000
+        for _ in $(seq 60); do
+          code=$(curl -s -o /dev/null --max-time 5 -w '%{http_code}' "http://127.0.0.1:$port/")
+          [ "$code" != 000 ] && [ "$code" -lt 500 ] && break
+          sleep 1
+        done
+        [ "$code" != 000 ] && [ "$code" -lt 500 ] || return 1
+      done
+    }
     rebuild build || back "failed: the build was refused, nothing changed"
-    if rebuild test && systemctl is-active --quiet nginx nidril-controller; then
+    if rebuild test && systemctl is-active --quiet nginx nidril-controller && answers; then
       rebuild switch || back "failed: the switch did not finish"
     else
       [ -x "$running/bin/switch-to-configuration" ] && "$running/bin/switch-to-configuration" test
@@ -48,7 +86,7 @@ let
     say applied
 
     # A new application is published once without waiting for a push.
-    jq -r '.apps | to_entries[] | select(.value.kind != "database") | "\(.key) \(.value.kind) \(.value.source) \(.value.branch)"' "$target" |
+    jq -r '.apps | to_entries[] | select(.value.kind == "site" or .value.kind == "node") | "\(.key) \(.value.kind) \(.value.source) \(.value.branch)"' "$target" |
       while read -r name kind source branch; do
         if [ "$kind" = site ]; then tool=nidril-site root=/var/lib/nidril-sites/$name; else tool=nidril-server root=/var/lib/nidril-servers/$name; fi
         [ -e "$root/root/current" ] && continue
@@ -79,6 +117,14 @@ in
       defaultText = "nixos-rebuild";
       description = "Called with build, test or switch, then --flake and the flake.";
     };
+    resolve = lib.mkOption {
+      type = lib.types.str;
+      default = "${pkgs.writeShellScript "nidril-resolve" ''
+        exec ${pkgs.skopeo}/bin/skopeo --insecure-policy inspect --no-tags --format '{{.Digest}}' "docker://$1"
+      ''}";
+      defaultText = "skopeo inspect";
+      description = "Called with an image and its tag, prints the digest it points to now.";
+    };
   };
 
   config = lib.mkIf own.enable {
@@ -88,8 +134,14 @@ in
     }] ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "database" ]
-        && (app.kind == "database" || (
+        && lib.elem app.kind [ "site" "node" "database" "image" ]
+        && (app.kind != "image" || (
+          builtins.match imageShape app.image != null
+          && builtins.match "sha256:[0-9a-f]{64}" app.digest != null
+          && builtins.isInt app.port
+          && builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
+          && (app.data == null || builtins.match "(/[A-Za-z0-9._-]+)+" app.data != null)))
+        && (lib.elem app.kind [ "database" "image" ] || (
           builtins.match "https://[A-Za-z0-9._/-]+" app.source != null
           && builtins.match "[A-Za-z0-9._/-]+" app.repository != null
           && builtins.match "[A-Za-z0-9._][A-Za-z0-9._/-]*" app.branch != null));
@@ -112,27 +164,60 @@ in
       secretsDirectory = secrets name;
     }) (of "node");
 
+    # The image is pinned: a restart never brings another version.
+    services.nidril.containers = lib.mapAttrs (name: app: {
+      image = "${builtins.head (builtins.match "(.*):[^:]*" app.image)}@${app.digest}";
+      ports = [ "127.0.0.1:${toString app.port}:${toString app.inner}" ];
+      environmentFiles = [ "${secrets name}/env" ];
+      volumes = lib.optional (app.data != null)
+        "${data name}:${app.data}${lib.optionalString (backend == "podman") ":U"}";
+    }) images;
+
+    services.nginx = lib.mkIf (images != { }) {
+      enable = true;
+      recommendedProxySettings = true;
+      virtualHosts = lib.mapAttrs' (name: app: lib.nameValuePair "${name}.${cfg.domain}" ({
+        locations."/" = {
+          proxyPass = "http://127.0.0.1:${toString app.port}";
+          proxyWebsockets = true;
+        };
+        extraConfig = ''
+          ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}
+          deny all;
+        '';
+      } // lib.optionalAttrs (cfg.certificate != null) {
+        forceSSL = true;
+        useACMEHost = cfg.certificate;
+      })) images;
+    };
+
     # What the console created, it can also read and restart.
-    services.nidril.executor.journals = map unit (builtins.attrNames (of "node"));
-    services.nidril.executor.managed = map unit (builtins.attrNames (of "node"));
+    services.nidril.executor.journals = units;
+    services.nidril.executor.managed = units;
 
     services.nidril.databases = map (builtins.replaceStrings [ "-" ] [ "_" ]) (builtins.attrNames (of "database"));
 
     systemd.tmpfiles.rules = [
       "d ${inbox} 0755 nidril nidril -"
       "d /var/lib/nidril-secrets 0700 root root -"
-    ];
+    ] ++ lib.optional (images != { }) "d /var/lib/nidril-containers 0700 root root -"
+      ++ lib.mapAttrsToList (name: _: "d ${data name} 0755 - - -") (lib.filterAttrs (_: app: app.data != null) images);
 
-    # The secret a forge signs with: made once, kept on the host.
-    systemd.services.nidril-declared-secrets = lib.mkIf (published != { }) {
+    # The secret a forge signs with, made once, and the variables of a container.
+    systemd.services.nidril-declared-secrets = lib.mkIf (published // images != { }) {
       wantedBy = [ "multi-user.target" ];
       before = map (name: "nidril-site-${name}.service") (builtins.attrNames (of "site"))
-        ++ map (name: "nidril-ship-${name}.service") (builtins.attrNames (of "node"));
+        ++ map (name: "nidril-ship-${name}.service") (builtins.attrNames (of "node"))
+        ++ map (name: "${container name}.service") (builtins.attrNames images);
       serviceConfig = { Type = "oneshot"; RemainAfterExit = true; UMask = "0077"; };
       script = lib.concatStrings (map (name: ''
         mkdir -p ${secrets name}
         [ -s ${secrets name}/webhook ] || head -c 32 /dev/urandom | base64 >${secrets name}/webhook
-      '') (builtins.attrNames published));
+      '') (builtins.attrNames published)
+      ++ map (name: ''
+        mkdir -p ${secrets name}
+        [ -e ${secrets name}/env ] || install -m 0600 /dev/null ${secrets name}/env
+      '') (builtins.attrNames images));
     };
 
     systemd.paths.nidril-apply = {
@@ -143,6 +228,7 @@ in
       description = "Apply what was created from the console";
       # It must not be restarted by the switch it is making.
       restartIfChanged = false;
+      startLimitIntervalSec = 0;
       environment.HOME = "/root";
       serviceConfig = { Type = "oneshot"; ExecStart = apply; };
     };

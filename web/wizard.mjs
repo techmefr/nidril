@@ -1,8 +1,8 @@
 import { wizardProblem } from './facts.mjs'
-import { CREATIONS, creationText } from './views.mjs'
+import { CREATIONS, creationText, fullImage } from './views.mjs'
 
 const LAST = 3
-const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', agent: '' }
+const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', innerPort: '80', dataPath: '', agent: '' }
 
 export function wizard({ t, element, button, dialog, agents, kind }) {
   const online = agents.filter((agent) => agent.online && agent.place)
@@ -37,6 +37,18 @@ export function wizard({ t, element, button, dialog, agents, kind }) {
   const either = [['no', t('no')], ['yes', t('yes')]]
   const isDatabase = () => values.kind === 'database'
 
+  const isImage = () => values.kind === 'image'
+  const sourceFields = () => {
+    if (isDatabase()) return [element('p', t('databaseHelp'), 'muted')]
+    if (isImage()) return [element('p', t('imageHelp'), 'muted'), text('imageName', null, 'nginx:1.27'), text('innerPort'), text('dataPath', 'dataPathHelp', '/data')]
+    return [text('source', null, 'https://'), text('branch')]
+  }
+  const sourceLines = () => {
+    if (isDatabase()) return []
+    if (isImage()) return [['imageName', fullImage(values.imageName)], ['innerPort', values.innerPort], ['dataPath', values.dataPath || '—']]
+    return [['source', values.source], ['branch', values.branch || 'main']]
+  }
+
   const sourceStep = () => {
     const kinds = element('div', null, 'source-grid')
     kinds.append(...CREATIONS.map((one) => {
@@ -48,7 +60,7 @@ export function wizard({ t, element, button, dialog, agents, kind }) {
       node.setAttribute('aria-pressed', String(one === values.kind))
       return node
     }))
-    return [kinds, ...(isDatabase() ? [element('p', t('databaseHelp'), 'muted')] : [text('source', null, 'https://'), text('branch')])]
+    return [kinds, ...sourceFields()]
   }
   const runtimeStep = () => [text('name', 'badName'), ...(values.kind === 'node' ? [select('database', either), select('cache', either)] : [])]
   const hostStep = () =>
@@ -58,7 +70,7 @@ export function wizard({ t, element, button, dialog, agents, kind }) {
     const lines = [
       ['service', values.name],
       ['kind', t(values.kind)],
-      ...(isDatabase() ? [] : [['source', values.source], ['branch', values.branch || 'main']]),
+      ...sourceLines(),
       ...(values.kind === 'node' ? [['database', t(values.database)], ['cache', t(values.cache)]] : []),
       ['agent', values.agent],
       ['environment', place?.environment ?? '—'],

@@ -177,4 +177,7 @@ test('a creation is said in the words of the executor', async () => {
   assert.equal(creationText({ ...values, kind: 'site' }), 'create site blog https://forge.example/me/blog main')
   assert.equal(creationText({ ...values, kind: 'node' }), 'create node blog https://forge.example/me/blog main database')
   assert.equal(creationText({ ...values, kind: 'database' }), 'create database blog')
+  const image = { kind: 'image', name: 'wiki', imageName: 'me/wiki:2', innerPort: '3000' }
+  assert.equal(creationText({ ...image, dataPath: '' }), 'create image wiki docker.io/me/wiki:2 3000')
+  assert.equal(creationText({ ...image, imageName: 'nginx:1.27', dataPath: '/data' }), 'create image wiki docker.io/library/nginx:1.27 3000 /data')
 })

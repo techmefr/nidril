@@ -120,3 +120,21 @@ test('a measure asks only for what the host declared', () => {
   assert.deepEqual(facts.measures('web-1', CAPABILITIES).map((one) => one.action), ['inspect nginx', 'inspect nidril-app-shop', 'status blog'])
   assert.deepEqual(facts.measures('web-1', ''), [])
 })
+
+test('an image is asked for in full, with its port and its data', () => {
+  const values = { kind: 'image', imageName: 'nginx:1.27', innerPort: '80', dataPath: '' }
+  assert.equal(facts.wizardProblem(0, values), null)
+  assert.equal(facts.wizardProblem(0, { ...values, imageName: 'ghcr.io/me/app:v2', dataPath: '/var/data' }), null)
+  for (const imageName of ['', 'nginx', 'Nginx:1', 'nginx:1;x', 'a/../b:1']) assert.equal(facts.wizardProblem(0, { ...values, imageName }), 'badImage', imageName)
+  for (const innerPort of ['0', '65536', 'x', '']) assert.equal(facts.wizardProblem(0, { ...values, innerPort }), 'badPort')
+  for (const dataPath of ['/', 'data', '/a/../b', '/a:/b']) assert.equal(facts.wizardProblem(0, { ...values, dataPath }), 'badDataPath')
+})
+
+test('a declared container is one service that can be updated', () => {
+  const jobs = [{ id: 2, agent: 'web-1', action: 'create image wiki docker.io/me/wiki:2 3000 /data', state: 'succeeded' }]
+  const can = 'services=podman-wiki\nmanaged=podman-wiki\nchanges=rollback,create,update,remove'
+  const [wiki, ...others] = rowsOf({ jobs, readings: readings([['web-1 capabilities', 1, can], ['web-1 declared', 3, 'wiki image']]) })
+  assert.deepEqual(others, [])
+  assert.deepEqual([wiki.name, wiki.unit, wiki.kind, wiki.declared, wiki.made.image], ['wiki', 'podman-wiki', 'image', true, 'docker.io/me/wiki:2'])
+  assert.equal(facts.changes([{ id: 4, agent: 'web-1', action: 'update wiki', state: 'queued', key: 'k' }], [])[0].name, 'wiki')
+})

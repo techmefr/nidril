@@ -1,10 +1,27 @@
 { pkgs, module }:
 let
+  inherit (pkgs) lib;
+  webApp = {
+    kind = "image"; image = "docker.io/me/web:1"; port = 8620; inner = 8080; data = "/data"; asked = 1;
+    digest = "sha256:${lib.concatStrings (lib.genList (_: "a") 64)}";
+  };
+  # Stands for the registry image, which a test machine cannot fetch.
+  image = pkgs.dockerTools.buildImage {
+    name = "nidril-test";
+    tag = "latest";
+    copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
+  };
+  resolve = pkgs.writeShellScript "resolve" ''
+    echo "$1" >> /var/lib/resolve.log
+    [ ! -e /var/lib/no-registry ] || exit 1
+    echo "sha256:$(printf '%064d' "$(wc -l </var/lib/resolve.log)")"
+  '';
   declarations = pkgs.writeText "declared.json" (builtins.toJSON {
     apps = {
       blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; };
       api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; database = false; cache = false; };
       shop = { kind = "database"; };
+      web = webApp;
     };
   });
   # Stands for nixos-rebuild, which a test machine cannot run.
@@ -28,8 +45,16 @@ pkgs.testers.runNixOSTest {
         file = declarations;
         target = "/var/lib/applied.json";
         rebuild = "${rebuild}";
+        resolve = "${resolve}";
+      };
+      containers.web = {
+        image = lib.mkForce "localhost/nidril-test:latest";
+        imageFile = image;
+        command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/data" ];
       };
     };
+    virtualisation.memorySize = 2048;
+    virtualisation.diskSize = 4096;
     services.nginx.enable = true;
   };
 
@@ -48,6 +73,17 @@ pkgs.testers.runNixOSTest {
         started = machine.succeed("systemctl cat nidril-executor.service; grep -hs nidril-app- /nix/store/*unit-script-nidril-executor-start/bin/* || true") + script
         assert "@nidril-app-api" in started and "+nidril-app-api" in started, started
         assert "nidril-app-blog" not in started, started
+        assert "@podman-web" in started and "+podman-web" in started, started
+
+    with subtest("a declared image answers privately, with its data and variables"):
+        machine.wait_for_unit("podman-web.service")
+        machine.succeed("echo kept > /var/lib/nidril-containers/web/index.html")
+        machine.wait_until_succeeds("curl -fs -H 'Host: web.localhost' http://127.0.0.1/ | grep -qx kept", timeout=120)
+        machine.fail("ss -ltn | grep -E '(0.0.0.0|\\*):8620'")
+        machine.succeed("test \"$(stat -c %a /var/lib/nidril-secrets/web/env)\" = 600")
+        machine.succeed("echo GREETING=hello > /var/lib/nidril-secrets/web/env && systemctl restart podman-web")
+        machine.wait_until_succeeds("podman exec web /bin/env | grep -qx GREETING=hello", timeout=60)
+        machine.wait_until_succeeds("curl -fs http://127.0.0.1:8620/ | grep -qx kept", timeout=60)
 
     with subtest("a request is copied, built, tried, then kept"):
         wanted = json.dumps({"apps": {"other": {"kind": "database"}}})
@@ -62,5 +98,37 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("grep -q '^failed' /var/lib/nidril-declare/status")
         assert "other" in machine.succeed("cat /var/lib/applied.json")
         assert "other" in machine.succeed("cat /var/lib/nidril-declare/declared.json")
+        machine.succeed("rm /var/lib/refuse")
+
+    def ask(apps, end):
+        machine.succeed("rm -f /var/lib/nidril-declare/status")
+        machine.succeed(f"echo '{json.dumps({'apps': apps})}' > /tmp/new && runuser -u nidril -- cp /tmp/new /var/lib/nidril-declare/declared.json")
+        machine.wait_until_succeeds(f"grep -q '^{end}' /var/lib/nidril-declare/status", timeout=150)
+        machine.wait_until_succeeds("test \"$(systemctl show -p ActiveState --value nidril-apply)\" != activating", timeout=30)
+        return json.loads(machine.succeed("cat /var/lib/applied.json"))["apps"]
+
+    def resolved():
+        return int(machine.succeed("cat /var/lib/resolve.log 2>/dev/null | wc -l"))
+
+    web = {"kind": "image", "image": "docker.io/me/web:1", "port": 8620, "inner": 8080, "data": "/data", "asked": 1}
+
+    with subtest("an image is pinned by the host, not by who asks"):
+        kept = ask({"web": {**web, "digest": "sha256:" + "f" * 64}}, "applied")
+        assert kept["web"]["digest"] == "sha256:" + "1".zfill(64), kept
+
+    with subtest("its digest moves only when an update is asked"):
+        kept = ask({"web": web, "more": {"kind": "database"}}, "applied")
+        assert kept["web"]["digest"].endswith("01") and resolved() == 1, kept
+        kept = ask({"web": {**web, "asked": 2}}, "applied")
+        assert kept["web"]["digest"].endswith("02") and resolved() == 2, kept
+
+    with subtest("a version that does not answer is refused, the previous one stays"):
+        kept = ask({"web": {**web, "asked": 3, "port": 8699}}, "failed")
+        assert kept["web"]["digest"].endswith("02") and kept["web"]["port"] == 8620, kept
+
+    with subtest("an unknown image changes nothing"):
+        machine.succeed("touch /var/lib/no-registry")
+        kept = ask({"web": {**web, "asked": 4}}, "failed")
+        assert kept["web"]["digest"].endswith("02"), kept
   '';
 }

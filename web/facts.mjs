@@ -1,13 +1,16 @@
-import { memoryUsed, serviceTiles } from './views.mjs'
+import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
-const APP_UNIT = 'nidril-app-'
+const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs']
-const CHANGES = ['create', 'remove', 'rollback', 'start', 'stop', 'restart']
+const CHANGES = ['create', 'update', 'remove', 'rollback', 'start', 'stop', 'restart']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
-export const shortName = (unit) => (unit.startsWith(APP_UNIT) ? unit.slice(APP_UNIT.length) : unit)
+export function shortName(unit) {
+  const prefix = UNITS.find((one) => unit.startsWith(one)) ?? ''
+  return unit.slice(prefix.length)
+}
 
 const newestFirst = (jobs) => [...jobs].sort((a, b) => b.id - a.id)
 
@@ -109,6 +112,7 @@ export function creation(jobs, agent, name) {
   })
   if (!job) return null
   const [, kind, , source = null, branch = null, ...options] = job.action.split(' ')
+  if (kind === 'image') return { kind, image: source, source: null, branch: null, database: false, cache: false }
   return { kind, source, branch, database: kind === 'database' || options.includes('database'), cache: options.includes('cache') }
 }
 
@@ -120,13 +124,13 @@ export function services({ agents, jobs, readings, tiles }) {
     const can = capabilities(read('capabilities')?.output)
     const found = new Map()
     const at = (name) => {
-      if (!found.has(name)) found.set(name, { name, unit: null, kind: 'service', managed: false, readable: false, application: false })
+      if (!found.has(name)) found.set(name, { name, unit: null, kind: 'service', managed: false, readable: false, application: false, declared: false })
       return found.get(name)
     }
     for (const unit of can.services) Object.assign(at(shortName(unit)), { unit, readable: true })
     for (const unit of can.managed) Object.assign(at(shortName(unit)), { unit, managed: true })
     for (const name of can.applications) Object.assign(at(name), { kind: 'site', application: true })
-    for (const item of declared(read('declared')?.output).items) at(item.name).kind = item.kind
+    for (const item of declared(read('declared')?.output).items) Object.assign(at(item.name), { kind: item.kind, declared: true })
     for (const row of found.values()) {
       const inspected = row.unit ? read(`inspect ${row.unit}`) : null
       const facts = pairs(inspected?.output)
@@ -188,7 +192,23 @@ const BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$/
 const SOURCE = /^https:\/\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+$/
 const SOURCE_MAX = 200
 
+const IMAGE = /^[a-z0-9][a-z0-9.-]*(\/[a-z0-9][a-z0-9._-]*)+:[A-Za-z0-9_][A-Za-z0-9._-]*$/
+const IMAGE_MAX = 200
+const PORT = /^[1-9]\d{0,4}$/
+const PORT_MAX = 65535
+const FOLDER = /^(\/[A-Za-z0-9._-]+)+$/
+const FOLDER_MAX = 100
+
+function imageProblem({ imageName, innerPort, dataPath }) {
+  const image = fullImage(imageName)
+  if (!imageName || !IMAGE.test(image) || image.includes('..') || image.length > IMAGE_MAX) return 'badImage'
+  if (!PORT.test(innerPort) || Number(innerPort) > PORT_MAX) return 'badPort'
+  if (dataPath && (!FOLDER.test(dataPath) || dataPath.includes('..') || dataPath.length > FOLDER_MAX)) return 'badDataPath'
+  return null
+}
+
 export function wizardProblem(step, values) {
+  if (step === 0 && values.kind === 'image') return imageProblem(values)
   if (step === 0 && values.kind !== 'database') {
     if (!SOURCE.test(values.source) || values.source.includes('..') || values.source.length > SOURCE_MAX) return 'badSource'
     if (!BRANCH.test(values.branch || 'main') || values.branch.includes('..')) return 'badBranch'

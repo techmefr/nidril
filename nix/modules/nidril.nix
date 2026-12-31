@@ -17,7 +17,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ];
+  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -126,7 +126,7 @@ in {
     assertions = [{
       assertion = cfg.enable && cfg.agent.enable
         && (cfg.executor.applications != { } || cfg.executor.journals != [ ]
-          || cfg.executor.managed != [ ]);
+          || cfg.executor.managed != [ ] || cfg.declare.enable);
       message = "services.nidril.executor needs services.nidril.enable, agent.enable and an application or a journal.";
     }];
     users.groups.nidril-exec = { };
@@ -153,7 +153,8 @@ in {
           /run/nidril-executor/socket ${lib.escapeShellArgs
             (lib.mapAttrsToList (name: root: "${name}=${toString root}") cfg.executor.applications
               ++ map (unit: "@${unit}") cfg.executor.journals
-              ++ map (unit: "+${unit}") cfg.executor.managed)}
+              ++ map (unit: "+${unit}") cfg.executor.managed
+              ++ lib.optional cfg.declare.enable "%/var/lib/nidril-declare/declared.json")}
       '';
       serviceConfig = hardening // {
         User = "nidril";
@@ -161,7 +162,8 @@ in {
         SupplementaryGroups = lib.optional (cfg.executor.journals != [ ]) "systemd-journal";
         RuntimeDirectory = "nidril-executor";
         RuntimeDirectoryMode = "0750";
-        ReadWritePaths = map toString (lib.attrValues cfg.executor.applications);
+        ReadWritePaths = map toString (lib.attrValues cfg.executor.applications)
+          ++ lib.optional cfg.declare.enable "/var/lib/nidril-declare";
         RestrictAddressFamilies = [ "AF_UNIX" ];
         Restart = "on-failure";
       };

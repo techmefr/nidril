@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { client, takeToken } from '../api.mjs'
 import { demo } from '../demo.mjs'
 import { messages } from '../i18n.mjs'
-import { actionText, fromHex, jobCommands, matches, memoryUsed, projects, ruleBody, scopeText, serviceTiles, toHex, usage, VERBS } from '../views.mjs'
+import { actionText, fromHex, jobCommands, matches, memoryUsed, projects, ruleBody, scopeText, serviceTiles, toHex, usage, VERBS, KINDS } from '../views.mjs'
 
 test('only a job that has not ended can be cancelled, only a doubtful one settled', () => {
   assert.deepEqual(jobCommands('queued'), ['cancel'])
@@ -66,7 +66,7 @@ test('every word the screens use exists in both languages', () => {
   }
   const source = readFileSync(new URL('../app.mjs', import.meta.url), 'utf8')
   const words = [...source.matchAll(/\bt\('([A-Za-z0-9_-]+)'\)/g)].map((match) => match[1])
-  for (const word of [...words, ...VERBS]) assert.ok(word in messages.fr, word)
+  for (const word of [...words, ...VERBS, ...KINDS, 'approveHelp']) assert.ok(word in messages.fr, word)
 })
 
 test('the console serves every page file', () => {
@@ -103,4 +103,10 @@ test('usage averages only the machines that answer', () => {
   const machine = (online, free) => ({ online, inventory: { memory_kb: '100', memory_free_kb: free, disk_free_percent: '40' } })
   assert.deepEqual(usage([machine(true, '50'), machine(true, '30'), machine(false, '0')]), { memory: 60, disk: 60 })
   assert.deepEqual(usage([]), { memory: null, disk: null })
+})
+
+test('services are started, stopped and restarted from the console, and a waiting job approved', () => {
+  for (const kind of ['start', 'stop', 'restart', 'logs', 'inspect']) assert.equal(actionText({ kind, application: 'nginx' }), `${kind} nginx`)
+  assert.equal(actionText({ kind: 'ports', application: '' }), 'ports')
+  assert.deepEqual(jobCommands('awaiting_approval'), ['approve', 'cancel'])
 })

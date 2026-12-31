@@ -58,7 +58,7 @@ the right to approve there, and the author of a job can never approve it.
 The approver sends
 back the `digest` that `job` shows: it covers the author, the host, its place and
 the action. It is checked again when the job is handed out, and a job whose plan
-changed since fails without running. `cancel` drops a waiting job. The web console has no button for it yet.
+changed since fails without running. `cancel` drops a waiting job. The web console offers it on a waiting job, and can start, stop, restart, inspect and read the journal of a declared service.
 
 ## Audit trail
 

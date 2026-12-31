@@ -26,7 +26,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [ ] Secret stores
 - [x] Container, Dockerfile and Compose workloads
 - [x] Address of an application, private or public, from the console
-- [ ] DNS records, firewall, expiry of certificates, backups of application data
+- [x] Certificates really served, and their end
+- [ ] DNS records, firewall, backups of application data
 - [x] Known vulnerabilities of applications and images, ordered by exposure
 - [x] Flaws explained by a local model or a provider
 - [ ] Vulnerabilities of the system, accepted flaws

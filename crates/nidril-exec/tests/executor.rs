@@ -296,6 +296,18 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!(asked("capabilities").unwrap().ends_with("\nprobes=on"));
     assert!(run("probes").is_err());
 
+    fs::write(dir.join("status"), "at=1\nwww.example.org valid 9\n").unwrap();
+    let certified = Executor::new([]).unwrap().certified(dir.clone());
+    let asked = |text: &str| certified.execute(&text.parse().unwrap());
+    assert_eq!(
+        asked("certificates").unwrap(),
+        "at=1\nwww.example.org valid 9"
+    );
+    assert!(asked("capabilities")
+        .unwrap()
+        .ends_with("\ncertificates=on"));
+    assert!(run("certificates").is_err());
+
     let without = Executor::new([]).unwrap();
     assert!(without
         .execute(&"vulnerabilities shop".parse().unwrap())

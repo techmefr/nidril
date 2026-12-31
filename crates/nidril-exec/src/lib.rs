@@ -60,6 +60,8 @@ pub enum Action {
     Explanation(String),
     /// Which applications answer, as the tool in charge last saw them.
     Probes,
+    /// The certificate served for each address, and its end.
+    Certificates,
     /// The TCP ports this host listens on.
     Ports,
     /// What this executor accepts to act on.
@@ -118,6 +120,7 @@ impl FromStr for Action {
             ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
             ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
             ["probes"] => Ok(Self::Probes),
+            ["certificates"] => Ok(Self::Certificates),
             ["ports"] => Ok(Self::Ports),
             [word @ ("start" | "stop" | "restart"), name] if is_name(name) => Ok(Self::Service {
                 verb: match *word {
@@ -156,6 +159,7 @@ impl fmt::Display for Action {
             Self::Declare(change) => change.fmt(f),
             Self::Declared => f.write_str("declared"),
             Self::Probes => f.write_str("probes"),
+            Self::Certificates => f.write_str("certificates"),
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
         }
@@ -180,6 +184,7 @@ pub struct Executor {
     scans: Option<PathBuf>,
     explanations: Option<PathBuf>,
     probes: Option<PathBuf>,
+    certificates: Option<PathBuf>,
     may_publish: bool,
 }
 
@@ -204,6 +209,7 @@ impl Executor {
             scans: None,
             explanations: None,
             probes: None,
+            certificates: None,
             may_publish: false,
         };
         valid.then_some(executor).ok_or(Refused)
@@ -243,6 +249,12 @@ impl Executor {
     /// Show what the probes saw, kept in this directory.
     pub fn probed(mut self, results: PathBuf) -> Self {
         self.probes = Some(results);
+        self
+    }
+
+    /// Show which certificates are served, kept in this directory.
+    pub fn certified(mut self, results: PathBuf) -> Self {
+        self.certificates = Some(results);
         self
     }
 
@@ -397,6 +409,7 @@ impl Executor {
             })
             .collect::<String>()
             + self.probes.as_ref().map_or("", |_| "\nprobes=on")
+            + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -405,7 +418,8 @@ impl Executor {
             Action::Inspect(name) => return self.inspect(name),
             Action::Vulnerabilities(name) => return Self::report(self.scans.as_deref(), name),
             Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
-            Action::Probes => return Self::report(self.probes.as_deref(), PROBES),
+            Action::Probes => return Self::report(self.probes.as_deref(), STATUS),
+            Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
             Action::Declare(change) => return change.write(self.declarations()?, self.may_publish),
@@ -426,6 +440,7 @@ impl Executor {
             | Action::Vulnerabilities(_)
             | Action::Explanation(_)
             | Action::Probes
+            | Action::Certificates
             | Action::Ports
             | Action::Capabilities
             | Action::Declare(_)
@@ -489,7 +504,7 @@ impl Executor {
 }
 
 const SCAN: &str = "nidril-scan";
-const PROBES: &str = "status";
+const STATUS: &str = "status";
 
 const PROPERTIES: [&str; 8] = [
     "ActiveState",

@@ -38,6 +38,20 @@ let
   open = blog // at "blog.example.test" true;
   inside = (configOf { blog = blog // at "blog.lan.test" true; } [ allowed acme covered ]).services.nidril.sites.blog;
   deeper = (configOf { blog = blog // at "a.blog.lan.test" true; } [ allowed acme covered ]).services.nidril.sites.blog;
+  # An authority of the test, known to the host, and what it signed.
+  signed = pkgs.runCommand "signed" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+    mkdir $out && cd $out
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=test-authority -keyout ca.key -out ca.crt
+    make() {
+      openssl req -newkey rsa:2048 -nodes -subj "/CN=$1" -keyout "$1.key" -out "$1.csr"
+      echo "subjectAltName=DNS:$2" > "$1.ext"
+      openssl x509 -req -in "$1.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -extfile "$1.ext" "''${@:3}" -out "$1.crt"
+    }
+    make good.test good.test -days 90
+    make old.test old.test -not_before 20200101000000Z -not_after 20210101000000Z
+    make other.test elsewhere.test -days 90
+  '';
+  served = name: { onlySSL = true; sslCertificate = "${signed}/${name}.crt"; sslCertificateKey = "${signed}/${name}.key"; locations."/".return = "204"; };
 in
 assert isRefused "allowPublic" { blog = open; } [ acme ];
 assert isRefused "allowPublic" { blog = open; } [ allowed ];
@@ -60,9 +74,12 @@ pkgs.testers.runNixOSTest {
       imageFile = image;
       command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/data" ];
     };
+    security.pki.certificateFiles = [ "${signed}/ca.crt" ];
+    services.nginx.virtualHosts = lib.genAttrs [ "good.test" "old.test" "other.test" ] served // {
+      # Otherwise nginx gives a name it does not know to the first application.
+      "_" = { default = true; locations."/".return = "404"; };
+    };
     networking.firewall.allowedTCPPorts = [ 80 443 ];
-    # Otherwise nginx gives a name it does not know to the first application.
-    services.nginx.virtualHosts."_" = { default = true; locations."/".return = "404"; };
     virtualisation.memorySize = 2048;
     virtualisation.diskSize = 4096;
     specialisation.moved.configuration.services.nidril.declare.file =
@@ -111,5 +128,24 @@ pkgs.testers.runNixOSTest {
         assert answer(outside, "www.example.test", "https") == "200"
         assert answer(outside, "www.example.test") in ("301", "308")
         outside.fail("curl -s --resolve www.example.test:443:$(getent ahostsv4 host | head -1 | cut -d' ' -f1) https://www.example.test/")
+
+    def certificates():
+        host.succeed("systemctl start nidril-certificates")
+        lines = host.succeed("cat /var/lib/nidril-certificates/status").splitlines()
+        return {line.split()[0]: line.split()[1:] for line in lines if "=" not in line}
+
+    with subtest("the certificate really served is told, with its end"):
+        seen = certificates()
+        now = int(host.succeed("date +%s"))
+        assert seen["good.test"][0] == "valid" and now < int(seen["good.test"][1]) < now + 91 * 86400, seen
+        assert seen["old.test"] == ["expired", "1609459200"], seen
+        assert seen["other.test"][0] == "untrusted", seen
+        assert seen["www.example.test"][0] == "untrusted", seen
+        host.succeed("runuser -u nidril -g nidril-exec -- cat /var/lib/nidril-certificates/status")
+        host.fail("runuser -u nobody -- cat /var/lib/nidril-certificates/status")
+
+    with subtest("without a server, no certificate is claimed"):
+        host.succeed("systemctl stop nginx")
+        assert {state for state, _ in certificates().values()} == {"absent"}
   '';
 }

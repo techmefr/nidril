@@ -155,6 +155,8 @@ let
       LoadCredential = lib.optional (app.environmentFile != null) "env:${app.environmentFile}";
       RuntimeDirectory = service name;
       RuntimeDirectoryMode = "0700";
+      # Emptied at each stop, Podman would believe that the host restarted.
+      RuntimeDirectoryPreserve = true;
       MemoryMax = lib.toUpper app.memory;
       TasksMax = 2048;
       TimeoutStopSec = 30;
@@ -166,6 +168,9 @@ let
       ProtectHome = true;
       PrivateTmp = true;
       ReadWritePaths = [ "${base name}/app" ];
+      # Podman would hand its helpers to a systemd of the user, which has none:
+      # unseen, everything stays in this service.
+      TemporaryFileSystem = "/run/systemd:ro";
     } else {
       DynamicUser = true;
       WorkingDirectory = "-${base name}/root/current";

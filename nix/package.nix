@@ -2,7 +2,11 @@
 rustPlatform.buildRustPackage {
   pname = "nidril";
   version = "0.1.0";
-  src = lib.cleanSource ../.;
+  # Only what cargo reads: changing a module or a document rebuilds nothing.
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [ ../Cargo.toml ../Cargo.lock ../crates ../web ];
+  };
   cargoLock.lockFile = ../Cargo.lock;
   # nixpkgs builds libsqlite3-sys against the system library.
   nativeBuildInputs = [ pkg-config ];

@@ -27,6 +27,7 @@ const MODELS = [
 // A role of the host and the tools that can hold it, one instead of another.
 export const ROLES = [{ role: 'probes', tools: [{ name: 'gatus', isAutomatic: true }, { name: 'uptime-kuma', isAutomatic: false }] }]
 const PROBE_BADGES = { up: 'online', down: 'failed', unknown: 'unmeasured' }
+const CERTIFICATE_BADGES = { valid: 'succeeded', expired: 'failed', untrusted: 'failed', absent: 'failed' }
 const SCAN = 'nidril-scan'
 const SHOWN_WEAKNESSES = 200
 const URGENCY_BADGES = { now: 'failed', soon: 'awaiting_approval', plan: 'cancelled', watch: '' }
@@ -512,6 +513,17 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('addresses'), table(t('addresses'), ['service', 'address', 'access', 'agent', ''], rows, 'noAddress'), null, t('addressesNote'))
   }
 
+  const certificatesPanel = (data) => {
+    const now = Date.now() / 1000
+    const list = data.agents.flatMap(({ agent }) => facts.certificates(data.readings.get(facts.readingKey(agent, 'certificates'))?.output, now).map((one) => ({ ...one, agent })))
+    const rows = list.map((one) => {
+      const isEnding = one.state === 'valid' && one.days < facts.RENEWAL_DAYS
+      const state = isEnding ? element('span', t('certificate_ending'), 'badge unknown') : element('span', t(`certificate_${one.state}`), `badge ${CERTIFICATE_BADGES[one.state]}`)
+      return [element('b', one.name), state, one.until === null ? '—' : when(one.until), one.agent]
+    })
+    return panel(t('certificates'), table(t('certificates'), ['address', 'state', 'validUntil', 'agent'], rows, 'noCertificate'), null, t('certificatesHelp'))
+  }
+
   const networkPage = (data) => {
     const ports = data.agents.flatMap((agent) => facts.openPorts(data.readings.get(facts.readingKey(agent.agent, 'ports'))?.output).map((one) => ({ ...one, agent: agent.agent })))
     const tiles = serviceTiles(data.tiles)
@@ -521,6 +533,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('globe', t('address'), String(tiles.length), t('servicesNote')), stat('plug', t('ports'), String(ports.length), t('allMachines')), stat('shield', t('exposedPorts'), String(open), t('firewallNote'))),
       addressesPanel(data),
+      certificatesPanel(data),
       panel(t('ports'), table(t('ports'), ['agent', 'port', 'reach'], portRows, 'neverMeasured'), null, t('firewallNote')),
       panel(t('links'), table(t('links'), ['address', 'service', 'project', 'protocol'], routes, 'noServices')),
     ]

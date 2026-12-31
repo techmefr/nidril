@@ -97,6 +97,10 @@ same as tools. Nothing here changes a host.
 `probes`, with the same right, tells which applications answer; see
 [bricks](bricks.md).
 
+`certificates`, with the same right, tells which certificate the host serves for
+each HTTPS address: `valid`, `expired`, `untrusted` (a browser warns) or `absent`,
+and its end.
+
 `vulnerabilities <application>` needs the right to read the resource
 `vulnerabilities`; see [known vulnerabilities](vulnerabilities.md).
 

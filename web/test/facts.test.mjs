@@ -185,6 +185,13 @@ test('an address is told apart from the applications, and private unless said pu
   assert.equal(status, 'applied')
 })
 
+test('a certificate is judged by the host, and by its end since then', () => {
+  const list = facts.certificates('at=1\na.org valid 950400\nb.org valid 10\nc.org untrusted 950400\nd.org absent -\nodd! valid 1\ne.org fine 1', 86400)
+  assert.deepEqual(list.map((one) => [one.name, one.state, one.days]), [['a.org', 'valid', 10], ['b.org', 'expired', -1], ['c.org', 'untrusted', 10], ['d.org', 'absent', null]])
+  assert.ok(facts.measures('web-1', 'certificates=on').some((one) => one.action === 'certificates'))
+  assert.ok(!facts.measures('web-1', '').some((one) => one.action === 'certificates'))
+})
+
 test('only a full plain name is an address', () => {
   for (const good of ['example.org', 'a.b-c.example.org', 'xn--bcher-kva.example']) assert.ok(facts.isDomain(good), good)
   for (const bad of ['', 'example', 'Example.org', '10.0.0.1', '*.example.org', '-a.example.org', 'a..org', 'a.org;', 'a.org b', `${'a'.repeat(64)}.org`]) assert.ok(!facts.isDomain(bad), bad)

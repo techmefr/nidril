@@ -40,7 +40,9 @@ level under `services.nidril.domain`.
 Nothing is written in the DNS and no firewall port is opened. Until the DNS record
 points to the host and ports 80 and 443 are open, no certificate can be obtained: a
 temporary one is served, which browsers refuse, and the request is made again later.
-The console does not show that failure yet; `journalctl -u 'acme-*'` does, on the host.
+The Network
+screen then says that the certificate is refused; `journalctl -u 'acme-*'` tells why,
+on the host.
 
 Two applications never share an address, and an address already served by a host
 written by hand in the configuration is refused.

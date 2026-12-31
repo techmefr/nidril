@@ -2,7 +2,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation', 'probes']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation', 'probes', 'certificates']
 const CHANGES = ['create', 'update', 'use', 'route', 'remove', 'rollback', 'start', 'stop', 'restart']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', isCertified: values.certificates === 'on' }
 }
 
 export function declared(output) {
@@ -237,7 +237,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.isCertified ? ['certificates'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -287,6 +287,22 @@ export function probes(output) {
     .filter((words) => words.length === 5)
     .map(([name, state, latency, share, count]) => ({ name, state: state === 'up' || state === 'down' ? state : 'unknown', latency: quantity(latency), share: quantity(share), count: quantity(count) }))
   return { tool: facts.tool ?? null, at: quantity(facts.at), items }
+}
+
+const DAY = 86400
+const CERTIFICATE_STATES = ['valid', 'expired', 'untrusted', 'absent']
+export const RENEWAL_DAYS = 14
+
+export function certificates(output, now) {
+  return (output ?? '')
+    .split('\n')
+    .map((line) => line.split(' '))
+    .filter(([name, state, end]) => isDomain(name) && CERTIFICATE_STATES.includes(state) && end)
+    .map(([name, state, end]) => {
+      const until = quantity(end)
+      const days = until === null ? null : Math.floor((until - now) / DAY)
+      return { name, state: state === 'valid' && days < 0 ? 'expired' : state, until, days }
+    })
 }
 
 // Each line says whose it is: ">" was sent, "<" is the answer, "+" goes on.

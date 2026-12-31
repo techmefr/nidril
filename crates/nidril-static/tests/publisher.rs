@@ -271,7 +271,7 @@ fn the_history_tells_what_happened_and_skips_torn_lines() {
     assert_eq!(events[0].revision, Lab::rev('a'));
 }
 
-fn nothing_outside_is_published_while(swap: impl Fn(&std::path::Path, &std::path::Path) + Send) {
+fn nothing_outside_is_published_while(swap: impl Fn(&std::path::Path, &std::path::Path) + Send + Sync) {
     use std::sync::atomic::{AtomicBool, Ordering};
     let base = std::env::temp_dir().join(format!(
         "nidril-swap-{}-{:?}",

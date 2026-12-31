@@ -178,6 +178,18 @@ test('a probe that says nothing known is not shown as up', () => {
   assert.deepEqual(items.map((item) => [item.name, item.state, item.latency]), [['shop', 'up', 12], ['wiki', 'unknown', null], ['odd', 'unknown', 1]])
 })
 
+test('an address is told apart from the applications, and private unless said public', () => {
+  const { items, routes, status } = facts.declared('shop node\nwiki image\nroute=shop www.example.org public\nroute=wiki w.example.org\nstatus=applied')
+  assert.deepEqual(items.map((item) => item.name), ['shop', 'wiki'])
+  assert.deepEqual([...routes], [['shop', { domain: 'www.example.org', isPublic: true }], ['wiki', { domain: 'w.example.org', isPublic: false }]])
+  assert.equal(status, 'applied')
+})
+
+test('only a full plain name is an address', () => {
+  for (const good of ['example.org', 'a.b-c.example.org', 'xn--bcher-kva.example']) assert.ok(facts.isDomain(good), good)
+  for (const bad of ['', 'example', 'Example.org', '10.0.0.1', '*.example.org', '-a.example.org', 'a..org', 'a.org;', 'a.org b', `${'a'.repeat(64)}.org`]) assert.ok(!facts.isDomain(bad), bad)
+})
+
 test('a Dockerfile needs a repository, a port, and an acceptable folder', () => {
   const values = { kind: 'dockerfile', source: 'https://forge.example/me/shop', branch: 'main', innerPort: '3000', dataPath: '' }
   assert.equal(facts.wizardProblem(0, values), null)

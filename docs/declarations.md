@@ -21,6 +21,30 @@ webhook secret is made on the host, in `/var/lib/nidril-secrets/<name>/webhook`.
 Whoever may deploy from the console can have the code of any repository built
 and run on the host, under an account of its own. Give that right accordingly.
 
+## An address
+
+    route shop www.example.org private
+    route shop www.example.org public
+
+The address changes; the application, its data and its port do not. The Network
+screen shows what will change before it is sent. The old address stops answering,
+and the address of the webhook in the forge has to follow, as
+`<address>/hooks/git`.
+
+`public` is refused unless the host says `allowPublic = true;` in
+`services.nidril.declare`, with a certificate: `services.nidril.certificate` when it
+covers the address, otherwise one asked from Let's Encrypt, which needs
+`security.acme.acceptTerms`. `services.nidril.certificate` is taken to cover one
+level under `services.nidril.domain`.
+
+Nothing is written in the DNS and no firewall port is opened. Until the DNS record
+points to the host and ports 80 and 443 are open, no certificate can be obtained: a
+temporary one is served, which browsers refuse, and the request is made again later.
+The console does not show that failure yet; `journalctl -u 'acme-*'` does, on the host.
+
+Two applications never share an address, and an address already served by a host
+written by hand in the configuration is refused.
+
 ## A Dockerfile
 
     create dockerfile shop https://github.com/me/shop main 3000 /data

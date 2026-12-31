@@ -496,6 +496,22 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('system'), table(t('system'), ['agent', 'kernel', 'architecture', 'version', 'state'], hosts)), panel(t('fromConsole'), table(t('fromConsole'), ['agent', 'services', 'lastApply'], all))]
   }
 
+  const ROUTED = ['site', 'node', 'dockerfile', 'compose', 'image']
+  const addressesPanel = (data) => {
+    const rows = data.agents.flatMap(({ agent }) => {
+      const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+      const { items, routes } = facts.declared(read('declared'))
+      const { changes } = facts.capabilities(read('capabilities'))
+      return items.filter((item) => ROUTED.includes(item.kind)).map((item) => {
+        const route = routes.get(item.name) ?? { domain: null, isPublic: false }
+        const reach = element('span', t(route.isPublic ? 'reach_public' : 'reach_private'), `badge ${route.isPublic ? 'unknown' : ''}`)
+        const edit = changes.includes('route') ? button(t('route'), () => act.route({ agent, name: item.name, kind: item.kind, ...route, mayPublish: changes.includes('public') })) : ''
+        return [element('b', item.name), route.domain ?? t('defaultAddress'), reach, agent, edit]
+      })
+    })
+    return panel(t('addresses'), table(t('addresses'), ['service', 'address', 'access', 'agent', ''], rows, 'noAddress'), null, t('addressesNote'))
+  }
+
   const networkPage = (data) => {
     const ports = data.agents.flatMap((agent) => facts.openPorts(data.readings.get(facts.readingKey(agent.agent, 'ports'))?.output).map((one) => ({ ...one, agent: agent.agent })))
     const tiles = serviceTiles(data.tiles)
@@ -504,6 +520,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const routes = tiles.map((tile) => [outside(tile.address, tile.url), tile.name, shown(tile.project), new URL(tile.url).protocol === 'https:' ? 'HTTPS' : 'HTTP'])
     return [
       stats(stat('globe', t('address'), String(tiles.length), t('servicesNote')), stat('plug', t('ports'), String(ports.length), t('allMachines')), stat('shield', t('exposedPorts'), String(open), t('firewallNote'))),
+      addressesPanel(data),
       panel(t('ports'), table(t('ports'), ['agent', 'port', 'reach'], portRows, 'neverMeasured'), null, t('firewallNote')),
       panel(t('links'), table(t('links'), ['address', 'service', 'project', 'protocol'], routes, 'noServices')),
     ]

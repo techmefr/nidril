@@ -155,6 +155,7 @@ in {
               ++ map (unit: "@${unit}") cfg.executor.journals
               ++ map (unit: "+${unit}") cfg.executor.managed
               ++ lib.optional cfg.declare.enable "%/var/lib/nidril-declare/declared.json"
+              ++ lib.optional (cfg.declare.enable && cfg.declare.allowPublic) ":public"
               ++ lib.optional cfg.vulnerabilities.enable "!/var/lib/nidril-scan/reports"
               ++ lib.optional cfg.explanations.enable "?/var/lib/nidril-explain/answers"
               ++ lib.optional cfg.probes.enable "^/var/lib/nidril-probes")}

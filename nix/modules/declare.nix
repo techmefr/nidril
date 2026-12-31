@@ -1,7 +1,7 @@
 # Applications created from the console. The executor writes what was asked in
 # an inbox; a root service copies it into the configuration, rebuilds, and goes
 # back if the system does not hold.
-{ config, lib, pkgs, ... }:
+{ config, options, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
   own = cfg.declare;
@@ -23,6 +23,28 @@ let
   secrets = name: "/var/lib/nidril-secrets/${name}";
   units = map (name: "nidril-app-${name}") (builtins.attrNames served)
     ++ map container (builtins.attrNames images);
+
+  # Where it is reached. The certificate of the parent domain covers one level.
+  domainOf = name: app: app.domain or "${name}.${cfg.domain}";
+  isPublic = app: app.public or false;
+  isCovered = domain: cfg.certificate != null
+    && lib.hasSuffix ".${cfg.domain}" domain
+    && !lib.hasInfix "." (lib.removeSuffix ".${cfg.domain}" domain);
+  asksOne = name: app: isPublic app && !isCovered (domainOf name app);
+  route = name: app: {
+    domain = domainOf name app;
+    public = isPublic app;
+    acme = asksOne name app;
+    certificate = if isCovered (domainOf name app) then cfg.certificate else null;
+  };
+  reached = published // images;
+  addresses = lib.mapAttrsToList domainOf images
+    ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
+    ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
+
+  # Hosts written by hand are not merged with an application.
+  hosts = lib.concatMap builtins.attrNames options.services.nginx.virtualHosts.definitions;
+  routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues reached));
 
   inbox = "/var/lib/nidril-declare";
   imageShape = "[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)+:[A-Za-z0-9_][A-Za-z0-9._-]*";
@@ -114,6 +136,11 @@ in
       default = "/etc/nixos/nidril-declared.json";
       description = "Where that file is written on the host.";
     };
+    allowPublic = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Let the console open an application to anyone. No firewall port is opened and no DNS record is written for you.";
+    };
     flake = lib.mkOption { type = lib.types.str; default = "/etc/nixos"; description = "What is rebuilt."; };
     rebuild = lib.mkOption {
       type = lib.types.str;
@@ -135,7 +162,21 @@ in
     assertions = [{
       assertion = cfg.executor.enable;
       message = "services.nidril.declare needs services.nidril.executor.";
+    } {
+      assertion = lib.length (lib.unique addresses) == lib.length addresses;
+      message = "services.nidril.declare: two applications ask for the same address.";
+    } {
+      assertion = lib.all (domain: lib.count (host: host == domain) hosts <= 1) routed;
+      message = "services.nidril.declare: an address is already served by this host.";
     }] ++ lib.mapAttrsToList (name: app: {
+      assertion = !isPublic app || (own.allowPublic && (!asksOne name app || config.security.acme.acceptTerms));
+      message = "services.nidril.declare: ${name} can be public only with allowPublic and a certificate (services.nidril.certificate, or security.acme.acceptTerms).";
+    }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = !(app ? domain) || (
+        builtins.match "([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?" app.domain != null
+        && lib.isBool app.public);
+      message = "services.nidril.declare: the address of ${name} is not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
         && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" ]
@@ -163,7 +204,7 @@ in
       checkPort = app.port + 1;
       secretsDirectory = secrets name;
       packages = [ pkgs.nodejs ];
-    }) (of "site");
+    } // route name app) (of "site");
 
     services.nidril.servers = lib.mapAttrs (name: app: {
       runtime = "node";
@@ -171,21 +212,21 @@ in
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
-    }) (of "node") // lib.mapAttrs (name: app: {
+    } // route name app) (of "node") // lib.mapAttrs (name: app: {
       runtime = "dockerfile";
       inherit (app) repository source branch inner data;
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
-    }) boxed // lib.mapAttrs (name: app: {
+    } // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
       inherit (app) repository source branch entry inner;
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
-    }) composed;
+    } // route name app) composed;
 
     # The image is pinned: a restart never brings another version.
     services.nidril.containers = lib.mapAttrs (name: app: {
@@ -199,18 +240,21 @@ in
     services.nginx = lib.mkIf (images != { }) {
       enable = true;
       recommendedProxySettings = true;
-      virtualHosts = lib.mapAttrs' (name: app: lib.nameValuePair "${name}.${cfg.domain}" ({
+      virtualHosts = lib.mapAttrs' (name: app: lib.nameValuePair (domainOf name app) ({
         locations."/" = {
           proxyPass = "http://127.0.0.1:${toString app.port}";
           proxyWebsockets = true;
         };
-        extraConfig = ''
+        extraConfig = lib.optionalString (!isPublic app) ''
           ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}
           deny all;
         '';
-      } // lib.optionalAttrs (cfg.certificate != null) {
+      } // lib.optionalAttrs (isCovered (domainOf name app)) {
         forceSSL = true;
         useACMEHost = cfg.certificate;
+      } // lib.optionalAttrs (asksOne name app) {
+        forceSSL = true;
+        enableACME = true;
       })) images;
     };
 
@@ -222,7 +266,7 @@ in
       targets = lib.mapAttrs (_: app: { url = lib.mkDefault "http://127.0.0.1:${toString app.port}/"; below = lib.mkDefault 500; }) images;
     };
 
-    services.nidril.vulnerabilities.exposure = lib.mapAttrs (_: _: lib.mkDefault "private") images;
+    services.nidril.vulnerabilities.exposure = lib.mapAttrs (_: app: lib.mkDefault (if isPublic app then "public" else "private")) images;
 
     # What the console created, it can also read and restart.
     services.nidril.executor.journals = units;

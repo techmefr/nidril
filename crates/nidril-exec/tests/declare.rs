@@ -26,6 +26,8 @@ fn only_a_plain_declaration_is_an_action() {
         "create dockerfile shop https://github.com/me/shop main 80 /data",
         "create compose stack https://github.com/me/stack main web 3000",
         "update wiki",
+        "route blog www.example.org private",
+        "route blog example.org public",
         "use probes gatus",
         "use probes uptime-kuma",
         "remove blog",
@@ -70,6 +72,16 @@ fn only_a_plain_declaration_is_an_action() {
         "create compose stack https://github.com/me/stack main web 80 /data",
         "update",
         "update wiki now",
+        "route blog example.org",
+        "route blog example private",
+        "route blog Example.org private",
+        "route blog example.org open",
+        "route blog 10.0.0.1 private",
+        "route blog *.example.org private",
+        "route blog -a.example.org private",
+        "route blog example.org;deny private",
+        "route blog example..org private",
+        "route blog example.org private now",
         "use probes",
         "use probes nginx",
         "use proxy gatus",
@@ -188,6 +200,34 @@ fn a_role_goes_from_one_tool_to_another_and_never_takes_the_name_of_an_applicati
 }
 
 #[test]
+fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
+    let (file, closed) = lab("route");
+    run(&closed, "create site blog https://github.com/me/blog main").unwrap();
+    run(&closed, "create database shop").unwrap();
+    run(&closed, "create image wiki docker.io/me/wiki:2 3000").unwrap();
+    run(&closed, "route blog www.example.org private").unwrap();
+    let told = run(&closed, "declared").unwrap();
+    assert!(
+        told.ends_with("\nroute=blog www.example.org private"),
+        "{told}"
+    );
+
+    assert!(run(&closed, "route wiki www.example.org private").is_err());
+    assert!(run(&closed, "route shop db.example.org private").is_err());
+    assert!(run(&closed, "route absent a.example.org private").is_err());
+    let before = fs::read_to_string(&file).unwrap();
+    assert!(run(&closed, "route blog www.example.org public").is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+
+    let open = Executor::new([]).unwrap().declaring(file).publishing();
+    run(&open, "route blog www.example.org public").unwrap();
+    let told = run(&open, "capabilities").unwrap();
+    assert!(told.contains("remove,route,public\n"), "{told}");
+    let told = run(&open, "declared").unwrap();
+    assert!(told.contains("route=blog www.example.org public"), "{told}");
+}
+
+#[test]
 fn a_host_that_did_not_ask_for_it_declares_nothing() {
     let executor = Executor::new([]).unwrap();
     assert!(run(&executor, "create database shop").is_err());
@@ -197,7 +237,7 @@ fn a_host_that_did_not_ask_for_it_declares_nothing() {
 fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
-    assert!(told.contains("changes=rollback,create,update,remove\n"));
+    assert!(told.contains("changes=rollback,create,update,remove,route\n"));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
     assert!(told.contains("changes=rollback\n"));

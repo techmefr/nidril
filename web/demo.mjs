@@ -69,8 +69,8 @@ const DATA = {
 
 const OUTPUTS = {
   7: 'applications=\nservices=nginx\nreads=status,logs,inspect,ports\nchanges=rollback\nmanaged=',
-  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove\nmanaged=nidril-app-shop,podman-wiki,nidril-scan\nscanned=shop,wiki\nexplained=shop\nprobes=on',
-  9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nstatus=applied',
+  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,public\nmanaged=nidril-app-shop,podman-wiki,nidril-scan\nscanned=shop,wiki\nexplained=shop\nprobes=on',
+  9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nroute=shop shop.example.org public\nstatus=applied',
   10: '22 one address\n80 all addresses\n443 all addresses\n5432 one address',
   11: `current=${'a'.repeat(40)} previous=${'b'.repeat(40)}`,
   12: 'ActiveState=active\nNRestarts=0\nMemoryCurrent=18874368',

@@ -1,6 +1,8 @@
 use nidril_core::Revision;
 use nidril_exec::{bind, request, Action, Executor, Refused, RequestError};
 use nidril_static::{deploy, Policy};
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::{
     fs,
     io::{Read, Write},
@@ -67,6 +69,24 @@ fn rollback(application: &str, from: char) -> Action {
         application: application.into(),
         from: revision(from),
     }
+}
+
+/// Written by another process: a file this one had open for writing can be
+/// refused to run, "Text file busy", while a parallel test is starting a child.
+fn program(path: &Path, text: impl AsRef<[u8]>) {
+    let mut writer = Command::new("sh")
+        .args(["-c", "cat > \"$0\" && chmod 700 \"$0\""])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writer
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_ref())
+        .unwrap();
+    assert!(writer.wait().unwrap().success());
 }
 
 #[test]
@@ -178,12 +198,7 @@ fn only_a_declared_journal_is_read_and_secrets_in_it_are_masked() {
     let dir = std::env::temp_dir().join(format!("nidril-journal-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let reader = dir.join("journalctl");
-    fs::write(
-        &reader,
-        "#!/bin/sh\ni=0\nwhile [ $i -lt 200 ]; do echo \"line $i padding padding\"; i=$((i+1)); done\necho \"asked $*\"\necho 'Authorization: Bearer canary-9f2a'\n",
-    )
-    .unwrap();
-    fs::set_permissions(&reader, fs::Permissions::from_mode(0o700)).unwrap();
+    program(&reader, "#!/bin/sh\ni=0\nwhile [ $i -lt 200 ]; do echo \"line $i padding padding\"; i=$((i+1)); done\necho \"asked $*\"\necho 'Authorization: Bearer canary-9f2a'\n");
     let executor = Executor::new([])
         .unwrap()
         .journals(["nginx".to_string()])
@@ -213,12 +228,7 @@ fn services_and_ports_are_described_without_their_environment() {
     let dir = std::env::temp_dir().join(format!("nidril-inspect-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let systemctl = dir.join("systemctl");
-    fs::write(
-        &systemctl,
-        "#!/bin/sh\necho ActiveState=active\necho Environment=KEY=canary-41\necho MemoryCurrent=1024\n",
-    )
-    .unwrap();
-    fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o700)).unwrap();
+    program(&systemctl, "#!/bin/sh\necho ActiveState=active\necho Environment=KEY=canary-41\necho MemoryCurrent=1024\n");
     let head = "  sl  local_address rem_address   st\n";
     fs::write(
         dir.join("tcp"),
@@ -250,12 +260,10 @@ fn only_a_managed_service_is_started_stopped_or_restarted() {
     fs::create_dir_all(&dir).unwrap();
     let asked = dir.join("asked");
     let systemctl = dir.join("systemctl");
-    fs::write(
+    program(
         &systemctl,
         format!("#!/bin/sh\necho \"$*\" >> {}\n", asked.display()),
-    )
-    .unwrap();
-    fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let executor = Executor::new([])
         .unwrap()
         .managing(["nginx".to_string()])

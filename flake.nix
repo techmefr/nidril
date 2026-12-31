@@ -37,6 +37,14 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      backup = import ./nix/tests/backup.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      containers = import ./nix/tests/containers.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
     });
     devShells = forAllSystems (pkgs: {
       default = pkgs.mkShell {

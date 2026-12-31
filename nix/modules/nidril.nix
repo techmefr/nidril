@@ -17,6 +17,8 @@ let
     UMask = "0027";
   };
 in {
+  imports = [ ./backup.nix ./containers.nix ];
+
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
     package = lib.mkOption {
@@ -47,6 +49,12 @@ in {
         default = { };
         example = { blog = "/var/lib/nidril"; };
         description = "Applications it may act on, with their deployment roots.";
+      };
+      managed = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        example = [ "nginx" ];
+        description = "Services that may be started, stopped and restarted, through a polkit rule limited to them.";
       };
       journals = lib.mkOption {
         type = lib.types.listOf lib.types.str;
@@ -117,10 +125,25 @@ in {
   (lib.mkIf cfg.executor.enable {
     assertions = [{
       assertion = cfg.enable && cfg.agent.enable
-        && (cfg.executor.applications != { } || cfg.executor.journals != [ ]);
+        && (cfg.executor.applications != { } || cfg.executor.journals != [ ]
+          || cfg.executor.managed != [ ]);
       message = "services.nidril.executor needs services.nidril.enable, agent.enable and an application or a journal.";
     }];
     users.groups.nidril-exec = { };
+    security.polkit = lib.mkIf (cfg.executor.managed != [ ]) {
+      enable = true;
+      extraConfig = ''
+        polkit.addRule(function(action, subject) {
+          var units = ${builtins.toJSON (map (unit: "${unit}.service") cfg.executor.managed)};
+          var verbs = ["start", "stop", "restart"];
+          if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "nidril"
+              && units.indexOf(action.lookup("unit")) >= 0
+              && verbs.indexOf(action.lookup("verb")) >= 0) {
+            return polkit.Result.YES;
+          }
+        });
+      '';
+    };
     systemd.services.nidril-executor = {
       wantedBy = [ "multi-user.target" ];
       before = [ "nidril-agent.service" ];
@@ -129,7 +152,8 @@ in {
         exec ${cfg.package}/bin/nidril-executor --allow-uid "$(id -u nidril-agent)" \
           /run/nidril-executor/socket ${lib.escapeShellArgs
             (lib.mapAttrsToList (name: root: "${name}=${toString root}") cfg.executor.applications
-              ++ map (unit: "@${unit}") cfg.executor.journals)}
+              ++ map (unit: "@${unit}") cfg.executor.journals
+              ++ map (unit: "+${unit}") cfg.executor.managed)}
       '';
       serviceConfig = hardening // {
         User = "nidril";

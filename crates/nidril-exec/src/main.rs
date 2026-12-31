@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>...";
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (allowed, args) = match args {
@@ -17,6 +17,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     let (reports, declarations): (Vec<&String>, Vec<&String>) =
         declarations.iter().partition(|d| d.starts_with('!'));
+    let (explanations, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with('?'));
     let (inbox, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with('%'));
     let (managed, rest): (Vec<&String>, Vec<&String>) =
@@ -46,6 +48,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = reports.first() {
         executor = executor.scanned(PathBuf::from(directory.trim_start_matches('!')));
+    }
+    if let Some(directory) = explanations.first() {
+        executor = executor.explained(PathBuf::from(directory.trim_start_matches('?')));
     }
     if let Some(uid) = allowed {
         executor = executor.only_from(vec![uid]);

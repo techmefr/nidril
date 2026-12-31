@@ -2,7 +2,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation']
 const CHANGES = ['create', 'update', 'remove', 'rollback', 'start', 'stop', 'restart']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned) }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained) }
 }
 
 export function declared(output) {
@@ -230,7 +230,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`)].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`)].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -270,6 +270,24 @@ export function report(output) {
 export function urgency({ severity, isExploited }, exposure) {
   const levels = URGENCY_OF[exposure] ?? URGENCY_OF.public
   return (isExploited && levels.exploited) || levels[severity] || 'watch'
+}
+
+// Each line says whose it is: ">" was sent, "<" is the answer, "+" goes on.
+export function explanation(output) {
+  const lines = (output ?? '').split('\n').filter(Boolean)
+  const facts = pairs(lines.filter((line) => /^[a-z]+=/.test(line)).join('\n'))
+  const answer = []
+  for (const line of lines) {
+    if (line.startsWith('<')) answer.push(line.slice(1))
+    if (line.startsWith('+') && answer.length) answer[answer.length - 1] += line.slice(1)
+  }
+  return {
+    model: facts.model ?? null,
+    at: quantity(facts.at),
+    isLocal: facts.place === 'local',
+    sent: lines.filter((line) => line.startsWith('>')).map((line) => line.slice(1)),
+    answer: answer.filter(Boolean),
+  }
 }
 
 const place = (list, value) => (list.includes(value) ? list.indexOf(value) : list.length)

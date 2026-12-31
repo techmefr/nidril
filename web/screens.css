@@ -1022,3 +1022,7 @@ pre.terminal {
   min-width: 7rem;
   white-space: normal;
 }
+.panel-body details .terminal {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

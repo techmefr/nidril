@@ -163,7 +163,15 @@ fn a_socket_left_by_a_stopped_executor_is_replaced() {
     let lab = Lab::new();
     let path = lab.base.join("old.sock");
     drop(bind(&path).unwrap());
-    assert!(bind(&path).is_ok());
+    // A child started by a parallel test holds a copy of the closed socket
+    // until it runs its program: for that instant, it is still answering.
+    let replaced = (0..200).any(|_| {
+        bind(&path).is_ok() || {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            false
+        }
+    });
+    assert!(replaced);
     let file = lab.base.join("plain");
     fs::write(&file, "keep").unwrap();
     assert!(bind(&file).is_err());

@@ -850,3 +850,12 @@ kbd {
 :root[data-font='mono'] :is(body, h1, h2, .brand) {
   font-family: Inconsolata, ui-monospace, monospace;
 }
+/* A phone has no keyboard to hint at. */
+.plus {
+  --shape: url('icons/plus.svg');
+}
+@media (max-width: 48rem) {
+  .top kbd {
+    display: none;
+  }
+}

@@ -14,9 +14,11 @@ test('the arrows go round the list', () => {
   assert.equal(step(0, 'ArrowDown', 0), 0)
 })
 
-test('a slash opens the palette only outside fields and dialogs', () => {
-  assert.equal(opens('/', 'BODY', false), true)
-  assert.equal(opens('/', 'INPUT', false), false)
-  assert.equal(opens('/', 'BODY', true), false)
-  assert.equal(opens('a', 'BODY', false), false)
+test('a key opens the palette only outside fields, dialogs and browser shortcuts', () => {
+  assert.equal(opens({ key: '/' }, 'BODY', false), 'all')
+  assert.equal(opens({ key: 'N' }, 'BODY', false), 'new')
+  assert.equal(opens({ key: '/' }, 'INPUT', false), null)
+  assert.equal(opens({ key: 'n' }, 'BODY', true), null)
+  assert.equal(opens({ key: 'n', ctrlKey: true }, 'BODY', false), null)
+  assert.equal(opens({ key: 'a' }, 'BODY', false), null)
 })

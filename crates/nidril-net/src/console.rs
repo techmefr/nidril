@@ -82,6 +82,7 @@ const PAGES: &[(&str, &str, &[u8])] = &[
     page!("icons/data.svg", "image/svg+xml"),
     page!("icons/chart.svg", "image/svg+xml"),
     page!("icons/settings.svg", "image/svg+xml"),
+    page!("icons/plus.svg", "image/svg+xml"),
 ];
 
 struct Console {

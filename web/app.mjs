@@ -475,11 +475,14 @@ for (const choice of document.querySelectorAll('[data-language]'))
   })
 
 let chosen = 0
+let creating = false
 
 // Every entry runs what its button runs, so the rights are the same.
 function entries() {
   const pages = Object.keys(PAGES).map((name) => ({ label: t(name), run: () => (location.hash = name) }))
-  const actions = call ? [['place', () => place()], ['enrol', enrol], ['newJob', submit], ['addRule', addRule], ['refresh', load]] : []
+  const creations = call ? [['enrol', enrol], ['newJob', submit], ['addRule', addRule]] : []
+  const actions = call ? [['place', () => place()], ...creations, ['refresh', load]] : []
+  if (creating) return creations.map(([name, run]) => ({ label: t(name), run }))
   return [
     ...pages,
     ...actions.map(([name, run]) => ({ label: t(name), run })),
@@ -508,14 +511,16 @@ function suggest() {
   )
 }
 
-function openPalette() {
+function openPalette(onlyNew) {
+  creating = onlyNew === true
   $('palette-query').value = ''
   chosen = 0
   suggest()
   $('palette').showModal()
 }
 
-$('command').addEventListener('click', openPalette)
+$('command').addEventListener('click', () => openPalette())
+$('new').addEventListener('click', () => openPalette(true))
 $('palette-query').addEventListener('input', () => {
   chosen = 0
   suggest()
@@ -539,9 +544,10 @@ for (const name of Object.keys(LOOKS))
     choice.addEventListener('click', () => prefer(name, choice.dataset[name]))
 $('dialog-cancel').addEventListener('click', () => $('dialog').close())
 document.addEventListener('keydown', (event) => {
-  if (opens(event.key, event.target.tagName, $('dialog').open || $('palette').open)) {
+  const wanted = opens(event, event.target.tagName, $('dialog').open || $('palette').open)
+  if (wanted) {
     event.preventDefault()
-    openPalette()
+    openPalette(wanted === 'new')
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()

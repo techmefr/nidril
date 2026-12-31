@@ -10,5 +10,9 @@ export const step = (index, key, length) => {
   return index
 }
 
-// "/" opens it, except while something is being typed.
-export const opens = (key, tag, busy) => key === '/' && !busy && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)
+// One key opens it, "/" for everything and "n" for what can be created,
+// except while something is being typed.
+export function opens({ key, ctrlKey, metaKey, altKey }, tag, busy) {
+  if (busy || ctrlKey || metaKey || altKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return null
+  return key === '/' ? 'all' : key.toLowerCase() === 'n' ? 'new' : null
+}

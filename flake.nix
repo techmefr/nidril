@@ -53,6 +53,11 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      compose-rules = import ./nix/tests/compose-rules.nix { inherit pkgs; };
+      compose = import ./nix/tests/compose.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       dockerfile = import ./nix/tests/dockerfile.nix {
         inherit pkgs;
         module = self.nixosModules.default;

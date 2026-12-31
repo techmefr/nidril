@@ -12,9 +12,10 @@ let
     else { };
   of = kind: lib.filterAttrs (_: app: app.kind == kind) declared;
   boxed = of "dockerfile";
-  served = of "node" // boxed;
+  composed = of "compose";
+  served = of "node" // boxed // composed;
   published = of "site" // served;
-  configured = boxed // images;
+  configured = boxed // composed // images;
   images = of "image";
   backend = config.virtualisation.oci-containers.backend;
   container = name: "${backend}-${name}";
@@ -89,7 +90,7 @@ let
     say applied
 
     # A new application is published once without waiting for a push.
-    jq -r '.apps | to_entries[] | select(.value.kind == "site" or .value.kind == "node" or .value.kind == "dockerfile") | "\(.key) \(.value.kind) \(.value.source) \(.value.branch)"' "$target" |
+    jq -r '.apps | to_entries[] | select(.value.kind == "site" or .value.kind == "node" or .value.kind == "dockerfile" or .value.kind == "compose") | "\(.key) \(.value.kind) \(.value.source) \(.value.branch)"' "$target" |
       while read -r name kind source branch; do
         if [ "$kind" = site ]; then tool=nidril-site root=/var/lib/nidril-sites/$name; else tool=nidril-server root=/var/lib/nidril-servers/$name; fi
         [ -e "$root/root/current" ] && continue
@@ -137,7 +138,7 @@ in
     }] ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "dockerfile" "database" "image" ]
+        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" ]
         && (app.kind != "image" || (
           builtins.match imageShape app.image != null
           && builtins.match "sha256:[0-9a-f]{64}" app.digest != null
@@ -145,6 +146,9 @@ in
         && (!lib.elem app.kind [ "dockerfile" "image" ] || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && (app.data == null || builtins.match "(/[A-Za-z0-9._-]+)+" app.data != null)))
+        && (app.kind != "compose" || (
+          builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
+          && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
         && (lib.elem app.kind [ "database" "image" ] || (
           builtins.match "https://[A-Za-z0-9._/-]+" app.source != null
           && builtins.match "[A-Za-z0-9._/-]+" app.repository != null
@@ -173,7 +177,14 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
-    }) boxed;
+    }) boxed // lib.mapAttrs (name: app: {
+      runtime = "compose";
+      inherit (app) repository source branch entry inner;
+      port = app.port;
+      hookPort = app.port + 1;
+      secretsDirectory = secrets name;
+      environmentFile = "${secrets name}/env";
+    }) composed;
 
     # The image is pinned: a restart never brings another version.
     services.nidril.containers = lib.mapAttrs (name: app: {
@@ -219,7 +230,7 @@ in
       wantedBy = [ "multi-user.target" ];
       before = map (name: "nidril-site-${name}.service") (builtins.attrNames (of "site"))
         ++ map (name: "nidril-ship-${name}.service") (builtins.attrNames served)
-        ++ map (name: "nidril-app-${name}.service") (builtins.attrNames boxed)
+        ++ map (name: "nidril-app-${name}.service") (builtins.attrNames (boxed // composed))
         ++ map (name: "${container name}.service") (builtins.attrNames images);
       serviceConfig = { Type = "oneshot"; RemainAfterExit = true; UMask = "0077"; };
       script = lib.concatStrings (map (name: ''

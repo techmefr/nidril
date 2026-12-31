@@ -52,6 +52,11 @@ let
   ++ [ (live name) ];
   containerData = name: "/var/lib/nidril-containers/${name}";
 
+  # The same with several containers, which are run by an account of their own.
+  composed = lib.filterAttrs (_: app: app.runtime == "compose") apps;
+  compose = import ../compose.nix { inherit config lib pkgs base ship service; };
+  building = boxed // composed;
+
   settings = name: app: pkgs.writeText "nidril-server-${name}.json" (builtins.toJSON {
     listen = "127.0.0.1:${toString app.hookPort}";
     inherit (app) repository branch source build directory output;
@@ -100,15 +105,16 @@ let
       Group = ship name;
       UMask = "0022";
       ExecStart = "${cfg.package}/bin/nidril-publish serve ${settings name app} %d";
-      LoadCredential = [ "webhook:${app.secretsDirectory}/webhook" ];
+      LoadCredential = [ "webhook:${app.secretsDirectory}/webhook" ]
+        ++ lib.optional (composed ? ${name} && app.environmentFile != null) "env:${app.environmentFile}";
       Restart = "on-failure";
       # Building an image without root needs newuidmap, a setuid program.
-      NoNewPrivileges = app.runtime != "dockerfile";
+      NoNewPrivileges = !(building ? ${name});
       ProtectSystem = "strict";
       ProtectHome = true;
       PrivateTmp = true;
       ReadWritePaths = [ (base name) ];
-    } // lib.optionalAttrs (app.runtime == "dockerfile") {
+    } // lib.optionalAttrs (building ? ${name}) {
       RuntimeDirectory = ship name;
       RuntimeDirectoryMode = "0700";
       Delegate = true;
@@ -139,6 +145,32 @@ let
       TimeoutStartSec = app.startSeconds;
       Restart = "on-failure";
       RestartSec = 2;
+    } else if app.runtime == "compose" then {
+      Type = "exec";
+      User = service name;
+      Group = service name;
+      WorkingDirectory = "-${base name}/root/current";
+      ExecStart = compose.start name app;
+      ExecStop = compose.stop name;
+      LoadCredential = lib.optional (app.environmentFile != null) "env:${app.environmentFile}";
+      RuntimeDirectory = service name;
+      RuntimeDirectoryMode = "0700";
+      # Emptied at each stop, Podman would believe that the host restarted.
+      RuntimeDirectoryPreserve = true;
+      MemoryMax = lib.toUpper app.memory;
+      TasksMax = 2048;
+      TimeoutStopSec = 30;
+      Restart = "on-failure";
+      RestartSec = 2;
+      # newuidmap, as for the build.
+      NoNewPrivileges = false;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateTmp = true;
+      ReadWritePaths = [ "${base name}/app" ];
+      # Podman would hand its helpers to a systemd of the user, which has none:
+      # unseen, everything stays in this service.
+      TemporaryFileSystem = "/run/systemd:ro";
     } else {
       DynamicUser = true;
       WorkingDirectory = "-${base name}/root/current";
@@ -224,6 +256,13 @@ in
         command = lib.mkDefault [ podman ];
         timeoutSeconds = lib.mkDefault 1800;
         startSeconds = lib.mkDefault 180;
+      }) (lib.mkIf (config.runtime == "compose") {
+        build = lib.mkDefault [ "${compose.build name config}" ];
+        output = lib.mkDefault "nidril-release";
+        command = lib.mkDefault [ podman ];
+        timeoutSeconds = lib.mkDefault 1800;
+        startSeconds = lib.mkDefault 300;
+        memory = lib.mkDefault "2g";
       }) (lib.mkIf (config.runtime == "node") {
         # The release is the checkout without its history or npm's cache.
         build = lib.mkDefault [ "bash" "-euc" ''
@@ -238,10 +277,11 @@ in
         command = lib.mkDefault [ "${pkgs.nodejs}/bin/npm" "start" ];
       }) ];
       options = {
-        runtime = lib.mkOption { type = lib.types.nullOr (lib.types.enum [ "node" "dockerfile" ]); default = null; description = "node: build from the lock file, run npm start. dockerfile: build the Dockerfile without root, run the image."; };
-        inner = lib.mkOption { type = lib.types.port; default = 8080; description = "dockerfile: the port the image listens on, also given as PORT."; };
+        runtime = lib.mkOption { type = lib.types.nullOr (lib.types.enum [ "node" "dockerfile" "compose" ]); default = null; description = "node: build from the lock file, run npm start. dockerfile: build the Dockerfile without root, run the image. compose: the same with the services of the Compose file."; };
+        entry = lib.mkOption { type = lib.types.strMatching "([a-z0-9][a-z0-9_-]*)?"; default = ""; description = "compose: the service that answers the visitors."; };
+        inner = lib.mkOption { type = lib.types.port; default = 8080; description = "dockerfile: the port the image listens on, also given as PORT. compose: the port of the entry service."; };
         data = lib.mkOption { type = lib.types.nullOr (lib.types.strMatching "(/[A-Za-z0-9._-]+)+"); default = null; description = "dockerfile: the folder of the image whose content is kept on the host."; };
-        memory = lib.mkOption { type = lib.types.str; default = "512m"; description = "dockerfile: the most the container may use."; };
+        memory = lib.mkOption { type = lib.types.str; default = "512m"; description = "dockerfile: the most the container may use. compose: the most they may use together."; };
         repository = lib.mkOption { type = lib.types.str; description = "owner/name, as the forge sends it."; };
         branch = lib.mkOption { type = lib.types.str; default = "main"; };
         source = lib.mkOption { type = lib.types.str; description = "What git clone is given."; };
@@ -287,8 +327,12 @@ in
     }) withDatabase
     ++ lib.mapAttrsToList (name: app: {
       assertion = !(app.database || app.cache || app.schedules != { });
-      message = "services.nidril.servers.${name}: a Dockerfile has no database, cache or schedule of its own yet.";
-    }) boxed
+      message = "services.nidril.servers.${name}: containers have no database, cache or schedule of their own yet.";
+    }) building
+    ++ lib.mapAttrsToList (name: app: {
+      assertion = app.entry != "";
+      message = "services.nidril.servers.${name}: say which service of the Compose file is the entry.";
+    }) composed
     ++ lib.mapAttrsToList (name: app: {
       assertion = !app.acme || app.public;
       message = "services.nidril.servers.${name}: acme needs public = true, the authority has to reach the domain.";
@@ -305,16 +349,22 @@ in
     users.users = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) {
       isSystemUser = true;
       group = ship name;
-      autoSubUidGidRange = lib.mkIf (boxed ? ${name}) true;
-    }) apps;
-    virtualisation.podman.enable = lib.mkIf (boxed != { }) true;
-    users.groups = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) { }) apps;
+      autoSubUidGidRange = lib.mkIf (building ? ${name}) true;
+    }) apps // lib.mapAttrs' (name: _: lib.nameValuePair (service name) {
+      isSystemUser = true;
+      group = service name;
+      autoSubUidGidRange = true;
+    }) composed;
+    virtualisation.podman.enable = lib.mkIf (building != { }) true;
+    users.groups = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) { }) apps
+      // lib.mapAttrs' (name: _: lib.nameValuePair (service name) { }) composed;
     systemd.tmpfiles.rules = [ "d /var/lib/nidril-servers 0755 root root -" ]
       ++ lib.concatLists (lib.mapAttrsToList (name: _: [
         "d ${base name} 0755 ${ship name} ${ship name} -"
         "d ${base name}/state 0700 ${ship name} ${ship name} -"
         "d ${base name}/root 0755 ${ship name} ${ship name} -"
       ]) apps)
+      ++ lib.mapAttrsToList (name: _: "d ${base name}/app 0700 ${service name} ${service name} -") composed
       ++ lib.optional (lib.any (app: app.data != null) (lib.attrValues boxed)) "d /var/lib/nidril-containers 0700 root root -"
       ++ lib.mapAttrsToList (name: _: "d ${containerData name} 0755 - - -") (lib.filterAttrs (_: app: app.data != null) boxed);
     systemd.services = ships // services // jobServices;

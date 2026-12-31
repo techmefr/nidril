@@ -22,6 +22,7 @@ let
       api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; database = false; cache = false; };
       shop = { kind = "database"; };
       box = { kind = "dockerfile"; source = "https://forge.invalid/me/box"; repository = "me/box"; branch = "main"; port = 8630; inner = 3000; data = "/data"; };
+      stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; };
       web = webApp;
     };
   });
@@ -74,6 +75,11 @@ pkgs.testers.runNixOSTest {
         started = machine.succeed("systemctl cat nidril-executor.service; grep -hs nidril-app- /nix/store/*unit-script-nidril-executor-start/bin/* || true") + script
         assert "@nidril-app-api" in started and "+nidril-app-api" in started, started
         assert "nidril-app-blog" not in started, started
+
+    with subtest("a declared Compose file has its publisher and its account"):
+        machine.wait_for_unit("nidril-ship-stack.service")
+        assert "@nidril-app-stack" in started and "+nidril-app-stack" in started, started
+        machine.succeed("systemctl cat nidril-app-stack.service | grep -qx User=nidril-app-stack")
 
     with subtest("a declared Dockerfile has its publisher, its variables and its data"):
         machine.wait_for_unit("nidril-ship-box.service")

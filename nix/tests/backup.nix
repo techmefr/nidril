@@ -65,6 +65,6 @@ pkgs.testers.runNixOSTest {
     # A failing dump stops the backup and is told.
     host.succeed("systemctl reset-failed; systemctl stop postgresql")
     host.fail("systemctl start restic-backups-nidril.service")
-    host.wait_until_succeeds("nidril-backup-status | grep -q 'last failure'")
+    host.wait_until_succeeds("(nidril-backup-status || true) | grep -q 'last failure'")
   '';
 }

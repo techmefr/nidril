@@ -159,7 +159,7 @@ export function board({ agents, jobs, releases, tiles }) {
   return rows.sort((a, b) => RANK[a.level] - RANK[b.level])
 }
 
-export const CREATIONS = ['site', 'node', 'dockerfile', 'image', 'database']
+export const CREATIONS = ['site', 'node', 'dockerfile', 'compose', 'image', 'database']
 
 const HUB = 'docker.io'
 
@@ -171,9 +171,10 @@ export function fullImage(text) {
 }
 
 // The action of a creation, in the words the executor reads.
-export function creationText({ kind, name, source, branch, database, cache, imageName, innerPort, dataPath }) {
+export function creationText({ kind, name, source, branch, database, cache, imageName, entry, innerPort, dataPath }) {
   if (kind === 'image') return ['create', kind, name, fullImage(imageName), innerPort, dataPath].filter(Boolean).join(' ')
   if (kind === 'dockerfile') return ['create', kind, name, source, branch || 'main', innerPort, dataPath].filter(Boolean).join(' ')
+  if (kind === 'compose') return ['create', kind, name, source, branch || 'main', entry, innerPort].join(' ')
   if (kind === 'database') return `create database ${name}`
   const words = ['create', kind, name, source, branch || 'main']
   if (kind === 'node' && database === 'yes') words.push('database')

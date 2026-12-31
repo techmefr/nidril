@@ -41,6 +41,14 @@ pub enum Change {
         port: u16,
         data: Option<String>,
     },
+    /// A repository whose Compose file is run; one of its services answers.
+    Compose {
+        name: String,
+        source: String,
+        branch: String,
+        entry: String,
+        port: u16,
+    },
     /// A container from a registry, reached on one of its ports.
     Image {
         name: String,
@@ -115,6 +123,15 @@ fn is_directory(path: &str) -> bool {
         })
 }
 
+/// The name of a service in a Compose file.
+fn is_entry(text: &str) -> bool {
+    text.len() <= 63
+        && text.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
 /// The folder to keep, if one is given. `None` when it is not acceptable.
 fn kept(words: &[&str]) -> Option<Option<String>> {
     match words {
@@ -157,6 +174,17 @@ impl Change {
                     data: kept(data)?,
                 })
             }
+            ["create", "compose", name, source, branch, entry, port]
+                if is_name(name) && is_source(source) && is_branch(branch) && is_entry(entry) =>
+            {
+                Some(Self::Compose {
+                    name: (*name).into(),
+                    source: (*source).into(),
+                    branch: (*branch).into(),
+                    entry: (*entry).into(),
+                    port: port_of(port)?,
+                })
+            }
             ["create", "dockerfile", name, source, branch, port, data @ ..]
                 if is_name(name) && is_source(source) && is_branch(branch) =>
             {
@@ -197,6 +225,7 @@ impl Change {
         match self {
             Self::Application { name, .. }
             | Self::Dockerfile { name, .. }
+            | Self::Compose { name, .. }
             | Self::Image { name, .. }
             | Self::Database(name)
             | Self::Update(name)
@@ -222,6 +251,24 @@ impl Change {
             _ if apps.contains_key(self.name()) => return Err("this name is already taken".into()),
             Self::Database(name) => {
                 apps.insert(name.clone(), json!({ "kind": "database" }));
+            }
+            Self::Compose {
+                name,
+                source,
+                branch,
+                entry,
+                port,
+            } => {
+                let app = json!({
+                    "kind": "compose",
+                    "source": source,
+                    "repository": repository(source),
+                    "branch": branch,
+                    "port": free_port(&apps),
+                    "entry": entry,
+                    "inner": port,
+                });
+                apps.insert(name.clone(), app);
             }
             Self::Dockerfile {
                 name,
@@ -345,6 +392,13 @@ impl fmt::Display for Change {
                 write!(f, "create dockerfile {name} {source} {branch} {port}")?;
                 keep(f, data.as_deref())
             }
+            Self::Compose {
+                name,
+                source,
+                branch,
+                entry,
+                port,
+            } => write!(f, "create compose {name} {source} {branch} {entry} {port}"),
             Self::Application {
                 kind,
                 name,

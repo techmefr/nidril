@@ -2,7 +2,7 @@ import { wizardProblem } from './facts.mjs'
 import { CREATIONS, creationText, fullImage } from './views.mjs'
 
 const LAST = 3
-const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', innerPort: '80', dataPath: '', agent: '' }
+const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', entry: 'web', innerPort: '80', dataPath: '', agent: '' }
 
 export function wizard({ t, element, button, dialog, agents, kind }) {
   const online = agents.filter((agent) => agent.online && agent.place)
@@ -39,18 +39,22 @@ export function wizard({ t, element, button, dialog, agents, kind }) {
 
   const isImage = () => values.kind === 'image'
   const isDockerfile = () => values.kind === 'dockerfile'
+  const isCompose = () => values.kind === 'compose'
   const containerFields = () => [text('innerPort', isDockerfile() ? 'portGiven' : null), text('dataPath', 'dataPathHelp', '/data')]
   const containerLines = () => [['innerPort', values.innerPort], ['dataPath', values.dataPath || '—']]
   const sourceFields = () => {
     if (isDatabase()) return [element('p', t('databaseHelp'), 'muted')]
     if (isImage()) return [element('p', t('imageHelp'), 'muted'), text('imageName', null, 'nginx:1.27'), ...containerFields()]
     const git = [text('source', null, 'https://'), text('branch')]
+    if (isCompose()) return [element('p', t('composeHelp'), 'muted'), ...git, text('entry', 'entryHelp', 'web'), text('innerPort')]
     return isDockerfile() ? [element('p', t('dockerfileHelp'), 'muted'), ...git, ...containerFields()] : git
   }
   const sourceLines = () => {
     if (isDatabase()) return []
     if (isImage()) return [['imageName', fullImage(values.imageName)], ...containerLines()]
-    return [['source', values.source], ['branch', values.branch || 'main'], ...(isDockerfile() ? containerLines() : [])]
+    const git = [['source', values.source], ['branch', values.branch || 'main']]
+    if (isCompose()) return [...git, ['entry', values.entry], ['innerPort', values.innerPort]]
+    return isDockerfile() ? [...git, ...containerLines()] : git
   }
 
   const sourceStep = (draw) => {

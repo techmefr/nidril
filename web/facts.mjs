@@ -196,6 +196,7 @@ const IMAGE = /^[a-z0-9][a-z0-9.-]*(\/[a-z0-9][a-z0-9._-]*)+:[A-Za-z0-9_][A-Za-z
 const IMAGE_MAX = 200
 const PORT = /^[1-9]\d{0,4}$/
 const PORT_MAX = 65535
+const ENTRY = /^[a-z0-9][a-z0-9_-]{0,62}$/
 const FOLDER = /^(\/[A-Za-z0-9._-]+)+$/
 const FOLDER_MAX = 100
 
@@ -217,6 +218,8 @@ export function wizardProblem(step, values) {
   if (step === 0 && values.kind !== 'database') {
     if (!SOURCE.test(values.source) || values.source.includes('..') || values.source.length > SOURCE_MAX) return 'badSource'
     if (!BRANCH.test(values.branch || 'main') || values.branch.includes('..')) return 'badBranch'
+    if (values.kind === 'compose' && !ENTRY.test(values.entry)) return 'badEntry'
+    if (values.kind === 'compose') return containerProblem({ innerPort: values.innerPort })
     if (values.kind === 'dockerfile') return containerProblem(values)
   }
   if (step === 1 && !NAME.test(values.name)) return 'badName'

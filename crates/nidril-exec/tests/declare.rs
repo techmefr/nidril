@@ -24,6 +24,7 @@ fn only_a_plain_declaration_is_an_action() {
         "create image files ghcr.io/me/files:v2 8080 /var/lib/files",
         "create dockerfile shop https://github.com/me/shop main 3000",
         "create dockerfile shop https://github.com/me/shop main 80 /data",
+        "create compose stack https://github.com/me/stack main web 3000",
         "update wiki",
         "remove blog",
         "declared",
@@ -60,6 +61,11 @@ fn only_a_plain_declaration_is_an_action() {
         "create dockerfile shop https://github.com/me/shop main 80 /",
         "create dockerfile shop https://github.com/me/shop main 80 /data:/etc",
         "create dockerfile shop https://github.com/me/shop main 80 /data database",
+        "create compose stack https://github.com/me/stack main web",
+        "create compose stack https://github.com/me/stack main -web 80",
+        "create compose stack https://github.com/me/stack main $(id) 80",
+        "create compose stack https://github.com/me/stack main web 0",
+        "create compose stack https://github.com/me/stack main web 80 /data",
         "update",
         "update wiki now",
     ] {
@@ -143,6 +149,22 @@ fn a_dockerfile_keeps_its_repository_port_and_data() {
     );
     assert_eq!(run(&executor, "declared").unwrap(), "shop dockerfile");
     assert!(run(&executor, "update shop").is_err());
+}
+
+#[test]
+fn a_compose_file_says_which_service_answers() {
+    let (file, executor) = lab("compose");
+    run(
+        &executor,
+        "create compose stack https://github.com/me/stack main web 3000",
+    )
+    .unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(all["apps"]["stack"]["kind"], "compose");
+    assert_eq!(all["apps"]["stack"]["repository"], "me/stack");
+    assert_eq!(all["apps"]["stack"]["entry"], "web");
+    assert_eq!(all["apps"]["stack"]["inner"], 3000);
 }
 
 #[test]

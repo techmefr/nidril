@@ -19,6 +19,7 @@ const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
   { kind: 'node', letter: 'N', help: 'nodeHelp' },
   { kind: 'dockerfile', letter: 'D', help: 'dockerfileHelp' },
+  { kind: 'compose', letter: 'M', help: 'composeHelp' },
   { kind: 'image', letter: 'C', help: 'imageHelp' },
   { kind: 'database', letter: 'P', help: 'databaseHelp' },
 ]

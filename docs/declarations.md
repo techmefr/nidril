@@ -6,7 +6,7 @@
     };
 
 The console then creates static sites, Node applications (with their database
-and cache), applications built from a Dockerfile, containers from a public registry, and databases. The job needs the right to deploy there, and waits for
+and cache), applications built from a Dockerfile or a Compose file, containers from a public registry, and databases. The job needs the right to deploy there, and waits for
 an approval in a protected environment. The executor only writes a declaration
 of a fixed shape in `/var/lib/nidril-declare`; a root service copies it next to
 the configuration, rebuilds, and returns to the previous system if the build or
@@ -42,6 +42,33 @@ Outside the console, the same is `runtime = "dockerfile"` in
 `services.nidril.servers.<name>`, with `inner`, `data` and `memory`. A database,
 a cache or scheduled tasks are not available there yet.
 
+## A Compose file
+
+    create compose stack https://github.com/me/stack main web 3000
+
+The words after the branch are the service that answers visitors and the port it
+listens on. The Compose file at the top of the repository is read, its images are
+built or fetched by an account that only publishes this application, and its
+containers are run by another one, without root. Each push starts the new version;
+if the entry does not answer in time, the previous one comes back, with the images
+it had. Data written meanwhile is not undone.
+
+What a file may ask for is a fixed list; the rest is refused before anything is
+built, with the reason in the log of the publication: privileges, devices, the
+network or the folders of the host, external networks and volumes, `secrets` and
+`configs`. Published ports are ignored: only the entry is reached, on the loopback,
+behind the private address. Folders of the repository are given read only.
+
+Keep data in named volumes; they are in
+`/var/lib/nidril-servers/<name>/app/containers/volumes`, to add to your backups.
+Limits written per service are ignored: all the containers share 2 GiB of memory.
+A release holds the images of all its services, 2 GiB at most.
+
+Variables go in `/var/lib/nidril-secrets/<name>/env`; restart the application to
+apply them, and its publisher, `nidril-ship-<name>`, if the file requires them.
+Outside the console: `runtime = "compose"` in `services.nidril.servers.<name>`,
+with `entry`, `inner` and `memory`.
+
 ## Container images
 
     create image wiki docker.io/me/wiki:2 3000 /data
@@ -55,6 +82,5 @@ without a server error, or the previous system comes back. Data written meanwhil
 is not undone.
 
 Variables go in `/var/lib/nidril-secrets/<name>/env`, on the host, one `NAME=value`
-per line, then restart the service. Not covered yet: private registries, several
-containers together, and backing up that data by itself: add
+per line, then restart the service. Not covered yet: private registries, and backing up that data by itself: add
 the folder to your backups.

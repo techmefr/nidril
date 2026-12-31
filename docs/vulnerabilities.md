@@ -82,6 +82,5 @@ after about 4 KB; its totals stay exact.
 ## Limits
 
 - The packages of the system itself, and sites served as files, are not scanned.
-- An application published during a scan waits for the next one.
 - No flaw can be postponed or accepted yet.
 - What the database does not know is not reported: an empty list is not a proof.

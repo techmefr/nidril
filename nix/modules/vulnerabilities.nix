@@ -67,13 +67,6 @@ let
       rm -rf "$parts"
     }
 
-    ${lib.concatStrings (lib.mapAttrsToList (name: app: ''
-      if [ -e ${current name} ]; then
-        ${if app.runtime == "compose" then ''composed ${name} ${reach name} ${current name}/nidril-images.tar''
-          else if app.runtime == "dockerfile" then ''report ${name} ${reach name} oci-archive:${current name}/image.tar''
-          else ''report ${name} ${reach name} "dir:$(readlink -f ${current name})"''}
-      fi
-    '') servers)}
     ${lib.concatStrings (lib.mapAttrsToList (name: _: ''
       if [ -e ${images}/${name}.tar ]; then
         report ${name} ${reach name} docker-archive:${images}/${name}.tar
@@ -84,6 +77,22 @@ let
     # What is no longer there has no report.
     for file in ${state}/reports/*; do
       case " ${toString (builtins.attrNames (servers // containers))} " in *" $(basename "$file") "*) ;; *) rm -f "$file" ;; esac
+    done
+    # What was published meanwhile started nothing: a scan was already at work.
+    declare -A seen
+    moved=1
+    while [ "$moved" = 1 ]; do
+      moved=0
+    ${lib.concatStrings (lib.mapAttrsToList (name: app: ''
+      release=$(readlink -f ${current name})
+      if [ -e ${current name} ] && [ "$release" != "''${seen[${name}]:-}" ]; then
+        seen[${name}]=$release
+        moved=1
+        ${if app.runtime == "compose" then ''composed ${name} ${reach name} ${current name}/nidril-images.tar''
+          else if app.runtime == "dockerfile" then ''report ${name} ${reach name} oci-archive:${current name}/image.tar''
+          else ''report ${name} ${reach name} "dir:$release"''}
+      fi
+    '') servers)}
     done
     exit "$failed"
   '';

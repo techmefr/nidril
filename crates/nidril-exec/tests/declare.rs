@@ -46,8 +46,16 @@ fn only_a_plain_declaration_is_an_action() {
 #[test]
 fn declarations_get_their_own_ports_and_names_are_not_reused() {
     let (file, executor) = lab("ports");
-    run(&executor, "create site blog https://github.com/me/blog.git main").unwrap();
-    run(&executor, "create node api https://github.com/me/api main database").unwrap();
+    run(
+        &executor,
+        "create site blog https://github.com/me/blog.git main",
+    )
+    .unwrap();
+    run(
+        &executor,
+        "create node api https://github.com/me/api main database",
+    )
+    .unwrap();
     assert!(run(&executor, "create database api").is_err());
     let declared: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();

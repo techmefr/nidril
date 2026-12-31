@@ -117,7 +117,8 @@ impl Change {
         let mut apps = read(file)?;
         match self {
             Self::Remove(name) => {
-                apps.remove(name).ok_or("nothing declared under this name")?;
+                apps.remove(name)
+                    .ok_or("nothing declared under this name")?;
             }
             _ if apps.contains_key(self.name()) => return Err("this name is already taken".into()),
             Self::Database(name) => {

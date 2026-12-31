@@ -215,7 +215,7 @@ in
     assertions = lib.mapAttrsToList (name: _: {
       assertion = builtins.match "[a-z][a-z0-9_]*" (role name) != null && !(config.users.users ? ${role name});
       message = "services.nidril.servers.${name}: a database needs a lower case name that no user of the system has.";
-    }) withDatabase;
+    }) withDatabase
     ++ lib.mapAttrsToList (name: app: {
       assertion = !app.acme || app.public;
       message = "services.nidril.servers.${name}: acme needs public = true, the authority has to reach the domain.";

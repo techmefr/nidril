@@ -53,6 +53,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      dockerfile = import ./nix/tests/dockerfile.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       servers = import ./nix/tests/servers.nix {
         inherit pkgs;
         module = self.nixosModules.default;

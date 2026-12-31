@@ -11,13 +11,16 @@ let
     then (builtins.fromJSON (builtins.readFile own.file)).apps
     else { };
   of = kind: lib.filterAttrs (_: app: app.kind == kind) declared;
-  published = of "site" // of "node";
+  boxed = of "dockerfile";
+  served = of "node" // boxed;
+  published = of "site" // served;
+  configured = boxed // images;
   images = of "image";
   backend = config.virtualisation.oci-containers.backend;
   container = name: "${backend}-${name}";
   data = name: "/var/lib/nidril-containers/${name}";
   secrets = name: "/var/lib/nidril-secrets/${name}";
-  units = map (name: "nidril-app-${name}") (builtins.attrNames (of "node"))
+  units = map (name: "nidril-app-${name}") (builtins.attrNames served)
     ++ map container (builtins.attrNames images);
 
   inbox = "/var/lib/nidril-declare";
@@ -86,7 +89,7 @@ let
     say applied
 
     # A new application is published once without waiting for a push.
-    jq -r '.apps | to_entries[] | select(.value.kind == "site" or .value.kind == "node") | "\(.key) \(.value.kind) \(.value.source) \(.value.branch)"' "$target" |
+    jq -r '.apps | to_entries[] | select(.value.kind == "site" or .value.kind == "node" or .value.kind == "dockerfile") | "\(.key) \(.value.kind) \(.value.source) \(.value.branch)"' "$target" |
       while read -r name kind source branch; do
         if [ "$kind" = site ]; then tool=nidril-site root=/var/lib/nidril-sites/$name; else tool=nidril-server root=/var/lib/nidril-servers/$name; fi
         [ -e "$root/root/current" ] && continue
@@ -134,12 +137,13 @@ in
     }] ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "database" "image" ]
+        && lib.elem app.kind [ "site" "node" "dockerfile" "database" "image" ]
         && (app.kind != "image" || (
           builtins.match imageShape app.image != null
           && builtins.match "sha256:[0-9a-f]{64}" app.digest != null
-          && builtins.isInt app.port
-          && builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
+          && builtins.isInt app.port))
+        && (!lib.elem app.kind [ "dockerfile" "image" ] || (
+          builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && (app.data == null || builtins.match "(/[A-Za-z0-9._-]+)+" app.data != null)))
         && (lib.elem app.kind [ "database" "image" ] || (
           builtins.match "https://[A-Za-z0-9._/-]+" app.source != null
@@ -162,7 +166,14 @@ in
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
-    }) (of "node");
+    }) (of "node") // lib.mapAttrs (name: app: {
+      runtime = "dockerfile";
+      inherit (app) repository source branch inner data;
+      port = app.port;
+      hookPort = app.port + 1;
+      secretsDirectory = secrets name;
+      environmentFile = "${secrets name}/env";
+    }) boxed;
 
     # The image is pinned: a restart never brings another version.
     services.nidril.containers = lib.mapAttrs (name: app: {
@@ -207,7 +218,8 @@ in
     systemd.services.nidril-declared-secrets = lib.mkIf (published // images != { }) {
       wantedBy = [ "multi-user.target" ];
       before = map (name: "nidril-site-${name}.service") (builtins.attrNames (of "site"))
-        ++ map (name: "nidril-ship-${name}.service") (builtins.attrNames (of "node"))
+        ++ map (name: "nidril-ship-${name}.service") (builtins.attrNames served)
+        ++ map (name: "nidril-app-${name}.service") (builtins.attrNames boxed)
         ++ map (name: "${container name}.service") (builtins.attrNames images);
       serviceConfig = { Type = "oneshot"; RemainAfterExit = true; UMask = "0077"; };
       script = lib.concatStrings (map (name: ''
@@ -217,7 +229,7 @@ in
       ++ map (name: ''
         mkdir -p ${secrets name}
         [ -e ${secrets name}/env ] || install -m 0600 /dev/null ${secrets name}/env
-      '') (builtins.attrNames images));
+      '') (builtins.attrNames configured));
     };
 
     systemd.paths.nidril-apply = {

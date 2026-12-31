@@ -9,6 +9,49 @@ let
   service = name: "nidril-app-${name}";
   ship = name: "nidril-ship-${name}";
 
+  # A Dockerfile is built by the publisher's own account, without root, into an
+  # archive which is the release; the runtime then loads that archive.
+  boxed = lib.filterAttrs (_: app: app.runtime == "dockerfile") apps;
+  podman = "${config.virtualisation.podman.package}/bin/podman";
+  registries = pkgs.writeText "nidril-registries.conf" ''
+    unqualified-search-registries = ["docker.io"]
+  '';
+  imageBuild = name: pkgs.writeShellScript "nidril-image-${name}" ''
+    set -eu
+    export HOME=${base name}/state XDG_RUNTIME_DIR=/run/${ship name} TMPDIR=${base name}/state
+    export CONTAINERS_REGISTRIES_CONF=${registries}
+    export PATH=/run/wrappers/bin:$PATH
+    podman() {
+      ${podman} --root "$HOME/containers" --runroot "$XDG_RUNTIME_DIR/containers" \
+        --cgroup-manager=cgroupfs --events-backend=none "$@"
+    }
+    podman build --pull=newer --tag localhost/nidril/${name}:next .
+    rm -rf nidril-release
+    mkdir nidril-release
+    podman save --quiet --format oci-archive --output nidril-release/image.tar localhost/nidril/${name}:next
+    podman image prune --force >/dev/null
+  '';
+  live = name: "localhost/nidril/${name}:live";
+  imageLoad = name: pkgs.writeShellScript "nidril-load-${name}" ''
+    set -eu
+    old=$(${podman} image inspect --format '{{.Id}}' ${live name} 2>/dev/null || true)
+    new=$(${podman} pull --quiet oci-archive:image.tar)
+    ${podman} tag "$new" ${live name}
+    [ -z "$old" ] || [ "$old" = "$new" ] || ${podman} rmi "$old" >/dev/null 2>&1 || true
+  '';
+  imageRun = name: app: [
+    podman "run" "--detach" "--rm" "--replace" "--name=${service name}" "--log-driver=passthrough"
+    "--cgroups=split" "--sdnotify=conmon" "--pull=never"
+    "--publish=127.0.0.1:${toString app.port}:${toString app.inner}"
+    "--env=PORT=${toString app.inner}"
+    "--memory=${app.memory}" "--pids-limit=512"
+  ]
+  ++ lib.mapAttrsToList (key: value: "--env=${key}=${value}") app.environment
+  ++ lib.optional (app.environmentFile != null) "--env-file=${app.environmentFile}"
+  ++ lib.optional (app.data != null) "--volume=${containerData name}:${app.data}:U"
+  ++ [ (live name) ];
+  containerData = name: "/var/lib/nidril-containers/${name}";
+
   settings = name: app: pkgs.writeText "nidril-server-${name}.json" (builtins.toJSON {
     listen = "127.0.0.1:${toString app.hookPort}";
     inherit (app) repository branch source build directory output;
@@ -59,11 +102,16 @@ let
       ExecStart = "${cfg.package}/bin/nidril-publish serve ${settings name app} %d";
       LoadCredential = [ "webhook:${app.secretsDirectory}/webhook" ];
       Restart = "on-failure";
-      NoNewPrivileges = true;
+      # Building an image without root needs newuidmap, a setuid program.
+      NoNewPrivileges = app.runtime != "dockerfile";
       ProtectSystem = "strict";
       ProtectHome = true;
       PrivateTmp = true;
       ReadWritePaths = [ (base name) ];
+    } // lib.optionalAttrs (app.runtime == "dockerfile") {
+      RuntimeDirectory = ship name;
+      RuntimeDirectoryMode = "0700";
+      Delegate = true;
     };
   }) apps;
 
@@ -79,7 +127,19 @@ let
       StartLimitIntervalSec = 0;
     };
     environment = { PORT = toString app.port; HOME = "/tmp"; } // (stores name app).environment // app.environment;
-    serviceConfig = {
+    serviceConfig = if app.runtime == "dockerfile" then {
+      Type = "notify";
+      NotifyAccess = "all";
+      Delegate = true;
+      WorkingDirectory = "-${base name}/root/current";
+      ExecStartPre = imageLoad name;
+      ExecStart = lib.escapeShellArgs (imageRun name app);
+      ExecStop = "${podman} stop --ignore --time=10 ${service name}";
+      KillMode = "mixed";
+      TimeoutStartSec = app.startSeconds;
+      Restart = "on-failure";
+      RestartSec = 2;
+    } else {
       DynamicUser = true;
       WorkingDirectory = "-${base name}/root/current";
       ExecStart = lib.escapeShellArgs app.command;
@@ -158,7 +218,13 @@ in
     description = "Server applications published from a Git repository.";
     type = lib.types.attrsOf (lib.types.submodule ({ name, config, ... }: {
       # A runtime fills what a usual project of its kind needs; all of it can be replaced.
-      config = lib.mkIf (config.runtime == "node") {
+      config = lib.mkMerge [ (lib.mkIf (config.runtime == "dockerfile") {
+        build = lib.mkDefault [ "${imageBuild name}" ];
+        output = lib.mkDefault "nidril-release";
+        command = lib.mkDefault [ podman ];
+        timeoutSeconds = lib.mkDefault 1800;
+        startSeconds = lib.mkDefault 180;
+      }) (lib.mkIf (config.runtime == "node") {
         # The release is the checkout without its history or npm's cache.
         build = lib.mkDefault [ "bash" "-euc" ''
           npm ci --no-audit --no-fund
@@ -170,9 +236,12 @@ in
         # npm start runs its script through sh.
         packages = [ pkgs.nodejs pkgs.gnutar pkgs.bash ];
         command = lib.mkDefault [ "${pkgs.nodejs}/bin/npm" "start" ];
-      };
+      }) ];
       options = {
-        runtime = lib.mkOption { type = lib.types.nullOr (lib.types.enum [ "node" ]); default = null; description = "node: build from the lock file, run npm start."; };
+        runtime = lib.mkOption { type = lib.types.nullOr (lib.types.enum [ "node" "dockerfile" ]); default = null; description = "node: build from the lock file, run npm start. dockerfile: build the Dockerfile without root, run the image."; };
+        inner = lib.mkOption { type = lib.types.port; default = 8080; description = "dockerfile: the port the image listens on, also given as PORT."; };
+        data = lib.mkOption { type = lib.types.nullOr (lib.types.strMatching "(/[A-Za-z0-9._-]+)+"); default = null; description = "dockerfile: the folder of the image whose content is kept on the host."; };
+        memory = lib.mkOption { type = lib.types.str; default = "512m"; description = "dockerfile: the most the container may use."; };
         repository = lib.mkOption { type = lib.types.str; description = "owner/name, as the forge sends it."; };
         branch = lib.mkOption { type = lib.types.str; default = "main"; };
         source = lib.mkOption { type = lib.types.str; description = "What git clone is given."; };
@@ -217,6 +286,10 @@ in
       message = "services.nidril.servers.${name}: a database needs a lower case name that no user of the system has.";
     }) withDatabase
     ++ lib.mapAttrsToList (name: app: {
+      assertion = !(app.database || app.cache || app.schedules != { });
+      message = "services.nidril.servers.${name}: a Dockerfile has no database, cache or schedule of its own yet.";
+    }) boxed
+    ++ lib.mapAttrsToList (name: app: {
       assertion = !app.acme || app.public;
       message = "services.nidril.servers.${name}: acme needs public = true, the authority has to reach the domain.";
     }) apps
@@ -229,14 +302,21 @@ in
     services.nidril.databases = map role (builtins.attrNames withDatabase);
     services.nidril.caches = builtins.attrNames withCache;
     environment.systemPackages = [ command ];
-    users.users = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) { isSystemUser = true; group = ship name; }) apps;
+    users.users = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) {
+      isSystemUser = true;
+      group = ship name;
+      autoSubUidGidRange = lib.mkIf (boxed ? ${name}) true;
+    }) apps;
+    virtualisation.podman.enable = lib.mkIf (boxed != { }) true;
     users.groups = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) { }) apps;
     systemd.tmpfiles.rules = [ "d /var/lib/nidril-servers 0755 root root -" ]
       ++ lib.concatLists (lib.mapAttrsToList (name: _: [
         "d ${base name} 0755 ${ship name} ${ship name} -"
         "d ${base name}/state 0700 ${ship name} ${ship name} -"
         "d ${base name}/root 0755 ${ship name} ${ship name} -"
-      ]) apps);
+      ]) apps)
+      ++ lib.optional (lib.any (app: app.data != null) (lib.attrValues boxed)) "d /var/lib/nidril-containers 0700 root root -"
+      ++ lib.mapAttrsToList (name: _: "d ${containerData name} 0755 - - -") (lib.filterAttrs (_: app: app.data != null) boxed);
     systemd.services = ships // services // jobServices;
     systemd.timers = timers;
 

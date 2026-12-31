@@ -130,6 +130,14 @@ test('an image is asked for in full, with its port and its data', () => {
   for (const dataPath of ['/', 'data', '/a/../b', '/a:/b']) assert.equal(facts.wizardProblem(0, { ...values, dataPath }), 'badDataPath')
 })
 
+test('a Dockerfile needs a repository, a port, and an acceptable folder', () => {
+  const values = { kind: 'dockerfile', source: 'https://forge.example/me/shop', branch: 'main', innerPort: '3000', dataPath: '' }
+  assert.equal(facts.wizardProblem(0, values), null)
+  assert.equal(facts.wizardProblem(0, { ...values, source: 'http://forge.example/me/shop' }), 'badSource')
+  assert.equal(facts.wizardProblem(0, { ...values, innerPort: '' }), 'badPort')
+  assert.equal(facts.wizardProblem(0, { ...values, dataPath: '/a:/b' }), 'badDataPath')
+})
+
 test('a declared container is one service that can be updated', () => {
   const jobs = [{ id: 2, agent: 'web-1', action: 'create image wiki docker.io/me/wiki:2 3000 /data', state: 'succeeded' }]
   const can = 'services=podman-wiki\nmanaged=podman-wiki\nchanges=rollback,create,update,remove'

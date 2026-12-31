@@ -18,6 +18,7 @@ export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabi
 const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
   { kind: 'node', letter: 'N', help: 'nodeHelp' },
+  { kind: 'dockerfile', letter: 'D', help: 'dockerfileHelp' },
   { kind: 'image', letter: 'C', help: 'imageHelp' },
   { kind: 'database', letter: 'P', help: 'databaseHelp' },
 ]

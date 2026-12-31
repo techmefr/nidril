@@ -199,12 +199,17 @@ const PORT_MAX = 65535
 const FOLDER = /^(\/[A-Za-z0-9._-]+)+$/
 const FOLDER_MAX = 100
 
-function imageProblem({ imageName, innerPort, dataPath }) {
-  const image = fullImage(imageName)
-  if (!imageName || !IMAGE.test(image) || image.includes('..') || image.length > IMAGE_MAX) return 'badImage'
+function containerProblem({ innerPort, dataPath }) {
   if (!PORT.test(innerPort) || Number(innerPort) > PORT_MAX) return 'badPort'
   if (dataPath && (!FOLDER.test(dataPath) || dataPath.includes('..') || dataPath.length > FOLDER_MAX)) return 'badDataPath'
   return null
+}
+
+function imageProblem(values) {
+  const { imageName } = values
+  const image = fullImage(imageName)
+  if (!imageName || !IMAGE.test(image) || image.includes('..') || image.length > IMAGE_MAX) return 'badImage'
+  return containerProblem(values)
 }
 
 export function wizardProblem(step, values) {
@@ -212,6 +217,7 @@ export function wizardProblem(step, values) {
   if (step === 0 && values.kind !== 'database') {
     if (!SOURCE.test(values.source) || values.source.includes('..') || values.source.length > SOURCE_MAX) return 'badSource'
     if (!BRANCH.test(values.branch || 'main') || values.branch.includes('..')) return 'badBranch'
+    if (values.kind === 'dockerfile') return containerProblem(values)
   }
   if (step === 1 && !NAME.test(values.name)) return 'badName'
   if (step === 2 && !values.agent) return 'noHost'

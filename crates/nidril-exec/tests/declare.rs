@@ -22,6 +22,8 @@ fn only_a_plain_declaration_is_an_action() {
         "create database shop",
         "create image wiki docker.io/library/nginx:1.27 80",
         "create image files ghcr.io/me/files:v2 8080 /var/lib/files",
+        "create dockerfile shop https://github.com/me/shop main 3000",
+        "create dockerfile shop https://github.com/me/shop main 80 /data",
         "update wiki",
         "remove blog",
         "declared",
@@ -52,6 +54,12 @@ fn only_a_plain_declaration_is_an_action() {
         "create image wiki docker.io/library/nginx:1 80 /",
         "create image wiki docker.io/library/nginx:1 80 /data:/etc",
         "create image wiki docker.io/library/nginx:1 80 /data/../etc",
+        "create dockerfile shop https://github.com/me/shop main",
+        "create dockerfile shop https://github.com/me/shop main 0",
+        "create dockerfile shop http://github.com/me/shop main 80",
+        "create dockerfile shop https://github.com/me/shop main 80 /",
+        "create dockerfile shop https://github.com/me/shop main 80 /data:/etc",
+        "create dockerfile shop https://github.com/me/shop main 80 /data database",
         "update",
         "update wiki now",
     ] {
@@ -109,6 +117,32 @@ fn an_image_is_declared_then_updated_only_when_asked() {
     assert_eq!(wiki()["asked"], 2);
     assert!(run(&executor, "update shop").is_err());
     assert!(run(&executor, "update absent").is_err());
+}
+
+#[test]
+fn a_dockerfile_keeps_its_repository_port_and_data() {
+    let (file, executor) = lab("dockerfile");
+    run(
+        &executor,
+        "create dockerfile shop https://github.com/me/shop.git main 3000 /data",
+    )
+    .unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        all["apps"]["shop"],
+        serde_json::json!({
+            "kind": "dockerfile",
+            "source": "https://github.com/me/shop.git",
+            "repository": "me/shop",
+            "branch": "main",
+            "port": 8600,
+            "inner": 3000,
+            "data": "/data",
+        })
+    );
+    assert_eq!(run(&executor, "declared").unwrap(), "shop dockerfile");
+    assert!(run(&executor, "update shop").is_err());
 }
 
 #[test]

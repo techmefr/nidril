@@ -833,7 +833,7 @@ fn an_env_file_is_previewed_masked_and_imported_whole_or_not_at_all() {
 
 #[test]
 fn a_restarted_application_is_kept_only_if_it_answers() {
-    let lab = Lab::new("restarted");
+    let lab = Lab::new();
     let count = lab.dir.join("restarts");
     let path = lab.dir.join("config.json");
     lab.config();

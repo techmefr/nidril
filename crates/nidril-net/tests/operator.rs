@@ -622,3 +622,18 @@ fn restarting_a_service_takes_the_right_to_deploy_it_and_a_refusal_is_audited() 
     let other = json!({ "agent": "host", "key": "r2", "action": "restart sshd" });
     assert_eq!(call(&ana, "submit", other).0, 403);
 }
+
+#[test]
+fn health_fails_without_detail_when_the_database_is_unusable() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    assert_eq!(call(&ana, "health", json!({})).0, 200);
+    rusqlite::Connection::open(lab.dir.join("state.db"))
+        .unwrap()
+        .execute_batch("DROP TABLE heartbeats")
+        .unwrap();
+    assert_eq!(
+        call(&ana, "health", json!({})),
+        (500, json!({ "error": "the controller failed" }))
+    );
+}

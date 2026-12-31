@@ -41,11 +41,36 @@ let
 
   # Always into a new directory: nothing that is in use is ever overwritten.
   drill = pkgs.writeShellScriptBin "nidril-restore-drill" ''
-    set -eu
+    set -u
     ${credentials}
     target=''${1:?a directory that does not exist yet}
     [ ! -e "$target" ] || { echo "$target exists: choose a new directory" >&2; exit 1; }
-    ${restic} restore latest --target "$target"
+    report=${work}/last-drill-report
+    started=$(date +%s)
+    taken=$(${restic} --no-cache snapshots latest --json 2>/dev/null | ${pkgs.jq}/bin/jq -r '.[-1].time // empty')
+    failed=0
+    ${restic} restore latest --target "$target" || failed=1
+    seconds=$(( $(date +%s) - started ))
+    {
+      echo "restore drill: $(date -Is)"
+      if [ "$failed" = 0 ]; then echo "restored in $seconds s"
+      else echo "failure: the restore did not complete"; fi
+      if [ -n "$taken" ]; then
+        age=$(( started - $(date -d "$taken" +%s) ))
+        echo "data age: $age s"
+      else
+        age=
+        echo "failure: no backup could be read"
+      fi
+      ${lib.concatStrings (lib.mapAttrsToList (name: goal: ''
+        if [ "$failed" = 0 ] && [ "$seconds" -lt ${toString (goal.rtoHours * 3600)} ]; then verdict=met; else verdict=missed; fi
+        echo "${name}: RTO ${toString goal.rtoHours} h, measured $seconds s: $verdict"
+        if [ -n "$age" ] && [ "$age" -lt ${toString (goal.rpoHours * 3600)} ]; then verdict=met; else verdict=missed; fi
+        echo "${name}: RPO ${toString goal.rpoHours} h, measured ''${age:-unknown} s: $verdict"
+      '') cfg.objectives)}
+    } > "$report"
+    cat "$report"
+    [ "$failed" = 0 ] || exit 1
     date -Is > ${work}/last-restore
     echo "restored into $target; check it before replacing anything"
   '';

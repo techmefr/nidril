@@ -5,6 +5,7 @@ import { client, takeToken } from '../api.mjs'
 import { demo } from '../demo.mjs'
 import { messages } from '../i18n.mjs'
 import { actionText, fromHex, jobCommands, matches, memoryUsed, projects, ruleBody, scopeText, serviceTiles, toHex, usage, VERBS, KINDS } from '../views.mjs'
+import { alerts, board } from '../views.mjs'
 
 test('only a job that has not ended can be cancelled, only a doubtful one settled', () => {
   assert.deepEqual(jobCommands('queued'), ['cancel'])
@@ -143,6 +144,13 @@ test('the board puts what is broken first', async () => {
     ['a', 'ok'],
   ])
   assert.equal(rows[1].version, '1234567')
+})
+
+test('a host that must reboot is marked, and no longer shown as fine', () => {
+  const agents = [{ agent: 'a', online: true, inventory: { reboot: 'required' } }, { agent: 'b', online: true, inventory: { reboot: 'no' } }]
+  assert.deepEqual(alerts(agents, []).map((a) => [a.event, a.resource]), [['alertReboot', 'a']])
+  const rows = board({ agents, jobs: [], releases: [], tiles: [] })
+  assert.deepEqual(rows.map((r) => [r.name, r.level, r.event]), [['a', 'warn', 'alertReboot'], ['b', 'ok', 'boardOnline']])
 })
 
 test('a creation is said in the words of the executor', async () => {

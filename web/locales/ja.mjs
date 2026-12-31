@@ -95,6 +95,7 @@ export default {
   verify: "要確認",
   alertOffline: "マシンがオフライン",
   alertDisk: "ディスクがほぼ満杯",
+  alertReboot: "再起動が必要",
   alertUnknown: "結果不明のタスク",
   alertApproval: "承認待ちのタスク",
   alertFailed: "失敗したタスク",

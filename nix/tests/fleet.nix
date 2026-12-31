@@ -1,4 +1,24 @@
 { pkgs, module }:
+let
+  # Fetches the console as a browser would, and refuses any asset from elsewhere.
+  browse = pkgs.writeText "browse.py" ''
+    import posixpath, re, urllib.request
+    seen, todo = set(), ["index.html"]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        body = urllib.request.urlopen("http://127.0.0.1:7480/" + name, timeout=10).read()
+        if not name.endswith((".html", ".mjs", ".css")):
+            continue
+        for found in re.findall(r"""(?:src|href)="([^"#]+)"|url\(['"]?([^'")]+)|(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"]+)['"]""", body.decode()):
+            ref = next(filter(None, found))
+            assert not re.match(r"(?:[a-z]+:)?//", ref), (name, ref)
+            todo.append(posixpath.normpath(posixpath.join(posixpath.dirname(name), ref)))
+    assert {"app.mjs", "app.css", "i18n.mjs", "views.mjs"} <= seen and len(seen) > 30, sorted(seen)
+  '';
+in
 pkgs.testers.runNixOSTest {
   name = "nidril-fleet";
 
@@ -86,6 +106,20 @@ pkgs.testers.runNixOSTest {
         f"""{api} job '{{"id":{number}}}' | grep -q '"state":"succeeded"'""", timeout=60
     )
     host.fail(f"""{api} submit '{{"agent":"host","key":"n2","action":"rollback blog {a}"}}'""")
+    # No route out: what is local still works, the pages included.
+    host.succeed("ip route flush default; ip -6 route flush default")
+    assert host.succeed("ip route show default; ip -6 route show default") == ""
+    host.fail("curl -m 5 -s http://1.1.1.1")
+    offline = host.succeed(f"{admin} submit {state} host o1 'status blog'").strip()
+    host.wait_until_succeeds(f"{admin} job {state} {offline} | grep -qx Succeeded", timeout=60)
+    host.succeed("systemd-run --unit=console --uid=nobody $(command -v nidril-fleet) console /tmp/ana 127.0.0.1:7443")
+    host.wait_until_succeeds("journalctl -u console | grep -q '#token='")
+    token = host.succeed("journalctl -u console -o cat | sed -n 's/.*#token=//p'").strip()
+    host.succeed("${pkgs.python3}/bin/python3 ${browse}")
+    shown = host.succeed(f"curl -fs -X POST -H 'x-nidril-token: {token}' -d '{{}}' http://127.0.0.1:7480/api/agents")
+    assert '"agent":"host"' in shown, shown
+    host.succeed("systemctl stop console")
+
     host.succeed(f"{admin} operator-revoke {state} ana")
     host.fail(f"{api} me")
 

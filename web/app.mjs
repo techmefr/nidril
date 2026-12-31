@@ -194,7 +194,7 @@ async function createApp() {
 
 // The one button that creates, with its picture and its key.
 function createButton() {
-  const node = button('', createApp, 'primary')
+  const node = button('', createApp, 'primary create')
   const mark = element('i', null, 'icon plus')
   mark.setAttribute('aria-hidden', 'true')
   const key = element('kbd', 'C')

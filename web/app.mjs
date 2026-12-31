@@ -3,6 +3,7 @@ import { demo } from './demo.mjs'
 import { messages, RIGHT_TO_LEFT } from './i18n.mjs'
 import { deployments } from './model.mjs'
 import { overview } from './overview.mjs'
+import { found, opens, step } from './palette.mjs'
 import * as views from './views.mjs'
 
 const $ = (id) => document.getElementById(id)
@@ -19,7 +20,28 @@ let problem = ''
 let principal = ''
 let environment = ''
 
-document.documentElement.dataset.theme = localStorage.getItem('theme') ?? 'dark'
+// The first of each list is what a new visitor gets.
+const LOOKS = {
+  theme: ['dark', 'light', 'auto'],
+  accent: ['violet', 'blue', 'green', 'orange', 'pink'],
+  font: ['nidril', 'system', 'serif', 'mono'],
+}
+
+function look(name, wanted = localStorage.getItem(name)) {
+  const value = LOOKS[name].includes(wanted) ? wanted : LOOKS[name][0]
+  if (value === 'auto') delete document.documentElement.dataset[name]
+  else document.documentElement.dataset[name] = value
+  for (const choice of document.querySelectorAll(`button[data-${name}]`))
+    choice.setAttribute('aria-pressed', String(choice.dataset[name] === value))
+  return value
+}
+
+const prefer = (name, value) => localStorage.setItem(name, look(name, value))
+
+function toggleTheme() {
+  const dark = document.documentElement.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  prefer('theme', dark === 'dark' ? 'light' : 'dark')
+}
 
 const t = (key) => messages[language][key] ?? key
 
@@ -211,6 +233,7 @@ function environments(agents) {
     }),
   )
   $('environment').value = environment
+  $('environment').parentElement.hidden = !names.length
 }
 
 function renderHome() {
@@ -327,11 +350,13 @@ const PAGES = {
 function translate() {
   document.documentElement.lang = language
   document.documentElement.dir = RIGHT_TO_LEFT.includes(language) ? 'rtl' : 'ltr'
-  $('language').value = language
+  for (const choice of document.querySelectorAll('[data-language]'))
+    choice.setAttribute('aria-pressed', String(choice.dataset.language === language))
   for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n)
   for (const node of document.querySelectorAll('[data-i18n-label]'))
     node.setAttribute('aria-label', t(node.dataset.i18nLabel))
   $('search').placeholder = t('shortcut')
+  $('palette-query').placeholder = t('command')
 }
 
 function render() {
@@ -343,7 +368,7 @@ function render() {
   $('title').textContent = t(page)
   $('crumb').textContent = t(page)
   $('deploy').hidden = page !== 'home'
-  $('environment').parentElement.hidden = page !== 'home'
+  $('environment').parentElement.hidden = page !== 'home' || $('environment').options.length < 2
   $('subtitle').textContent = t(`${page}Help`)
   $('who').textContent = principal
   $('notice').textContent = sample ? t('sample') : ''
@@ -442,19 +467,82 @@ $('environment').addEventListener('change', (event) => {
   environment = event.target.value
   render()
 })
-$('language').addEventListener('change', (event) => {
-  language = event.target.value
-  localStorage.setItem('language', language)
-  render()
+for (const choice of document.querySelectorAll('[data-language]'))
+  choice.addEventListener('click', () => {
+    language = choice.dataset.language
+    localStorage.setItem('language', language)
+    render()
+  })
+
+let chosen = 0
+
+// Every entry runs what its button runs, so the rights are the same.
+function entries() {
+  const pages = Object.keys(PAGES).map((name) => ({ label: t(name), run: () => (location.hash = name) }))
+  const actions = call ? [['place', () => place()], ['enrol', enrol], ['newJob', submit], ['addRule', addRule], ['refresh', load]] : []
+  return [
+    ...pages,
+    ...actions.map(([name, run]) => ({ label: t(name), run })),
+    { label: t('theme'), run: toggleTheme },
+  ]
+}
+
+function choose(entry) {
+  $('palette').close()
+  entry?.run()
+}
+
+function suggest() {
+  const list = found(entries(), $('palette-query').value)
+  chosen = Math.min(chosen, Math.max(list.length - 1, 0))
+  $('palette-list').replaceChildren(
+    ...(list.length
+      ? list.map((entry, index) => {
+          const item = element('li', entry.label)
+          item.setAttribute('role', 'option')
+          item.setAttribute('aria-selected', String(index === chosen))
+          item.addEventListener('click', () => choose(entry))
+          return item
+        })
+      : [element('li', t('noMatch'), 'muted')]),
+  )
+}
+
+function openPalette() {
+  $('palette-query').value = ''
+  chosen = 0
+  suggest()
+  $('palette').showModal()
+}
+
+$('command').addEventListener('click', openPalette)
+$('palette-query').addEventListener('input', () => {
+  chosen = 0
+  suggest()
 })
-$('theme').addEventListener('click', () => {
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches
-  const now = document.documentElement.dataset.theme ?? (dark ? 'dark' : 'light')
-  document.documentElement.dataset.theme = now === 'dark' ? 'light' : 'dark'
-  localStorage.setItem('theme', document.documentElement.dataset.theme)
+$('palette-query').addEventListener('keydown', (event) => {
+  const list = found(entries(), $('palette-query').value)
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    choose(list[chosen])
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    chosen = step(chosen, event.key, list.length)
+    suggest()
+  }
 })
+$('palette').addEventListener('click', (event) => {
+  if (event.target === $('palette')) $('palette').close()
+})
+for (const name of Object.keys(LOOKS))
+  for (const choice of document.querySelectorAll(`button[data-${name}]`))
+    choice.addEventListener('click', () => prefer(name, choice.dataset[name]))
 $('dialog-cancel').addEventListener('click', () => $('dialog').close())
 document.addEventListener('keydown', (event) => {
+  if (opens(event.key, event.target.tagName, $('dialog').open || $('palette').open)) {
+    event.preventDefault()
+    openPalette()
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     $('search').focus()
@@ -467,6 +555,5 @@ setInterval(() => {
   if (!document.hidden && !busy && call && !sample && ['home', 'machines', 'jobs'].includes(page)) load()
 }, REFRESH)
 
-const theme = localStorage.getItem('theme')
-if (theme) document.documentElement.dataset.theme = theme
+Object.keys(LOOKS).forEach((name) => look(name))
 route()

@@ -52,22 +52,44 @@
           <span class="visually-hidden" data-i18n="environment"></span>
           <select id="environment"></select>
         </label>
-        <label>
-          <span class="visually-hidden" data-i18n="language"></span>
-          <select id="language">
-            <option value="fr" lang="fr">🇫🇷 Français</option>
-            <option value="en" lang="en">🇬🇧 English</option>
-            <option value="pt" lang="pt">🇵🇹 Português</option>
-            <option value="es" lang="es">🇪🇸 Español</option>
-            <option value="it" lang="it">🇮🇹 Italiano</option>
-            <option value="de" lang="de">🇩🇪 Deutsch</option>
-            <option value="ar" lang="ar">🇸🇦 العربية</option>
-            <option value="zh" lang="zh">🇨🇳 中文</option>
-            <option value="ko" lang="ko">🇰🇷 한국어</option>
-            <option value="ja" lang="ja">🇯🇵 日本語</option>
-          </select>
-        </label>
-        <button type="button" id="theme" data-i18n="theme"></button>
+        <button type="button" id="command" aria-keyshortcuts="/"><span data-i18n="command"></span><kbd>/</kbd></button>
+        <button type="button" popovertarget="prefs" class="gear" data-i18n-label="preferences"><i class="icon settings" aria-hidden="true"></i></button>
+        <div id="prefs" popover>
+          <h2 data-i18n="language"></h2>
+          <ul class="languages">
+            <li><button type="button" data-language="fr" lang="fr"><img src="flags/fr.svg" alt="" width="24" height="16" />Français</button></li>
+            <li><button type="button" data-language="en" lang="en"><img src="flags/en.svg" alt="" width="24" height="16" />English</button></li>
+            <li><button type="button" data-language="pt" lang="pt"><img src="flags/pt.svg" alt="" width="24" height="16" />Português</button></li>
+            <li><button type="button" data-language="es" lang="es"><img src="flags/es.svg" alt="" width="24" height="16" />Español</button></li>
+            <li><button type="button" data-language="it" lang="it"><img src="flags/it.svg" alt="" width="24" height="16" />Italiano</button></li>
+            <li><button type="button" data-language="de" lang="de"><img src="flags/de.svg" alt="" width="24" height="16" />Deutsch</button></li>
+            <li><button type="button" data-language="ar" lang="ar"><img src="flags/ar.svg" alt="" width="24" height="16" />العربية</button></li>
+            <li><button type="button" data-language="zh" lang="zh"><img src="flags/zh.svg" alt="" width="24" height="16" />中文</button></li>
+            <li><button type="button" data-language="ko" lang="ko"><img src="flags/ko.svg" alt="" width="24" height="16" />한국어</button></li>
+            <li><button type="button" data-language="ja" lang="ja"><img src="flags/ja.svg" alt="" width="24" height="16" />日本語</button></li>
+          </ul>
+          <h2 data-i18n="mode"></h2>
+          <ul class="choices">
+            <li><button type="button" data-theme="light" data-i18n="light"></button></li>
+            <li><button type="button" data-theme="dark" data-i18n="dark"></button></li>
+            <li><button type="button" data-theme="auto" data-i18n="auto"></button></li>
+          </ul>
+          <h2 data-i18n="color"></h2>
+          <ul class="swatches">
+            <li><button type="button" data-accent="violet" data-i18n-label="violet"></button></li>
+            <li><button type="button" data-accent="blue" data-i18n-label="blue"></button></li>
+            <li><button type="button" data-accent="green" data-i18n-label="green"></button></li>
+            <li><button type="button" data-accent="orange" data-i18n-label="orange"></button></li>
+            <li><button type="button" data-accent="pink" data-i18n-label="pink"></button></li>
+          </ul>
+          <h2 data-i18n="font"></h2>
+          <ul class="choices">
+            <li><button type="button" data-font="nidril" data-i18n="fontNidril"></button></li>
+            <li><button type="button" data-font="system" data-i18n="fontSystem"></button></li>
+            <li><button type="button" data-font="serif" data-i18n="fontSerif"></button></li>
+            <li><button type="button" data-font="mono" data-i18n="fontMono"></button></li>
+          </ul>
+        </div>
         <button type="button" disabled><span data-i18n="new"></span><em class="soon" data-i18n="soon"></em></button>
       </header>
       <main id="main" tabindex="-1">
@@ -113,6 +135,11 @@
           <button type="submit" id="dialog-ok" class="primary"></button>
         </div>
       </form>
+    </dialog>
+    <dialog id="palette" aria-labelledby="palette-title">
+      <h2 id="palette-title" class="visually-hidden" data-i18n="command"></h2>
+      <input id="palette-query" type="search" autocomplete="off" />
+      <ul id="palette-list" role="listbox"></ul>
     </dialog>
   </body>
 </html>

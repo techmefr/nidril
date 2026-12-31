@@ -118,6 +118,7 @@ in
       ++ lib.concatLists (lib.mapAttrsToList (name: _: [
         "d ${base name} 0755 ${ship name} ${ship name} -"
         "d ${base name}/state 0700 ${ship name} ${ship name} -"
+        "d ${base name}/root 0755 ${ship name} ${ship name} -"
       ]) apps);
     systemd.services = ships // services;
 

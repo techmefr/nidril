@@ -53,6 +53,17 @@ const PAGES: &[(&str, &str, &[u8])] = &[
     page!("locales/zh.mjs", SCRIPT),
     page!("locales/ko.mjs", SCRIPT),
     page!("locales/ja.mjs", SCRIPT),
+    page!("palette.mjs", SCRIPT),
+    page!("flags/fr.svg", "image/svg+xml"),
+    page!("flags/en.svg", "image/svg+xml"),
+    page!("flags/pt.svg", "image/svg+xml"),
+    page!("flags/es.svg", "image/svg+xml"),
+    page!("flags/it.svg", "image/svg+xml"),
+    page!("flags/de.svg", "image/svg+xml"),
+    page!("flags/ar.svg", "image/svg+xml"),
+    page!("flags/zh.svg", "image/svg+xml"),
+    page!("flags/ko.svg", "image/svg+xml"),
+    page!("flags/ja.svg", "image/svg+xml"),
     page!("sample.json", "application/json"),
     page!("logo.png", "image/png"),
     page!("favicon.svg", "image/svg+xml"),
@@ -71,6 +82,9 @@ const PAGES: &[(&str, &str, &[u8])] = &[
     page!("icons/data.svg", "image/svg+xml"),
     page!("icons/chart.svg", "image/svg+xml"),
     page!("icons/settings.svg", "image/svg+xml"),
+    page!("icons/plus.svg", "image/svg+xml"),
+    page!("icons/search.svg", "image/svg+xml"),
+    page!("icons/user.svg", "image/svg+xml"),
 ];
 
 struct Console {

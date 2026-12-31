@@ -713,3 +713,167 @@ h3 {
     display: none;
   }
 }
+#prefs:popover-open {
+  inset: 4rem 1rem auto auto;
+  margin: 0;
+  padding: 1rem;
+  max-height: calc(100vh - 9rem);
+  overflow: auto;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+[dir='rtl'] #prefs:popover-open {
+  inset: 4rem auto auto 1rem;
+}
+.languages {
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+.languages button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+.languages button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+kbd {
+  margin-inline-start: 0.6rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+}
+#palette {
+  width: min(32rem, calc(100vw - 2rem));
+  margin-top: 10vh;
+}
+#palette input {
+  width: 100%;
+  box-sizing: border-box;
+}
+#palette-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  max-height: 50vh;
+  overflow: auto;
+}
+#palette-list li {
+  padding: 0.7rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+#palette-list li[aria-selected='true'] {
+  background: var(--accent-soft);
+}
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.tool kbd {
+  margin: 0;
+}
+.choices,
+.swatches {
+  list-style: none;
+  margin: 0.5rem 0 1rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+#prefs {
+  width: min(22rem, calc(100vw - 2rem));
+}
+#prefs h2 {
+  font-size: 1.05rem;
+}
+.choices button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.swatches button {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  border: 3px solid var(--surface);
+}
+.swatches button[aria-pressed='true'] {
+  outline: 3px solid var(--text);
+}
+.swatches button[data-accent='violet'] {
+  background: #7a6fd0;
+}
+.swatches button[data-accent='blue'] {
+  background: #3b82d0;
+}
+.swatches button[data-accent='green'] {
+  background: #2f9e68;
+}
+.swatches button[data-accent='orange'] {
+  background: #e0801f;
+}
+.swatches button[data-accent='pink'] {
+  background: #d0468f;
+}
+:root[data-accent='blue'] {
+  --accent: light-dark(#1d5fa8, #8fc1f5);
+  --accent-soft: light-dark(#dcebfb, #1f3a57);
+  --cta: light-dark(#1d5fa8, #8fc1f5);
+}
+:root[data-accent='green'] {
+  --accent: light-dark(#1c6b45, #86d8ae);
+  --accent-soft: light-dark(#dcf2e6, #1c4232);
+  --cta: light-dark(#1c6b45, #86d8ae);
+}
+:root[data-accent='orange'] {
+  --accent: light-dark(#9a4a0a, #f5b577);
+  --accent-soft: light-dark(#fbe8d8, #4f3018);
+  --cta: light-dark(#9a4a0a, #f5b577);
+}
+:root[data-accent='pink'] {
+  --accent: light-dark(#a02a6b, #f2a0cd);
+  --accent-soft: light-dark(#f9e0ee, #4f2340);
+  --cta: light-dark(#a02a6b, #f2a0cd);
+}
+:root[data-font='system'] :is(body, h1, h2, .brand) {
+  font-family: system-ui, sans-serif;
+}
+:root[data-font='serif'] :is(body, h1, h2, .brand) {
+  font-family: Georgia, 'Noto Serif', serif;
+}
+:root[data-font='mono'] :is(body, h1, h2, .brand) {
+  font-family: Inconsolata, ui-monospace, monospace;
+}
+/* A phone has no keyboard to hint at. */
+.plus {
+  --shape: url('icons/plus.svg');
+}
+@media (max-width: 48rem) {
+  .top kbd {
+    display: none;
+  }
+}
+.search {
+  --shape: url('icons/search.svg');
+}
+.user {
+  --shape: url('icons/user.svg');
+}
+/* Narrow screens keep the icon and the name under it. */
+@media (max-width: 48rem) {
+  .top .tool {
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: 0.75rem;
+  }
+}

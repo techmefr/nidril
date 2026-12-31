@@ -314,6 +314,7 @@ dependencies = [
  "nidril-core",
  "nidril-static",
  "rustix",
+ "serde_json",
 ]
 
 [[package]]

@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-const MAX_REQUEST: u64 = 128;
+const MAX_REQUEST: u64 = 512;
 const MAX_REPLY: u64 = 4 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const JOURNAL_LINES: &str = "100";
@@ -34,8 +34,15 @@ const SENSITIVE: [&str; 6] = [
     "apikey",
 ];
 
+mod declare;
+pub use declare::{Change, Kind};
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
+    /// Create or remove an application or a database.
+    Declare(Change),
+    /// What was created from the console.
+    Declared,
     Status(String),
     /// Roll back only while `from` is still the live revision, so that a
     /// repeated request can never bring the bad release back.
@@ -112,6 +119,10 @@ impl FromStr for Action {
                 name: (*name).into(),
             }),
             ["capabilities"] => Ok(Self::Capabilities),
+            ["declared"] => Ok(Self::Declared),
+            words @ (["create", ..] | ["remove", ..]) => {
+                Change::parse(words).map(Self::Declare).ok_or(Refused)
+            }
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
                 from: from.parse().map_err(|_| Refused)?,
@@ -129,6 +140,8 @@ impl fmt::Display for Action {
             Self::Inspect(name) => write!(f, "inspect {name}"),
             Self::Ports => f.write_str("ports"),
             Self::Capabilities => f.write_str("capabilities"),
+            Self::Declare(change) => change.fmt(f),
+            Self::Declared => f.write_str("declared"),
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
         }
@@ -148,6 +161,8 @@ pub struct Executor {
     managed: BTreeSet<String>,
     /// Where the kernel lists its sockets.
     net: PathBuf,
+    /// Where creations asked from the console are written.
+    declarations: Option<PathBuf>,
 }
 
 impl Executor {
@@ -167,6 +182,7 @@ impl Executor {
             systemctl: "systemctl".into(),
             managed: BTreeSet::new(),
             net: "/proc/net".into(),
+            declarations: None,
         };
         valid.then_some(executor).ok_or(Refused)
     }
@@ -182,6 +198,18 @@ impl Executor {
         self.journals = names.into_iter().collect();
         let valid = self.journals.iter().all(|name| is_name(name));
         valid.then_some(self).ok_or(Refused)
+    }
+
+    /// Accept creations, written to this file for the system to apply.
+    pub fn declaring(mut self, file: PathBuf) -> Self {
+        self.declarations = Some(file);
+        self
+    }
+
+    fn declarations(&self) -> Result<&std::path::Path, String> {
+        self.declarations
+            .as_deref()
+            .ok_or_else(|| "creation is not enabled on this host".into())
     }
 
     /// The program that reads journals.
@@ -286,6 +314,8 @@ impl Executor {
             Action::Inspect(name) => return self.inspect(name),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
+            Action::Declare(change) => return change.write(self.declarations()?),
+            Action::Declared => return declare::list(self.declarations()?),
             Action::Service { verb, name } => return self.manage(*verb, name),
             Action::Status(name) => name,
             Action::Rollback { application, .. } => application,
@@ -301,6 +331,8 @@ impl Executor {
             | Action::Inspect(_)
             | Action::Ports
             | Action::Capabilities
+            | Action::Declare(_)
+            | Action::Declared
             | Action::Service { .. } => return Err("not an application action".into()),
         }
         .map_err(|e| e.to_string())?;

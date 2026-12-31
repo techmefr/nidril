@@ -13,3 +13,4 @@ path = "src/main.rs"
 nidril-core = { path = "../nidril-core" }
 nidril-static = { path = "../nidril-static" }
 rustix = { version = "1", features = ["net"] }
+serde_json = "1"

@@ -144,3 +144,11 @@ test('the board puts what is broken first', async () => {
   ])
   assert.equal(rows[1].version, '1234567')
 })
+
+test('a creation is said in the words of the executor', async () => {
+  const { creationText } = await import('../views.mjs')
+  const values = { name: 'blog', source: 'https://forge.example/me/blog', branch: '', database: 'yes', cache: 'no' }
+  assert.equal(creationText({ ...values, kind: 'site' }), 'create site blog https://forge.example/me/blog main')
+  assert.equal(creationText({ ...values, kind: 'node' }), 'create node blog https://forge.example/me/blog main database')
+  assert.equal(creationText({ ...values, kind: 'database' }), 'create database blog')
+})

@@ -782,8 +782,7 @@ kbd {
 .tool kbd {
   margin: 0;
 }
-.choices,
-.swatches {
+.choices {
   list-style: none;
   margin: 0.5rem 0 1rem;
   padding: 0;
@@ -800,59 +799,6 @@ kbd {
 .choices button[aria-pressed='true'] {
   background: var(--accent-soft);
   border-color: var(--accent);
-}
-.swatches button {
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 50%;
-  border: 3px solid var(--surface);
-}
-.swatches button[aria-pressed='true'] {
-  outline: 3px solid var(--text);
-}
-.swatches button[data-accent='violet'] {
-  background: #7a6fd0;
-}
-.swatches button[data-accent='blue'] {
-  background: #3b82d0;
-}
-.swatches button[data-accent='green'] {
-  background: #2f9e68;
-}
-.swatches button[data-accent='orange'] {
-  background: #e0801f;
-}
-.swatches button[data-accent='pink'] {
-  background: #d0468f;
-}
-:root[data-accent='blue'] {
-  --accent: light-dark(#1d5fa8, #8fc1f5);
-  --accent-soft: light-dark(#dcebfb, #1f3a57);
-  --cta: light-dark(#1d5fa8, #8fc1f5);
-}
-:root[data-accent='green'] {
-  --accent: light-dark(#1c6b45, #86d8ae);
-  --accent-soft: light-dark(#dcf2e6, #1c4232);
-  --cta: light-dark(#1c6b45, #86d8ae);
-}
-:root[data-accent='orange'] {
-  --accent: light-dark(#9a4a0a, #f5b577);
-  --accent-soft: light-dark(#fbe8d8, #4f3018);
-  --cta: light-dark(#9a4a0a, #f5b577);
-}
-:root[data-accent='pink'] {
-  --accent: light-dark(#a02a6b, #f2a0cd);
-  --accent-soft: light-dark(#f9e0ee, #4f2340);
-  --cta: light-dark(#a02a6b, #f2a0cd);
-}
-:root[data-font='system'] :is(body, h1, h2, .brand) {
-  font-family: system-ui, sans-serif;
-}
-:root[data-font='serif'] :is(body, h1, h2, .brand) {
-  font-family: Georgia, 'Noto Serif', serif;
-}
-:root[data-font='mono'] :is(body, h1, h2, .brand) {
-  font-family: Inconsolata, ui-monospace, monospace;
 }
 /* A phone has no keyboard to hint at. */
 @media (max-width: 48rem) {
@@ -1050,4 +996,159 @@ nav summary {
     inset: auto 0.5rem 5rem;
     width: auto;
   }
+}
+/* The palettes and type pairs of the design system. Light is the same in all
+   four; only the dark side differs. */
+.dot {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-inline-end: 0.45rem;
+  border-radius: 50%;
+}
+:root[data-palette='pulse'] {
+  --bg: light-dark(#f4f3f8, #111116);
+  --side: light-dark(#eeedf4, #0e0e13);
+  --surface: light-dark(#fff, #181820);
+  --line: light-dark(#d5d2e3, #30313e);
+  --text: light-dark(#211d30, #f4f3f8);
+  --muted: light-dark(#696377, #b1b1bf);
+  --accent: light-dark(#51459d, #afa9ec);
+  --accent-soft: light-dark(#e7e2fb, #2c2947);
+  --cta: light-dark(#51459d, #cfcaed);
+  --on-cta: light-dark(#fff, #18142a);
+  --ok: light-dark(#207c19, #44d62c);
+  --bad: light-dark(#a43e48, #f0a2a3);
+  --warn: light-dark(#946311, #e6c27e);
+  --info: light-dark(#3e659a, #92b6e4);
+}
+.dot[data-dot='pulse'] {
+  background: #181820;
+  border: 2px solid #afa9ec;
+}
+:root[data-palette='iris'] {
+  --bg: light-dark(#f4f3f8, #171427);
+  --side: light-dark(#eeedf4, #120f20);
+  --surface: light-dark(#fff, #201c34);
+  --line: light-dark(#d5d2e3, #443a62);
+  --text: light-dark(#211d30, #f5f1fc);
+  --muted: light-dark(#696377, #b6adc7);
+  --accent: light-dark(#51459d, #afa9ec);
+  --accent-soft: light-dark(#e7e2fb, #352d62);
+  --cta: light-dark(#51459d, #cfcaed);
+  --on-cta: light-dark(#fff, #191027);
+  --ok: light-dark(#207c19, #44d62c);
+  --bad: light-dark(#a43e48, #f0a2a3);
+  --warn: light-dark(#946311, #e6c27e);
+  --info: light-dark(#3e659a, #92b6e4);
+}
+.dot[data-dot='iris'] {
+  background: #201c34;
+  border: 2px solid #afa9ec;
+}
+:root[data-palette='carbon'] {
+  --bg: light-dark(#f4f3f8, #0e1012);
+  --side: light-dark(#eeedf4, #0a0c0e);
+  --surface: light-dark(#fff, #15181c);
+  --line: light-dark(#d5d2e3, #343944);
+  --text: light-dark(#211d30, #f2f3f5);
+  --muted: light-dark(#696377, #a7afb9);
+  --accent: light-dark(#51459d, #e6e9ee);
+  --accent-soft: light-dark(#e7e2fb, #292d38);
+  --cta: light-dark(#51459d, #e6e9ee);
+  --on-cta: light-dark(#fff, #13161b);
+  --ok: light-dark(#207c19, #44d62c);
+  --bad: light-dark(#a43e48, #f0a2a3);
+  --warn: light-dark(#946311, #e6c27e);
+  --info: light-dark(#3e659a, #92b6e4);
+}
+.dot[data-dot='carbon'] {
+  background: #15181c;
+  border: 2px solid #e6e9ee;
+}
+:root[data-palette='orchid'] {
+  --bg: light-dark(#f4f3f8, #1a1825);
+  --side: light-dark(#eeedf4, #14121d);
+  --surface: light-dark(#fff, #231f30);
+  --line: light-dark(#d5d2e3, #484159);
+  --text: light-dark(#211d30, #f6f2fd);
+  --muted: light-dark(#696377, #c0b7d2);
+  --accent: light-dark(#51459d, #afa9ec);
+  --accent-soft: light-dark(#e7e2fb, #302a55);
+  --cta: light-dark(#51459d, #cfcaed);
+  --on-cta: light-dark(#fff, #172411);
+  --ok: light-dark(#207c19, #44d62c);
+  --bad: light-dark(#a43e48, #f0a2a3);
+  --warn: light-dark(#946311, #e6c27e);
+  --info: light-dark(#3e659a, #92b6e4);
+}
+.dot[data-dot='orchid'] {
+  background: #231f30;
+  border: 2px solid #afa9ec;
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('fonts/space-grotesk-bold.woff') format('woff');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('fonts/inter.woff') format('woff');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('fonts/inter-bold.woff') format('woff');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Manrope';
+  src: url('fonts/manrope-bold.woff') format('woff');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Sans';
+  src: url('fonts/dm-sans.woff') format('woff');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Sans';
+  src: url('fonts/dm-sans-bold.woff') format('woff');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('fonts/plex.woff') format('woff');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('fonts/plex-bold.woff') format('woff');
+  font-weight: 700;
+  font-display: swap;
+}
+:root[data-type='space'] body {
+  font-family: Inter, system-ui, sans-serif;
+}
+:root[data-type='space'] :is(h1, h2, .brand) {
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+}
+:root[data-type='manrope'] body {
+  font-family: 'DM Sans', system-ui, sans-serif;
+}
+:root[data-type='manrope'] :is(h1, h2, .brand) {
+  font-family: Manrope, system-ui, sans-serif;
+}
+:root[data-type='plex'] body {
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+}
+:root[data-type='plex'] :is(h1, h2, .brand) {
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
 }

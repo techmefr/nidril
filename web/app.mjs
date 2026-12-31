@@ -23,8 +23,8 @@ let environment = ''
 // The first of each list is what a new visitor gets.
 const LOOKS = {
   theme: ['dark', 'light', 'auto'],
-  accent: ['violet', 'blue', 'green', 'orange', 'pink'],
-  font: ['nidril', 'system', 'serif', 'mono'],
+  palette: ['pulse', 'iris', 'carbon', 'orchid'],
+  type: ['asap', 'space', 'manrope', 'plex'],
 }
 
 function look(name, wanted = localStorage.getItem(name)) {

@@ -53,6 +53,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      sites = import ./nix/tests/sites.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       containers = import ./nix/tests/containers.nix {
         inherit pkgs;
         module = self.nixosModules.default;

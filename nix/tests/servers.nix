@@ -12,6 +12,15 @@ let
             self.wfile.write(f"{text} {os.environ.get("GREETING", "")}".encode())
     http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
   '';
+  # A Node project with a local dependency: nothing to fetch, one link to keep.
+  node = pkgs.runCommand "node-project" { } ''
+    mkdir -p $out/greet
+    echo '{"name":"api","version":"1.0.0","scripts":{"start":"node server.js"},"dependencies":{"greet":"file:./greet"}}' > $out/package.json
+    echo '{"name":"api","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"api","version":"1.0.0","dependencies":{"greet":"file:./greet"}},"greet":{"version":"1.0.0"},"node_modules/greet":{"resolved":"greet","link":true}}}' > $out/package-lock.json
+    echo '{"name":"greet","version":"1.0.0"}' > $out/greet/package.json
+    echo 'module.exports = "hello from node"' > $out/greet/index.js
+    echo 'require("http").createServer((q, r) => r.end(require("greet"))).listen(process.env.PORT, "127.0.0.1")' > $out/server.js
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "nidril-servers";
@@ -30,13 +39,23 @@ pkgs.testers.runNixOSTest {
       domain = "web.test";
       schedules.note = { every = "daily"; run = "cat page > /tmp/x && echo \"ran $(cat /tmp/x) $GREETING\""; };
     };
+    services.nidril.servers.api = {
+      runtime = "node";
+      repository = "me/api";
+      source = "/var/lib/api-source";
+      port = 8310;
+      hookPort = 8311;
+      secretsDirectory = "/var/lib/web-secrets";
+      domain = "api.test";
+    };
     environment.systemPackages = [ pkgs.git ];
-    networking.hosts."127.0.0.1" = [ "web.test" ];
+    networking.hosts."127.0.0.1" = [ "web.test" "api.test" ];
     systemd.tmpfiles.rules = [
       "d /var/lib/web-secrets 0700 root root -"
       "f /var/lib/web-secrets/webhook 0600 root root - a-webhook-secret-for-the-test"
       "f /var/lib/web-secrets/env 0600 root root - GREETING=salut"
       "d /var/lib/site 0755 nidril-ship-web nidril-ship-web -"
+      "d /var/lib/api-source 0755 nidril-ship-api nidril-ship-api -"
     ];
   };
 
@@ -76,6 +95,23 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl list-timers --all | grep -q nidril-job-web-note")
         machine.succeed("systemctl start nidril-job-web-note.service")
         machine.succeed("journalctl -u nidril-job-web-note.service | grep -q 'ran three salut'")
+
+    with subtest("a Node project needs only its runtime"):
+        api = "runuser -u nidril-ship-api -- git -C /var/lib/api-source -c user.name=t -c user.email=t@example.invalid "
+        machine.wait_for_unit("nidril-ship-api.service")
+        machine.succeed("cp -r --no-preserve=mode,ownership ${node}/. /var/lib/api-source/ && chown -R nidril-ship-api: /var/lib/api-source")
+        machine.succeed(api + "init -q -b main")
+        machine.succeed(api + "add -A")
+        machine.succeed(api + "commit -qm first")
+        head = machine.succeed(api + "rev-parse HEAD").strip()
+        number = machine.succeed(f"nidril-server api publish {head}").split()[-1]
+        machine.wait_until_succeeds(f"nidril-server api job {number} | head -1 | grep -E 'Succeeded|Failed'", timeout=300)
+        told = machine.succeed(f"nidril-server api job {number}")
+        if not told.startswith("Succeeded"):
+            print(machine.execute("journalctl --no-pager -u nidril-ship-api -u nidril-app-api | tail -60")[1])
+        assert told.startswith("Succeeded"), told
+        assert machine.succeed("curl -fsS http://api.test/") == "hello from node"
+        machine.fail("test -e /var/lib/nidril-servers/api/root/current/.git")
 
     with subtest("a publisher restarts its application and nothing else"):
         machine.fail("runuser -u nidril-ship-web -- systemctl restart nginx.service")

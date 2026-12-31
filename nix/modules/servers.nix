@@ -120,8 +120,23 @@ in
   options.services.nidril.servers = lib.mkOption {
     default = { };
     description = "Server applications published from a Git repository.";
-    type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
+    type = lib.types.attrsOf (lib.types.submodule ({ name, config, ... }: {
+      # A runtime fills what a usual project of its kind needs; all of it can be replaced.
+      config = lib.mkIf (config.runtime == "node") {
+        # The release is the checkout without its history or npm's cache.
+        build = lib.mkDefault [ "bash" "-euc" ''
+          npm ci --no-audit --no-fund
+          npm run --if-present build
+          rm -rf nidril-release && mkdir nidril-release
+          tar --exclude=./.git --exclude=./.npm --exclude=./nidril-release -cf - . | tar -xf - -C nidril-release
+        '' ];
+        output = lib.mkDefault "nidril-release";
+        # npm start runs its script through sh.
+        packages = [ pkgs.nodejs pkgs.gnutar pkgs.bash ];
+        command = lib.mkDefault [ "${pkgs.nodejs}/bin/npm" "start" ];
+      };
       options = {
+        runtime = lib.mkOption { type = lib.types.nullOr (lib.types.enum [ "node" ]); default = null; description = "node: build from the lock file, run npm start."; };
         repository = lib.mkOption { type = lib.types.str; description = "owner/name, as the forge sends it."; };
         branch = lib.mkOption { type = lib.types.str; default = "main"; };
         source = lib.mkOption { type = lib.types.str; description = "What git clone is given."; };

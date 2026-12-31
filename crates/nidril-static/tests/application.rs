@@ -29,11 +29,23 @@ fn revision() -> Revision {
 fn an_application_keeps_its_inner_links_hidden_names_and_right_to_run() {
     let (base, source, root) = lab("kept");
     assert!(deploy(&root, &source, &revision(), &Policy::default()).is_err());
-    deploy(&root, &source, &revision(), &Policy::default().application()).unwrap();
+    deploy(
+        &root,
+        &source,
+        &revision(),
+        &Policy::default().application(),
+    )
+    .unwrap();
     let live = root.join("current/node_modules/.bin/tool");
-    assert_eq!(fs::read_link(&live).unwrap(), PathBuf::from("../tool/run.js"));
+    assert_eq!(
+        fs::read_link(&live).unwrap(),
+        PathBuf::from("../tool/run.js")
+    );
     assert_eq!(fs::read_to_string(&live).unwrap(), "run");
-    assert_eq!(fs::metadata(&live).unwrap().permissions().mode() & 0o777, 0o755);
+    assert_eq!(
+        fs::metadata(&live).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
     fs::remove_dir_all(base).unwrap();
 }
 
@@ -42,9 +54,19 @@ fn a_link_leaving_the_artifact_is_refused() {
     let (base, source, root) = lab("escape");
     fs::write(base.join("outside"), "secret").unwrap();
     let link = source.join("leak");
-    for target in [base.join("outside"), "../outside".into(), "../dist/index.html".into(), "missing".into()] {
+    for target in [
+        base.join("outside"),
+        "../outside".into(),
+        "../dist/index.html".into(),
+        "missing".into(),
+    ] {
         symlink(&target, &link).unwrap();
-        let outcome = deploy(&root, &source, &revision(), &Policy::default().application());
+        let outcome = deploy(
+            &root,
+            &source,
+            &revision(),
+            &Policy::default().application(),
+        );
         assert!(outcome.is_err(), "{target:?}");
         fs::remove_file(&link).unwrap();
     }

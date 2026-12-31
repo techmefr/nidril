@@ -449,13 +449,15 @@ pub fn deploy(root: &Path, source: &Path, revision: &Revision, policy: &Policy) 
     let staged = (|| {
         let mut copied = Inventory::default();
         visit(&source, &source, Some(&staging), 0, policy, &mut copied)?;
-        if copied != planned || inspect(
+        if copied != planned
+            || inspect(
                 &staging,
                 &Policy {
                     excluded: Vec::new(),
                     application: policy.application,
                 },
-            )? != planned {
+            )? != planned
+        {
             return Err(invalid("staged artifact differs from plan"));
         }
         if exists(&final_path)? {

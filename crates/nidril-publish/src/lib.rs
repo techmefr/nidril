@@ -13,9 +13,9 @@ mod secrets_import;
 mod server;
 
 pub use config::{Config, Probe, Secrets};
-pub use secrets_import::import_secrets;
 pub use events::{Event, Rejected};
 pub use pipeline::{Publisher, RELEASE_FILE};
+pub use secrets_import::import_secrets;
 pub use server::serve;
 
 pub type Outcome<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;

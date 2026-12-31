@@ -3,13 +3,7 @@
 
 use crate::{config::Config, Outcome};
 use nidril_core::environment_file::import;
-use std::{
-    collections::BTreeMap,
-    fs,
-    io::Write,
-    os::unix::fs::OpenOptionsExt,
-    path::Path,
-};
+use std::{collections::BTreeMap, fs, io::Write, os::unix::fs::OpenOptionsExt, path::Path};
 
 /// Only the variables the configuration already hands to the build may be set.
 /// Returns what was, or would be, done; values are never part of it.
@@ -32,7 +26,11 @@ pub fn import_secrets(config: &Config, dir: &Path, text: &str, apply: bool) -> O
     }
     let mut told = String::new();
     for (name, file, _) in &planned {
-        let change = if dir.join(file).exists() { "replaced" } else { "new" };
+        let change = if dir.join(file).exists() {
+            "replaced"
+        } else {
+            "new"
+        };
         told.push_str(&format!("{name}=******** {change}\n"));
     }
     if !apply {

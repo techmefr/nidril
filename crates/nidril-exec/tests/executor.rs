@@ -280,6 +280,15 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!("vulnerabilities ../shop".parse::<Action>().is_err());
     assert!(run("capabilities").unwrap().ends_with("\nscanned=shop"));
 
+    // Cut anywhere, a text in any language stays readable.
+    fs::write(dir.join("wiki"), "<é\n".repeat(2000)).unwrap();
+    let explained = Executor::new([]).unwrap().explained(dir.clone());
+    let told = explained
+        .execute(&"explanation wiki".parse().unwrap())
+        .unwrap();
+    assert!(told.len() > 3000 && told.lines().all(|line| line == "<é"));
+    assert!(run("explanation wiki").is_err());
+
     let without = Executor::new([]).unwrap();
     assert!(without
         .execute(&"vulnerabilities shop".parse().unwrap())

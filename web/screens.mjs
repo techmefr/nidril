@@ -502,6 +502,15 @@ export function screens({ t, element, button, when, soon, act }) {
     return t(key).replace('{package}', item.package).replace('{version}', item.fixed ?? '')
   }
 
+  const opinionOf = (data, one) => {
+    const reading = data.readings.get(facts.readingKey(one.agent, `explanation ${one.name}`))
+    if (!reading) return null
+    const { model, at, isLocal, sent, answer } = facts.explanation(reading.output)
+    const origin = `${model ?? '—'} · ${t(isLocal ? 'modelLocal' : 'modelRemote')} · ${at ? when(at) : '—'}`
+    const shownSent = box('details', null, element('summary', t('sentToModel')), element('pre', sent.join('\n'), 'terminal'))
+    return box('div', 'panel-body', element('h3', `${one.name} · ${one.agent}`), element('p', origin, 'muted'), ...answer.map((line) => element('p', line)), shownSent)
+  }
+
   const securityPage = (data) => {
     const { reports, items } = facts.weaknesses(data.agents, data.readings)
     const scanners = data.rows.filter((row) => row.unit === SCAN && row.managed)
@@ -518,10 +527,12 @@ export function screens({ t, element, button, when, soon, act }) {
       todoOf(item, isImage(item)),
     ])
     const seen = reports.map((one) => [`${one.name} · ${one.agent}`, `${t(`reach_${one.exposure}`)} · ${count('knownFlaws', one.total)} · ${one.scanned ? when(one.scanned) : '—'} · ${t('database_date')} ${one.database ?? '—'}`])
+    const opinions = reports.map((one) => opinionOf(data, one)).filter(Boolean)
     return [
       stats(stat('warning', t('urgency_now'), many('now'), t('urgencyNowNote')), stat('bell', t('urgency_soon'), many('soon'), t('urgencySoonNote')), stat('shield', t('exploited'), String(items.filter((item) => item.isExploited).length), t('whyExploited'))),
       searchBar(t('search'), matching.length, ...scan),
       panel(t('knownFlawsTitle'), box('div', 'prose', table(t('knownFlawsTitle'), ['urgency', 'flaw', 'service', 'why', 'todo'], rows, 'noFlaw')), null, t('urgencyNote')),
+      panel(t('opinion'), box('div', null, ...(opinions.length ? opinions : [nothing('opinionOff')])), null, t('opinionNote')),
       panel(t('scanned'), pairs(seen), null, t('scannedNote')),
     ]
   }

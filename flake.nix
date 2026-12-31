@@ -55,6 +55,10 @@
       };
       compose-rules = import ./nix/tests/compose-rules.nix { inherit pkgs; };
       vulnerabilities-summary = import ./nix/tests/vulnerabilities-summary.nix { inherit pkgs; };
+      explanations = import ./nix/tests/explanations.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       vulnerabilities = import ./nix/tests/vulnerabilities.nix {
         inherit pkgs;
         module = self.nixosModules.default;

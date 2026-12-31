@@ -39,11 +39,40 @@ The console then orders the flaws. This order is a rule, not a judgement:
 | medium | plan | watch | watch |
 | low | watch | watch | watch |
 
+## An explanation by a model
+
+    services.nidril.explanations = {
+      enable = true;
+      model = "<name of the model>";
+      language = "French";
+    };
+
+After each scan, a model says in plain words whether each application is at risk
+given who can reach it, what to do first, and what it cannot know. By default it
+is asked on this host, at `http://127.0.0.1:11434/v1`, where local model servers
+usually answer. Any address that offers `/chat/completions` can be given as `url`.
+
+A provider outside the private networks is refused unless it is allowed:
+
+    url = "https://<provider>/v1";
+    allowOutside = true;
+    keyFile = "/var/lib/secrets/model-key";
+
+What is sent is the exposure, the totals and the 15 most urgent flaws. The name of
+the application, of the host, its variables and its secrets are not sent. The
+console shows the lines that were sent, next to the answer.
+
+The answer is an opinion. It is stored and shown as text: it never changes the
+order above, a report or a host. An application is asked about again only when its
+flaws, or the model, change. Without an answer, the facts stay readable, and an
+older answer is removed.
+
 ## Reading and asking
 
 `vulnerabilities <application>` needs the right to read the resource
 `vulnerabilities`: seeing where an application is weak is not reading its state.
-MCP offers the same as a tool. `start nidril-scan` asks for a scan now; the answer
+MCP offers the same as a tool. `explanation <application>` needs the same right.
+`start nidril-scan` asks for a scan now; the answer
 comes before its end, which its journal tells.
 
 A report holds one line per flaw, the most urgent first: identifier, severity,
@@ -53,6 +82,5 @@ after about 4 KB; its totals stay exact.
 ## Limits
 
 - The packages of the system itself, and sites served as files, are not scanned.
-- An application published during a scan waits for the next one.
-- No flaw can be postponed or accepted yet, and nothing is explained by a model.
+- No flaw can be postponed or accepted yet.
 - What the database does not know is not reported: an empty list is not a proof.

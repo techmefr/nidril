@@ -56,6 +56,8 @@ pub enum Action {
     Inspect(String),
     /// Known vulnerabilities of one application, as last written by the scan.
     Vulnerabilities(String),
+    /// What a model said of that report, and what it was sent.
+    Explanation(String),
     /// The TCP ports this host listens on.
     Ports,
     /// What this executor accepts to act on.
@@ -112,6 +114,7 @@ impl FromStr for Action {
             ["logs", name] if is_name(name) => Ok(Self::Logs((*name).into())),
             ["inspect", name] if is_name(name) => Ok(Self::Inspect((*name).into())),
             ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
+            ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
             ["ports"] => Ok(Self::Ports),
             [word @ ("start" | "stop" | "restart"), name] if is_name(name) => Ok(Self::Service {
                 verb: match *word {
@@ -142,6 +145,7 @@ impl fmt::Display for Action {
             Self::Logs(name) => write!(f, "logs {name}"),
             Self::Inspect(name) => write!(f, "inspect {name}"),
             Self::Vulnerabilities(name) => write!(f, "vulnerabilities {name}"),
+            Self::Explanation(name) => write!(f, "explanation {name}"),
             Self::Ports => f.write_str("ports"),
             Self::Capabilities => f.write_str("capabilities"),
             Self::Declare(change) => change.fmt(f),
@@ -168,6 +172,7 @@ pub struct Executor {
     /// Where creations asked from the console are written.
     declarations: Option<PathBuf>,
     scans: Option<PathBuf>,
+    explanations: Option<PathBuf>,
 }
 
 impl Executor {
@@ -189,6 +194,7 @@ impl Executor {
             net: "/proc/net".into(),
             declarations: None,
             scans: None,
+            explanations: None,
         };
         valid.then_some(executor).ok_or(Refused)
     }
@@ -218,23 +224,26 @@ impl Executor {
         self
     }
 
-    fn vulnerabilities(&self, name: &str) -> Result<String, String> {
-        let reports = self
-            .scans
-            .as_deref()
-            .ok_or("vulnerabilities are not looked for on this host")?;
-        let mut text = String::new();
-        fs::File::open(reports.join(name))
-            .map_err(|_| "no report for this application yet")?
-            .take(MAX_REPLY)
-            .read_to_string(&mut text)
-            .map_err(|e| format!("report unreadable: {e}"))?;
-        Ok(first_lines(&text))
+    /// Show what a model said of these reports, kept in this directory.
+    pub fn explained(mut self, explanations: PathBuf) -> Self {
+        self.explanations = Some(explanations);
+        self
     }
 
-    /// The applications that have a report.
-    fn reported(&self) -> Vec<String> {
-        let entries = self.scans.as_deref().map(fs::read_dir);
+    fn report(directory: Option<&std::path::Path>, name: &str) -> Result<String, String> {
+        let directory = directory.ok_or("this is not enabled on this host")?;
+        let mut text = Vec::new();
+        fs::File::open(directory.join(name))
+            .map_err(|_| "nothing for this application yet")?
+            .take(MAX_REPLY)
+            .read_to_end(&mut text)
+            .map_err(|e| format!("report unreadable: {e}"))?;
+        Ok(first_lines(&String::from_utf8_lossy(&text)))
+    }
+
+    /// The applications that have a file in this directory.
+    fn reported(directory: Option<&std::path::Path>) -> Vec<String> {
+        let entries = directory.map(fs::read_dir);
         let Some(Ok(entries)) = entries else {
             return Vec::new();
         };
@@ -357,17 +366,22 @@ impl Executor {
             applications.join(","),
             services.join(","),
             self.managed.iter().map(String::as_str).collect::<Vec<_>>().join(",")
-        ) + &match self.scans {
-            Some(_) => format!("\nscanned={}", self.reported().join(",")),
-            None => String::new(),
-        }
+        ) + &[("scanned", &self.scans), ("explained", &self.explanations)]
+            .into_iter()
+            .filter(|(_, directory)| directory.is_some())
+            .map(|(word, directory)| {
+                let names = Self::reported(directory.as_deref());
+                format!("\n{word}={}", names.join(","))
+            })
+            .collect::<String>()
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
         let name = match action {
             Action::Logs(name) => return self.journal(name),
             Action::Inspect(name) => return self.inspect(name),
-            Action::Vulnerabilities(name) => return self.vulnerabilities(name),
+            Action::Vulnerabilities(name) => return Self::report(self.scans.as_deref(), name),
+            Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
             Action::Declare(change) => return change.write(self.declarations()?),
@@ -386,6 +400,7 @@ impl Executor {
             Action::Logs(_)
             | Action::Inspect(_)
             | Action::Vulnerabilities(_)
+            | Action::Explanation(_)
             | Action::Ports
             | Action::Capabilities
             | Action::Declare(_)

@@ -9,6 +9,7 @@ let
   # reads its target for real, and tells who it is.
   scanner = pkgs.writeShellScript "scanner" ''
     [ ! -e /var/lib/broken ] || exit 1
+    case $1 in dir:*/shop/root/one) while [ -e /var/lib/slow ]; do sleep 0.2; done ;; esac
     path=''${1#*:}
     case $1 in
       dir:*) name=$(cat "$path/package") || exit 1 ;;
@@ -114,6 +115,14 @@ pkgs.testers.runNixOSTest {
         machine.succeed("journalctl -u nidril-scan.service | grep -q 'shop was not scanned'")
         assert machine.succeed(f"cat {REPORTS}/shop") == before
         machine.succeed("rm /var/lib/broken")
+
+    with subtest("a publication made during a scan is scanned too"):
+        ended()
+        machine.succeed("touch /var/lib/slow; systemctl start --no-block nidril-scan.service")
+        machine.wait_until_succeeds("pgrep -u nidril-scan -f 'scanner dir:.*/shop/root/one'", timeout=60)
+        machine.succeed("mkdir /var/lib/nidril-servers/shop/root/two && echo lodash > /var/lib/nidril-servers/shop/root/two/package")
+        machine.succeed("ln -sfn two /var/lib/nidril-servers/shop/root/current; sleep 1; rm /var/lib/slow")
+        machine.wait_until_succeeds(f"grep -q lodash-nidril-scan-two {REPORTS}/shop", timeout=30)
 
     with subtest("what is gone has no report, and others cannot read them"):
         machine.succeed(f"touch {REPORTS}/gone")

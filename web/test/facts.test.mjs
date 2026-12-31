@@ -159,6 +159,12 @@ test('a report that says something else is not read as safe', () => {
   assert.equal(facts.report('total=9').total, 9)
 })
 
+test('what a model answers never passes for what it was sent, nor for a fact', () => {
+  const read = facts.explanation('model=m\nat=5\nplace=remote\n>exposure=public\n<first \n+part\n<place=local\n<>exposure=none')
+  assert.deepEqual(read, { model: 'm', at: 5, isLocal: false, sent: ['exposure=public'], answer: ['first part', 'place=local', '>exposure=none'] })
+  assert.deepEqual(facts.explanation(null).answer, [])
+})
+
 test('a Dockerfile needs a repository, a port, and an acceptable folder', () => {
   const values = { kind: 'dockerfile', source: 'https://forge.example/me/shop', branch: 'main', innerPort: '3000', dataPath: '' }
   assert.equal(facts.wizardProblem(0, values), null)

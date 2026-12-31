@@ -19,14 +19,14 @@ const DATA = {
       agent: 'web-1',
       seen_at: NOW,
       online: true,
-      inventory: { os: 'linux', arch: 'x86_64', load: '0.42', memory_kb: '8000000', memory_free_kb: '5200000', disk_free_percent: '63' },
+      inventory: { os: 'linux', arch: 'x86_64', load: '0.42', memory_kb: '8000000', memory_free_kb: '5200000', disk_free_percent: '63', failed_units: 'postgresql' },
       place,
     },
     {
       agent: 'web-2',
       seen_at: NOW,
       online: true,
-      inventory: { os: 'linux', arch: 'x86_64', load: '1.10', memory_kb: '16000000', memory_free_kb: '6400000', disk_free_percent: '38' },
+      inventory: { os: 'linux', arch: 'x86_64', load: '1.10', memory_kb: '16000000', memory_free_kb: '6400000', disk_free_percent: '38', failed_units: 'none' },
       place: { organisation: 'exemple', project: 'site', environment: 'preview' },
     },
     {

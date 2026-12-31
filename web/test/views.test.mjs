@@ -123,3 +123,24 @@ test('alerts come from offline machines, full disks and jobs that wait', async (
   assert.equal(all[0].environment, 'production')
   assert.deepEqual(alerts(agents, jobs, ['offline:a:5', 'disk:b', 'job:1:unknown']), [])
 })
+
+test('the board puts what is broken first', async () => {
+  const { board } = await import('../views.mjs')
+  const rows = board({
+    agents: [{ agent: 'a', online: true, inventory: { failed_units: 'postgresql' } }],
+    jobs: [{ id: 1, agent: 'a', action: 'rollback blog abcdefabcdef', state: 'succeeded' }],
+    releases: [
+      { application: 'shop', kind: 'rollback', revision: '1234567890', state: 'succeeded', at: 2 },
+      { application: 'shop', kind: 'deploy', revision: 'ffffffffff', state: 'failed', at: 1 },
+    ],
+    tiles: [{ name: 'files', address: 'files.example', url: 'https://files.example' }],
+  })
+  assert.deepEqual(rows.map((row) => [row.name, row.level]), [
+    ['postgresql', 'bad'],
+    ['shop', 'warn'],
+    ['blog', 'warn'],
+    ['files', 'unknown'],
+    ['a', 'ok'],
+  ])
+  assert.equal(rows[1].version, '1234567')
+})

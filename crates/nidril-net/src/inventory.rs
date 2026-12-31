@@ -1,9 +1,9 @@
 //! What an agent says about its host. The controller keeps only the fields it
 //! knows, with plain values: the text comes from another machine.
 
-use std::{fs, thread};
+use std::{fs, process::Command, thread};
 
-const FIELDS: [&str; 10] = [
+const FIELDS: [&str; 11] = [
     "host",
     "os",
     "arch",
@@ -14,6 +14,7 @@ const FIELDS: [&str; 10] = [
     "memory_kb",
     "memory_free_kb",
     "disk_free_percent",
+    "failed_units",
 ];
 const MAX_VALUE: usize = 64;
 
@@ -37,6 +38,49 @@ fn disk_free() -> Option<String> {
     Some(percent.to_string())
 }
 
+/// The units that crashed, joined by "+"; "none" when all is well.
+fn failed_units() -> Option<String> {
+    let output = Command::new("systemctl")
+        .args(["list-units", "--state=failed", "--plain", "--no-legend"])
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| unit_names(&String::from_utf8_lossy(&output.stdout)))
+}
+
+fn unit_names(list: &str) -> String {
+    let mut kept = String::new();
+    for unit in list
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+    {
+        let unit = unit.strip_suffix(".service").unwrap_or(unit);
+        // A name must survive `clean`: what it would refuse is replaced.
+        let name: String = unit
+            .chars()
+            .map(|c| match c {
+                c if c.is_ascii_alphanumeric() || "._-".contains(c) => c,
+                _ => '_',
+            })
+            .take(MAX_VALUE)
+            .collect();
+        if !kept.is_empty() && kept.len() + name.len() + 1 > MAX_VALUE {
+            break;
+        }
+        if !kept.is_empty() {
+            kept.push('+');
+        }
+        kept.push_str(&name);
+    }
+    if kept.is_empty() {
+        "none".to_string()
+    } else {
+        kept
+    }
+}
+
 /// Whatever cannot be read is left out.
 pub fn collect() -> String {
     let values = [
@@ -50,6 +94,7 @@ pub fn collect() -> String {
         memory("MemTotal:"),
         memory("MemAvailable:"),
         disk_free(),
+        failed_units(),
     ];
     FIELDS
         .iter()
@@ -83,6 +128,18 @@ mod tests {
         let long = "a".repeat(MAX_VALUE + 1);
         let text = format!("os=linux\nshell=sh\nhost=a b\nkernel={long}\narch=x86_64\nos=other");
         assert_eq!(clean(&text), "os=linux\narch=x86_64\n");
+    }
+
+    #[test]
+    fn crashed_units_are_named_and_fit_the_field() {
+        assert_eq!(unit_names(""), "none");
+        let list = "postgresql.service loaded failed failed DB\nshop@1.service loaded failed\n";
+        assert_eq!(unit_names(list), "postgresql+shop_1");
+        let many = "a-rather-long-unit-name.service x\n".repeat(9);
+        let names = unit_names(&many);
+        assert!(names.len() <= MAX_VALUE, "{names}");
+        let line = format!("failed_units={names}\n");
+        assert_eq!(clean(&line), line);
     }
 
     #[test]

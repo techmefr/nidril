@@ -20,7 +20,7 @@ let
     else echo "last backup: $(date -d @$last -Is), $age h ago"; fi
     if [ -s ${work}/last-failure ]; then echo "last failure: $(cat ${work}/last-failure)"; late=1; fi
     echo "last restore drill: $(cat ${work}/last-restore 2>/dev/null || echo never)"
-    if stored=$(${restic} stats --mode raw-data 2>/dev/null); then echo "$stored" | grep "Total Size"
+    if stored=$(${restic} --no-cache stats --mode raw-data 2>/dev/null); then echo "$stored" | grep "Total Size"
     else echo "storage: unreadable"; late=1; fi
     ${lib.concatStrings (lib.mapAttrsToList (name: target: ''
       echo "${name}: RPO ${toString target.rpoHours} h, RTO ${toString target.rtoHours} h"

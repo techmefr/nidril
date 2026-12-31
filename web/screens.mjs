@@ -1,0 +1,532 @@
+import * as facts from './facts.mjs'
+import { board, memoryUsed, scopeText, serviceTiles } from './views.mjs'
+
+const GIB = 1024 ** 3
+const MIB = 1024 ** 2
+const KIB = 1024
+const PERCENT = 100
+const LED_ROWS = 20
+const GRAPH_WIDTH = 300
+const GRAPH_HEIGHT = 100
+const SHOWN_IN_CARD = 4
+const SHOWN_RECENT = 5
+const SHORT_REVISION = 7
+const NEEDS_ATTENTION = ['failed', 'offline']
+
+export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'network', 'data', 'permissions']
+export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs']
+const MODELS = [
+  { kind: 'site', letter: 'S', help: 'siteHelp' },
+  { kind: 'node', letter: 'N', help: 'nodeHelp' },
+  { kind: 'database', letter: 'P', help: 'databaseHelp' },
+]
+
+const STATES = {
+  online: ['online', 'online'],
+  offline: ['offline', 'offline'],
+  failed: ['failed', 'levelBad'],
+  stopped: ['cancelled', 'stopped'],
+  unmeasured: ['', 'levelUnknown'],
+}
+
+export function screens({ t, element, button, when, soon, act }) {
+  const box = (tag, className, ...children) => {
+    const node = element(tag, null, className)
+    node.append(...children.filter((child) => child !== null && child !== undefined))
+    return node
+  }
+  const icon = (name) => {
+    const mark = element('i', null, `icon ${name}`)
+    mark.setAttribute('aria-hidden', 'true')
+    return mark
+  }
+  const link = (text, href, className) => {
+    const node = element('a', text, className)
+    node.href = href
+    return node
+  }
+  const outside = (text, href) => {
+    const node = link(text, href)
+    node.target = '_blank'
+    node.rel = 'noreferrer noopener'
+    return node
+  }
+  const badge = (state) => element('span', t(state), `badge ${state}`)
+  const stateBadge = (state) => element('span', t(STATES[state][1]), `badge ${STATES[state][0]}`)
+  const initial = (name) => {
+    const node = element('span', name.slice(0, 1).toUpperCase(), 'initial')
+    node.setAttribute('aria-hidden', 'true')
+    return node
+  }
+  const count = (key, n) => t(key).replace('{n}', String(n))
+  const shown = (value) => value ?? '—'
+  const percent = (value) => (value === null ? '—' : `${value} %`)
+  const size = (bytes) => {
+    if (bytes === null) return '—'
+    return bytes >= GIB ? `${(bytes / GIB).toFixed(1)} GiB` : `${Math.round(bytes / MIB)} MiB`
+  }
+  const serviceHref = (row, tab = 'summary') => `#service/${encodeURIComponent(row.agent)}/${encodeURIComponent(row.name)}/${tab}`
+
+  const stat = (name, label, value, caption, total) => {
+    const figure = element('p', null, 'number')
+    figure.append(value)
+    if (total !== undefined) figure.append(element('small', ` / ${total}`))
+    const head = box('p', 'stat-label', element('span', label), icon(name))
+    return box('div', 'stat', head, figure, element('p', caption, 'muted'))
+  }
+  const stats = (...items) => box('div', 'stat-row', ...items)
+
+  const panel = (title, body, extra, note) => {
+    const text = box('div', null, element('h2', title), note ? element('p', note, 'muted') : null)
+    return box('section', 'panel block', box('div', 'panel-head', text, extra), body)
+  }
+  const pairs = (list) =>
+    box('dl', 'pairs', ...list.map(([label, value]) => {
+      const dd = element('dd')
+      dd.append(value)
+      return box('div', null, element('dt', label), dd)
+    }))
+  const nothing = (key = 'empty') => element('p', t(key), 'empty')
+
+  const table = (title, columns, rows, empty) => {
+    const head = box('tr', null, ...columns.map((column) => {
+      const th = element('th', column ? t(column) : '')
+      th.scope = 'col'
+      return th
+    }))
+    const body = rows.map((cells) =>
+      box('tr', null, ...cells.map((value, index) => {
+        const cell = element(index ? 'td' : 'th')
+        if (!index) cell.scope = 'row'
+        cell.append(value)
+        return cell
+      })),
+    )
+    const grid = box('table', null, element('caption', title, 'visually-hidden'), box('thead', null, head), box('tbody', null, ...body))
+    const scroll = box('div', 'scroll', grid)
+    scroll.tabIndex = 0
+    return rows.length ? scroll : nothing(empty)
+  }
+
+  const meter = (value) => {
+    const bar = element('meter')
+    bar.max = PERCENT
+    bar.value = value ?? 0
+    bar.setAttribute('aria-hidden', 'true')
+    return bar
+  }
+
+  const measureButton = () => {
+    const node = button(t(act.isMeasuring() ? 'measuring' : 'measure'), act.measure)
+    node.disabled = act.isMeasuring()
+    node.title = t('measureHelp')
+    return node
+  }
+
+  const graph = (title, note, series, latest) => {
+    const head = box('div', 'series-head', box('div', null, element('h3', title), element('p', note, 'muted')), element('p', percent(latest), 'number'))
+    const known = series.filter((value) => value !== null)
+    const plot = act.look('graph') === 'curve' ? curve(known) : leds(series)
+    plot.setAttribute('role', 'img')
+    plot.setAttribute('aria-label', `${title} ${percent(latest)}`)
+    const axis = box('div', 'axis', ...['100%', '50%', '0%'].map((mark) => element('span', mark)))
+    axis.setAttribute('aria-hidden', 'true')
+    return box('div', 'series', head, box('div', 'plot', axis, plot))
+  }
+  const leds = (series) =>
+    box('div', 'led-plot', ...series.map((value) => {
+      const column = element('i')
+      column.style.setProperty('--lit', String(value === null ? 0 : Math.round((value / PERCENT) * LED_ROWS)))
+      return column
+    }))
+  const curve = (values) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', `0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}`)
+    svg.setAttribute('preserveAspectRatio', 'none')
+    svg.classList.add('curve-plot')
+    const gap = values.length > 1 ? GRAPH_WIDTH / (values.length - 1) : GRAPH_WIDTH
+    const drawn = values.length === 1 ? [values[0], values[0]] : values
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline')
+    line.setAttribute('points', drawn.map((value, index) => `${index * gap},${GRAPH_HEIGHT - value}`).join(' '))
+    svg.append(line)
+    return svg
+  }
+  const graphChoice = () => {
+    const group = box('div', 'segmented', ...['led', 'curve'].map((style) => {
+      const node = button(t(style), () => act.prefer('graph', style))
+      node.setAttribute('aria-pressed', String(act.look('graph') === style))
+      return node
+    }))
+    group.setAttribute('role', 'group')
+    group.setAttribute('aria-label', t('mode'))
+    return group
+  }
+  const resources = (data) => {
+    const last = data.samples.at(-1) ?? { load: null, memory: null }
+    const graphs = box(
+      'div',
+      'series-pair',
+      graph(t('load'), t('loadNote'), data.samples.map((one) => one.load), last.load),
+      graph(t('memory'), t('memoryNote'), data.samples.map((one) => one.memory), last.memory),
+    )
+    return panel(t('resources'), data.agents.length ? graphs : nothing(), graphChoice(), t('sinceOpen'))
+  }
+
+  const projectCard = (project) => {
+    const lines = [
+      ...project.services.map((row) => [link(row.name, serviceHref(row)), t(row.kind), row.state]),
+      ...project.links.map((tile) => [outside(tile.name, tile.url), t('tool'), 'unmeasured']),
+    ]
+    const online = project.services.filter((row) => row.state === 'online').length
+    const total = lines.length
+    const list = box('ul', 'project-services', ...lines.slice(0, SHOWN_IN_CARD).map(([name, kind, state]) => {
+      const dot = element('i', null, `state-dot ${state}`)
+      dot.title = t(STATES[state][1])
+      return box('li', null, dot, name, element('span', kind, 'muted'))
+    }))
+    const broken = project.services.some((row) => NEEDS_ATTENTION.includes(row.state))
+    let foot = element('span', t('toSetUp'), 'badge')
+    const watched = project.services.length
+    if (total) foot = element('span', t('levelUnknown'), 'badge')
+    if (watched) foot = element('span', `${online}/${watched} ${t('online').toLowerCase()}`, `badge ${online === watched ? 'online' : broken ? 'failed' : 'unknown'}`)
+    const title = box('h3', null, link(project.name, `#services/${encodeURIComponent(project.name)}`))
+    const names = box('div', null, title, element('p', project.environments.join(' · ') || t('links'), 'muted'))
+    const body = total ? list : element('p', t('readyForService'), 'project-empty')
+    return box('article', 'project-card', box('div', 'project-top', initial(project.name), names, icon('arrow')), body, box('div', 'project-foot', element('span', count('serviceCount', total), 'muted'), foot))
+  }
+
+  const serviceCard = (row) => {
+    const title = box('h3', null, link(row.name, serviceHref(row)))
+    const head = box('div', 'project-top', initial(row.name), box('div', null, title, element('p', shown(row.project), 'muted')), stateBadge(row.state))
+    const tags = box('p', 'tags', element('span', t(row.kind)), row.environment ? element('span', row.environment) : null)
+    const use = box('dl', 'usage', box('div', null, element('dt', t('memory')), element('dd', size(row.memory))), box('div', null, element('dt', t('restarts')), element('dd', String(shown(row.restarts)))))
+    const revision = row.release.current ? element('code', row.release.current.slice(0, SHORT_REVISION)) : element('span', '—')
+    return box('article', 'project-card service-card', head, tags, use, box('div', 'project-foot', element('span', row.agent, 'muted'), revision))
+  }
+
+  const linkCard = (tile) =>
+    box('article', 'project-card service-card', box('div', 'project-top', initial(tile.name), box('div', null, box('h3', null, outside(tile.name, tile.url)), element('p', shown(tile.project), 'muted')), stateBadge('unmeasured')), box('p', 'tags', element('span', t('tool'))), box('div', 'project-foot', element('span', tile.address, 'muted')))
+
+  const recent = (changes, all = '#deployments') => {
+    const rows = changes.slice(0, SHOWN_RECENT).map((change) => {
+      const text = box('span', 'release-name', element('b', change.name), element('small', `${t(change.verb)} · ${change.agent}`, 'muted'))
+      const row = button('', () => act.detail(change.id), 'release-row')
+      row.append(text, badge(change.state), element('small', change.at ? when(change.at) : `#${change.id}`, 'muted'), icon('arrow'))
+      return box('li', null, row)
+    })
+    return panel(t('recentDeployments'), rows.length ? box('ul', 'releases', ...rows) : nothing(), link(t('seeAll'), all, 'quiet'))
+  }
+
+  const QUICK = [
+    ['store', 'install', 'catalogue'],
+    ['data', 'manageData', 'data'],
+    ['chart', 'observability', 'observability'],
+    ['terminal', 'readLogs', 'logs'],
+  ]
+  const quick = () =>
+    box('div', 'quick', ...QUICK.map(([picture, title, page]) => {
+      const node = link(null, `#${page}`, 'quick-link')
+      node.append(icon(picture), box('span', null, element('b', t(title)), element('small', t(page), 'muted')), icon('arrow'))
+      return node
+    }))
+
+  const boardOf = (data) => board({ agents: data.agents, jobs: data.jobs, releases: data.releases, tiles: serviceTiles(data.tiles) })
+  const everything = (data) => {
+    const LEVELS = { bad: ['failed', 'levelBad'], warn: ['unknown', 'levelWarn'], ok: ['succeeded', 'levelOk'], unknown: ['', 'levelUnknown'] }
+    const rows = boardOf(data).map((item) => {
+      const name = box('span', null, item.url ? outside(item.name, item.url) : element('b', item.name), item.detail ? element('small', ` ${item.detail}`, 'muted') : null)
+      const [style, word] = LEVELS[item.level]
+      return [name, t(item.kind), element('span', t(word), `badge ${style}`), t(item.event), item.version || '—', item.since ? when(item.since) : '—']
+    })
+    return panel(t('board'), table(t('board'), ['name', 'kind', 'state', 'happening', 'version', 'since'], rows))
+  }
+
+  const section = (title, total, ...extra) => box('div', 'section-head', box('h2', null, title, total === null ? null : element('small', String(total), 'count')), box('div', 'actions', ...extra))
+
+  const overview = (data) => {
+    const online = data.rows.filter((row) => row.state === 'online').length
+    const active = data.jobs.filter((job) => ['queued', 'running'].includes(job.state)).length
+    const figures = stats(
+      stat('cube', t('services'), String(online), t('online'), data.rows.length),
+      stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length),
+      stat('task', t('activeJobs'), String(active), t('activeJobsNote')),
+      stat('download', t('backups'), soon(), t('backupsNote')),
+    )
+    const expert = act.look('mode') === 'expert'
+    return [
+      figures,
+      ...(expert ? [everything(data)] : []),
+      section(t('yourProjects'), data.projects.length, link(t('allProjects'), '#projects', 'quiet')),
+      data.projects.length ? box('div', 'card-grid', ...data.projects.map(projectCard)) : nothing('noProject'),
+      box('div', 'split', resources(data), recent(data.changes)),
+      section(t('quick'), null),
+      quick(),
+    ]
+  }
+
+  const projectsPage = (data) => [data.projects.length ? box('div', 'card-grid', ...data.projects.map(projectCard)) : nothing('noProject')]
+
+  const searchBar = (label, total, ...extra) => {
+    const input = element('input')
+    input.type = 'search'
+    input.autocomplete = 'off'
+    input.placeholder = t('search')
+    input.value = act.query()
+    input.setAttribute('aria-label', label)
+    input.addEventListener('input', () => act.search(input))
+    const found = element('p', count('count', total), 'muted')
+    found.setAttribute('role', 'status')
+    return box('div', 'panel tools', box('div', 'grow', input), ...extra, found)
+  }
+  const choice = (label, options, value, onChange) => {
+    const select = element('select')
+    select.setAttribute('aria-label', label)
+    for (const [key, text] of options) {
+      const option = element('option', text)
+      option.value = key
+      select.append(option)
+    }
+    select.value = value
+    select.addEventListener('change', () => onChange(select.value))
+    return select
+  }
+
+  const servicesPage = (data, [wanted = '']) => {
+    const fits = (texts, owner) => act.matches(texts) && (!wanted || owner === wanted)
+    const known = new Set(data.rows.map((row) => row.name.toLowerCase()))
+    const rows = data.rows.filter((row) => fits([row.name, row.project, row.agent, row.kind, t(row.kind)], row.project))
+    const tiles = serviceTiles(data.tiles).filter((tile) => !known.has(tile.name.toLowerCase()) && fits([tile.name, tile.project, tile.address], tile.project))
+    const options = [['', t('allProjects')], ...data.projects.map((one) => [one.name, one.name])]
+    const filter = choice(t('project'), options, wanted, (name) => act.go(name ? `services/${encodeURIComponent(name)}` : 'services'))
+    const cards = [...rows.map(serviceCard), ...tiles.map(linkCard)]
+    return [
+      searchBar(t('search'), cards.length, filter),
+      ...(data.rows.length ? [] : [element('p', t('neverMeasured'), 'notice calm')]),
+      cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch'),
+    ]
+  }
+
+  const missing = () => [nothing('error404'), link(t('services'), '#services', 'quiet')]
+  const pickService = (data, [agent, name]) => data.rows.find((row) => row.agent === agent && row.name === name) ?? null
+
+  const journal = (text) => {
+    const wanted = act.matches
+    const lines = (text ?? '').split('\n').filter((line) => line && wanted([line]))
+    const log = element('pre', lines.join('\n'), 'terminal')
+    log.tabIndex = 0
+    return lines.length ? log : nothing(text ? 'noMatch' : 'noJournal')
+  }
+
+  const serviceBody = {
+    summary: (row, data) => {
+      const history = data.changes.filter((change) => change.agent === row.agent && change.name === row.name)
+      return [
+        stats(
+          stat('check', t('state'), stateBadge(row.state), t('measuredState')),
+          stat('data', t('memory'), size(row.memory), t('usageNote')),
+          stat('refresh', t('restarts'), String(shown(row.restarts)), t('usageNote')),
+          stat('upload', t('version'), row.release.current?.slice(0, SHORT_REVISION) ?? '—', t('live')),
+        ),
+        box('div', 'split even', panel(t('configuration'), configuration(row)), recent(history, serviceHref(row, 'deployments'))),
+      ]
+    },
+    deployments: (row, data) => {
+      const history = data.changes.filter((change) => change.agent === row.agent && change.name === row.name)
+      const { current, previous } = row.release
+      const back = row.application && current && previous ? button(t('rollback'), () => act.change(row, `rollback ${row.name} ${current}`, 'rollback')) : null
+      return [panel(t('history'), changeTable(history), back)]
+    },
+    logs: (row, data) => {
+      if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
+      const reading = data.readings.get(facts.readingKey(row.agent, `logs ${row.unit}`))
+      return [panel(t('logs'), journal(reading?.output), button(t('read'), () => act.read(row.agent, `logs ${row.unit}`)), t('logsMasked'))]
+    },
+    configuration: (row) => [panel(t('configuration'), configuration(row))],
+    network: (row) => [panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
+    data: (row) => [
+      panel(t('data'), row.made ? pairs([[t('database'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole')),
+    ],
+    permissions: (row, data) => {
+      const agent = data.agents.find((one) => one.agent === row.agent)
+      const rules = data.rules.filter((rule) => facts.reaches(rule, row, agent))
+      const rows = rules.map((rule) => [element('b', rule.principal), badge(rule.effect), t(rule.verb), element('code', scopeText(rule))])
+      return [panel(t('permissions'), table(t('permissions'), ['principal', 'effect', 'verb', 'scope'], rows), link(t('rights'), '#rights', 'quiet'))]
+    },
+  }
+
+  const configuration = (row) =>
+    pairs([
+      [t('project'), shown(row.project)],
+      [t('environment'), shown(row.environment)],
+      [t('kind'), t(row.kind)],
+      [t('agent'), row.agent],
+      [t('unit'), row.unit ? element('code', `${row.unit}.service`) : '—'],
+      [t('source'), row.made?.source ? outside(row.made.source, row.made.source) : '—'],
+      [t('branch'), shown(row.made?.branch)],
+    ])
+
+  const changeTable = (list) =>
+    table(t('history'), ['service', 'action', 'agent', 'state', 'date', ''], list.map((change) => [
+      element('b', change.name),
+      t(change.verb),
+      change.agent,
+      badge(change.state),
+      change.at ? when(change.at) : '—',
+      button(t('detail'), () => act.detail(change.id)),
+    ]))
+
+  const servicePage = (data, [agent, name, tab = 'summary']) => {
+    const row = pickService(data, [agent, name])
+    if (!row) return missing()
+    const active = SERVICE_TABS.includes(tab) ? tab : 'summary'
+    const about = [row.project, row.environment, t(row.kind)].filter(Boolean).join(' · ')
+    const commands = row.managed ? ['restart', row.state === 'stopped' ? 'start' : 'stop'].map((verb) => button(t(verb), () => act.change(row, `${verb} ${row.unit}`, verb), verb === 'stop' ? 'danger' : '')) : []
+    const head = box('div', 'service-head', initial(row.name), box('div', 'grow-text', box('p', 'service-title', element('strong', row.name), stateBadge(row.state)), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
+    const bar = box('nav', 'tabs shown', ...SERVICE_TABS.map((one) => {
+      const node = link(t(one), serviceHref(row, one))
+      if (one === active) node.setAttribute('aria-current', 'page')
+      return node
+    }))
+    bar.setAttribute('aria-label', row.name)
+    return [link(`← ${t('services')}`, '#services', 'quiet back'), head, bar, ...serviceBody[active](row, data)]
+  }
+
+  const deploymentsPage = (data) => {
+    const list = data.changes.filter((change) => act.matches([change.name, change.agent, t(change.verb), t(change.state)]))
+    const total = (...states) => String(data.changes.filter((change) => states.includes(change.state)).length)
+    return [
+      stats(
+        stat('check', t('succeeded'), total('succeeded'), t('changesNote')),
+        stat('clock', t('running'), total('running', 'queued'), t('activeJobsNote')),
+        stat('shield', t('awaiting_approval'), total('awaiting_approval'), t('changesNote')),
+        stat('warning', t('failed'), total('failed', 'unknown'), t('verify')),
+      ),
+      searchBar(t('search'), list.length),
+      box('section', 'panel', changeTable(list)),
+    ]
+  }
+
+  const cataloguePage = () => {
+    const models = MODELS.filter((model) => act.matches([t(model.kind), t(model.help)]))
+    const cards = models.map((model) => {
+      const mark = element('span', model.letter, 'initial')
+      mark.setAttribute('aria-hidden', 'true')
+      return box('article', 'project-card', mark, element('h3', t(model.kind)), element('p', t(model.help), 'muted'), box('div', 'project-foot', element('span'), button(t('configure'), () => act.create(model.kind))))
+    })
+    return [searchBar(t('search'), cards.length), cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch')]
+  }
+
+  const machinesPage = (data) => {
+    const sum = (field) => data.agents.reduce((total, agent) => total + (Number(agent.inventory[field]) || 0), 0)
+    const cards = data.agents.map((agent) => {
+      const memory = memoryUsed(agent.inventory)
+      const load = facts.loadPercent(agent.inventory)
+      const free = agent.inventory.disk_free_percent
+      const disk = free ? PERCENT - Number(free) : null
+      const place = agent.place ? [agent.place.organisation, agent.place.project, agent.place.environment].join(' / ') : t('unplaced')
+      const gauge = (label, value) => box('div', 'gauge', box('p', null, element('span', label), element('b', percent(value))), meter(value))
+      const commands = box('div', 'actions', button(t('ports'), () => act.go('network')), button(t('place'), () => act.place(agent.agent, agent.place)), button(t('revoke'), () => act.revoke(agent.agent), 'danger'))
+      const body = box('div', 'panel-body', element('p', place, 'muted'), gauge(`${t('load')} · ${shown(agent.inventory.cpus)} ${t('cores')}`, load), gauge(`${t('memory')} · ${size((Number(agent.inventory.memory_kb) || 0) * KIB)}`, memory), gauge(t('diskUsed'), disk), pairs([[t('kernel'), shown(agent.inventory.kernel)], [t('seen'), when(agent.seen_at)]]), commands)
+      return panel(agent.agent, body, badge(agent.online ? 'online' : 'offline'))
+    })
+    const online = data.agents.filter((agent) => agent.online).length
+    return [
+      stats(
+        stat('server', t('hosts'), String(online), t('hostsNote'), data.agents.length),
+        stat('chart', t('cores'), String(sum('cpus')), t('allMachines')),
+        stat('data', t('memory'), size(sum('memory_kb') * KIB), t('allMachines')),
+        stat('warning', t('offline'), String(data.agents.length - online), t('verify')),
+      ),
+      cards.length ? box('div', 'split even', ...cards) : nothing(),
+    ]
+  }
+
+  const nixosPage = (data) => {
+    const hosts = data.agents.map((agent) => [element('b', agent.agent), shown(agent.inventory.kernel), shown(agent.inventory.arch), shown(agent.inventory.version), badge(agent.online ? 'online' : 'offline')])
+    const all = data.agents.flatMap((agent) => {
+      const reading = data.readings.get(facts.readingKey(agent.agent, 'declared'))
+      if (!reading) return []
+      const { items, status } = facts.declared(reading.output)
+      return [[element('b', agent.agent), items.map((item) => item.name).join(', ') || '—', shown(status)]]
+    })
+    return [panel(t('system'), table(t('system'), ['agent', 'kernel', 'architecture', 'version', 'state'], hosts)), panel(t('fromConsole'), table(t('fromConsole'), ['agent', 'services', 'lastApply'], all))]
+  }
+
+  const networkPage = (data) => {
+    const ports = data.agents.flatMap((agent) => facts.openPorts(data.readings.get(facts.readingKey(agent.agent, 'ports'))?.output).map((one) => ({ ...one, agent: agent.agent })))
+    const tiles = serviceTiles(data.tiles)
+    const open = ports.filter((one) => one.everywhere).length
+    const portRows = ports.filter((one) => act.matches([one.agent, one.port])).map((one) => [element('b', one.agent), String(one.port), element('span', t(one.everywhere ? 'everyAddress' : 'oneAddress'), `badge ${one.everywhere ? 'unknown' : ''}`)])
+    const routes = tiles.map((tile) => [outside(tile.address, tile.url), tile.name, shown(tile.project), new URL(tile.url).protocol === 'https:' ? 'HTTPS' : 'HTTP'])
+    return [
+      stats(stat('globe', t('address'), String(tiles.length), t('servicesNote')), stat('plug', t('ports'), String(ports.length), t('allMachines')), stat('shield', t('exposedPorts'), String(open), t('firewallNote'))),
+      panel(t('ports'), table(t('ports'), ['agent', 'port', 'reach'], portRows, 'neverMeasured'), null, t('firewallNote')),
+      panel(t('links'), table(t('links'), ['address', 'service', 'project', 'protocol'], routes, 'noServices')),
+    ]
+  }
+
+  const dataPage = (data) => {
+    const rows = data.rows.filter((row) => row.kind === 'database' || row.made?.database || row.made?.cache)
+    const kinds = (row) => [row.kind === 'database' || row.made?.database ? t('database') : null, row.made?.cache ? t('cache') : null].filter(Boolean).join(' · ')
+    return [panel(t('data'), table(t('data'), ['name', 'kind', 'agent', 'project', 'environment'], rows.map((row) => [link(row.name, serviceHref(row, 'data')), kinds(row), row.agent, shown(row.project), shown(row.environment)]), 'noDatabase'))]
+  }
+
+  const observabilityPage = (data) => {
+    const last = data.samples.at(-1) ?? { load: null, memory: null }
+    const down = boardOf(data).filter((item) => item.level === 'bad')
+    return [
+      stats(stat('chart', t('load'), percent(last.load), t('allMachines')), stat('data', t('memory'), percent(last.memory), t('allMachines')), stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length), stat('warning', t('levelBad'), String(down.length), t('board'))),
+      resources(data),
+      everything(data),
+    ]
+  }
+
+  const logsPage = (data, [agent, name]) => {
+    const readable = data.rows.filter((row) => row.readable)
+    if (!readable.length) return [nothing('neverMeasured')]
+    const row = readable.find((one) => one.agent === agent && one.name === name) ?? readable[0]
+    const reading = data.readings.get(facts.readingKey(row.agent, `logs ${row.unit}`))
+    const options = readable.map((one) => [`${one.agent}/${one.name}`, `${one.name} · ${one.agent}`])
+    const lines = (reading?.output ?? '').split('\n').filter((line) => line && act.matches([line])).length
+    const filter = choice(t('service'), options, `${row.agent}/${row.name}`, (value) => act.go(`logs/${value}`))
+    return [searchBar(t('search'), lines, filter, button(t('read'), () => act.read(row.agent, `logs ${row.unit}`), 'primary')), box('section', 'panel', journal(reading?.output), element('p', t('logsMasked'), 'muted note'))]
+  }
+
+  const mcpPage = () => {
+    const tools = pairs(MCP_TOOLS.map((tool) => [element('code', tool), element('span', t('readOnly'), 'badge online')]))
+    const command = element('pre', 'nidril-fleet mcp <operator-dir> <controller-address>', 'terminal')
+    return [element('p', t('mcpNote'), 'notice calm'), box('div', 'split even', panel(t('tools'), tools), panel(t('commandLine'), command))]
+  }
+
+  const settingsPage = (data) => {
+    const choices = (name, values) =>
+      box('div', 'choices', ...values.map((value) => {
+        const node = button(act.lookLabel(name, value), () => act.prefer(name, value))
+        node.setAttribute('aria-pressed', String(act.look(name) === value))
+        return node
+      }))
+    const language = choice(t('language'), act.languages(), act.language(), act.speak)
+    const appearance = box('div', 'panel-body', ...['theme', 'palette', 'type'].flatMap((name) => [element('h3', t({ theme: 'mode', palette: 'color', type: 'font' }[name])), choices(name, act.looks(name))]))
+    const health = data.health
+    const controller = pairs([[t('version'), health.version], [t('state'), badge(health.status === 'ok' ? 'online' : 'verify')], [t('online'), String(health.agents.online)], [t('offline'), String(health.agents.offline)]])
+    return [box('div', 'split even', box('div', 'stack', panel(t('language'), box('div', 'panel-body', language)), panel(t('appearance'), appearance)), box('div', 'stack', panel(t('controller'), controller), panel(t('rights'), pairs([[t('principal'), data.principal]]), link(t('rights'), '#rights', 'quiet'))))]
+  }
+
+  return {
+    home: overview,
+    projects: projectsPage,
+    services: servicesPage,
+    service: servicePage,
+    deployments: deploymentsPage,
+    catalogue: cataloguePage,
+    machines: machinesPage,
+    nixos: nixosPage,
+    network: networkPage,
+    data: dataPage,
+    observability: observabilityPage,
+    logs: logsPage,
+    mcp: mcpPage,
+    settings: settingsPage,
+    measureButton,
+  }
+}

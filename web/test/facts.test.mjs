@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import * as facts from '../facts.mjs'
+
+const mockAgent = (more = {}) => ({
+  agent: 'web-1',
+  online: true,
+  inventory: { cpus: '4', load: '1.00', memory_kb: '100', memory_free_kb: '40', failed_units: 'none' },
+  place: { organisation: 'home', project: 'blog', environment: 'production' },
+  ...more,
+})
+const CAPABILITIES = 'applications=blog\nservices=nginx,nidril-app-shop\nreads=status,logs\nchanges=rollback\nmanaged=nidril-app-shop'
+const readings = (entries) => new Map(entries.map(([key, id, output]) => [key, { id, output }]))
+const rowsOf = (more) => facts.services({ agents: [mockAgent()], jobs: [], tiles: [], readings: readings([['web-1 capabilities', 1, CAPABILITIES]]), ...more })
+
+test('only the newest successful reading of each kind is kept', () => {
+  const job = (id, action, state = 'succeeded') => ({ id, agent: 'web-1', action, state })
+  const latest = facts.latestReadings([job(1, 'ports'), job(5, 'ports', 'failed'), job(3, 'ports'), job(4, 'restart nginx')])
+  assert.deepEqual([...latest], [['web-1 ports', 3]])
+})
+
+test('services come from what the host says it accepts, never from a guess', () => {
+  const rows = rowsOf()
+  assert.deepEqual(rows.map((row) => [row.name, row.unit, row.managed, row.state]), [
+    ['nginx', 'nginx', false, 'unmeasured'],
+    ['shop', 'nidril-app-shop', true, 'unmeasured'],
+    ['blog', null, false, 'unmeasured'],
+  ])
+  assert.deepEqual(rowsOf({ readings: new Map() }), [])
+})
+
+test('a host is asked for declarations only when it takes them', () => {
+  assert.deepEqual(facts.capabilities(CAPABILITIES).changes, ['rollback'])
+  assert.deepEqual(facts.capabilities('changes=rollback,create,remove').changes, ['rollback', 'create', 'remove'])
+  assert.deepEqual(facts.capabilities(null).changes, [])
+})
+
+test('a state is shown only while its measure still holds', () => {
+  const measured = [
+    ['web-1 capabilities', 1, CAPABILITIES],
+    ['web-1 inspect nidril-app-shop', 5, 'ActiveState=active\nNRestarts=2\nMemoryCurrent=1048576'],
+    ['web-1 inspect nginx', 6, 'ActiveState=inactive\nMemoryCurrent=[not set]'],
+  ]
+  const shop = (more) => rowsOf({ readings: readings(measured), ...more }).find((row) => row.name === 'shop')
+  assert.deepEqual([shop().state, shop().restarts, shop().memory], ['online', 2, 1048576])
+  const restarted = [{ id: 9, agent: 'web-1', action: 'restart nidril-app-shop', state: 'succeeded' }]
+  assert.equal(shop({ jobs: restarted }).state, 'unmeasured')
+  assert.equal(shop({ agents: [mockAgent({ online: false })] }).state, 'offline')
+  const crashed = mockAgent()
+  crashed.inventory.failed_units = 'nidril-app-shop+redis'
+  assert.equal(shop({ agents: [crashed] }).state, 'failed')
+  const nginx = rowsOf({ readings: readings(measured) }).find((row) => row.name === 'nginx')
+  assert.deepEqual([nginx.state, nginx.memory], ['stopped', null])
+})
+
+test('a declared application is one service, with what was asked at its creation', () => {
+  const jobs = [{ id: 2, agent: 'web-1', action: 'create node shop https://forge.example/me/shop main database', state: 'succeeded' }]
+  const read = readings([['web-1 capabilities', 1, CAPABILITIES], ['web-1 declared', 3, 'shop node\nstatus=applied']])
+  const rows = rowsOf({ jobs, readings: read })
+  assert.equal(rows.filter((row) => row.name === 'shop').length, 1)
+  const shop = rows.find((row) => row.name === 'shop')
+  assert.equal(shop.kind, 'node')
+  assert.deepEqual(shop.made, { kind: 'node', source: 'https://forge.example/me/shop', branch: 'main', database: true, cache: false })
+  assert.equal(facts.declared('shop node\nstatus=failed: the build').status, 'failed: the build')
+  assert.deepEqual(facts.declared('').items, [])
+})
+
+test('projects gather services and links, a link already measured is not shown twice', () => {
+  const tiles = [
+    { name: 'Shop', url: 'https://shop.example', project: 'blog' },
+    { name: 'Files', url: 'https://files.example', project: 'Personal' },
+  ]
+  const rows = rowsOf({ tiles })
+  assert.equal(rows.find((row) => row.name === 'shop').url, 'https://shop.example')
+  const list = facts.projects({ agents: [mockAgent(), mockAgent({ agent: 'new', place: null })], rows, tiles })
+  assert.deepEqual(list.map((one) => [one.name, one.services.length, one.links.length]), [['blog', 3, 0], ['Personal', 0, 1]])
+})
+
+test('changes are dated by the audit, reads are left out', () => {
+  const jobs = [
+    { id: 1, key: 'a', agent: 'web-1', action: 'create site blog https://forge.example/me/blog main', state: 'succeeded' },
+    { id: 2, key: 'b', agent: 'web-1', action: 'inspect nginx', state: 'succeeded' },
+    { id: 3, key: 'c', agent: 'web-1', action: 'restart nidril-app-shop', state: 'failed' },
+  ]
+  const list = facts.changes(jobs, [{ reference: 'a', at: 12 }])
+  assert.deepEqual(list.map((one) => [one.verb, one.name, one.at]), [['restart', 'shop', null], ['create', 'blog', 12]])
+})
+
+test('a rule is shown on the services it reaches and no other', () => {
+  const row = { name: 'shop', unit: 'nidril-app-shop' }
+  assert.ok(facts.reaches({ organisation: 'home' }, row, mockAgent()))
+  assert.ok(facts.reaches({ organisation: 'home', project: 'blog', resource: 'shop' }, row, mockAgent()))
+  assert.ok(!facts.reaches({ organisation: 'home', environment: 'preview' }, row, mockAgent()))
+  assert.ok(!facts.reaches({ organisation: 'other' }, row, mockAgent()))
+  assert.ok(!facts.reaches({ organisation: 'home' }, row, mockAgent({ place: null })))
+})
+
+test('figures that cannot be worked out are missing, not zero', () => {
+  assert.equal(facts.loadPercent({ load: '1.00', cpus: '4' }), 25)
+  assert.equal(facts.loadPercent({ load: '9', cpus: '2' }), 100)
+  assert.equal(facts.loadPercent({ load: '0.5' }), null)
+  assert.deepEqual(facts.sample([mockAgent(), mockAgent({ online: false })], 7), { at: 7, load: 25, memory: 60 })
+  assert.deepEqual(facts.sample([], 7), { at: 7, load: null, memory: null })
+  assert.deepEqual(facts.openPorts('22 one address\n443 all addresses'), [{ port: 22, everywhere: false }, { port: 443, everywhere: true }])
+  assert.deepEqual(facts.release('current=abc previous=none'), { current: 'abc', previous: null })
+})
+
+test('the assistant stops at the step that is wrong, with the limits of the executor', () => {
+  const good = { kind: 'site', source: 'https://forge.example/me/blog', branch: '', name: 'blog', agent: 'web-1' }
+  for (const step of [0, 1, 2, 3]) assert.equal(facts.wizardProblem(step, good), null)
+  for (const source of ['', 'http://forge.example/me/blog', 'https://forge.example/blog', 'https://me@forge.example/me/blog', 'https://forge.example/../blog'])
+    assert.equal(facts.wizardProblem(0, { ...good, source }), 'badSource', source)
+  assert.equal(facts.wizardProblem(0, { ...good, branch: '-x' }), 'badBranch')
+  assert.equal(facts.wizardProblem(0, { ...good, kind: 'database', source: '' }), null)
+  for (const name of ['', 'Blog', '1blog', 'a'.repeat(20)]) assert.equal(facts.wizardProblem(1, { ...good, name }), 'badName', name)
+  assert.equal(facts.wizardProblem(2, { ...good, agent: '' }), 'noHost')
+})
+
+test('a measure asks only for what the host declared', () => {
+  assert.deepEqual(facts.measures('web-1', CAPABILITIES).map((one) => one.action), ['inspect nginx', 'inspect nidril-app-shop', 'status blog'])
+  assert.deepEqual(facts.measures('web-1', ''), [])
+})

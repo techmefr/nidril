@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { SERVICE_TABS, screens } from '../screens.mjs'
 import { client, takeToken } from '../api.mjs'
 import { demo } from '../demo.mjs'
 import { messages } from '../i18n.mjs'
@@ -65,15 +66,32 @@ test('every word the screens use exists in both languages', () => {
     assert.deepEqual(Object.keys(words).sort(), Object.keys(messages.fr).sort(), language)
     for (const [word, text] of Object.entries(words)) assert.equal(text.includes('{n}'), messages.fr[word].includes('{n}'), `${language} ${word}`)
   }
-  const source = readFileSync(new URL('../app.mjs', import.meta.url), 'utf8')
+  const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')
+  const source = ['app.mjs', 'screens.mjs', 'wizard.mjs'].map(read).join('\n')
+  const marked = [...read('index.html').matchAll(/data-i18n(?:-label)?="([^"]+)"/g)].map((match) => match[1])
   const words = [...source.matchAll(/\bt\('([A-Za-z0-9_-]+)'\)/g)].map((match) => match[1])
-  for (const word of [...words, ...VERBS, ...KINDS, 'approveHelp']) assert.ok(word in messages.fr, word)
+  for (const word of [...words, ...marked, ...SERVICE_TABS, ...VERBS, ...KINDS, 'approveHelp']) assert.ok(word in messages.fr, word)
 })
 
 test('the console serves every page file', () => {
   const served = readFileSync(new URL('../../crates/nidril-net/src/console.rs', import.meta.url), 'utf8')
   const files = readdirSync(new URL('..', import.meta.url)).filter((name) => /\.(mjs|css|html)$/.test(name))
-  for (const name of files) assert.ok(served.includes(`page!("${name}"`), name)
+  const icons = readdirSync(new URL('../icons', import.meta.url)).filter((name) => name.endsWith('.svg')).map((name) => `icons/${name}`)
+  for (const name of [...files, ...icons]) assert.ok(served.includes(`page!("${name}"`), name)
+})
+
+test('every drawn screen has a name and a sentence in every language', () => {
+  const nothing = () => null
+  const { measureButton, service, ...drawn } = screens({ t: nothing, element: nothing, button: nothing, when: nothing, soon: nothing, act: {} })
+  assert.ok(measureButton && service)
+  for (const name of Object.keys(drawn)) for (const words of Object.values(messages)) assert.ok(words[name] && words[`${name}Help`], name)
+})
+
+test('the sample answers what the drawn screens ask', async () => {
+  for (const name of ['agents', 'jobs', 'services', 'audit', 'health', 'rules']) assert.ok(await demo(name), name)
+  const read = async (id) => (await demo('job', { id })).output
+  assert.match(await read(8), /changes=.*create/)
+  assert.match(await read(12), /ActiveState=active/)
 })
 
 test('only web addresses become tiles', () => {

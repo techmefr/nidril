@@ -75,3 +75,13 @@ fn a_host_that_did_not_ask_for_it_declares_nothing() {
     let executor = Executor::new([]).unwrap();
     assert!(run(&executor, "create database shop").is_err());
 }
+
+#[test]
+fn a_host_says_whether_it_takes_declarations() {
+    let (_, open) = lab("capabilities");
+    let told = run(&open, "capabilities").unwrap();
+    assert!(told.contains("changes=rollback,create,remove\n"));
+    let closed = Executor::new([]).unwrap();
+    let told = run(&closed, "capabilities").unwrap();
+    assert!(told.contains("changes=rollback\n"));
+}

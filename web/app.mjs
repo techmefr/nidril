@@ -1,16 +1,24 @@
 import { client, takeToken } from './api.mjs'
 import { demo } from './demo.mjs'
 import { messages, RIGHT_TO_LEFT } from './i18n.mjs'
+import * as facts from './facts.mjs'
 import { deployments } from './model.mjs'
-import { overview } from './overview.mjs'
 import { found, opens, step } from './palette.mjs'
+import { screens } from './screens.mjs'
 import * as views from './views.mjs'
+import { wizard } from './wizard.mjs'
 
 const $ = (id) => document.getElementById(id)
 const sample = new URLSearchParams(location.search).has('demo')
 const token = takeToken(location, history, sessionStorage)
 const call = sample ? demo : token ? client(token, fetch.bind(window)) : null
 const REFRESH = 10000
+const SAMPLES_KEPT = 60
+const ASK_EVERY = 1000
+const ASK_TIMES = 60
+const ASKED_TOGETHER = 6
+const TOAST_TIME = 6000
+const JOB_ENDS = ['succeeded', 'failed', 'cancelled', 'unknown']
 
 const preferred = navigator.language.slice(0, 2)
 let language = localStorage.getItem('language') ?? (preferred in messages ? preferred : 'en')
@@ -19,12 +27,20 @@ let data = null
 let problem = ''
 let principal = ''
 let environment = ''
+let params = []
+let query = ''
+let isMeasuring = false
+let isReachable = true
+const samples = []
+const outputs = new Map()
 
 // The first of each list is what a new visitor gets.
 const LOOKS = {
   theme: ['dark', 'light', 'auto'],
   palette: ['pulse', 'iris', 'carbon', 'orchid', 'dracula'],
   type: ['asap', 'space', 'manrope', 'plex'],
+  mode: ['essential', 'expert'],
+  graph: ['led', 'curve'],
 }
 
 function look(name, wanted = localStorage.getItem(name)) {
@@ -41,6 +57,12 @@ const prefer = (name, value) => localStorage.setItem(name, look(name, value))
 function toggleTheme() {
   const dark = document.documentElement.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
   prefer('theme', dark === 'dark' ? 'light' : 'dark')
+}
+
+function speak(wanted) {
+  language = wanted
+  localStorage.setItem('language', language)
+  render()
 }
 
 const t = (key) => messages[language][key] ?? key
@@ -176,25 +198,111 @@ async function submit() {
   if (values) await change('submit', { agent: values.agent, key, action: views.actionText(values) })
 }
 
-async function createApp() {
-  const key = crypto.randomUUID()
-  const agents = await call('agents')
-  const fields = [
-    { name: 'agent', value: agents[0]?.agent },
-    { name: 'kind', options: views.CREATIONS },
-    { name: 'name' },
-    { name: 'source', optional: true },
-    { name: 'branch', value: 'main', optional: true },
-    { name: 'database', options: ['no', 'yes'] },
-    { name: 'cache', options: ['no', 'yes'] },
-  ]
-  const values = await ask(t('create'), t('create'), fields, t('createHelp'))
-  if (values) await change('submit', { agent: values.agent, key, action: views.creationText(values) })
+async function createApp(kind) {
+  if (!call) return
+  try {
+    const agents = await call('agents')
+    const closed = (agent) => {
+      const known = data?.readings?.get(facts.readingKey(agent.agent, 'capabilities'))
+      return known !== undefined && !facts.capabilities(known.output).changes.includes('create')
+    }
+    const wanted = await wizard({ t, element, button, dialog: $('wizard'), agents: agents.filter((agent) => !closed(agent)), kind })
+    if (wanted) await send(wanted.agent, wanted.action)
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
+function toast(tone, title, text) {
+  const pictures = { succeeded: 'check', failed: 'warning', running: 'activity' }
+  const note = element('div', null, `toast ${tone}`)
+  const mark = element('i', null, `icon ${pictures[tone]}`)
+  mark.setAttribute('aria-hidden', 'true')
+  const words = element('div')
+  words.append(element('b', title), element('p', text, 'muted'))
+  const close = button('×', () => note.remove())
+  close.setAttribute('aria-label', t('close'))
+  note.append(mark, words, close)
+  $('toasts').append(note)
+  setTimeout(() => note.remove(), TOAST_TIME)
+}
+
+async function send(agent, action) {
+  try {
+    await call('submit', { agent, key: crypto.randomUUID(), action })
+    toast('succeeded', t('sent'), t('sentHelp'))
+    await load()
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
+const pause = (time) => new Promise((resolve) => setTimeout(resolve, time))
+
+async function settle(agent, action) {
+  const { id } = await call('submit', { agent, key: crypto.randomUUID(), action })
+  for (let turn = 0; turn < ASK_TIMES; turn += 1) {
+    const job = await call('job', { id })
+    if (JOB_ENDS.includes(job.state)) return job
+    await pause(ASK_EVERY)
+  }
+  return null
+}
+
+async function settleAll(requests) {
+  let refusal = null
+  for (let from = 0; from < requests.length; from += ASKED_TOGETHER) {
+    const group = requests.slice(from, from + ASKED_TOGETHER)
+    const ends = await Promise.allSettled(group.map(({ agent, action }) => settle(agent, action)))
+    refusal ??= ends.find((end) => end.status === 'rejected')?.reason ?? null
+  }
+  if (refusal) throw refusal
+}
+
+async function measureHost(agent) {
+  const answer = await settle(agent, 'capabilities')
+  if (answer?.state !== 'succeeded') return
+  const { changes } = facts.capabilities(answer.output)
+  const wanted = [{ agent, action: 'ports' }, ...facts.measures(agent, answer.output)]
+  if (changes.includes('create')) wanted.push({ agent, action: 'declared' })
+  await settleAll(wanted)
+}
+
+async function measure() {
+  if (!call || isMeasuring) return
+  isMeasuring = true
+  render()
+  try {
+    const agents = await call('agents')
+    const ends = await Promise.allSettled(agents.filter((agent) => agent.online).map((agent) => measureHost(agent.agent)))
+    const refused = ends.find((end) => end.status === 'rejected')
+    if (refused) throw refused.reason
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  } finally {
+    isMeasuring = false
+    await load()
+  }
+}
+
+async function readNow(agent, action) {
+  toast('running', t('measuring'), action)
+  try {
+    const job = await settle(agent, action)
+    if (job?.state !== 'succeeded') toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    await load()
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
+async function changeService(row, action, verb) {
+  if (await ask(t(verb), t(verb), [], `${row.name} · ${row.agent} — ${action}`)) await send(row.agent, action)
 }
 
 // The one button that creates, with its picture and its key.
 function createButton() {
-  const node = button('', createApp, 'primary create')
+  const node = button('', () => createApp(), 'primary create')
   const mark = element('i', null, 'icon plus')
   mark.setAttribute('aria-hidden', 'true')
   const key = element('kbd', 'C')
@@ -264,16 +372,80 @@ function environments(agents) {
   $('environment').parentElement.hidden = !names.length
 }
 
-function renderHome() {
-  if (data === null) {
-    $('home').replaceChildren(element('p', problem ? '' : t('loading'), 'muted'))
-    return
-  }
+const drawn = screens({
+  t,
+  element,
+  button,
+  when,
+  soon,
+  act: {
+    look: (name) => (LOOKS[name].includes(localStorage.getItem(name)) ? localStorage.getItem(name) : LOOKS[name][0]),
+    looks: (name) => LOOKS[name],
+    lookLabel: (name, value) => (name === 'theme' ? t(value) : document.querySelector(`#prefs [data-${name}='${value}']`).textContent),
+    prefer: (name, value) => {
+      prefer(name, value)
+      render()
+    },
+    languages: () => [...document.querySelectorAll('#prefs [data-language]')].map((one) => [one.dataset.language, one.textContent]),
+    language: () => language,
+    speak,
+    query: () => query,
+    matches: (texts) => views.matches(texts.filter((text) => text !== null && text !== undefined), query),
+    search: (input) => {
+      query = input.value
+      const at = input.selectionStart
+      render()
+      const next = $('screen').querySelector('input[type=search]')
+      next?.focus()
+      next?.setSelectionRange(at, at)
+    },
+    go: (address) => (location.hash = address),
+    isMeasuring: () => isMeasuring,
+    measure,
+    read: readNow,
+    change: changeService,
+    create: createApp,
+    detail,
+    place,
+    revoke,
+  },
+})
+
+// Without a controller, deployments come from a report file and keep their table.
+const isDrawn = (name) => Object.hasOwn(drawn, name) && name !== 'measureButton' && (call || name !== 'deployments')
+
+function compose() {
   environments(data.agents)
   const agents = data.agents.filter((agent) => !environment || agent.place?.environment === environment)
   const names = new Set(agents.map((agent) => agent.agent))
   const jobs = environment ? data.jobs.filter((job) => names.has(job.agent)) : data.jobs
-  $('home').replaceChildren(...overview({ ...data, agents, jobs }, { t, element, when, soon, create: call && !sample ? createButton() : null }))
+  const tiles = environment ? [] : data.services
+  const rows = facts.services({ agents, jobs, readings: data.readings, tiles })
+  return { ...data, agents, jobs, tiles, rows, projects: facts.projects({ agents, rows, tiles }), changes: facts.changes(jobs, data.audit), samples, principal }
+}
+
+function renderScreen() {
+  if (data === null) {
+    $('screen').replaceChildren(element('p', problem ? '' : t('loading'), 'muted'))
+    return
+  }
+  const facing = compose()
+  $('count-projects').textContent = String(facing.projects.length)
+  $('count-services').textContent = String(facing.rows.length)
+  $('screen').replaceChildren(...drawn[page](facing, params))
+}
+
+// What a page lets one do, next to its title.
+function lead() {
+  if (!call || page === 'service') return []
+  if (!isDrawn(page)) return [...PAGES[page].toolbar(), button(t('refresh'), load)]
+  const creates = ['home', 'projects', 'services', 'deployments', 'data']
+  const measures = ['services', 'nixos', 'network', 'observability']
+  return [
+    ...(page === 'machines' ? [button(t('place'), () => place()), button(t('enrol'), enrol, 'primary')] : []),
+    ...(measures.includes(page) ? [drawn.measureButton()] : []),
+    ...(creates.includes(page) ? [createButton()] : []),
+  ]
 }
 
 // Acknowledged alerts, kept in this browser.
@@ -301,9 +473,9 @@ async function attention() {
 // The menu names a subject; its tabs are the pages. A name ending in "*" is
 // announced and not built yet.
 const GROUPS = {
-  infrastructure: ['machines', 'data*'],
-  operations: ['alerts', 'jobs', 'audit', 'observability*'],
-  administration: ['rights', 'settings*'],
+  infrastructure: ['machines', 'nixos', 'network', 'data', 'secrets*', 'backupsPage*'],
+  operations: ['observability', 'logs', 'jobs', 'alerts', 'automation*'],
+  administration: ['rights', 'audit', 'mcp', 'integrations*', 'settings'],
 }
 
 const groupOf = (name) => Object.keys(GROUPS).find((group) => GROUPS[group].includes(name))
@@ -330,11 +502,11 @@ function tabs() {
     if (link.dataset.group === group) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
   }
-  document.title = `${t(page)} · Nidril`
+  for (const fold of document.querySelectorAll('[data-fold]')) if (fold.dataset.fold === group) fold.open = true
+  document.title = `${page === 'service' ? params[1] : t(page)} · Nidril`
 }
 
 const PAGES = {
-  home: {},
   alerts: {
     columns: ['level', 'event', 'resource', 'commands'],
     toolbar: () => [button(t('acknowledgeAll'), () => acknowledge((data ?? []).map((alert) => alert.id)), 'primary')],
@@ -346,34 +518,6 @@ const PAGES = {
       element('td', alert.resource),
       cell(...(alert.job ? [button(t('detail'), () => detail(alert.job))] : []), button(t('acknowledge'), () => acknowledge([alert.id]))),
     ],
-  },
-  machines: {
-    call: 'agents',
-    columns: ['agent', 'state', 'placement', 'load', 'memory', 'disk', 'seen', 'commands'],
-    toolbar: () => [button(t('place'), () => place()), button(t('enrol'), enrol, 'primary')],
-    texts: (m) => [m.agent, m.place?.project, m.place?.environment, m.inventory.arch],
-    stats: (list) => [
-      [t('machines'), list.length],
-      [t('online'), list.filter((m) => m.online).length],
-      [t('offline'), list.filter((m) => !m.online).length],
-    ],
-    row: (m) => {
-      const name = element('th')
-      name.scope = 'row'
-      name.append(element('b', m.agent), element('code', `${m.inventory.os ?? ''} ${m.inventory.arch ?? ''}`))
-      const used = views.memoryUsed(m.inventory)
-      const commands = cell(button(t('place'), () => place(m.agent, m.place)), button(t('revoke'), () => revoke(m.agent), 'danger'))
-      return [
-        name,
-        cell(badge(m.online ? 'online' : 'offline')),
-        element('td', m.place ? PLACE.map((part) => m.place[part]).join(' / ') : t('unplaced')),
-        element('td', m.inventory.load ?? '—'),
-        element('td', used === null ? '—' : `${used} %`),
-        element('td', m.inventory.disk_free_percent ? `${m.inventory.disk_free_percent} %` : '—'),
-        element('td', when(m.seen_at)),
-        commands,
-      ]
-    },
   },
   jobs: {
     call: 'jobs',
@@ -459,35 +603,42 @@ function translate() {
 function render() {
   translate()
   for (const link of document.querySelectorAll('[data-page]')) {
-    if (link.dataset.page === page) link.setAttribute('aria-current', 'page')
+    if (link.dataset.page === (page === 'service' ? 'services' : page)) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
   }
   tabs()
-  $('title').textContent = t(groupOf(page) ?? page)
-  $('crumb').textContent = t(page)
-  $('deploy').hidden = page !== 'home'
+  const isService = page === 'service'
+  $('title').textContent = isService ? (params[1] ?? '') : t(page)
+  document.querySelector('.heading').hidden = isService
+  $('crumb').textContent = isService ? (params[1] ?? '') : t(page)
+  $('lead').replaceChildren(...lead())
   if (page === 'alerts') environments(known)
-  $('environment').parentElement.hidden = !['home', 'alerts'].includes(page) || $('environment').options.length < 2
-  $('subtitle').textContent = t(`${page}Help`)
+  $('environment').parentElement.hidden = (!isDrawn(page) && page !== 'alerts') || $('environment').options.length < 2
+  $('subtitle').textContent = isService ? '' : t(`${page}Help`)
   $('who').textContent = principal
-  $('notice').textContent = sample ? t('sample') : ''
-  $('notice').hidden = !sample
-  $('home').hidden = page !== 'home'
-  $('table').hidden = page === 'home'
-  $('stats').hidden = page === 'home'
-  if (page === 'home') {
-    $('notice').textContent = problem || $('notice').textContent
-    $('notice').hidden = !problem && !sample
-    renderHome()
+  $('avatar').textContent = principal.slice(0, 2).toUpperCase()
+  $('profile').hidden = !principal
+  $('new').hidden = !call
+  $('controller').textContent = t(isReachable ? 'controllerOnline' : 'controllerOff')
+  $('controller').parentElement.classList.toggle('off-line', !isReachable)
+  $('controller').parentElement.hidden = !call
+  $('pill').hidden = !call || page !== 'home'
+  $('pill').lastElementChild.textContent = t(isReachable ? 'controllerOnline' : 'controllerOff')
+  $('pill').classList.toggle('off-line', !isReachable)
+  $('main').dataset.page = page
+  $('notice').textContent = problem || (sample ? t('sample') : '')
+  $('notice').hidden = isDrawn(page) ? !problem && !sample : !sample
+  $('screen').hidden = !isDrawn(page)
+  $('table').hidden = isDrawn(page)
+  $('stats').hidden = isDrawn(page)
+  if (isDrawn(page)) {
+    renderScreen()
     return
   }
   const view = PAGES[page]
   const all = (data ?? []).filter((item) => page !== 'alerts' || !environment || item.environment === environment)
   const shown = all.filter((item) => views.matches(view.texts(item), $('search').value))
   $('caption').textContent = t(page)
-  $('actions').replaceChildren(
-    ...(page === 'deployments' || !call ? [] : [...view.toolbar(), button(t('refresh'), load)]),
-  )
   $('stats').replaceChildren(
     ...view.stats(all).map(([label, value]) => {
       const box = element('div')
@@ -517,23 +668,35 @@ function render() {
   $('message').textContent = message
 }
 
+async function gather(wanted) {
+  const [agents, jobs, services, audit, health] = await Promise.all(['agents', 'jobs', 'services', 'audit', 'health'].map((name) => call(name)))
+  const latest = [...facts.latestReadings(jobs)]
+  const unread = latest.filter(([, id]) => !outputs.has(id))
+  for (let from = 0; from < unread.length; from += ASKED_TOGETHER) {
+    const group = unread.slice(from, from + ASKED_TOGETHER)
+    const answers = await Promise.all(group.map(([, id]) => call('job', { id })))
+    answers.forEach((answer, index) => outputs.set(group[index][1], answer.output ?? ''))
+  }
+  const readings = new Map(latest.map(([key, id]) => [key, { id, output: outputs.get(id) }]))
+  const rules = wanted === 'service' ? await call('rules') : []
+  // Only the sample has a release history: the controller does not collect it yet.
+  const releases = sample ? deployments(await (await fetch('sample.json')).json()) : null
+  const now = Date.now()
+  if (now - (samples.at(-1)?.at ?? 0) >= REFRESH / 2) samples.push(facts.sample(agents, now))
+  if (samples.length > SAMPLES_KEPT) samples.shift()
+  return { agents, jobs, services, audit, health, readings, rules, releases }
+}
+
 async function read(wanted) {
-  if (wanted === 'deployments') {
-    // The controller does not collect deployment histories yet.
-    if (call && !sample) return []
-    const answer = await fetch(sample ? 'sample.json' : 'report.json', { cache: 'no-store' })
+  if (wanted === 'deployments' && !call) {
+    const answer = await fetch('report.json', { cache: 'no-store' })
     if (!answer.ok) throw Object.assign(new Error(), { status: answer.status })
     return deployments(await answer.json())
   }
   if (!call) throw Object.assign(new Error(), { status: 401 })
   if (!principal) principal = (await call('me')).principal
   if (wanted === 'alerts') return attention()
-  if (wanted === 'home') {
-    const [agents, jobs, services] = await Promise.all([call('agents'), call('jobs'), call('services')])
-    // Only the sample has a deployment history: the controller does not collect it yet.
-    const releases = sample ? deployments(await (await fetch('sample.json')).json()) : null
-    return { agents, jobs, services, releases }
-  }
+  if (isDrawn(wanted)) return gather(wanted)
   return call(PAGES[wanted].call)
 }
 
@@ -544,20 +707,37 @@ async function load() {
     if (wanted !== page) return
     data = answer
     problem = ''
+    isReachable = true
   } catch (error) {
     if (wanted !== page) return
-    data = wanted === 'home' ? null : []
+    data = isDrawn(wanted) ? null : []
     problem = explain(error)
+    isReachable = Boolean(error.status) && error.status < 500
   }
   render()
 }
 
+function words(address) {
+  try {
+    return address.split('/').map((part) => decodeURIComponent(part))
+  } catch {
+    return ['home']
+  }
+}
+
 function route() {
-  const wanted = location.hash.slice(1)
-  page = wanted in PAGES ? wanted : 'home'
-  data = null
+  const [wanted, ...rest] = words(location.hash.slice(1))
+  const next = Object.hasOwn(PAGES, wanted) || isDrawn(wanted) ? wanted : 'home'
+  const isSamePage = next === page && data !== null
+  page = next
+  params = rest
+  query = ''
   problem = ''
   $('search').value = ''
+  if (!isSamePage) {
+    data = null
+    window.scrollTo(0, 0)
+  }
   render()
   load()
 }
@@ -567,19 +747,15 @@ $('environment').addEventListener('change', (event) => {
   environment = event.target.value
   render()
 })
-for (const choice of document.querySelectorAll('[data-language]'))
-  choice.addEventListener('click', () => {
-    language = choice.dataset.language
-    localStorage.setItem('language', language)
-    render()
-  })
+for (const choice of document.querySelectorAll('[data-language]')) choice.addEventListener('click', () => speak(choice.dataset.language))
+$('new').addEventListener('click', () => createApp())
 
 let chosen = 0
 
 // Every entry runs what its button runs, so the rights are the same.
 function entries() {
-  const pages = Object.keys(PAGES).map((name) => ({ label: t(name), run: () => (location.hash = name) }))
-  const actions = call ? [['place', () => place()], ['enrol', enrol], ['create', createApp], ['newJob', submit], ['addRule', addRule], ['refresh', load]] : []
+  const pages = [...new Set([...Object.keys(drawn), ...Object.keys(PAGES)])].filter((name) => !['measureButton', 'service'].includes(name)).map((name) => ({ label: t(name), run: () => (location.hash = name) }))
+  const actions = call ? [['place', () => place()], ['enrol', enrol], ['create', () => createApp()], ['measure', measure], ['newJob', submit], ['addRule', addRule], ['refresh', load]] : []
   return [
     ...pages,
     ...actions.map(([name, run]) => ({ label: t(name), run })),
@@ -638,27 +814,32 @@ $('palette').addEventListener('click', (event) => {
 })
 for (const name of Object.keys(LOOKS))
   for (const choice of document.querySelectorAll(`button[data-${name}]`))
-    choice.addEventListener('click', () => prefer(name, choice.dataset[name]))
+    choice.addEventListener('click', () => {
+      prefer(name, choice.dataset[name])
+      render()
+    })
 $('dialog-cancel').addEventListener('click', () => $('dialog').close())
 document.addEventListener('keydown', (event) => {
-  const wanted = opens(event, event.target.tagName, $('dialog').open || $('palette').open)
+  const wanted = opens(event, event.target.tagName, $('dialog').open || $('palette').open || $('wizard').open)
   if (wanted) {
     event.preventDefault()
     if (wanted === 'prefs') $('prefs').togglePopover()
     else if (wanted === 'alerts') location.hash = 'alerts'
-    else if (wanted === 'create') call && !sample && createApp()
+    else if (wanted === 'create') createApp()
     else openPalette()
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
-    $('search').focus()
+    const field = isDrawn(page) ? $('screen').querySelector('input[type=search]') : $('search')
+    if (field) field.focus()
+    else openPalette()
   }
 })
 window.addEventListener('hashchange', route)
 // Not while a dialog is open or a control in the table has the focus.
 setInterval(() => {
-  const busy = $('dialog').open || $('rows').contains(document.activeElement)
-  if (!document.hidden && !busy && call && !sample && ['home', 'alerts', 'machines', 'jobs'].includes(page)) load()
+  const busy = $('dialog').open || $('wizard').open || isMeasuring || $('rows').contains(document.activeElement) || $('screen').contains(document.activeElement)
+  if (!document.hidden && !busy && call && !sample && (isDrawn(page) || ['alerts', 'jobs'].includes(page))) load()
   else if (!busy && !document.hidden && call) attention().catch(() => ring(0))
 }, REFRESH)
 

@@ -300,8 +300,13 @@ impl Executor {
     fn capabilities(&self) -> String {
         let applications: Vec<&str> = self.applications.keys().map(String::as_str).collect();
         let services: Vec<&str> = self.journals.iter().map(String::as_str).collect();
+        let changes = if self.declarations.is_some() {
+            "rollback,create,remove"
+        } else {
+            "rollback"
+        };
         format!(
-            "applications={}\nservices={}\nreads=status,logs,inspect,ports\nchanges=rollback\nmanaged={}",
+            "applications={}\nservices={}\nreads=status,logs,inspect,ports\nchanges={changes}\nmanaged={}",
             applications.join(","),
             services.join(","),
             self.managed.iter().map(String::as_str).collect::<Vec<_>>().join(",")

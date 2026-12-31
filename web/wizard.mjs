@@ -1,0 +1,122 @@
+import { wizardProblem } from './facts.mjs'
+import { CREATIONS, creationText } from './views.mjs'
+
+const LAST = 3
+const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', agent: '' }
+
+export function wizard({ t, element, button, dialog, agents, kind }) {
+  const online = agents.filter((agent) => agent.online && agent.place)
+  const values = { ...START, kind: CREATIONS.includes(kind) ? kind : START.kind, agent: online[0]?.agent ?? '' }
+  let step = 0
+  let problem = null
+
+  const field = (name, input, help) => {
+    const label = element('label', t(name))
+    input.name = name
+    input.value = values[name]
+    input.addEventListener('input', () => (values[name] = input.value.trim()))
+    label.append(input)
+    if (help) label.append(element('small', t(help), 'muted'))
+    return label
+  }
+  const text = (name, help, placeholder = '') => {
+    const input = element('input')
+    input.autocomplete = 'off'
+    input.placeholder = placeholder
+    return field(name, input, help)
+  }
+  const select = (name, options) => {
+    const input = element('select')
+    for (const [value, label] of options) {
+      const option = element('option', label)
+      option.value = value
+      input.append(option)
+    }
+    return field(name, input)
+  }
+  const either = [['no', t('no')], ['yes', t('yes')]]
+  const isDatabase = () => values.kind === 'database'
+
+  const sourceStep = () => {
+    const kinds = element('div', null, 'source-grid')
+    kinds.append(...CREATIONS.map((one) => {
+      const node = button(t(one), () => {
+        values.kind = one
+        problem = null
+        draw()
+      })
+      node.setAttribute('aria-pressed', String(one === values.kind))
+      return node
+    }))
+    return [kinds, ...(isDatabase() ? [element('p', t('databaseHelp'), 'muted')] : [text('source', null, 'https://'), text('branch')])]
+  }
+  const runtimeStep = () => [text('name', 'badName'), ...(values.kind === 'node' ? [select('database', either), select('cache', either)] : [])]
+  const hostStep = () =>
+    online.length ? [select('agent', online.map((agent) => [agent.agent, `${agent.agent} · ${agent.place.project} / ${agent.place.environment}`]))] : [element('p', t('noHost'), 'notice')]
+  const planStep = () => {
+    const place = online.find((agent) => agent.agent === values.agent)?.place
+    const lines = [
+      ['service', values.name],
+      ['kind', t(values.kind)],
+      ...(isDatabase() ? [] : [['source', values.source], ['branch', values.branch || 'main']]),
+      ...(values.kind === 'node' ? [['database', t(values.database)], ['cache', t(values.cache)]] : []),
+      ['agent', values.agent],
+      ['environment', place?.environment ?? '—'],
+      ['reach', t('private')],
+    ]
+    const list = element('dl', null, 'pairs')
+    list.append(...lines.map(([label, value]) => {
+      const line = element('div')
+      line.append(element('dt', t(label)), element('dd', value))
+      return line
+    }))
+    return [list, element('p', t('createHelp'), 'notice calm')]
+  }
+  const STEPS = [['kind', sourceStep], ['runtime', runtimeStep], ['environment', hostStep], ['plan', planStep]]
+
+  return new Promise((resolve) => {
+    const finish = (answer) => {
+      dialog.onclose = null
+      if (dialog.open) dialog.close()
+      resolve(answer)
+    }
+    const forward = () => {
+      problem = wizardProblem(step, values)
+      if (problem) return draw()
+      if (step === LAST) return finish({ agent: values.agent, action: creationText(values) })
+      step += 1
+      return draw()
+    }
+    const back = () => {
+      problem = null
+      if (!step) return finish(null)
+      step -= 1
+      return draw()
+    }
+    function draw() {
+      const [title, body] = STEPS[step]
+      const form = element('form')
+      const heading = element('h2', t('create'))
+      heading.id = 'wizard-title'
+      const progress = element('div', null, 'progress')
+      progress.setAttribute('aria-hidden', 'true')
+      progress.append(...STEPS.map((_, index) => element('i', null, index <= step ? 'on' : '')))
+      const alert = element('p', problem ? t(problem) : '', 'problem')
+      alert.setAttribute('role', 'alert')
+      const next = element('button', t(step === LAST ? 'confirm' : 'next'), 'primary')
+      next.type = 'submit'
+      const actions = element('div', null, 'actions end')
+      actions.append(button(t(step ? 'previous' : 'close'), back), next)
+      form.append(heading, element('p', t('step').replace('{n}', String(step + 1)), 'muted'), progress, element('h3', t(title)), ...body(), alert, actions)
+      form.addEventListener('submit', (event) => {
+        event.preventDefault()
+        forward()
+      })
+      dialog.replaceChildren(form)
+      form.querySelector('input, select')?.focus()
+    }
+    dialog.onclose = () => finish(null)
+    draw()
+    dialog.showModal()
+  })
+}

@@ -219,9 +219,10 @@ impl Publisher {
             if nidril_static::status(&self.config.root)?.current.as_ref() == Some(release) {
                 self.verify(release)?;
             }
-            return Err(e.into());
+            return Err(format!("the release was not deployed: {e}").into());
         }
-        self.verify(release)?;
+        self.verify(release)
+            .map_err(|e| format!("the release was not verified: {e}"))?;
         // A published site is a success even if tidying up is not.
         if let Err(e) = nidril_static::prune(&self.config.root, self.config.keep_releases) {
             eprintln!("old releases not removed: {e}");

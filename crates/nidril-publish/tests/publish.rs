@@ -1,6 +1,8 @@
 use aws_lc_rs::hmac;
 use nidril_core::job::JobState;
-use nidril_publish::{serve, Config, Event, Publisher, Rejected, Secrets, RELEASE_FILE};
+use nidril_publish::{
+    serve, Config, Event, Previews, Publisher, Rejected, Secrets, RELEASE_FILE,
+};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -60,13 +62,25 @@ impl Lab {
 
     fn web_server(&self, listener: TcpListener) {
         let current = self.dir.join("root/current");
+        let previews = self.dir.join("previews");
         let mode = self.mode.clone();
         thread::spawn(move || {
             let mut first: Option<PathBuf> = None;
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(&stream);
                 let mut line = String::new();
-                BufReader::new(&stream).read_line(&mut line).unwrap();
+                reader.read_line(&mut line).unwrap();
+                // A preview is asked for by its own host name.
+                let mut served = current.clone();
+                let mut header = String::new();
+                while reader.read_line(&mut header).unwrap() > 2 {
+                    let host = header.trim().strip_prefix("Host: ");
+                    if let Some(name) = host.and_then(|h| h.strip_suffix(".preview.test")) {
+                        served = previews.join(name).join("current");
+                    }
+                    header.clear();
+                }
                 let path = line
                     .split(' ')
                     .nth(1)
@@ -74,7 +88,7 @@ impl Lab {
                     .trim_start_matches('/');
                 let file = if path.is_empty() { "index.html" } else { path };
                 let release = match *mode.lock().unwrap() {
-                    Web::Follows => fs::canonicalize(&current).ok(),
+                    Web::Follows => fs::canonicalize(&served).ok(),
                     Web::Stale => first.clone(),
                     Web::Wrong => {
                         let _ = stream.write_all(b"HTTP/1.0 200 OK\r\n\r\nsomething else");
@@ -872,4 +886,57 @@ fn a_restarted_application_is_kept_only_if_it_answers() {
     json["readiness"] = serde_json::json!([]);
     fs::write(&path, json.to_string()).unwrap();
     assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn a_pushed_branch_gets_its_own_preview_and_loses_it_when_deleted() {
+    let lab = Lab::new();
+    let previews = lab.dir.join("previews");
+    fs::create_dir(&previews).unwrap();
+    lab.git(&["checkout", "--quiet", "-b", "feat/x"]);
+    let commit = lab.commit("mkdir -p dist && cp page dist/index.html", "draft");
+    let mut config = lab.config();
+    let body = push("me/site", "feat/x", &commit);
+    let signed = sign(SECRET, &body);
+    assert_eq!(
+        Event::git(&config, &lab.secrets(), Some(&signed), &body),
+        Err(Rejected::Ignored)
+    );
+
+    config.previews = Some(Previews {
+        root: previews.clone(),
+        host: "preview.test".into(),
+        max: 1,
+    });
+    let publisher = Publisher::new(config.clone(), lab.secrets()).unwrap();
+    let ask = |branch: &str, after: &str| {
+        let body = push("me/site", branch, after);
+        let signed = sign(SECRET, &body);
+        let event = Event::git(&config, &lab.secrets(), Some(&signed), &body).unwrap();
+        let (id, _) = publisher.accept(&event).unwrap();
+        publisher.run_next().unwrap();
+        publisher.job(id).unwrap()
+    };
+
+    let (state, report) = ask("feat/x", &commit);
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    let shown: Vec<PathBuf> = fs::read_dir(&previews)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    let name = shown[0].file_name().unwrap().to_string_lossy().into_owned();
+    assert!(name.starts_with("feat-x-"), "{name}");
+    let page = fs::read_to_string(shown[0].join("current/index.html")).unwrap();
+    assert_eq!(page, "draft");
+    // The live site is not touched.
+    assert!(!lab.dir.join("root/current").exists());
+
+    lab.git(&["branch", "feat/y"]);
+    let (state, report) = ask("feat/y", &commit);
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("too many previews"), "{report}");
+
+    let (state, report) = ask("feat/x", &"0".repeat(40));
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert_eq!(fs::read_dir(&previews).unwrap().count(), 0);
 }

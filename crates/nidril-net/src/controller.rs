@@ -7,7 +7,7 @@ use nidril_core::{
     approval::{approve, Plan},
     job::{JobState, Observation},
 };
-use nidril_exec::Action;
+use nidril_exec::{shown, Action};
 use nidril_pki::{Authority, Role, Validity};
 use nidril_store::{Decision, Job, Store, StoreError};
 
@@ -103,6 +103,10 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Rollback { application, .. }) => Ok((Verb::Rollback, application)),
         // Creating or removing an application is deploying it.
         Ok(Action::Declare(change)) => Ok((Verb::Deploy, change.name().into())),
+        // What an application is given changes what it does.
+        Ok(Action::Variable(variable)) => Ok((Verb::Deploy, variable.application().into())),
+        // Names tell what an application talks to: a right of their own.
+        Ok(Action::Variables) => Ok((Verb::Read, "variables".into())),
         Ok(
             Action::Declared
             | Action::Probes
@@ -564,7 +568,7 @@ impl Controller {
                     host: job.target.clone(),
                     resource: resource.clone(),
                 },
-                changes: vec![job.action.clone()],
+                changes: vec![shown(&job.action)],
             };
             approve(&rules, caller.principal, &plan, false, caller.now).is_ok()
         });
@@ -904,6 +908,19 @@ fn finish(stream: &mut Tls, status: &str, body: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setting_a_variable_is_deploying_and_its_names_are_a_right_of_their_own() {
+        let set = format!("set shop TOKEN {}", "a".repeat(120));
+        let deploy = (Verb::Deploy, "shop".to_string());
+        assert_eq!(need(&set).unwrap(), deploy);
+        assert_eq!(need("unset shop TOKEN").unwrap(), deploy);
+        assert_eq!(
+            need("variables").unwrap(),
+            (Verb::Read, "variables".to_string())
+        );
+        assert!(need("set shop TOKEN plain").is_err());
+    }
 
     #[test]
     fn a_malformed_renewal_request_enrols_nothing() {

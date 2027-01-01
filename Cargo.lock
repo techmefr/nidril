@@ -375,6 +375,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nidril-variables"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "rustix",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

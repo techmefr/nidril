@@ -15,7 +15,7 @@ let
   composed = of "compose";
   served = of "node" // boxed // composed;
   published = of "site" // served;
-  configured = boxed // composed // images;
+  configured = served // images;
   images = of "image";
   backend = config.virtualisation.oci-containers.backend;
   container = name: "${backend}-${name}";
@@ -245,6 +245,7 @@ in
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
+      environmentFile = "${secrets name}/env";
     } // route name app) (of "node") // lib.mapAttrs (name: app: {
       runtime = "dockerfile";
       inherit (app) repository source branch inner data;
@@ -291,6 +292,17 @@ in
       })) images;
     };
 
+    # A container takes what follows "=" as it is; the others read quotes.
+    services.nidril.variables = {
+      enable = lib.mkDefault true;
+      applications = lib.mapAttrs (name: _: {
+        file = "${secrets name}/env";
+        style = if boxed ? ${name} || images ? ${name} then "raw" else "quoted";
+        unit = if images ? ${name} then "${container name}.service" else "nidril-app-${name}.service";
+        publisher = if composed ? ${name} then "nidril-ship-${name}.service" else null;
+      }) configured;
+    };
+
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
@@ -320,7 +332,7 @@ in
       wantedBy = [ "multi-user.target" ];
       before = map (name: "nidril-site-${name}.service") (builtins.attrNames (of "site"))
         ++ map (name: "nidril-ship-${name}.service") (builtins.attrNames served)
-        ++ map (name: "nidril-app-${name}.service") (builtins.attrNames (boxed // composed))
+        ++ map (name: "nidril-app-${name}.service") (builtins.attrNames served)
         ++ map (name: "${container name}.service") (builtins.attrNames images);
       serviceConfig = { Type = "oneshot"; RemainAfterExit = true; UMask = "0077"; };
       script = lib.concatStrings (map (name: ''

@@ -209,6 +209,14 @@ test('the firewall says who opened a port, and which ones may still be opened', 
   assert.deepEqual(facts.firewall(undefined), { isEnabled: null, rules: [], trusted: [], closed: [] })
 })
 
+test('names of variables are those of the host, then what changed since', () => {
+  const reading = { id: 5, output: 'key=abc-_\napp shop\nset shop A\nset shop B\napp wiki' }
+  const job = (id, action, state = 'succeeded', agent = 'web') => ({ id, agent, action, state })
+  const jobs = [job(9, 'unset shop C'), job(8, 'set shop C …'), job(7, 'unset shop A'), job(6, 'set wiki D …'), job(4, 'set shop OLD …'), job(10, 'set shop E …', 'failed'), job(11, 'set shop F …', 'succeeded', 'other')]
+  assert.deepEqual(facts.variables(reading, 'web', jobs), { key: 'abc-_', applications: [{ name: 'shop', variables: ['B'] }, { name: 'wiki', variables: ['D'] }] })
+  assert.equal(facts.variables(undefined, 'web', jobs), null)
+})
+
 test('a backup is healthy only when it is readable, recent and did not fail', () => {
   const text = (values) => ['last=100000', 'failed=-', 'storage=ok', 'place=here', 'size=5', 'copies=2', 'trial=ok 100100 3', 'database shop', 'files wiki', 'odd thing', ...values].join('\n')
   const state = (values, now = 100200) => facts.backups(text(values), now)

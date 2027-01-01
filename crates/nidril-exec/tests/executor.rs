@@ -379,3 +379,56 @@ fn only_a_managed_service_is_started_stopped_or_restarted() {
     );
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_sealed_variable_is_passed_on_and_its_answer_told() {
+    let dir = std::env::temp_dir().join(format!("nidril-set-{}", std::process::id()));
+    for name in ["drafts", "inbox", "done"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    fs::write(dir.join("status"), "key=abc\napp shop\n").unwrap();
+    let executor = Executor::new([]).unwrap().setting(dir.clone());
+    let names = executor.execute(&"variables".parse().unwrap()).unwrap();
+    assert!(names.starts_with("key=abc"));
+    let host = dir.clone();
+    let opener = thread::spawn(move || {
+        for answer in ["ok\nwritten\n", "failed\nnot sealed for this\n"] {
+            let request = loop {
+                if let Some(Ok(entry)) = fs::read_dir(host.join("inbox")).unwrap().next() {
+                    break entry;
+                }
+                thread::yield_now();
+            };
+            let content = fs::read_to_string(request.path()).unwrap();
+            assert!(content.starts_with("set shop TOKEN "));
+            fs::remove_file(request.path()).unwrap();
+            fs::write(host.join("next"), answer).unwrap();
+            fs::rename(
+                host.join("next"),
+                host.join("done").join(request.file_name()),
+            )
+            .unwrap();
+        }
+    });
+    let set = format!("set shop TOKEN {}", "a".repeat(120));
+    let action: Action = set.parse().unwrap();
+    assert_eq!(action.to_string(), set);
+    assert_eq!(nidril_exec::shown(&set), "set shop TOKEN …");
+    assert_eq!(executor.execute(&action), Ok("written".into()));
+    assert_eq!(executor.execute(&action), Err("not sealed for this".into()));
+    opener.join().unwrap();
+
+    let sealed = "a".repeat(120);
+    for wrong in [
+        "set shop TOKEN plain".to_string(),
+        format!("set shop A-B {sealed}"),
+        format!("set ../x TOKEN {sealed}"),
+        format!("set shop TOKEN {}", "a".repeat(3000)),
+        format!("set shop TOKEN {sealed}."),
+        "unset shop".into(),
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    assert!(Executor::new([]).unwrap().execute(&action).is_err());
+    fs::remove_dir_all(dir).unwrap();
+}

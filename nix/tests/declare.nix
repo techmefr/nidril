@@ -32,6 +32,14 @@ let
     while [ -e /var/lib/hold ]; do sleep 0.2; done
     [ ! -e /var/lib/refuse ] && ! grep -q '"refused"' /var/lib/applied.json
   '';
+  # The browser's own code, which Node.js runs as well.
+  sealer = pkgs.writeText "seal.mjs" ''
+    import { seal } from '${../../web/seal.mjs}'
+    console.log(await seal(...process.argv.slice(2)))
+  '';
+  reader = pkgs.writeText "compose.yaml" (builtins.toJSON {
+    services.web = { image = "localhost/none"; environment.READ = "\${TOKEN}"; };
+  });
 in
 pkgs.testers.runNixOSTest {
   name = "nidril-declare";
@@ -56,13 +64,16 @@ pkgs.testers.runNixOSTest {
         command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/data" ];
       };
     };
+    environment.systemPackages = [ pkgs.socat pkgs.nodejs pkgs.docker-compose ];
     virtualisation.memorySize = 2048;
     virtualisation.diskSize = 4096;
     services.nginx.enable = true;
   };
 
   testScript = ''
+    import base64
     import json
+    import shlex
 
     machine.wait_for_unit("multi-user.target")
 
@@ -176,5 +187,52 @@ pkgs.testers.runNixOSTest {
         machine.succeed("touch /var/lib/no-registry")
         kept = ask({"web": {**web, "asked": 4}}, "failed")
         assert kept["web"]["digest"].endswith("02"), kept
+
+    def execute(action):
+        text = base64.b64encode(f"{action}\n".encode()).decode()
+        machine.succeed(f"echo {text} | base64 -d > /tmp/action && chmod 0644 /tmp/action")
+        return machine.succeed("runuser -u nidril-agent -- socat -,ignoreeof UNIX-CONNECT:/run/nidril-executor/socket < /tmp/action")
+
+    def seal(app, name, value):
+        key = execute("variables").split("key=")[1].split()[0]
+        return machine.succeed(f"node ${sealer} {key} {app} {name} {shlex.quote(value)}").strip()
+
+    canary = "canary \"7f3a\" $HOME #x"
+
+    with subtest("a variable sealed in the browser reaches the application, and nobody reads it on the way"):
+        machine.succeed("systemctl start nidril-variables")
+        assert "set web GREETING" in execute("variables")
+        sealed = seal("web", "TOKEN", canary + " it's")
+        said = execute(f"set web TOKEN {sealed}")
+        assert said.startswith("ok"), said
+        machine.wait_until_succeeds("podman exec web /bin/env | grep -q ^TOKEN=", timeout=60)
+        assert machine.succeed("podman exec web /bin/env | grep ^TOKEN=").strip() == f"TOKEN={canary} it's"
+        machine.succeed("podman exec web /bin/env | grep -qx GREETING=hello")
+        assert "set web TOKEN" in execute("variables")
+        machine.succeed("test \"$(stat -c %a-%U /var/lib/nidril-secrets/web/env)\" = 600-root")
+        machine.fail("journalctl -b | grep -F 7f3a")
+        machine.succeed("journalctl -b -u nidril-executor | grep -F 'asks: set web TOKEN'")
+        machine.fail(f"journalctl -b | grep -F {sealed[:60]}")
+        machine.fail("grep -rF 7f3a /var/lib/nidril-variables /var/lib/nidril-declare /var/lib/nidril-controller /var/lib/nidril-agent")
+        machine.fail("runuser -u nidril -- cat /var/lib/nidril-variables-key/key")
+
+    with subtest("systemd and Compose read the same value"):
+        for app in ["api", "stack"]:
+            said = execute(f"set {app} TOKEN {seal(app, 'TOKEN', canary)}")
+            assert said.startswith("ok"), said
+        read = machine.succeed("systemd-run --quiet --wait --pipe -p EnvironmentFile=/var/lib/nidril-secrets/api/env printenv TOKEN")
+        assert read.strip() == canary, read
+        plan = json.loads(machine.succeed("docker-compose --file ${reader} --env-file /var/lib/nidril-secrets/stack/env config --format json"))
+        assert plan["services"]["web"]["environment"]["READ"].replace("$$", "$") == canary, plan
+
+    with subtest("a value sealed for another application or name is refused, a removed one is gone"):
+        assert execute(f"set web OTHER {sealed}").startswith("failed")
+        assert execute(f"set api TOKEN {sealed}").startswith("failed")
+        assert execute(f"set blog TOKEN {sealed}").startswith("failed")
+        assert execute(f"set web PORT {seal('web', 'PORT', '1')}").startswith("failed")
+        assert execute("unset web TOKEN").startswith("ok")
+        machine.fail("grep -q TOKEN /var/lib/nidril-secrets/web/env")
+        machine.wait_until_succeeds("podman exec web /bin/env > /tmp/env && ! grep -q TOKEN /tmp/env", timeout=60)
+        machine.succeed("systemctl is-active nidril-variables.path")
   '';
 }

@@ -81,8 +81,8 @@ previous one comes back. Data written meanwhile is not undone.
 Name the registry of a base image in full; a short name means Docker Hub. An
 image larger than 2 GiB is refused. The running container has 512 MiB of memory
 and listens on the loopback only, behind the private address. The build itself has
-no memory limit, and reaches the network. Variables go in
-`/var/lib/nidril-secrets/<name>/env`, for the running container, not for the build.
+no memory limit, and reaches the network. Its [variables](variables.md) are for the
+running container, not for the build.
 
 Outside the console, the same is `runtime = "dockerfile"` in
 `services.nidril.servers.<name>`, with `inner`, `data` and `memory`. A database,
@@ -111,8 +111,7 @@ keep when they are enabled.
 Limits written per service are ignored: all the containers share 2 GiB of memory.
 A release holds the images of all its services, 2 GiB at most.
 
-Variables go in `/var/lib/nidril-secrets/<name>/env`; restart the application to
-apply them, and its publisher, `nidril-ship-<name>`, if the file requires them.
+Its [variables](variables.md) also replace those named in the file.
 Outside the console: `runtime = "compose"` in `services.nidril.servers.<name>`,
 with `entry`, `inner` and `memory`.
 
@@ -128,6 +127,5 @@ the tag points to and pins that digest: a restart never changes the version, and
 without a server error, or the previous system comes back. Data written meanwhile
 is not undone.
 
-Variables go in `/var/lib/nidril-secrets/<name>/env`, on the host, one `NAME=value`
-per line, then restart the service. The data folder is in the [backups](recovery.md)
+Its [variables](variables.md) are set from the console. The data folder is in the [backups](recovery.md)
 when they are enabled. Not covered yet: private registries.

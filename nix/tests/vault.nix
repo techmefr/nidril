@@ -112,6 +112,10 @@ pkgs.testers.runNixOSTest {
         machine.wait_for_unit("podman-web.service")
         machine.wait_until_succeeds("podman exec web /bin/printenv TOKEN | grep -qx canary-one", 60)
 
+    with subtest("the vault is used the instant it starts, again and again"):
+        for _ in range(8):
+            machine.succeed("systemctl restart openbao.service && nidril-vault render web")
+
     with subtest("without the vault, what runs goes on and what starts is refused"):
         machine.succeed("systemctl stop openbao.service")
         assert sees("TOKEN") == "canary-one"

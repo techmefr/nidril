@@ -11,19 +11,23 @@ let
   # A tool that watches nothing refuses to start.
   targets = if own.targets != { } then own.targets else { nginx = { url = "http://127.0.0.1/"; below = 500; }; };
 
+  unknown = lib.concatMapStringsSep "; " (name: "echo '${name} unknown - - -'") (builtins.attrNames targets);
+
   read = pkgs.writeShellScript "nidril-probes" ''
     set -euo pipefail
     umask 0027
     now=$(date +%s)
+    ${if own.tool == "gatus" then ''
+      # A tool that does not answer knows nothing: its last word is not repeated.
+      seen=$(curl -fsS -m 20 "http://127.0.0.1:3002/api/v1/endpoints/statuses?page=1&pageSize=60" | jq -r '
+        .[] | select(.name | test("^[a-z0-9-]+$")) | (.results // []) as $seen
+        | if ($seen | length) == 0 then "\(.name) unknown - - -"
+          else "\(.name) \(if $seen[-1].success then "up" else "down" end) \($seen[-1].duration / 1000000 | round) \(100 * ($seen | map(select(.success)) | length) / ($seen | length) | floor) \($seen | length)" end') || seen=$(${unknown})
+    '' else "seen=$(${unknown})"}
     {
       echo "tool=${own.tool}"
       echo "at=$now"
-      ${if own.tool == "gatus" then ''
-        curl -fsS -m 20 "http://127.0.0.1:3002/api/v1/endpoints/statuses?page=1&pageSize=60" | jq -r '
-          .[] | select(.name | test("^[a-z0-9-]+$")) | (.results // []) as $seen
-          | if ($seen | length) == 0 then "\(.name) unknown - - -"
-            else "\(.name) \(if $seen[-1].success then "up" else "down" end) \($seen[-1].duration / 1000000 | round) \(100 * ($seen | map(select(.success)) | length) / ($seen | length) | floor) \($seen | length)" end'
-      '' else lib.concatMapStrings (name: "echo '${name} unknown - - -'\n") (builtins.attrNames targets)}
+      echo "$seen"
     } >${state}/next
     mv ${state}/next ${state}/status
   '';

@@ -81,7 +81,7 @@ const OUTPUTS = {
   21: 'at=1767225600\nlast=1767225600\nfailed=-\nnext=1767312000\nstorage=ok\nplace=here\nsize=734003200\ncopies=11\ntrial=ok 1767225600 48\ndatabase notes\nfiles wiki\ncontroller nidril',
   20: 'enabled=yes\nopenable=80,443,8443\ntcp 22 host\ntcp 80 console\ntcp 443 console\nudp 51820 host\ntcp 9100 host wg0',
   19: 'at=1767225600\nshop.example.org valid 4102444800\nold.example.org untrusted 4102444800',
-  18: 'tool=gatus\nat=1767225600\nshop up 42 100 60\nwiki down 0 35 60',
+  18: `tool=gatus\nat=${NOW}\nshop up 42 100 60\nwiki down 0 35 60`,
   17: 'model=exemple\nat=1767225600\nplace=local\n>exposure=public\n>CVE-2021-44906 critical 9.8 - minimist 1.2.0 1.2.6\n<minimist 1.2.0 : une requête peut modifier des objets internes de Node. L’application étant publique, corriger d’abord cette faille.\n<Je ne sais pas si le code lit des arguments venant d’un visiteur.',
   15: 'scanned=1767225600\ndatabase=2026-01-01T06:00:00Z\nexposure=public\ntotal=3\nCVE-2021-44906 critical 9.8 - minimist 1.2.0 1.2.6\nCVE-2020-8203 high 7.4 - lodash 4.17.15 4.17.19\nCVE-2020-28500 medium 5.3 - lodash 4.17.15 4.17.21',
   16: 'scanned=1767225600\ndatabase=2026-01-01T06:00:00Z\nexposure=private\ntotal=2\nCVE-2023-44487 high 7.5 exploited nghttp2 1.52.0 1.57.0\nCVE-2021-44906 critical 9.8 - minimist 1.2.0 -',

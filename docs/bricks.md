@@ -27,7 +27,8 @@ counts.
 
 The tool is served privately at `probes.<services.nidril.domain>`. The console
 shows the last state, the delay and the share of the last 60 calls that were
-answered. The action `probes` reads the same.
+answered, and when that was seen. Past three minutes, or when the tool itself does
+not answer, the state is unknown: measure again. The action `probes` reads the same.
 
 `uptime-kuma` has no official way to receive a configuration: it is installed,
 its targets are added by hand, and the console says `unknown` for each

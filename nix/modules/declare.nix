@@ -40,6 +40,9 @@ let
   };
   reached = published // images;
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
+  # These add to an address that another part of Nidril serves.
+  guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ]) reached;
+  counted = domain: apps: if lib.elem domain (lib.mapAttrsToList domainOf apps) then 1 else 0;
   addresses = lib.mapAttrsToList domainOf images
     ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
@@ -205,7 +208,7 @@ in
       assertion = lib.length (lib.unique addresses) == lib.length addresses;
       message = "services.nidril.declare: two applications ask for the same address.";
     } {
-      assertion = lib.all (domain: lib.count (host: host == domain) hosts <= (if lib.elem domain (lib.mapAttrsToList domainOf joined) then 2 else 1)) routed;
+      assertion = lib.all (domain: lib.count (host: host == domain) hosts <= 1 + counted domain joined + counted domain guarded) routed;
       message = "services.nidril.declare: an address is already served by this host.";
     }] ++ lib.mapAttrsToList (name: app: {
       assertion = !isPublic app || (own.allowPublic && (!asksOne name app || config.security.acme.acceptTerms));
@@ -218,6 +221,10 @@ in
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = lib.isBool (app.signin or false);
       message = "services.nidril.declare: whether ${name} asks for the sign-in is not said plainly.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = (app.limit or null == null || (builtins.isInt app.limit && app.limit > 0 && app.limit <= 100000))
+        && lib.all (address: lib.isString address && builtins.match "[0-9a-f.:]+(/[0-9]+)?" address != null) (app.refused or [ ]);
+      message = "services.nidril.declare: what the visitors of ${name} may do is not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
@@ -316,6 +323,7 @@ in
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
+    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; }) guarded;
     services.nidril.vault = {
       enable = lib.mkIf (of "brick" ? vault) true;
       tool = lib.mkIf (of "brick" ? vault) (of "brick").vault.tool;

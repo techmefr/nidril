@@ -1,0 +1,93 @@
+{ pkgs, module }:
+let
+  inherit (pkgs) lib;
+  image = pkgs.dockerTools.buildImage {
+    name = "nidril-test";
+    tag = "latest";
+    copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
+  };
+  app = port: more: {
+    kind = "image"; image = "docker.io/me/web:1"; inherit port; inner = 8080; data = null; asked = 1;
+    digest = "sha256:${lib.concatStrings (lib.genList (_: "a") 64)}";
+  } // more;
+  box = {
+    image = lib.mkForce "localhost/nidril-test:latest";
+    imageFile = image;
+    command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/bin" ];
+  };
+  # Addresses follow the order of the names: calm is 192.168.1.1, hasty 192.168.1.2.
+  declared = {
+    shop = app 8620 { limit = 5; };
+    wiki = app 8630 { refused = [ "192.168.1.2" ]; };
+    free = app 8640 { };
+    blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; limit = 1; };
+  };
+  base = apps: {
+    imports = [ module ];
+    services.nidril = {
+      enable = true;
+      agent.enable = true;
+      executor.enable = true;
+      domain = "home.test";
+      privateNetworks = [ "127.0.0.1" "::1" "192.168.1.0/24" ];
+      declare = { enable = true; file = builtins.toFile "declared.json" (builtins.toJSON { inherit apps; }); };
+    };
+  };
+  accepts = apps: let read = builtins.tryEval (lib.all (one: one.assertion || !lib.hasInfix "visitors of" one.message) (pkgs.nixos (base apps)).config.assertions); in read.success && read.value;
+in
+# What the executor writes is read again: nothing else reaches nginx.
+assert accepts declared;
+assert !accepts { shop = app 8620 { limit = 0; }; };
+assert !accepts { shop = app 8620 { limit = "5r/m; }"; }; };
+assert !accepts { shop = app 8620 { refused = [ "1.2.3.4 0; } server {" ]; }; };
+pkgs.testers.runNixOSTest {
+  name = "nidril-traffic";
+  nodes.machine = {
+    imports = [ (base declared) ];
+    virtualisation.diskSize = 4096;
+    virtualisation.memorySize = 2048;
+    networking.firewall.allowedTCPPorts = [ 80 ];
+    services.nidril.containers = lib.genAttrs [ "shop" "wiki" "free" ] (_: box);
+  };
+  nodes.calm = { };
+  nodes.hasty = { };
+
+  testScript = ''
+    def ask(node, name, path="/echo", times=1, more=""):
+        call = f"curl -4s -m 5 -o /dev/null -w '%{{http_code}} ' -H 'Host: {name}.home.test' {more} http://machine{path}"
+        return node.succeed(f"for i in $(seq {times}); do {call}; done").split()
+
+    start_all()
+    machine.wait_for_unit("nginx.service")
+    for name, port in [("shop", 8620), ("wiki", 8630), ("free", 8640)]:
+        machine.wait_for_unit(f"podman-{name}.service")
+        machine.wait_until_succeeds(f"curl -fs -o /dev/null http://127.0.0.1:{port}/echo", 60)
+    for node in [calm, hasty]:
+        node.wait_until_succeeds("curl -4fs -m 3 -o /dev/null -H 'Host: free.home.test' http://machine/echo", 60)
+
+    with subtest("beyond the limit, a visitor is answered 429, and the others are not"):
+        said = ask(hasty, "shop", times=12)
+        assert said[:5] == ["200"] * 5 and said.count("429") >= 6, said
+        assert ask(calm, "shop", times=5) == ["200"] * 5
+
+    with subtest("another application is not slowed down"):
+        assert ask(hasty, "free", times=30) == ["200"] * 30
+
+    with subtest("the limit lets visitors back with time"):
+        hasty.sleep(13)
+        assert ask(hasty, "shop") == ["200"]
+
+    with subtest("a refused address is refused for that application only"):
+        assert ask(hasty, "wiki", times=2) == ["403"] * 2
+        assert ask(calm, "wiki") == ["200"]
+        assert ask(hasty, "free") == ["200"]
+        assert ask(hasty, "wiki", more="-H 'X-Forwarded-For: 192.168.1.1' -H 'X-Real-IP: 192.168.1.1'") == ["403"]
+
+    with subtest("the forge is not counted, and the probes neither"):
+        machine.wait_for_unit("nidril-site-blog.service")
+        calm.wait_until_succeeds("test $(curl -4s -o /dev/null -w '%{http_code}' -H 'Host: blog.home.test' --data '{}' http://machine/hooks/git) = 401", 60)
+        assert ask(calm, "blog", "/hooks/git", 6, "--data '{}'") == ["401"] * 6
+        assert ask(calm, "blog", times=4)[1:] == ["429"] * 3
+        machine.succeed("for i in $(seq 30); do curl -fs -o /dev/null http://127.0.0.1:8620/echo || exit 1; done")
+  '';
+}

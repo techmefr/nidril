@@ -334,6 +334,22 @@ async function changePort({ agent, port, isOpen, isListening }) {
   if (await ask(title, t(isOpen ? 'openPort' : 'closePort'), [], preview.join('\n'))) await send(agent, `${isOpen ? 'open' : 'close'} ${port}`)
 }
 
+async function changeLimit({ agent, name, rate }) {
+  const values = await ask(`${t('limit')} · ${name}`, t('limit'), [{ name: 'perMinute', value: rate === null ? '' : String(rate), optional: true }], t('limitHelp'))
+  if (!values) return
+  const wanted = values.perMinute.trim()
+  if (wanted !== '' && !facts.isRate(wanted)) return toast('failed', t('refused'), t('badRate'))
+  await send(agent, `limit ${name} ${wanted || 'none'}`)
+}
+
+async function refuseVisitor({ agent, name }) {
+  const values = await ask(`${t('refuse')} · ${name}`, t('refuse'), [{ name: 'visitor' }], t('refuseHelp'))
+  if (!values) return
+  const address = values.visitor.trim().toLowerCase()
+  if (!facts.isVisitor(address)) return toast('failed', t('refused'), t('badVisitor'))
+  await send(agent, `refuse ${name} ${address}`)
+}
+
 async function changeVariable(host, action, done) {
   toast('running', t('sent'), action.split(' ').slice(0, 3).join(' '))
   try {
@@ -474,6 +490,8 @@ const drawn = screens({
     change: changeService,
     route: changeRoute,
     port: changePort,
+    limit: changeLimit,
+    refuse: refuseVisitor,
     setVariable,
     unsetVariable,
     create: createApp,

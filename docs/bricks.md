@@ -9,6 +9,7 @@ what is asked of the role stay the same.
 | `probes`: whether applications answer | `gatus`, `uptime-kuma` |
 | `signin`: one sign-in for the tools without accounts | `pocket-id`, `authelia` |
 | `guard`: addresses that insist are blocked | `fail2ban`, `crowdsec` |
+| `registry`: the images of your own applications | `distribution` |
 | `logs`: the journals kept longer, and searched | `victorialogs`, `loki` |
 | `metrics`: the load of the host over time | `prometheus`, `victoriametrics` |
 
@@ -123,6 +124,33 @@ the right to deploy `guard`. On the host: `fail2ban-client unban 203.0.113.9`, o
 it sends nothing to its makers and does not receive their list of known addresses.
 It blocks within ten seconds, where `fail2ban` takes about one. Blocked addresses are
 not carried from one tool to the other.
+
+## Registry
+
+    services.nidril.registry.enable = true;
+
+Images are kept on the host and served at `registry.<services.nidril.domain>`, over
+TLS, to the private networks. Everyone who pushes has an account, made on the host
+as root; its password is shown once:
+
+    nidril-registry account ci
+    nidril-registry list
+    nidril-registry remove ci
+
+Then, from a machine that builds:
+
+    docker login registry.example.org -u ci
+    docker push registry.example.org/me/shop:1
+
+and, from the console or with the action, `create image shop
+registry.example.org/me/shop:1 3000`. The host reads with an account of its own,
+which can write nothing. An account can read and push every image: there are no
+rights by project yet.
+
+Deleted images give their room back on Sunday night, when the registry stops for a
+moment. Deleting the image of an application leaves it running, until it has to be
+fetched again. The images are not in the backups: add `/var/lib/docker-registry` to
+`services.nidril.backup.paths` if they cannot be built again.
 
 ## Logs
 

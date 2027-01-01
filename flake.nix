@@ -85,6 +85,10 @@
         module = self.nixosModules.default;
         tool = "crowdsec";
       };
+      registry = import ./nix/tests/registry.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       logs = import ./nix/tests/logs.nix {
         inherit pkgs;
         module = self.nixosModules.default;

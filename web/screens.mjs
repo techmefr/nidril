@@ -720,7 +720,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('system'), table(t('system'), ['agent', 'kernel', 'architecture', 'version', 'state'], hosts)), panel(t('fromConsole'), table(t('fromConsole'), ['agent', 'services', 'lastApply'], all))]
   }
 
-  const PREVIEWED = ['site', 'node']
+  const PREVIEWED = ['site', 'node', 'dockerfile']
   const ROUTED = ['site', 'node', 'dockerfile', 'compose', 'image']
   const addressesPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => {

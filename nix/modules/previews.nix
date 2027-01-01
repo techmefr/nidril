@@ -20,7 +20,64 @@ let
   };
   access = app: import ../preview-access.nix { inherit lib; networks = cfg.privateNetworks; inherit (app) hookPort; };
 
-  services = lib.concatMapAttrs (name: app: {
+  isBoxed = app: app.runtime == "dockerfile";
+  podman = "${config.virtualisation.podman.package}/bin/podman";
+  image = name: "localhost/nidril/${name}-preview";
+  container = name: "nidril-preview-${name}-";
+  # The network of the host is, here, the one of the service: nothing but itself.
+  boxRun = name: app: pkgs.writeShellScript "nidril-preview-run-${name}" ''
+    set -eu
+    new=$(${podman} pull --quiet oci-archive:image.tar)
+    ${podman} tag "$new" ${image name}:"$1"
+    # The name it was built with would keep it after its branch is gone.
+    ${podman} untag "$new" localhost/nidril/${name}:next 2>/dev/null || true
+    set -- "$1" ${lib.escapeShellArgs (lib.mapAttrsToList (key: value: "--env=${key}=${value}") (app.environment // app.previews.environment))}
+    ${lib.optionalString (app.previews.environmentFile != null) ''
+      file=${lib.escapeShellArg app.previews.environmentFile}
+      [ ! -f "$file" ] || set -- "$@" --env-file="$file"
+    ''}
+    preview=$1
+    shift
+    exec ${podman} run --detach --rm --replace --name=${container name}"$preview" --log-driver=passthrough \
+      --cgroups=split --sdnotify=conmon --pull=never --network=host --security-opt=no-new-privileges \
+      --memory=${app.memory} --pids-limit=512 ${lib.optionalString (app.data != null) "--volume=${app.data}"} \
+      --env=PORT=${toString app.inner} --env=NIDRIL_PREVIEW="$preview" "$@" ${image name}:"$preview"
+  '';
+  # Its image goes with it: a restart loads it again from the release.
+  boxClean = name: pkgs.writeShellScript "nidril-preview-clean-${name}" ''
+    ${podman} rm --force --ignore ${container name}"$1" >/dev/null
+    ${podman} rmi --ignore ${image name}:"$1" >/dev/null
+  '';
+  boxes = lib.concatMapAttrs (name: app: {
+    "${unit name}@" = {
+      description = "Preview %i of ${name}";
+      wants = [ "${door name}@%i.socket" ];
+      unitConfig = {
+        ConditionPathExists = "${base name}/previews/%i/current";
+        StartLimitIntervalSec = 0;
+      };
+      serviceConfig = {
+        Type = "notify";
+        NotifyAccess = "all";
+        Delegate = true;
+        WorkingDirectory = "-${base name}/previews/%i/current";
+        ExecStart = "${boxRun name app} %i";
+        ExecStop = "${podman} stop --ignore --time=5 ${container name}%i";
+        ExecStopPost = "-${boxClean name} %i";
+        KillMode = "mixed";
+        TimeoutStartSec = app.startSeconds;
+        # Asked to stop, a container that does not listen is killed: no failure.
+        SuccessExitStatus = [ 137 143 ];
+        Restart = "always";
+        RestartSec = 5;
+        PrivateNetwork = true;
+        # The live applications come first.
+        CPUWeight = 20;
+      };
+    };
+  }) (lib.filterAttrs (_: isBoxed) apps);
+
+  services = lib.concatMapAttrs (name: app: lib.optionalAttrs (!isBoxed app) {
     "${unit name}@" = {
       description = "Preview %i of ${name}";
       wants = [ "${door name}@%i.socket" ];
@@ -66,6 +123,7 @@ let
         TasksMax = 512;
       };
     };
+  }) apps // boxes // lib.concatMapAttrs (name: app: {
     "${door name}@" = {
       description = "Way into the preview %i of ${name}";
       bindsTo = [ "${unit name}@%i.service" ];
@@ -76,7 +134,7 @@ let
         StartLimitIntervalSec = 0;
       };
       serviceConfig = {
-        ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${toString app.port}";
+        ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${toString (if isBoxed app then app.inner else app.port)}";
         DynamicUser = true;
         PrivateNetwork = true;
         NoNewPrivileges = true;
@@ -102,8 +160,8 @@ in
 {
   config = lib.mkIf (apps != { }) {
     assertions = lib.concatLists (lib.mapAttrsToList (name: app: [
-      { assertion = !(lib.elem app.runtime [ "dockerfile" "compose" ]);
-        message = "services.nidril.servers.${name}: containers have no previews yet."; }
+      { assertion = app.runtime != "compose";
+        message = "services.nidril.servers.${name}: a Compose file has no previews yet."; }
       { assertion = app.previews.checkPort != null;
         message = "services.nidril.servers.${name}: previews need checkPort, a free port of the loopback."; }
     ]) apps);

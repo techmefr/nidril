@@ -27,6 +27,7 @@ const FIREWALL: &str = "firewall";
 const SIGNIN: &str = "signin";
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_REFUSED: usize = 200;
+const PREVIEWED: [&str; 3] = ["site", "node", "dockerfile"];
 const MOST_SCHEDULES: usize = 20;
 const MOST_STEPS: usize = 10;
 /// A week: the web server forgets what nobody asked for since.
@@ -706,8 +707,8 @@ impl Change {
                 let port = free_port(&apps);
                 let app = apps
                     .get_mut(name)
-                    .filter(|app| app["kind"] == "node" || app["kind"] == "site")
-                    .ok_or("only a site or a Node application has previews")?;
+                    .filter(|app| PREVIEWED.iter().any(|kind| app["kind"] == *kind))
+                    .ok_or("only a site, a Node application or a Dockerfile has previews")?;
                 if app["previews"].is_u64() == *is_on {
                     return Err("this is already so".into());
                 }

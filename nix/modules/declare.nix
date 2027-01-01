@@ -42,6 +42,7 @@ let
   reached = published // images;
   # Under the domain of the host, whatever the address of the application: one
   # level, which its certificate covers.
+  shownByBranch = [ "site" "node" "dockerfile" ];
   previewed = name: app: lib.optionalAttrs (app.previews or null != null) {
     previews = {
       enable = true;
@@ -49,6 +50,10 @@ let
       separator = "--";
       certificate = cfg.certificate;
     };
+  };
+  # What runs for each branch has a way in of its own, and its own variables.
+  branched = name: app: lib.optionalAttrs (app.previews or null != null) {
+    previews = (previewed name app).previews // { checkPort = app.previews; environmentFile = "${secrets name}/previews.env"; };
   };
   resized = app: lib.optionalAttrs (app.images or null != null) {
     images = { enable = true; inherit (app.images) port widths qualities origins; };
@@ -249,7 +254,7 @@ in
       message = "services.nidril.declare: the scheduled tasks of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.previews or null == null || (
-        lib.elem app.kind [ "site" "node" ] && !lib.hasInfix "--" name
+        lib.elem app.kind shownByBranch && !lib.hasInfix "--" name
         && builtins.isInt app.previews && app.previews > 1023 && app.previews < 65536);
       message = "services.nidril.declare: the previews of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
@@ -320,9 +325,7 @@ in
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
       schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; }) (app.schedules or { });
-    } // lib.optionalAttrs (app.previews or null != null) {
-      previews = (previewed name app).previews // { checkPort = app.previews; environmentFile = "${secrets name}/previews.env"; };
-    } // lib.optionalAttrs (app.stages or null != null) {
+    } // branched name app // lib.optionalAttrs (app.stages or null != null) {
       stages = { enable = true; inherit (app.stages) port steps minutes; };
     } // lib.optionalAttrs (app.pages or null != null) {
       pages = { enable = true; inherit (app.pages) port minutes; };
@@ -333,7 +336,7 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
-    } // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
+    } // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
       inherit (app) repository source branch entry inner;
       port = app.port;
@@ -382,9 +385,9 @@ in
         publisher = if composed ? ${name} then "nidril-ship-${name}.service" else null;
       }) configured // lib.mapAttrs' (name: _: lib.nameValuePair "${name}@previews" {
         file = "${secrets name}/previews.env";
-        style = "quoted";
+        style = if boxed ? ${name} then "raw" else "quoted";
         unit = "nidril-preview-${name}@*.service";
-      }) (lib.filterAttrs (_: app: app.previews or null != null) (of "node"));
+      }) (lib.filterAttrs (_: app: app.previews or null != null) (of "node" // boxed));
     };
 
     networking.firewall.allowedTCPPorts = own.openedPorts;
@@ -444,7 +447,7 @@ in
     ] ++ lib.mapAttrsToList (name: app:
       # Turned off, nothing is left to come back with the next ones.
       "R /var/lib/nidril-${if app.kind == "site" then "sites" else "servers"}/${name}/previews - - - -"
-    ) (lib.filterAttrs (_: app: lib.elem app.kind [ "site" "node" ] && app.previews or null == null) published)
+    ) (lib.filterAttrs (_: app: lib.elem app.kind shownByBranch && app.previews or null == null) published)
       ++ lib.mapAttrsToList (name: _: "R /var/lib/nidril-servers/${name}/stages - - - -")
         (lib.filterAttrs (_: app: app.stages or null == null) (of "node"))
       ++ lib.mapAttrsToList (name: _: "R /var/lib/nidril-servers/${name}/pages - - - -")

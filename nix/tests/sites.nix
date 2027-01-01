@@ -52,7 +52,7 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("nidril-site-web.service")
     machine.wait_for_unit("nginx.service")
     machine.succeed("runuser -u nidril-site-web -- git init -q -b main /var/lib/web-source")
-    machine.succeed("echo 'mkdir -p dist && cp page dist/index.html' > /var/lib/web-source/build.sh")
+    machine.succeed("echo 'mkdir -p dist/assets && cp page dist/index.html && cp page dist/note-$(cat page) && cp page dist/assets/app-$(cat page).js && mkdir -p dist/assets/guide && cp page dist/assets/guide/index.html' > /var/lib/web-source/build.sh")
 
     with subtest("the approved branch is published"):
         head = commit("one")
@@ -88,5 +88,22 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"touch -h -d '31 days ago' {previews}/stale/current && systemctl restart nidril-site-web.service")
         machine.wait_until_fails(f"test -e {previews}/stale", timeout=60)
         assert machine.succeed("curl -fsS -H 'Host: fresh--web.test' http://127.0.0.1/") == "fresh\n"
+
+    with subtest("a page already open finds the files of the release before, and only those"):
+        def code(path, more=""):
+            return machine.succeed(f"curl -s --path-as-is -o /dev/null -w '%{{http_code}}' {more} 'http://web.test{path}'")
+
+        machine.succeed(git + "checkout -q main")
+        for page in ["two", "three"]:
+            head = commit(page)
+            finish(machine.succeed(f"nidril-site web publish {head}").split()[-1])
+        assert machine.succeed("curl -fsS http://web.test/assets/app-two.js") == "two\n"
+        assert machine.succeed("curl -fsS http://web.test/assets/app-three.js") == "three\n"
+        assert code("/assets/app-one.js") == "404"
+        assert [code("/note-two"), code("/note-three")] == ["404", "200"]
+        assert code("/assets/../../previous/note-two") == "400"
+        assert machine.succeed("curl -fsSL http://web.test/assets/guide") == "three\n"
+        outside = "--interface 203.0.113.7 --resolve web.test:80:203.0.113.7"
+        assert [code("/assets/app-two.js", outside), code("/assets/app-three.js", outside)] == ["403", "403"]
   '';
 }

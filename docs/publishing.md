@@ -317,6 +317,15 @@ Point the forge's push webhook at `https://<domain>/hooks/git` with the secret o
 `secretsDirectory/webhook`. `nidril-site blog publish <commit>`, `history`, `job`
 and `retry` work by hand.
 
+### Pages already open
+
+A page opened before a deployment still asks for the files it was built with, whose
+names have changed since. In `/assets`, `/_astro`, `/_nuxt`, `/_app/immutable` and
+`/_next/static`, a file the live release does not have is looked for in the release
+before it. Everywhere else, and for a release older than that, the answer is 404.
+`neighbourFolders` gives other folders, and `[ ]` none: a file taken away on purpose is
+then gone with the next deployment, and not with the one after.
+
 ### Previews
 
 With `previews.enable`, each push to another branch of the same repository is

@@ -62,12 +62,16 @@ let
     ${site.domain} = {
       root = "${base name}/root/current";
       extraConfig = lib.optionalString (!site.public) private;
-      # The forge is not on a private network: it signs what it sends.
-      locations."= /hooks/git".extraConfig = ''
-        allow all;
-        proxy_pass http://127.0.0.1:${toString site.hookPort};
-      '';
-    } // tls site;
+    } // tls site // {
+      locations = lib.listToAttrs (map (folder: lib.nameValuePair "^~ ${folder}/" { tryFiles = "$uri $uri/ @before"; }) site.neighbourFolders) // {
+        "@before" = { root = "${base name}/root/previous"; tryFiles = "$uri =404"; };
+        # The forge is not on a private network: it signs what it sends.
+        "= /hooks/git".extraConfig = ''
+          allow all;
+          proxy_pass http://127.0.0.1:${toString site.hookPort};
+        '';
+      };
+    };
     # How the publisher asks what is really served.
     "check-${name}" = {
       serverName = site.domain;
@@ -137,6 +141,11 @@ in
         acme = lib.mkOption { type = lib.types.bool; default = false; description = "Its own certificate, asked to Let's Encrypt."; };
         redirectFrom = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
         public = lib.mkOption { type = lib.types.bool; default = false; description = "Answer anyone, not only the private networks."; };
+        neighbourFolders = lib.mkOption {
+          type = lib.types.listOf (lib.types.strMatching "(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+");
+          default = [ "/assets" "/_astro" "/_nuxt" "/_app/immutable" "/_next/static" ];
+          description = "Where the files of the release before are still answered: a page already open asks for them by name.";
+        };
         images = import ../image-options.nix lib;
         previews = {
           enable = lib.mkEnableOption "a preview of every other branch, private";

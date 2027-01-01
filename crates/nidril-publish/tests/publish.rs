@@ -1875,6 +1875,7 @@ fn copies_of_pages_belong_to_a_release_and_are_made_again_when_asked() {
         format!("{}.1 200 /blog/b", now - 20),
         format!("{}.1 502, 502 /blog/b", now - 10),
         "nonsense".to_string(),
+        format!("{}.1 - /blog/a", now - 5),
     ];
     fs::write(&log, lines.join("\n")).unwrap();
     let told = publisher.told_copies().unwrap();

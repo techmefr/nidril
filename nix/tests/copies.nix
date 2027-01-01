@@ -170,6 +170,16 @@ pkgs.testers.runNixOSTest {
         machine.succeed("rm /var/lib/lab/slow")
         machine.wait_until_succeeds(f"test \"$(curl -s http://web.test/blog/a)\" != '{before}'", timeout=10)
         assert page("/blog/a")[1] == "HIT"
+        # Made again in time is not a failure, and the visit is in the journal.
+        assert state()["state"] == "good", state()
+        machine.fail("grep -E '^[0-9.]+ - ' /var/log/nidril-copies/web/made.log")
+        seen = lambda: int(machine.succeed("grep -c 'GET /blog/a ' /var/log/nginx/access.log"))
+        before = seen()
+        machine.succeed("date -s '+15 minutes'")
+        page("/blog/a")
+        machine.succeed("sleep 1")
+        assert seen() == before + 1, (before, seen())
+        assert state()["state"] == "good", state()
         machine.succeed("touch /var/lib/lab/broken; date -s '+15 minutes'")
         before = page("/blog/a")[0]
         machine.wait_until_succeeds("nidril-server web copies | grep state=failing", timeout=10)

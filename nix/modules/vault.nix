@@ -29,15 +29,16 @@ let
       local token=$1 verb=$2 path=$3; shift 3
       curl -sS -m 20 --unix-socket /run/openbao/openbao.sock -H @<(printf 'X-Vault-Token: %s\n' "$token") -X "$verb" "http://vault/v1/$path" "$@"
     }
+    # Open is not enough: for an instant, it is open and answers nothing yet.
     ready() {
-      for _ in $(seq 60); do
-        [ "$(curl -s -m 5 --unix-socket /run/openbao/openbao.sock http://vault/v1/sys/seal-status | jq -r .sealed)" != "$1" ] || return 0
-        sleep 1
+      for _ in $(seq 120); do
+        ! curl -fs -m 5 -o /dev/null --unix-socket /run/openbao/openbao.sock http://vault/v1/sys/health || return 0
+        sleep 0.5
       done
       echo "the vault does not answer" >&2; return 1
     }
     enter() {
-      ready false || return 1
+      ready || return 1
       call "" POST auth/approle/login --data @keeper.json | jq -er .auth.client_token || { echo "the vault refused the host" >&2; return 1; }
     }
   '';
@@ -63,7 +64,7 @@ let
       jq -e .root_token first.next >/dev/null
       mv first.next first.json
     fi
-    ready false
+    ready
     # The root token serves once, here, and is then taken away.
     if [ -s first.json ]; then
       root=$(jq -r .root_token first.json)

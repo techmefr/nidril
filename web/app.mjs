@@ -5,6 +5,7 @@ import * as facts from './facts.mjs'
 import { deployments } from './model.mjs'
 import { found, opens, step } from './palette.mjs'
 import { screens } from './screens.mjs'
+import { isValue, isVariable, seal } from './seal.mjs'
 import * as views from './views.mjs'
 import { wizard } from './wizard.mjs'
 
@@ -18,6 +19,7 @@ const ASK_EVERY = 1000
 const ASK_TIMES = 60
 const ASKED_TOGETHER = 6
 const TOAST_TIME = 6000
+const AWAITING = 'awaiting_approval'
 const JOB_ENDS = ['succeeded', 'failed', 'cancelled', 'unknown']
 
 const preferred = navigator.language.slice(0, 2)
@@ -112,7 +114,7 @@ function ask(title, ok, fields = [], text = '') {
     } else {
       input.type = field.type ?? 'text'
       input.required = !field.optional
-      input.autocomplete = 'off'
+      input.autocomplete = field.type === 'password' ? 'new-password' : 'off'
     }
     if (field.value !== undefined) input.value = field.value
     label.append(input)
@@ -132,7 +134,7 @@ function ask(title, ok, fields = [], text = '') {
       event.preventDefault()
       const values = {}
       for (const input of $('fields').querySelectorAll('input, select')) {
-        values[input.name] = input.type === 'file' ? input.files[0] : input.value.trim()
+        values[input.name] = input.type === 'file' ? input.files[0] : input.type === 'password' ? input.value : input.value.trim()
       }
       finish(values)
     }
@@ -246,7 +248,7 @@ async function settle(agent, action) {
   const { id } = await call('submit', { agent, key: crypto.randomUUID(), action })
   for (let turn = 0; turn < ASK_TIMES; turn += 1) {
     const job = await call('job', { id })
-    if (JOB_ENDS.includes(job.state)) return job
+    if (JOB_ENDS.includes(job.state) || job.state === AWAITING) return job
     await pause(ASK_EVERY)
   }
   return null
@@ -330,6 +332,40 @@ async function changePort({ agent, port, isOpen, isListening }) {
   const title = `${t(isOpen ? 'openPort' : 'closePort')} · ${port}`
   const preview = isOpen ? [t('openHelp').replace('{agent}', agent), t(isListening ? 'portHeard' : 'portSilent'), t('providerWall')] : [t('closeHelp')]
   if (await ask(title, t(isOpen ? 'openPort' : 'closePort'), [], preview.join('\n'))) await send(agent, `${isOpen ? 'open' : 'close'} ${port}`)
+}
+
+async function changeVariable(host, action, done) {
+  toast('running', t('sent'), action.split(' ').slice(0, 3).join(' '))
+  try {
+    const job = await settle(host, action)
+    if (job?.state === 'succeeded') toast('succeeded', t(done), t('variableRestart'))
+    else if (job?.state === AWAITING) toast('running', t(AWAITING), t('variableWaits'))
+    else toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    await load()
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
+// The value leaves this page sealed for the host, and is not kept here.
+async function setVariable({ agent, key, application, name }) {
+  const fields = [...(name ? [] : [{ name: 'variableName' }]), { name: 'variableValue', type: 'password', optional: true }]
+  const title = `${t(name ? 'replaceVariable' : 'addVariable')} · ${name ?? application}`
+  const values = await ask(title, t('saveVariable'), fields, `${application} · ${agent}\n${t('variableHelp')}`)
+  if (!values) return
+  const wanted = name ?? values.variableName
+  if (!isVariable(wanted)) return toast('failed', t('refused'), t('badVariable'))
+  if (!isValue(values.variableValue)) return toast('failed', t('refused'), t('badValue'))
+  try {
+    const sealed = await seal(key, application, wanted, values.variableValue)
+    await changeVariable(agent, `set ${application} ${wanted} ${sealed}`, 'variableSet')
+  } catch {
+    toast('failed', t('refused'), t('notSealed'))
+  }
+}
+
+async function unsetVariable({ agent, application, name }) {
+  if (await ask(`${t('removeVariable')} · ${name}`, t('removeVariable'), [], `${application} · ${agent}\n${t('removeVariableHelp')}`)) await changeVariable(agent, `unset ${application} ${name}`, 'variableGone')
 }
 
 // The one button that creates, with its picture and its key.
@@ -438,6 +474,8 @@ const drawn = screens({
     change: changeService,
     route: changeRoute,
     port: changePort,
+    setVariable,
+    unsetVariable,
     create: createApp,
     detail,
     place,
@@ -474,7 +512,7 @@ function lead() {
   if (!call || page === 'service') return []
   if (!isDrawn(page)) return [...PAGES[page].toolbar(), button(t('refresh'), load)]
   const creates = ['home', 'projects', 'services', 'deployments', 'data']
-  const measures = ['services', 'nixos', 'network', 'observability', 'security', 'catalogue', 'backupsPage']
+  const measures = ['services', 'nixos', 'network', 'observability', 'security', 'catalogue', 'backupsPage', 'secrets']
   return [
     ...(page === 'machines' ? [button(t('place'), () => place()), button(t('enrol'), enrol, 'primary')] : []),
     ...(measures.includes(page) ? [drawn.measureButton()] : []),
@@ -507,7 +545,7 @@ async function attention() {
 // The menu names a subject; its tabs are the pages. A name ending in "*" is
 // announced and not built yet.
 const GROUPS = {
-  infrastructure: ['machines', 'nixos', 'network', 'data', 'secrets*', 'backupsPage'],
+  infrastructure: ['machines', 'nixos', 'network', 'data', 'secrets', 'backupsPage'],
   operations: ['observability', 'security', 'logs', 'jobs', 'alerts', 'automation*'],
   administration: ['rights', 'audit', 'mcp', 'integrations*', 'settings'],
 }

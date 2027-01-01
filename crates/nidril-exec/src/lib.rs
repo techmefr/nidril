@@ -18,7 +18,8 @@ use std::{
     time::Duration,
 };
 
-const MAX_REQUEST: u64 = 512;
+/// Room for a sealed value.
+const MAX_REQUEST: u64 = 4 * 1024;
 const MAX_REPLY: u64 = 4 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const JOURNAL_LINES: &str = "100";
@@ -35,7 +36,9 @@ const SENSITIVE: [&str; 6] = [
 ];
 
 mod declare;
+mod variables;
 pub use declare::{Change, Kind};
+pub use variables::Variable;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
@@ -66,6 +69,10 @@ pub enum Action {
     Firewall,
     /// What is backed up, when, and whether it was restored.
     Backups,
+    /// Set or remove a variable of an application; its value travels sealed.
+    Variable(Variable),
+    /// The names of the variables, and the key to seal a value with.
+    Variables,
     /// The TCP ports this host listens on.
     Ports,
     /// What this executor accepts to act on.
@@ -127,6 +134,10 @@ impl FromStr for Action {
             ["certificates"] => Ok(Self::Certificates),
             ["firewall"] => Ok(Self::Firewall),
             ["backups"] => Ok(Self::Backups),
+            ["variables"] => Ok(Self::Variables),
+            words @ ["set" | "unset", ..] => {
+                Variable::parse(words).map(Self::Variable).ok_or(Refused)
+            }
             ["ports"] => Ok(Self::Ports),
             [word @ ("start" | "stop" | "restart"), name] if is_name(name) => Ok(Self::Service {
                 verb: match *word {
@@ -161,6 +172,8 @@ impl fmt::Display for Action {
             Self::Inspect(name) => write!(f, "inspect {name}"),
             Self::Vulnerabilities(name) => write!(f, "vulnerabilities {name}"),
             Self::Explanation(name) => write!(f, "explanation {name}"),
+            Self::Variable(variable) => variable.fmt(f),
+            Self::Variables => f.write_str("variables"),
             Self::Ports => f.write_str("ports"),
             Self::Capabilities => f.write_str("capabilities"),
             Self::Declare(change) => change.fmt(f),
@@ -172,6 +185,14 @@ impl fmt::Display for Action {
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
         }
+    }
+}
+
+/// The action as people read it: a sealed value is long and tells nothing.
+pub fn shown(action: &str) -> String {
+    match action.split(' ').collect::<Vec<_>>().as_slice() {
+        ["set", name, variable, _] => format!("set {name} {variable} …"),
+        _ => action.into(),
     }
 }
 
@@ -196,6 +217,7 @@ pub struct Executor {
     certificates: Option<PathBuf>,
     firewall: Option<PathBuf>,
     backups: Option<PathBuf>,
+    variables: Option<PathBuf>,
     allowed: declare::Allowed,
 }
 
@@ -223,6 +245,7 @@ impl Executor {
             certificates: None,
             firewall: None,
             backups: None,
+            variables: None,
             allowed: declare::Allowed::default(),
         };
         valid.then_some(executor).ok_or(Refused)
@@ -289,6 +312,12 @@ impl Executor {
     /// Show the state of the backups, kept in this directory.
     pub fn saved(mut self, report: PathBuf) -> Self {
         self.backups = Some(report);
+        self
+    }
+
+    /// Pass on variables, through this directory, to the service that opens them.
+    pub fn setting(mut self, directory: PathBuf) -> Self {
+        self.variables = Some(directory);
         self
     }
 
@@ -448,6 +477,7 @@ impl Executor {
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
+            + self.variables.as_ref().map_or("", |_| "\nvariables=on")
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -460,6 +490,11 @@ impl Executor {
             Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
             Action::Backups => return Self::report(self.backups.as_deref(), STATUS),
+            Action::Variables => return Self::report(self.variables.as_deref(), STATUS),
+            Action::Variable(variable) => {
+                let directory = self.variables.as_deref();
+                return variable.pass(directory.ok_or("this is not enabled on this host")?);
+            }
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
             Action::Declare(change) => return change.write(self.declarations()?, &self.allowed),
@@ -483,6 +518,8 @@ impl Executor {
             | Action::Certificates
             | Action::Firewall
             | Action::Backups
+            | Action::Variable(_)
+            | Action::Variables
             | Action::Ports
             | Action::Capabilities
             | Action::Declare(_)
@@ -516,10 +553,11 @@ impl Executor {
         // parsed action is printed: raw input never reaches the log.
         let outcome = match line.strip_suffix('\n').map(Action::from_str) {
             Some(Ok(action)) => {
-                eprintln!("caller uid={caller} asks: {action}");
+                let shown = shown(&action.to_string());
+                eprintln!("caller uid={caller} asks: {shown}");
                 let outcome = self.execute(&action);
                 let end = if outcome.is_ok() { "done" } else { "failed" };
-                eprintln!("caller uid={caller} {end}: {action}");
+                eprintln!("caller uid={caller} {end}: {shown}");
                 outcome
             }
             _ => {

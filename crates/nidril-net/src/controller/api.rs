@@ -9,6 +9,7 @@ use nidril_core::{
     access::{decide, may_add, Effect, Object, Rule, Scope, Verb},
     job::{JobState, Observation},
 };
+use nidril_exec::shown;
 use nidril_pki::{Role, Validity};
 use nidril_store::{Decision, Job, Place, StoreError};
 use rustls::pki_types::CertificateDer;
@@ -270,7 +271,7 @@ fn summary(job: &Job) -> Value {
     json!({
         "id": job.id,
         "agent": job.target,
-        "action": job.action,
+        "action": shown(&job.action),
         "key": job.key,
         "state": word(job.state),
         "attempts": job.attempts,

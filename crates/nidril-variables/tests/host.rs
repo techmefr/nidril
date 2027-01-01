@@ -1,0 +1,210 @@
+use nidril_variables::{
+    file::{names, with, Style, MAX_VALUE},
+    host::{key, Host},
+    seal::{seal, HostKey},
+    text,
+};
+use std::{
+    fs,
+    os::unix::fs::{symlink, PermissionsExt},
+    path::PathBuf,
+};
+
+struct Lab(PathBuf);
+
+impl Lab {
+    fn new(name: &str) -> Self {
+        let root =
+            std::env::temp_dir().join(format!("nidril-variables-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for directory in ["base/inbox", "base/done", "shop"] {
+            fs::create_dir_all(root.join(directory)).unwrap();
+        }
+        let systemctl = root.join("systemctl");
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" >>{}/calls\n[ \"$1\" != show ] || cat {}/state\n",
+            root.display(),
+            root.display()
+        );
+        fs::write(&systemctl, script).unwrap();
+        fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(root.join("state"), "active\n").unwrap();
+        Self(root)
+    }
+
+    fn host(&self) -> Host {
+        let apps = serde_json::json!({
+            "shop": { "file": self.0.join("shop/env"), "style": "raw", "unit": "podman-shop.service" },
+        });
+        Host {
+            apps: serde_json::from_value(apps).unwrap(),
+            base: self.0.join("base"),
+            key: key(&self.0.join("key")).unwrap(),
+            systemctl: self.0.join("systemctl"),
+        }
+    }
+
+    fn ask(&self, id: &str, request: &str) -> String {
+        fs::write(self.0.join("base/inbox").join(id), request).unwrap();
+        self.host().run().unwrap();
+        fs::read_to_string(self.0.join("base/done").join(id)).unwrap()
+    }
+
+    fn sealed(&self, app: &str, name: &str, value: &str) -> String {
+        let host = self.host();
+        text::encode(&seal(host.key.public(), app, name, value.as_bytes()).unwrap())
+    }
+
+    fn read(&self, path: &str) -> String {
+        fs::read_to_string(self.0.join(path)).unwrap_or_default()
+    }
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_value_opens_only_where_it_was_sealed_for() {
+    let host = HostKey::generate().unwrap();
+    let other = HostKey::generate().unwrap();
+    let sealed = seal(host.public(), "shop", "TOKEN", b"canary").unwrap();
+    assert_eq!(host.open("shop", "TOKEN", &sealed).unwrap(), b"canary");
+    assert!(host.open("blog", "TOKEN", &sealed).is_err());
+    assert!(host.open("shop", "OTHER", &sealed).is_err());
+    assert!(other.open("shop", "TOKEN", &sealed).is_err());
+    assert!(host.open("shop", "TOKEN", &sealed[..70]).is_err());
+    for at in [0, 10, 70, sealed.len() - 1] {
+        let mut changed = sealed.clone();
+        changed[at] ^= 1;
+        assert!(host.open("shop", "TOKEN", &changed).is_err(), "{at}");
+    }
+    assert_ne!(
+        sealed,
+        seal(host.public(), "shop", "TOKEN", b"canary").unwrap()
+    );
+    let again = HostKey::from_der(&host.to_der().unwrap()).unwrap();
+    assert_eq!(again.public(), host.public());
+}
+
+#[test]
+fn text_goes_both_ways_and_has_one_form() {
+    for length in 0..70_u8 {
+        let bytes: Vec<u8> = (0..length).map(|b| b.wrapping_mul(37)).collect();
+        assert_eq!(text::decode(&text::encode(&bytes)).unwrap(), bytes);
+    }
+    assert_eq!(text::encode(&[0xfb, 0xff]), "-_8");
+    for wrong in ["A", "-_9", "a b", "YQ=="] {
+        assert_eq!(text::decode(wrong), None, "{wrong}");
+    }
+}
+
+#[test]
+fn one_name_changes_and_the_rest_stays() {
+    let text = "# by hand\nA=1\nKEY='line\nB=not a name\n'\nA=2\nC=3\n";
+    assert_eq!(names(text, Style::Quoted), ["A", "C", "KEY"]);
+    assert_eq!(
+        with(text, Style::Quoted, "A", Some("x y")).unwrap(),
+        "# by hand\nA='x y'\nKEY='line\nB=not a name\n'\nC=3\n"
+    );
+    assert_eq!(
+        with(text, Style::Quoted, "KEY", None).unwrap(),
+        "# by hand\nA=1\nA=2\nC=3\n"
+    );
+    assert_eq!(
+        with("", Style::Raw, "N", Some("it's $x")).unwrap(),
+        "N=it's $x\n"
+    );
+    assert_eq!(
+        with("", Style::Quoted, "N", Some("$x \"y\"")).unwrap(),
+        "N='$x \"y\"'\n"
+    );
+    assert!(with("", Style::Quoted, "N", Some("it's")).is_err());
+    assert!(with("", Style::Quoted, "N", Some("a b\\")).is_err());
+    let long = "a".repeat(MAX_VALUE + 1);
+    for value in ["a\nB=1", "a\r", "a\0", " a", long.as_str()] {
+        assert!(with("", Style::Raw, "N", Some(value)).is_err());
+    }
+    for name in [
+        "",
+        "1A",
+        "A-B",
+        "A B",
+        "PORT",
+        "PATH",
+        "COMPOSE_FILE",
+        "DOCKER_HOST",
+    ] {
+        assert!(with("", Style::Raw, name, Some("1")).is_err(), "{name}");
+    }
+    assert!(with("A=1\n", Style::Raw, "B", None).is_err());
+}
+
+#[test]
+fn a_request_is_written_answered_and_leaves_no_value_elsewhere() {
+    let lab = Lab::new("set");
+    let sealed = lab.sealed("shop", "TOKEN", "canary value");
+    let answer = lab.ask("1-0", &format!("set shop TOKEN {sealed}\n"));
+    assert!(answer.starts_with("ok\n"), "{answer}");
+    assert_eq!(lab.read("shop/env"), "TOKEN=canary value\n");
+    let mode = fs::metadata(lab.0.join("shop/env"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let status = lab.read("base/status");
+    assert!(status.contains("\napp shop\nset shop TOKEN\n"), "{status}");
+    assert!(!(status + &answer).contains("canary"));
+    assert!(lab
+        .read("calls")
+        .contains("restart --no-block podman-shop.service"));
+    assert_eq!(fs::read_dir(lab.0.join("base/inbox")).unwrap().count(), 0);
+
+    assert!(lab.ask("2-0", "unset shop TOKEN\n").starts_with("ok\n"));
+    assert_eq!(lab.read("shop/env"), "");
+}
+
+#[test]
+fn what_is_wrong_is_refused_and_changes_nothing() {
+    let lab = Lab::new("refused");
+    fs::write(lab.0.join("shop/env"), "A=1\n").unwrap();
+    let sealed = lab.sealed("shop", "TOKEN", "x");
+    let lines = lab.sealed("shop", "TOKEN", "x\nPATH=/tmp");
+    for (at, request) in [
+        format!("set shop OTHER {sealed}"),
+        format!("set blog TOKEN {sealed}"),
+        format!("set shop TOKEN {lines}"),
+        "set shop TOKEN AAAA".into(),
+        "unset shop TOKEN".into(),
+        "restart shop".into(),
+        String::new(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let answer = lab.ask(&format!("{at}-0"), request);
+        assert!(answer.starts_with("failed\n"), "{request}: {answer}");
+    }
+    assert_eq!(lab.read("shop/env"), "A=1\n");
+    assert!(!lab.read("calls").contains("restart"));
+}
+
+#[test]
+fn a_link_is_not_followed_and_a_stopped_application_stays_stopped() {
+    let lab = Lab::new("link");
+    fs::write(lab.0.join("state"), "inactive\n").unwrap();
+    let sealed = lab.sealed("shop", "TOKEN", "x");
+    fs::write(lab.0.join("outside"), format!("set shop TOKEN {sealed}")).unwrap();
+    symlink(lab.0.join("outside"), lab.0.join("base/inbox/1-0")).unwrap();
+    lab.host().run().unwrap();
+    assert!(lab.read("base/done/1-0").starts_with("failed\n"));
+    assert!(lab.0.join("outside").exists());
+    assert!(!lab.0.join("shop/env").exists());
+
+    assert!(lab
+        .ask("2-0", &format!("set shop TOKEN {sealed}"))
+        .starts_with("ok\n"));
+    assert!(!lab.read("calls").contains("restart"));
+}

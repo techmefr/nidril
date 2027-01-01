@@ -35,6 +35,7 @@ export const ROLES = [
   { role: 'metrics', tools: [{ name: 'prometheus', note: 'toolMeasures' }, { name: 'victoriametrics', note: 'toolMeasures' }] },
 ]
 const JOIN_BADGES = { signin: 'succeeded', own: '', none: 'unknown' }
+const VERSION_BADGES = { current: 'succeeded', newer: 'unknown', unknown: 'unmeasured' }
 const RULE_NAMES = { sshd: 'rule_ssh', 'nidril-web': 'rule_web' }
 const MEASURE_NAMES = { cpu: 'load', memory: 'memory', disk: 'diskUsed' }
 const PROBE_BADGES = { up: 'online', down: 'failed', unknown: 'unmeasured' }
@@ -315,6 +316,23 @@ export function screens({ t, element, button, when, soon, act }) {
     return select
   }
 
+  const versionsPanel = (data) => {
+    const rows = data.agents.flatMap(({ agent }) => {
+      const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+      const { changes } = facts.capabilities(read('capabilities'))
+      const { followed } = facts.declared(read('declared'))
+      return facts.updates(read('updates')).map(({ name, state, since, night }) => {
+        const isFollowed = followed.has(name)
+        const verb = isFollowed ? 'hold' : 'follow'
+        const take = state === 'newer' && changes.includes('update') ? button(t('update'), () => act.change({ name, agent }, `update ${name}`, 'update')) : ''
+        const policy = isFollowed || changes.includes('follow') ? button(t(verb), () => act.change({ name, agent }, `${verb} ${name}`, verb)) : ''
+        const last = night ? element('small', `${t(`night_${night.end}`)}${night.at === null ? '' : ` · ${when(night.at)}`}`, 'muted block-text') : ''
+        return [element('b', name), element('span', t(`image_${state}`), `badge ${VERSION_BADGES[state]}`), since === null ? '—' : when(since), box('div', null, t(isFollowed ? 'atNight' : 'byHand'), last), agent, box('div', 'actions', take, policy)]
+      })
+    })
+    return rows.length ? [panel(t('imageVersions'), table(t('imageVersions'), ['service', 'state', 'since', 'updatePolicy', 'agent', ''], rows), null, t('versionsNote'))] : []
+  }
+
   const servicesPage = (data, [wanted = '']) => {
     const fits = (texts, owner) => act.matches(texts) && (!wanted || owner === wanted)
     const known = new Set(data.rows.map((row) => row.name.toLowerCase()))
@@ -327,6 +345,7 @@ export function screens({ t, element, button, when, soon, act }) {
       searchBar(t('search'), cards.length, filter),
       ...(data.rows.length ? [] : [element('p', t('neverMeasured'), 'notice calm')]),
       cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch'),
+      ...versionsPanel(data),
     ]
   }
 

@@ -64,6 +64,9 @@ pkgs.testers.runNixOSTest {
         command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/data" ];
       };
     };
+    services.nidril.backup.enable = true;
+    # Asked for by the test alone.
+    systemd.timers = { nidril-updates.wantedBy = lib.mkForce [ ]; nidril-follow.wantedBy = lib.mkForce [ ]; };
     environment.systemPackages = [ pkgs.socat pkgs.nodejs pkgs.docker-compose ];
     virtualisation.memorySize = 2048;
     virtualisation.diskSize = 4096;
@@ -192,6 +195,50 @@ pkgs.testers.runNixOSTest {
         text = base64.b64encode(f"{action}\n".encode()).decode()
         machine.succeed(f"echo {text} | base64 -d > /tmp/action && chmod 0644 /tmp/action")
         return machine.succeed("runuser -u nidril-agent -- socat -,ignoreeof UNIX-CONNECT:/run/nidril-executor/socket < /tmp/action")
+
+    def versions():
+        machine.succeed("systemctl start nidril-updates.service")
+        return execute("updates")
+
+    def night():
+        machine.execute("systemctl reset-failed; systemctl start nidril-follow.service")
+        kept = json.loads(machine.succeed("cat /var/lib/applied.json"))["apps"]["web"]
+        return kept["digest"], execute("updates"), int(machine.succeed("cat /var/lib/nidril-backup/last-backup 2>/dev/null || echo 0"))
+
+    with subtest("an image that could not be read is not said to be up to date"):
+        assert "web unknown -" in versions()
+        machine.succeed("rm /var/lib/no-registry")
+
+    with subtest("a newer version is told, and looking installs nothing"):
+        before = machine.succeed("cat /var/lib/applied.json /var/lib/nidril-declare/declared.json")
+        assert "web newer " in versions()
+        assert before == machine.succeed("cat /var/lib/applied.json /var/lib/nidril-declare/declared.json")
+        assert "updates=on" in execute("capabilities") and ",follow" in execute("capabilities")
+
+    with subtest("at night, only what follows its image is changed"):
+        digest, _, saved = night()
+        assert digest.endswith("02") and saved == 0, (digest, saved)
+
+    kept = ask({"web": {**web, "asked": 2, "follow": True}}, "applied")
+    assert kept["web"]["digest"].endswith("02"), kept
+
+    with subtest("without a backup, nothing is changed"):
+        machine.succeed("systemctl stop postgresql.service postgresql.target")
+        digest, told, saved = night()
+        assert digest.endswith("02") and "night web backup" in told and saved == 0, (digest, told, saved)
+        machine.succeed("systemctl reset-failed; systemctl start postgresql.target")
+
+    with subtest("a version that is refused leaves the former one"):
+        machine.succeed("touch /var/lib/refuse")
+        digest, told, saved = night()
+        assert digest.endswith("02") and "night web refused" in told and saved > 0, (digest, told, saved)
+        machine.succeed("rm /var/lib/refuse")
+
+    with subtest("after a backup, the newer version is taken and answers"):
+        machine.succeed("echo 0 > /var/lib/nidril-backup/last-backup")
+        digest, told, saved = night()
+        assert not digest.endswith("02") and "night web ok" in told and saved > 0, (digest, told, saved)
+        assert json.loads(machine.succeed("cat /var/lib/nidril-declare/declared.json"))["apps"]["web"]["asked"] == 3
 
     def seal(app, name, value):
         key = execute("variables").split("key=")[1].split()[0]

@@ -83,6 +83,8 @@ pub enum Action {
     Firewall,
     /// What is backed up, when, and whether it was restored.
     Backups,
+    /// Which images in use have a newer version.
+    Updates,
     /// The addresses the firewall refuses for having insisted.
     Blocked,
     /// Let one of them come back.
@@ -159,6 +161,7 @@ impl FromStr for Action {
             ["firewall"] => Ok(Self::Firewall),
             ["backups"] => Ok(Self::Backups),
             ["blocked"] => Ok(Self::Blocked),
+            ["updates"] => Ok(Self::Updates),
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
             ["variables"] => Ok(Self::Variables),
             words @ ["set" | "unset", ..] => {
@@ -181,6 +184,7 @@ impl FromStr for Action {
             | ["route", ..]
             | ["open" | "close", ..]
             | ["join" | "leave", ..]
+            | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit", ..]
             | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
@@ -214,6 +218,7 @@ impl fmt::Display for Action {
             Self::Firewall => f.write_str("firewall"),
             Self::Backups => f.write_str("backups"),
             Self::Blocked => f.write_str("blocked"),
+            Self::Updates => f.write_str("updates"),
             Self::Unblock(address) => write!(f, "unblock {address}"),
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
@@ -255,6 +260,7 @@ pub struct Executor {
     backups: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
+    updates: Option<PathBuf>,
     allowed: declare::Allowed,
 }
 
@@ -287,6 +293,7 @@ impl Executor {
             backups: None,
             variables: None,
             guard: None,
+            updates: None,
             allowed: declare::Allowed::default(),
         };
         valid.then_some(executor).ok_or(Refused)
@@ -335,6 +342,12 @@ impl Executor {
         self
     }
 
+    /// Show which images have a newer version, kept in this directory.
+    pub fn watching(mut self, report: PathBuf) -> Self {
+        self.updates = Some(report);
+        self
+    }
+
     /// Show which addresses are blocked, and let them back, through this directory.
     pub fn guarding(mut self, directory: PathBuf) -> Self {
         self.guard = Some(directory);
@@ -378,6 +391,7 @@ impl Executor {
     /// Show the state of the backups, kept in this directory.
     pub fn saved(mut self, report: PathBuf) -> Self {
         self.backups = Some(report);
+        self.allowed.has_backup = true;
         self
     }
 
@@ -555,6 +569,7 @@ impl Executor {
         if self.declarations.is_some() {
             changes.extend(["create", "update", "remove", "route", "limit", "refuse"]);
             changes.extend(self.allowed.has_signin.then_some("join"));
+            changes.extend(self.allowed.has_backup.then_some("follow"));
             changes.extend(self.allowed.is_public.then_some("public"));
             changes.extend((!self.allowed.ports.is_empty()).then_some("open"));
         }
@@ -581,6 +596,7 @@ impl Executor {
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
             + self.guard.as_ref().map_or("", |_| "\nguard=on")
+            + self.updates.as_ref().map_or("", |_| "\nupdates=on")
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -602,6 +618,7 @@ impl Executor {
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&variable.to_string(), directory);
             }
+            Action::Updates => return Self::report(self.updates.as_deref(), STATUS),
             Action::Blocked => return Self::report(self.guard.as_deref(), STATUS),
             Action::Unblock(_) => {
                 let directory = self.guard.as_deref();
@@ -635,6 +652,7 @@ impl Executor {
             | Action::Firewall
             | Action::Backups
             | Action::Blocked
+            | Action::Updates
             | Action::Unblock(_)
             | Action::Variable(_)
             | Action::Variables

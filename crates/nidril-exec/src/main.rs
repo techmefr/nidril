@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:logs=<socket>|:signin=<report>|:metrics=<report>|:variables=<directory>|:guard=<directory>|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:logs=<socket>|:signin=<report>|:metrics=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const BACKUP: &str = ":backup=";
@@ -11,6 +11,7 @@ const SIGNIN: &str = ":signin=";
 const METRICS: &str = ":metrics=";
 const VARIABLES: &str = ":variables=";
 const GUARD: &str = ":guard=";
+const UPDATES: &str = ":updates=";
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (allowed, args) = match args {
@@ -51,6 +52,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         .partition(|d| d.starts_with(VARIABLES));
     let (guard, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with(GUARD));
+    let (updates, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(UPDATES));
     let (opened, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| *d == ":public");
     let (inbox, declarations): (Vec<&String>, Vec<&String>) =
@@ -115,6 +119,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = guard.first().and_then(|d| d.strip_prefix(GUARD)) {
         executor = executor.guarding(PathBuf::from(directory));
+    }
+    if let Some(directory) = updates.first().and_then(|d| d.strip_prefix(UPDATES)) {
+        executor = executor.watching(PathBuf::from(directory));
     }
     if !opened.is_empty() {
         executor = executor.publishing();

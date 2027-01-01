@@ -38,6 +38,8 @@ fn only_a_plain_declaration_is_an_action() {
         "stages shop 10,50,100 by-hand",
         "stages shop 5,100 60",
         "stages shop off",
+        "pages shop 60",
+        "pages shop off",
         "schedule shop clean-up daily",
         "unschedule shop clean-up",
         "previews shop off",
@@ -136,6 +138,12 @@ fn only_a_plain_declaration_is_an_action() {
         "stages shop 10,100 often",
         "stages shop 10,100 5 more",
         "stages ../shop 10,100 5",
+        "pages shop",
+        "pages shop 0",
+        "pages shop 060",
+        "pages shop 10081",
+        "pages shop 60 more",
+        "pages ../shop 60",
         "schedule shop clean",
         "schedule shop clean often",
         "schedule shop clean daily now",
@@ -309,7 +317,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     run(&open, "route blog www.example.org public").unwrap();
     let told = run(&open, "capabilities").unwrap();
     assert!(
-        told.contains("remove,route,limit,refuse,previews,schedule,stages,public\n"),
+        told.contains("remove,route,limit,refuse,previews,schedule,stages,pages,public\n"),
         "{told}"
     );
     let told = run(&open, "declared").unwrap();
@@ -433,7 +441,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -602,4 +610,61 @@ fn a_rollout_is_followed_and_asked_to_its_publisher_alone() {
     assert_eq!(run(&host, &request).unwrap(), "asked, job 4");
     assert_eq!(answering.join().unwrap(), format!("{request}\n"));
     assert!(run(&host, &format!("advance other {sha} 10")).is_err());
+}
+
+#[test]
+fn only_a_node_application_keeps_its_open_pages() {
+    let (file, host) = lab("pages");
+    run(&host, "create site blog https://forge.test/me/blog main").unwrap();
+    run(&host, "create node shop https://forge.test/me/shop main").unwrap();
+    for refused in ["pages blog 60", "pages absent 60", "pages shop off"] {
+        assert!(run(&host, refused).is_err(), "{refused}");
+    }
+    run(&host, "stages shop 10,100 by-hand").unwrap();
+    run(&host, "pages shop 60").unwrap();
+    assert!(run(&host, "pages shop 60").is_err());
+    let ports = || {
+        let text = std::fs::read_to_string(&file).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let shop = &value["apps"]["shop"];
+        [
+            &shop["port"],
+            &shop["stages"]["port"],
+            &shop["pages"]["port"],
+        ]
+        .map(|port| port.as_u64().unwrap())
+    };
+    let first = ports();
+    assert!(first[0] + 1 < first[1] && first[1] < first[2], "{first:?}");
+    run(&host, "pages shop 30").unwrap();
+    assert_eq!(ports(), first);
+    assert!(run(&host, "declared").unwrap().contains("\npages=shop 30"));
+    run(&host, "pages shop off").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("pages="));
+}
+
+#[test]
+fn an_old_release_is_told_and_dropped_only_where_pages_are_kept() {
+    let (file, host) = lab("kept");
+    let drop = format!("drop shop {}", "a".repeat(40));
+    let desk = file.with_file_name("desk");
+    std::fs::create_dir_all(&desk).unwrap();
+    std::fs::write(desk.join("pages"), "state=idle minutes=60 at=5\n").unwrap();
+    // Steps alone give no way to what is kept.
+    let host = host
+        .staging(&format!("shop={}", desk.display()))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(run(&host, "pages").is_err() && run(&host, &drop).is_err());
+    assert!(!run(&host, "capabilities").unwrap().contains("pages=on"));
+    let host = host
+        .keeping_pages(&format!("shop={}", desk.display()))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(run(&host, "capabilities").unwrap().ends_with("pages=on"));
+    assert_eq!(
+        run(&host, "pages").unwrap(),
+        "shop state=idle minutes=60 at=5"
+    );
+    for bad in ["drop shop", "drop shop HEAD", "drop ../shop aaaaaaaa"] {
+        assert!(bad.parse::<nidril_exec::Action>().is_err(), "{bad}");
+    }
 }

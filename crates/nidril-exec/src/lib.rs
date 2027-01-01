@@ -97,6 +97,8 @@ pub enum Action {
     Previews,
     /// How far each release shown by steps has gone, beside the live one.
     Stages,
+    /// Which old release each application keeps for the pages it served.
+    Pages,
     /// Go further with one of them, or give it up.
     Step(Step),
     /// The addresses the firewall refuses for having insisted.
@@ -182,7 +184,8 @@ impl FromStr for Action {
             ["updates"] => Ok(Self::Updates),
             ["previews"] => Ok(Self::Previews),
             ["stages"] => Ok(Self::Stages),
-            words @ ["advance" | "abandon", ..] => {
+            ["pages"] => Ok(Self::Pages),
+            words @ ["advance" | "abandon" | "drop", ..] => {
                 Step::parse(words).map(Self::Step).ok_or(Refused)
             }
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
@@ -209,6 +212,7 @@ impl FromStr for Action {
             | ["join" | "leave", ..]
             | ["previews", _, _]
             | ["stages", _, _, ..]
+            | ["pages", _, _]
             | ["schedule" | "unschedule", ..]
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit", ..]
@@ -249,6 +253,7 @@ impl fmt::Display for Action {
             Self::Updates => f.write_str("updates"),
             Self::Previews => f.write_str("previews"),
             Self::Stages => f.write_str("stages"),
+            Self::Pages => f.write_str("pages"),
             Self::Step(step) => step.fmt(f),
             Self::Unblock(address) => write!(f, "unblock {address}"),
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
@@ -296,6 +301,8 @@ pub struct Executor {
     updates: Option<PathBuf>,
     previews: BTreeMap<String, (PathBuf, String)>,
     desks: BTreeMap<String, PathBuf>,
+    /// The same, for the old releases kept beside.
+    pages: BTreeMap<String, PathBuf>,
     allowed: declare::Allowed,
 }
 
@@ -332,6 +339,7 @@ impl Executor {
             updates: None,
             previews: BTreeMap::new(),
             desks: BTreeMap::new(),
+            pages: BTreeMap::new(),
             allowed: declare::Allowed::default(),
         };
         valid.then_some(executor).ok_or(Refused)
@@ -601,6 +609,17 @@ impl Executor {
         Ok(self)
     }
 
+    /// Follow the old releases an application keeps: `<name>=<directory>`.
+    pub fn keeping_pages(mut self, text: &str) -> Result<Self, &'static str> {
+        const SHAPE: &str = "pages are <name>=<directory>";
+        let (name, desk) = text.split_once('=').ok_or(SHAPE)?;
+        if !is_name(name) {
+            return Err(SHAPE);
+        }
+        self.pages.insert(name.into(), desk.into());
+        Ok(self)
+    }
+
     fn previews(&self) -> Result<String, String> {
         let is_label = |name: &String| {
             !name.is_empty()
@@ -675,7 +694,7 @@ impl Executor {
         if self.declarations.is_some() {
             changes.extend([
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
-                "stages",
+                "stages", "pages",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
@@ -709,6 +728,7 @@ impl Executor {
             + self.updates.as_ref().map_or("", |_| "\nupdates=on")
             + if self.previews.is_empty() { "" } else { "\npreviews=on" }
             + if self.desks.is_empty() { "" } else { "\nstages=on" }
+            + if self.pages.is_empty() { "" } else { "\npages=on" }
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -746,7 +766,9 @@ impl Executor {
                 return inbox::pass(&action.to_string(), directory);
             }
             Action::Previews => return self.previews(),
-            Action::Stages => return stages::list(&self.desks),
+            Action::Stages => return stages::list(&self.desks, "status"),
+            Action::Pages => return stages::list(&self.pages, "pages"),
+            Action::Step(step @ Step::Drop { .. }) => return step.pass(&self.pages),
             Action::Step(step) => return step.pass(&self.desks),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
@@ -780,6 +802,7 @@ impl Executor {
             | Action::Updates
             | Action::Previews
             | Action::Stages
+            | Action::Pages
             | Action::Step(_)
             | Action::Unblock(_)
             | Action::Variable(_)

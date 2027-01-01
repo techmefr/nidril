@@ -13,6 +13,7 @@ const USAGE: &str = "usage:
   nidril-publish job <config.json> <secrets-dir> <id>
   nidril-publish retry <config.json> <secrets-dir> <id>
   nidril-publish stage <config.json> <secrets-dir> [advance | abandon]
+  nidril-publish pages <config.json> <secrets-dir> [drop]
   nidril-publish access <config.json> <secrets-dir> link <preview> [hours]
   nidril-publish access <config.json> <secrets-dir> token [days]
   nidril-publish access <config.json> <secrets-dir> list | log | revoke <id>";
@@ -110,6 +111,23 @@ fn run() -> Outcome<()> {
                 _ => return Err(USAGE.into()),
             };
             println!("job {}", publisher.order(&event, &operator())?);
+            Ok(())
+        }
+        ["pages", config, secrets, rest @ ..] => {
+            let publisher = load(config, secrets)?;
+            let told = publisher.kept()?;
+            match rest {
+                [] => println!("{}", told.replace(' ', "\n")),
+                ["drop"] => {
+                    let found = told
+                        .split(' ')
+                        .find_map(|word| word.strip_prefix("release="));
+                    let release = found.ok_or("no release is kept for its pages")?;
+                    publisher.drop_pages(&release.parse()?)?;
+                    println!("the pages of {release} go to the live release");
+                }
+                _ => return Err(USAGE.into()),
+            }
             Ok(())
         }
         ["access", config, _, rest @ ..] => {

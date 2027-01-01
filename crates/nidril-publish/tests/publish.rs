@@ -1217,6 +1217,27 @@ fn a_preview_without_a_push_for_too_long_goes_and_the_others_stay() {
     assert!(open.len() == 1 && open[0].contains("preview=new"));
 }
 
+/// Something that answers with the page of a release, when there is one.
+fn answering(current: PathBuf) -> std::net::SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            let page = fs::read_to_string(current.join("index.html")).unwrap_or_default();
+            let status = if page.contains("broken") || page.is_empty() {
+                "500 Error"
+            } else {
+                "200 OK"
+            };
+            let _ = stream.write_all(format!("HTTP/1.0 {status}\r\n\r\n{page}").as_bytes());
+        }
+    });
+    address
+}
+
 /// An application whose releases are rolled out: the live one and the one beside
 /// each answer by themselves, and what is asked of the system is written down.
 struct Rolled {
@@ -1233,23 +1254,7 @@ impl Rolled {
         for directory in ["stages", "desk/inbox", "desk/done"] {
             fs::create_dir_all(lab.dir.join(directory)).unwrap();
         }
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let beside = listener.local_addr().unwrap();
-        let current = stages.join("next/current");
-        thread::spawn(move || {
-            for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
-                let mut line = String::new();
-                BufReader::new(&stream).read_line(&mut line).unwrap();
-                let page = fs::read_to_string(current.join("index.html")).unwrap_or_default();
-                let status = if page.contains("broken") || page.is_empty() {
-                    "500 Error"
-                } else {
-                    "200 OK"
-                };
-                let _ = stream.write_all(format!("HTTP/1.0 {status}\r\n\r\n{page}").as_bytes());
-            }
-        });
+        let beside = answering(stages.join("next/current"));
         let log = lab.dir.join("stages.log");
         let calls = lab.dir.join("calls");
         let call = |word: &str| {
@@ -1272,6 +1277,41 @@ impl Rolled {
             log,
             json,
         }
+    }
+
+    /// Its pages also stay on their release, each one called `past` once replaced.
+    fn keeping(mut self) -> Self {
+        let root = self.pages();
+        fs::create_dir_all(&root).unwrap();
+        let live = PathBuf::from(self.json["root"].as_str().unwrap());
+        self.json["check"] = answering(live.join("current")).to_string().into();
+        let said = format!("echo past $1 >> {}", self.lab.dir.join("calls").display());
+        self.json["pages"] = serde_json::json!({
+            "minutes": 30, "root": root, "run": ["sh", "-c", said, "sh"],
+            "check": answering(root.join("past/current")), "desk": self.lab.dir.join("desk"),
+        });
+        self
+    }
+
+    fn without_stages(mut self) -> Self {
+        self.json.as_object_mut().unwrap().remove("stages");
+        self
+    }
+
+    fn pages(&self) -> PathBuf {
+        self.lab.dir.join("pages")
+    }
+
+    /// The turn of the live release, and the one kept.
+    fn turns(&self) -> (Vec<String>, Vec<String>) {
+        let listed = |directory: &str| {
+            fs::read_dir(self.pages().join(directory))
+                .into_iter()
+                .flatten()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect()
+        };
+        (listed("turn"), listed("open"))
     }
 
     fn load(&self) -> Result<Config, String> {
@@ -1558,5 +1598,150 @@ fn steps_that_do_not_grow_up_to_everyone_are_refused() {
     rolled.json["stages"]["minutes"] = 5.into();
     assert!(rolled.load().is_ok());
     rolled.json["readiness"] = serde_json::json!([{ "type": "tcp", "address": "127.0.0.1:1" }]);
+    assert!(rolled.load().is_err());
+}
+
+fn turn(live: &str, kept: &[&str]) -> (Vec<String>, Vec<String>) {
+    let kept = kept.iter().map(|turn| turn.to_string()).collect();
+    (vec![live.into()], kept)
+}
+
+#[test]
+fn the_release_that_is_replaced_goes_on_for_the_pages_it_served() {
+    let rolled = Rolled::new(None).without_stages().keeping();
+    let publisher = rolled.publisher();
+    let one = rolled.page("one");
+    assert_eq!(publish_commit(&publisher, &one).0, JobState::Succeeded);
+    assert_eq!(rolled.turns(), turn("0", &[]));
+    assert!(publisher.kept().unwrap().starts_with("state=idle "));
+
+    let two = rolled.page("two");
+    let (state, report) = publish_commit(&publisher, &two);
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert_eq!(rolled.lab.live(), "two");
+    assert_eq!(rolled.turns(), turn("1", &["0"]));
+    let kept = fs::read_to_string(rolled.pages().join("past/current/index.html")).unwrap();
+    assert_eq!(kept.trim(), "one");
+    // The old one answers before the application restarts.
+    assert!(rolled.calls().ends_with("past start\nlive\n"));
+    let told = publisher.kept().unwrap();
+    assert!(
+        told.starts_with(&format!("state=kept release={one} until="))
+            && told.contains("health=good"),
+        "{told}"
+    );
+    publisher.tidy_pages().unwrap();
+    assert_eq!(rolled.turns(), turn("1", &["0"]));
+
+    // Only the last one is kept: older pages go to the live release.
+    let three = rolled.page("three");
+    publish_commit(&publisher, &three);
+    assert_eq!(rolled.turns(), turn("2", &["1"]));
+    assert!(publisher
+        .kept()
+        .unwrap()
+        .contains(&format!("release={two}")));
+
+    // Excluded at once, by whoever still sees it, then stopped.
+    assert!(publisher.drop_pages(&one.parse().unwrap()).is_err());
+    publisher.drop_pages(&two.parse().unwrap()).unwrap();
+    assert_eq!(rolled.turns(), turn("2", &[]));
+    assert!(publisher.drop_pages(&two.parse().unwrap()).is_err());
+    publisher.tidy_pages().unwrap();
+    assert!(rolled.calls().ends_with("past stop\n"));
+    assert!(!rolled.pages().join("past").exists());
+    assert_eq!(rolled.lab.live(), "three");
+}
+
+#[test]
+fn a_release_that_fails_moves_no_page() {
+    let rolled = Rolled::new(None).without_stages().keeping();
+    let publisher = rolled.publisher();
+    publish_commit(&publisher, &rolled.page("one"));
+    publish_commit(&publisher, &rolled.page("two"));
+    let (state, report) = publish_commit(&publisher, &rolled.page("broken"));
+    assert_eq!(state, JobState::Failed, "{report}");
+    assert_eq!(rolled.lab.live(), "two");
+    // The same turn as before, and nothing left beside.
+    assert_eq!(rolled.turns(), turn("1", &[]));
+    assert!(!rolled.pages().join("past").exists());
+}
+
+#[test]
+fn a_release_kept_too_long_or_by_a_crash_is_let_go() {
+    let rolled = Rolled::new(None).without_stages().keeping();
+    let publisher = rolled.publisher();
+    publish_commit(&publisher, &rolled.page("one"));
+    publish_commit(&publisher, &rolled.page("two"));
+    let flag = fs::File::open(rolled.pages().join("open/0")).unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(31 * 60);
+    flag.set_modified(old).unwrap();
+    publisher.tidy_pages().unwrap();
+    assert_eq!(rolled.turns(), turn("1", &[]));
+    assert!(!rolled.pages().join("past").exists());
+
+    // Stopped once the new release was live, before its turn was told.
+    publish_commit(&publisher, &rolled.page("three"));
+    let turns = rolled.pages().join("turn");
+    fs::rename(turns.join("2"), turns.join("1-all")).unwrap();
+    fs::remove_file(rolled.pages().join("open/1")).unwrap();
+    publisher.tidy_pages().unwrap();
+    assert_eq!(rolled.turns(), turn("2", &["1"]));
+
+    // Stopped before it was: the release is still the live one.
+    fs::remove_dir_all(rolled.pages().join("past")).unwrap();
+    fs::remove_file(rolled.pages().join("open/1")).unwrap();
+    fs::rename(turns.join("2"), turns.join("2-all")).unwrap();
+    publisher.tidy_pages().unwrap();
+    assert_eq!(rolled.turns(), turn("2", &[]));
+}
+
+#[test]
+fn pages_are_kept_once_a_release_shown_by_steps_is_live() {
+    let rolled = Rolled::new(None).keeping();
+    let publisher = rolled.publisher();
+    publish_commit(&publisher, &rolled.page("one"));
+    let two = rolled.page("two");
+    publish_commit(&publisher, &two);
+    assert_eq!(rolled.turns(), turn("0", &[]));
+    assert_eq!(rolled.order(&advance(&two, 10)).0, JobState::Succeeded);
+    assert_eq!(rolled.turns(), turn("0", &[]));
+    assert_eq!(rolled.order(&advance(&two, 50)).0, JobState::Succeeded);
+    assert_eq!(rolled.turns(), turn("1", &["0"]));
+    assert!(rolled.open().is_empty());
+}
+
+#[test]
+fn the_console_drops_an_old_release_and_reads_what_is_kept() {
+    let rolled = Rolled::new(None).without_stages().keeping();
+    let publisher = rolled.publisher();
+    let one = rolled.page("one");
+    publish_commit(&publisher, &one);
+    publish_commit(&publisher, &rolled.page("two"));
+    let desk = rolled.lab.dir.join("desk");
+    publisher.tell().unwrap();
+    let told = fs::read_to_string(desk.join("pages")).unwrap();
+    assert!(told.contains(&format!("release={one}")), "{told}");
+    assert!(!desk.join("status").exists());
+    fs::write(desk.join("inbox/1-1"), format!("drop app {one}\n")).unwrap();
+    fs::write(desk.join("inbox/1-2"), format!("abandon app {one}\n")).unwrap();
+    publisher.attend().unwrap();
+    let said = |name: &str| fs::read_to_string(desk.join("done").join(name)).unwrap();
+    assert!(said("1-1").starts_with("ok\n"));
+    assert!(said("1-2").starts_with("failed\n"));
+    assert_eq!(rolled.turns(), turn("1", &[]));
+}
+
+#[test]
+fn pages_that_cannot_be_kept_are_refused() {
+    let mut rolled = Rolled::new(None).without_stages().keeping();
+    assert!(rolled.load().is_ok());
+    rolled.json["pages"]["minutes"] = 0.into();
+    assert!(rolled.load().is_err());
+    rolled.json["pages"]["minutes"] = 5.into();
+    rolled.json["manual_rollback"] = true.into();
+    assert!(rolled.load().is_err());
+    rolled.json["manual_rollback"] = false.into();
+    rolled.json["restart"] = serde_json::json!([]);
     assert!(rolled.load().is_err());
 }

@@ -213,6 +213,9 @@ pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
                     if let Err(e) = worker.settle().and_then(|()| worker.progress()) {
                         eprintln!("rollout not looked at: {e}");
                     }
+                    if let Err(e) = worker.tidy_pages() {
+                        eprintln!("old release not looked at: {e}");
+                    }
                 }
                 thread::sleep(Duration::from_secs(1));
             }
@@ -222,7 +225,7 @@ pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
             }
         }
     });
-    if publisher.config.stages.is_some() {
+    if publisher.desk().is_some() {
         let desk = publisher.clone();
         // On its own: giving up does not wait for a build to end.
         thread::spawn(move || {

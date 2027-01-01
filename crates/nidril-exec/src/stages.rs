@@ -22,6 +22,11 @@ pub enum Step {
         application: String,
         release: Revision,
     },
+    /// Send the pages of an old release to the live one.
+    Drop {
+        application: String,
+        release: Revision,
+    },
 }
 
 impl Step {
@@ -39,20 +44,26 @@ impl Step {
                 application: (*name).into(),
                 release: release.parse().ok()?,
             }),
+            ["drop", name, release] if is_name(name) => Some(Self::Drop {
+                application: (*name).into(),
+                release: release.parse().ok()?,
+            }),
             _ => None,
         }
     }
 
     pub fn application(&self) -> &str {
         match self {
-            Self::Advance { application, .. } | Self::Abandon { application, .. } => application,
+            Self::Advance { application, .. }
+            | Self::Abandon { application, .. }
+            | Self::Drop { application, .. } => application,
         }
     }
 
     pub(crate) fn pass(&self, desks: &BTreeMap<String, PathBuf>) -> Result<String, String> {
         let desk = desks
             .get(self.application())
-            .ok_or("this application is not rolled out by steps")?;
+            .ok_or("this application is not enabled for it on this host")?;
         inbox::pass(&self.to_string(), desk)
     }
 }
@@ -69,25 +80,29 @@ impl fmt::Display for Step {
                 application,
                 release,
             } => write!(f, "abandon {application} {release}"),
+            Self::Drop {
+                application,
+                release,
+            } => write!(f, "drop {application} {release}"),
         }
     }
 }
 
 /// One line for each application, as its publisher last told it.
-pub(crate) fn list(desks: &BTreeMap<String, PathBuf>) -> Result<String, String> {
+pub(crate) fn list(desks: &BTreeMap<String, PathBuf>, told: &str) -> Result<String, String> {
     if desks.is_empty() {
         return Err("this is not enabled on this host".into());
     }
-    let told = |desk: &PathBuf| {
+    let read = |desk: &PathBuf| {
         let mut text = String::new();
-        fs::File::open(desk.join("status"))
+        fs::File::open(desk.join(told))
             .and_then(|file| file.take(MAX_LINE).read_to_string(&mut text))
             .ok()?;
         text.lines().next().map(str::to_string)
     };
     let lines: Vec<String> = desks
         .iter()
-        .map(|(name, desk)| format!("{name} {}", told(desk).unwrap_or("state=unread".into())))
+        .map(|(name, desk)| format!("{name} {}", read(desk).unwrap_or("state=unread".into())))
         .collect();
     Ok(first_lines(&lines.join("\n")))
 }

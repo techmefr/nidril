@@ -395,3 +395,18 @@ test('reading the previews or the rollouts of a host is not a change', () => {
   const made = facts.changes([job(1, 'previews'), job(2, 'stages'), job(3, 'previews shop on'), job(4, 'stages shop 10,100 by-hand')], [])
   assert.deepEqual(made.map((one) => one.id).sort(), [3, 4])
 })
+
+test('the release kept for its pages is told while its publisher speaks', () => {
+  const release = 'a'.repeat(40)
+  const line = `shop state=kept release=${release} until=4600 health=good minutes=60 at=1000`
+  const [shop, wiki, api] = facts.keptPages(`${line}\nwiki state=idle minutes=60 at=1000\napi state=unread`, 1100)
+  assert.deepEqual(shop, { name: 'shop', state: 'kept', release, until: 4600, isGood: true })
+  assert.deepEqual([wiki.state, api.state], ['idle', 'unread'])
+  assert.equal(facts.keptPages(line.replace('good', 'silent'), 1100)[0].isGood, false)
+  assert.equal(facts.keptPages(line, 2000)[0].state, 'unread')
+  assert.equal(facts.keptPages(line.replace(release, 'x'), 1100)[0].state, 'unread')
+  const { kept, items } = facts.declared('shop node\npages=shop 30\nstatus=applied')
+  assert.deepEqual([...kept], [['shop', '30']])
+  assert.equal(items.length, 1)
+  assert.deepEqual(facts.measures('web-1', 'applications=\nservices=\npages=on').map((one) => one.action), ['pages'])
+})

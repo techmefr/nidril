@@ -78,14 +78,14 @@ let
     exec ${config.systemd.package}/bin/systemctl "$verb" "nidril-preview-${name}@$2.service"
   '';
 
-  # "start" or "stop", for the release that runs beside the live one.
-  beside = name: pkgs.writeShellScript "nidril-next-${name}" ''
+  # "start" or "stop", for a release that runs beside the live one.
+  beside = unit: pkgs.writeShellScript unit ''
     case "$1" in
     start) verb=restart ;;
     stop) verb=stop ;;
     *) exit 1 ;;
     esac
-    exec ${config.systemd.package}/bin/systemctl "$verb" "nidril-next-${name}.service"
+    exec ${config.systemd.package}/bin/systemctl "$verb" "${unit}.service"
   '';
 
   settings = name: app: pkgs.writeText "nidril-server-${name}.json" (builtins.toJSON ({
@@ -112,9 +112,17 @@ let
     stages = {
       inherit (app.stages) steps minutes;
       root = "${base name}/stages";
-      run = [ "${beside name}" ];
+      run = [ "${beside "nidril-next-${name}"}" ];
       check = "127.0.0.1:${toString app.stages.port}";
       log = "/var/log/nidril-stages/${name}/access.log";
+      desk = "${base name}/desk";
+    };
+  } // lib.optionalAttrs app.pages.enable {
+    pages = {
+      inherit (app.pages) minutes;
+      root = "${base name}/pages";
+      run = [ "${beside "nidril-past-${name}"}" ];
+      check = "127.0.0.1:${toString app.pages.port}";
       desk = "${base name}/desk";
     };
   }));
@@ -244,7 +252,12 @@ let
     title = "Next release of ${name}";
     root = "${base name}/stages/next";
     inherit (app.stages) port;
-  })) (lib.filterAttrs (_: app: app.stages.enable) apps);
+  })) (lib.filterAttrs (_: app: app.stages.enable) apps)
+  // lib.mapAttrs' (name: app: lib.nameValuePair "nidril-past-${name}" (running name app {
+    title = "Previous release of ${name}";
+    root = "${base name}/pages/past";
+    inherit (app.pages) port;
+  })) (lib.filterAttrs (_: app: app.pages.enable) apps);
 
   # One job per schedule, with the application's release and variables.
   jobs = lib.concatLists (lib.mapAttrsToList (name: app: lib.mapAttrsToList (job: schedule: {
@@ -291,13 +304,14 @@ let
 
   ports = lib.concatMap (app: [ app.port app.hookPort ]
     ++ lib.optional (app.previews.enable && app.previews.checkPort != null) app.previews.checkPort
-    ++ lib.optional (app.stages.enable && app.stages.port != null) app.stages.port) (lib.attrValues apps);
+    ++ lib.optional (app.stages.enable && app.stages.port != null) app.stages.port
+    ++ lib.optional (app.pages.enable && app.pages.port != null) app.pages.port) (lib.attrValues apps);
   domains = lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues apps);
 
   command = pkgs.writeShellScriptBin "nidril-server" ''
     set -eu
-    name=''${1:?usage: nidril-server <name> <publish|history|job|retry|stage|access> [argument]}
-    verb=''${2:?usage: nidril-server <name> <publish|history|job|retry|stage|access> [argument]}
+    name=''${1:?usage: nidril-server <name> <publish|history|job|retry|stage|pages|access> [argument]}
+    verb=''${2:?usage: nidril-server <name> <publish|history|job|retry|stage|pages|access> [argument]}
     shift 2
     case "$name" in
     ${lib.concatStrings (lib.mapAttrsToList (name: app: ''
@@ -385,6 +399,11 @@ in
           minutes = lib.mkOption { type = lib.types.nullOr lib.types.ints.positive; default = null; description = "Go to the next step after this long, if it does not fail more than the live one. Otherwise, when asked."; };
           port = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "Loopback port of the release that runs beside the live one."; };
         };
+        pages = {
+          enable = lib.mkEnableOption "each page kept open on the release that served it, and no interruption when another takes its place";
+          minutes = lib.mkOption { type = lib.types.ints.positive; default = 60; description = "How long a replaced release goes on for its pages."; };
+          port = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "Loopback port of the replaced release."; };
+        };
         previews = {
           enable = lib.mkEnableOption "every other branch run beside the application, private, without its secrets, its database or a network";
           domain = lib.mkOption { type = lib.types.str; default = "preview.${config.domain}"; defaultText = "preview.<domain>"; };
@@ -464,7 +483,7 @@ in
     services.nginx.recommendedProxySettings = true;
     services.nginx.virtualHosts = lib.mapAttrs' (name: app: lib.nameValuePair app.domain ({
       locations."/" = {
-        proxyPass = "http://127.0.0.1:${if app.stages.enable then "$nidril_port" else toString app.port}";
+        proxyPass = "http://127.0.0.1:${if app.stages.enable || app.pages.enable then "$nidril_port" else toString app.port}";
         proxyWebsockets = true;
         extraConfig = lib.optionalString (!app.public) ''
           ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}

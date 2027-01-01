@@ -9,13 +9,14 @@ mod check;
 mod config;
 pub mod detect;
 mod events;
+mod pages;
 mod pipeline;
 mod secrets_import;
 mod server;
 mod stages;
 
 pub use access::{Access, LINK_HOURS, TOKEN_DAYS};
-pub use config::{Config, Previews, Probe, Secrets, Stages};
+pub use config::{Config, Pages, Previews, Probe, Secrets, Stages};
 pub use events::{Event, Rejected};
 pub use pipeline::{Publisher, RELEASE_FILE};
 pub use secrets_import::import_secrets;

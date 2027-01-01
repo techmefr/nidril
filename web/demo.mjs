@@ -38,6 +38,7 @@ const DATA = {
     },
   ],
   jobs: [
+    { id: 32, agent: 'web-1', action: 'pages', key: 'af', state: 'succeeded' },
     { id: 31, agent: 'web-1', action: 'stages', key: 'ae', state: 'succeeded' },
     { id: 30, agent: 'web-1', action: 'decisions', key: 'ad', state: 'succeeded' },
     { id: 29, agent: 'web-1', action: 'inspect nidril-job-shop-clean', key: 'ac', state: 'succeeded' },
@@ -82,8 +83,9 @@ const DATA = {
 
 const OUTPUTS = {
   7: 'applications=\nservices=nginx\nreads=status,logs,inspect,ports\nchanges=rollback\nmanaged=',
-  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,join,follow,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\ndecisions=on\nprobes=on\nfind=on\nsignin=on\nguard=on\nupdates=on\npreviews=on\nstages=on\nmetrics=on\ncertificates=on\nfirewall=on\nbackups=on\nvariables=on',
-  9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nmetrics brick prometheus\nlogs brick victorialogs\nsignin brick pocket-id\nguard brick fail2ban\nroute=shop shop.example.org public\njoin=wiki\nfollow=wiki\npreviews=shop\nstages=shop 10,50,100 60\nschedule=shop clean daily\nschedule=shop digest weekly\nlimit=shop 120\nrefused=shop 203.0.113.9\nstatus=applied',
+  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,join,follow,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\ndecisions=on\nprobes=on\nfind=on\nsignin=on\nguard=on\nupdates=on\npreviews=on\nstages=on\npages=on\nmetrics=on\ncertificates=on\nfirewall=on\nbackups=on\nvariables=on',
+  9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nmetrics brick prometheus\nlogs brick victorialogs\nsignin brick pocket-id\nguard brick fail2ban\nroute=shop shop.example.org public\njoin=wiki\nfollow=wiki\npreviews=shop\nstages=shop 10,50,100 60\npages=shop 60\nschedule=shop clean daily\nschedule=shop digest weekly\nlimit=shop 120\nrefused=shop 203.0.113.9\nstatus=applied',
+  32: `shop state=kept release=${'a'.repeat(40)} until=${NOW + 2400} health=good minutes=60 at=${NOW}`,
   31: `shop state=open release=${'c'.repeat(40)} previous=${'b'.repeat(40)} share=10 then=50 since=${NOW - 1200} held=none live=1840,3,42,180 next=207,0,38,165 steps=10,50,100 minutes=60 at=${NOW}`,
   30: `shop CVE-2020-28500 accepted unused ${NOW + 31000000} held\nwiki CVE-2023-44487 postponed planned ${NOW - 86400} ended`,
   29: `ActiveState=inactive\nResult=success\nExecMainExitTimestamp=@${NOW - 7200}`,

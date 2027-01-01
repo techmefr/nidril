@@ -19,7 +19,7 @@ let
   declarations = pkgs.writeText "declared.json" (builtins.toJSON {
     apps = {
       blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; };
-      api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; stages = { port = 8660; steps = [ 20 100 ]; minutes = null; }; schedules.clean = "daily"; database = false; cache = false; };
+      api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; stages = { port = 8660; steps = [ 20 100 ]; minutes = null; }; pages = { port = 8670; minutes = 30; }; schedules.clean = "daily"; database = false; cache = false; };
       shop = { kind = "database"; };
       box = { kind = "dockerfile"; source = "https://forge.invalid/me/box"; repository = "me/box"; branch = "main"; port = 8630; inner = 3000; data = "/data"; };
       stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; };
@@ -206,6 +206,9 @@ pkgs.testers.runNixOSTest {
         told = execute("stages")
         assert "api state=idle steps=20,100 minutes=none" in told, told
         assert "stages=on" in execute("capabilities")
+        machine.wait_until_succeeds("test -s /var/lib/nidril-servers/api/desk/pages", timeout=60)
+        assert "api state=idle minutes=30" in execute("pages"), execute("pages")
+        assert "not kept" in execute(f"drop api {'a' * 40}")
         told = execute(f"abandon api {'a' * 40}")
         assert told.startswith("failed") and "not being rolled out" in told, told
         assert "not rolled out by steps" in execute(f"abandon box {'a' * 40}")

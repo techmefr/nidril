@@ -69,15 +69,18 @@ impl Plan {
             && shares.windows(2).all(|pair| pair[0] < pair[1]);
         let minutes = match pace {
             BY_HAND => None,
-            _ => Some(pace.parse().ok().filter(|minutes: &u32| {
-                (1..=MOST_MINUTES).contains(minutes) && minutes.to_string() == pace
-            })?),
+            _ => Some(minutes_of(pace)?),
         };
         is_growing.then_some(Self {
             steps: shares,
             minutes,
         })
     }
+}
+
+fn minutes_of(word: &str) -> Option<u32> {
+    let minutes: u32 = word.parse().ok()?;
+    ((1..=MOST_MINUTES).contains(&minutes) && minutes.to_string() == word).then_some(minutes)
 }
 
 impl fmt::Display for Plan {
@@ -155,6 +158,11 @@ pub enum Change {
     Stages {
         name: String,
         plan: Option<Plan>,
+    },
+    /// Keep each page open on the release that served it, for this many minutes.
+    Pages {
+        name: String,
+        minutes: Option<u32>,
     },
     /// Take the newer versions of its image at night, or only when asked.
     Follow {
@@ -393,6 +401,14 @@ impl Change {
                 name: (*name).into(),
                 plan: Some(Plan::parse(steps, pace)?),
             }),
+            ["pages", name, "off"] if is_name(name) => Some(Self::Pages {
+                name: (*name).into(),
+                minutes: None,
+            }),
+            ["pages", name, minutes] if is_name(name) => Some(Self::Pages {
+                name: (*name).into(),
+                minutes: Some(minutes_of(minutes)?),
+            }),
             [word @ ("follow" | "hold"), name] if is_name(name) => Some(Self::Follow {
                 name: (*name).into(),
                 is_followed: *word == "follow",
@@ -494,6 +510,7 @@ impl Change {
             | Self::Follow { name, .. }
             | Self::Previews { name, .. }
             | Self::Stages { name, .. }
+            | Self::Pages { name, .. }
             | Self::Schedule { name, .. }
             | Self::Visitor { name, .. }
             | Self::Database(name)
@@ -597,6 +614,20 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["stages"] = wanted;
+            }
+            Self::Pages { name, minutes } => {
+                let port = free_port(&apps);
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["kind"] == "node")
+                    .ok_or("only a Node application keeps its open pages on their release")?;
+                let port = app["pages"]["port"].as_u64().unwrap_or(port);
+                let wanted = minutes.map(|minutes| json!({ "port": port, "minutes": minutes }));
+                let wanted = wanted.unwrap_or_default();
+                if app["pages"] == wanted {
+                    return Err("this is already so".into());
+                }
+                app["pages"] = wanted;
             }
             Self::Follow { name, is_followed } => {
                 if *is_followed && !allowed.has_backup {
@@ -763,7 +794,15 @@ impl Change {
 
 fn free_port(apps: &Map<String, Value>) -> u64 {
     apps.values()
-        .flat_map(|app| [&app["port"], &app["previews"], &app["stages"]["port"]].map(Value::as_u64))
+        .flat_map(|app| {
+            [
+                &app["port"],
+                &app["previews"],
+                &app["stages"]["port"],
+                &app["pages"]["port"],
+            ]
+            .map(Value::as_u64)
+        })
         .flatten()
         .max()
         .map_or(FIRST_PORT, |port| port + 2)
@@ -835,6 +874,10 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         let pace = pace.map_or(BY_HAND.into(), |minutes| minutes.to_string());
         Some(format!("stages={name} {} {pace}", steps.join(",")))
     }));
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let minutes = app["pages"]["minutes"].as_u64()?;
+        Some(format!("pages={name} {minutes}"))
+    }));
     lines.extend(
         apps.iter()
             .filter(|(_, app)| app["follow"] == true)
@@ -885,6 +928,10 @@ impl fmt::Display for Change {
             Self::Stages { name, plan } => match plan {
                 Some(plan) => write!(f, "stages {name} {plan}"),
                 None => write!(f, "stages {name} off"),
+            },
+            Self::Pages { name, minutes } => match minutes {
+                Some(minutes) => write!(f, "pages {name} {minutes}"),
+                None => write!(f, "pages {name} off"),
             },
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })

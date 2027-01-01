@@ -36,13 +36,6 @@ in
         "d ${base name}/stages 0755 ${ship name} ${ship name} -"
         # What nginx writes there is read by the publisher alone.
         "d ${logs name} 2750 ${config.services.nginx.user} ${ship name} -"
-        "d ${base name}/desk 0755 ${ship name} ${ship name} -"
-        "d ${base name}/desk/done 0755 ${ship name} ${ship name} -"
-      ] ++ lib.optionals cfg.executor.enable [
-        # What is left there belongs to the group of the publisher, which reads it.
-        "d ${base name}/desk/drafts 2770 nidril ${ship name} -"
-      ] ++ [
-        "d ${base name}/desk/inbox 0770 ${if cfg.executor.enable then "nidril" else ship name} ${ship name} -"
       ]) apps);
 
     # Each publisher starts and stops the copy of its own application.

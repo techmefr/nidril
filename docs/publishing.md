@@ -205,6 +205,34 @@ for `dockerfile` and `compose`; a static site is replaced at once.
 From the console: **Steps** in the Deployments tab of a Node application. Going
 further takes the right to deploy it, giving up the right to roll it back.
 
+### Pages already open
+
+    pages = { enable = true; port = 8303; minutes = 60; };
+
+A page opened before a release keeps asking for what it was built with: an old
+script, an old answer. With `pages`, the release that is replaced goes on beside,
+on `port`, for `minutes`, and answers the pages it served. Reloading gives the
+current one.
+
+It is started before anything changes, and answers everyone while the application
+restarts: a release no longer interrupts the visitors, and one that does not answer
+is never seen.
+
+    nidril-server <name> pages         # the release kept, and until when
+    nidril-server <name> pages drop    # its pages go to the live one, at once
+
+Each page is given a cookie, `nidril_page`, and the browser says what each request
+is for (`Sec-Fetch-Dest`), which it only does over HTTPS. Without it, the current
+release answers. The cookie is shared by the tabs of a visitor: opening the new
+release in one moves the others to it. Only the last release is kept, and it needs
+the memory of a second copy. Both share the database and the secrets.
+
+With [steps](#releases-by-steps), a page also stays with its version while its
+visitor moves from one to the other.
+
+Not yet for `dockerfile`, `compose` and static sites. From the console: **Open
+pages** in the Deployments tab of a Node application.
+
 ### Its domain
 
 `domain` is where it answers, `redirectFrom` the other names sent there. With a

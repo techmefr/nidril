@@ -13,6 +13,7 @@ use nidril_store::{Job, Store};
 use std::{
     fs,
     io::{ErrorKind, Read, Seek, SeekFrom},
+    net::SocketAddr,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -201,12 +202,12 @@ fn compare(log: &str, since: u64) -> (Measure, Measure) {
     (live, next)
 }
 
-fn seconds(time: SystemTime) -> u64 {
+pub(crate) fn seconds(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH)
         .map_or(0, |time| time.as_secs())
 }
 
-fn clear(directory: &Path) -> Outcome<()> {
+pub(crate) fn clear(directory: &Path) -> Outcome<()> {
     match fs::remove_dir_all(directory) {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
@@ -214,24 +215,35 @@ fn clear(directory: &Path) -> Outcome<()> {
 }
 
 /// Replace a file others read.
-fn put(file: &Path, text: &str) -> Outcome<()> {
+pub(crate) fn put(file: &Path, text: &str) -> Outcome<()> {
     let draft = file.with_extension("draft");
     fs::write(&draft, text)?;
     Ok(fs::rename(draft, file)?)
 }
 
+/// The same application, run a second time.
+pub(crate) fn copy(
+    config: &Config,
+    root: PathBuf,
+    restart: Vec<String>,
+    check: SocketAddr,
+) -> Config {
+    Config {
+        root,
+        restart,
+        check,
+        liveness: Vec::new(),
+        previews: None,
+        stages: None,
+        pages: None,
+        ..config.clone()
+    }
+}
+
 impl Config {
     /// The same application, where the release under way runs.
     fn staged(&self, stages: &Stages) -> Self {
-        Self {
-            root: stages.beside(),
-            restart: stages.command("start"),
-            check: stages.check,
-            liveness: Vec::new(),
-            previews: None,
-            stages: None,
-            ..self.clone()
-        }
+        copy(self, stages.beside(), stages.command("start"), stages.check)
     }
 }
 
@@ -461,28 +473,33 @@ impl Publisher {
         Ok(id)
     }
 
+    pub(crate) fn desk(&self) -> Option<&PathBuf> {
+        let stages = self.config.stages.as_ref().map(|stages| &stages.desk);
+        stages.or(self.config.pages.as_ref().map(|pages| &pages.desk))
+    }
+
     /// Answer what the console asks, and say where the rollout is.
     pub fn attend(&self) -> Outcome<()> {
-        let Some(stages) = &self.config.stages else {
+        let Some(desk) = self.desk() else {
             return Ok(());
         };
-        for entry in fs::read_dir(stages.desk.join("inbox"))? {
+        for entry in fs::read_dir(desk.join("inbox"))? {
             let entry = entry?;
             let name = entry.file_name();
             let Some(name) = name.to_str().filter(|name| is_request(name)) else {
                 continue;
             };
             let said = match self.obey(&entry.path()) {
-                Ok(id) => format!("ok\nasked, job {id}\n"),
+                Ok(done) => format!("ok\n{done}\n"),
                 Err(e) => format!("failed\n{e}\n"),
             };
             fs::remove_file(entry.path())?;
-            put(&stages.desk.join("done").join(name), &said)?;
+            put(&desk.join("done").join(name), &said)?;
         }
         Ok(())
     }
 
-    fn obey(&self, request: &Path) -> Outcome<i64> {
+    fn obey(&self, request: &Path) -> Outcome<String> {
         if !fs::symlink_metadata(request)?.is_file() {
             return Err("not a request".into());
         }
@@ -497,9 +514,14 @@ impl Publisher {
                 from: from.parse()?,
             },
             ["abandon", _, release] => Event::Abandon(release.parse()?),
+            ["drop", _, release] => {
+                self.drop_pages(&release.parse()?)?;
+                return Ok("its pages go to the live release".into());
+            }
             _ => return Err("not a request".into()),
         };
-        self.order(&event, "console")
+        let id = self.order(&event, "console")?;
+        Ok(format!("asked, job {id}"))
     }
 
     /// Where the rollout is, in one line.
@@ -535,14 +557,14 @@ impl Publisher {
     /// Leave that line where the console reads it, and forget old answers.
     pub fn tell(&self) -> Outcome<()> {
         const KEPT: Duration = Duration::from_secs(3600);
-        let Some(stages) = &self.config.stages else {
+        let Some(desk) = self.desk() else {
             return Ok(());
         };
-        put(
-            &stages.desk.join("status"),
-            &format!("{}\n", self.rollout()?),
-        )?;
-        for entry in fs::read_dir(stages.desk.join("done"))? {
+        if self.config.stages.is_some() {
+            put(&desk.join("status"), &format!("{}\n", self.rollout()?))?;
+        }
+        self.tell_pages()?;
+        for entry in fs::read_dir(desk.join("done"))? {
             let entry = entry?;
             let age = entry.metadata()?.modified()?.elapsed();
             if age.is_ok_and(|age| age > KEPT) {

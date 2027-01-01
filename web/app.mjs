@@ -367,14 +367,23 @@ async function changeStages({ agent, name, plan }) {
   await send(agent, `stages ${name} ${steps} ${STEP_PACES[values.stepPace]}`)
 }
 
+const KEPT_FOR = { kept_10: '10', kept_60: '60', kept_360: '360', kept_1440: '1440' }
+
+async function changePages({ agent, name, minutes }) {
+  const options = [...Object.keys(KEPT_FOR), ...(minutes ? ['kept_off'] : [])]
+  const value = Object.keys(KEPT_FOR).find((one) => KEPT_FOR[one] === minutes) ?? 'kept_60'
+  const values = await ask(`${t('openPages')} · ${name}`, t('configure'), [{ name: 'keptFor', options, value }], t('openPagesHelp'))
+  if (values) await send(agent, `pages ${name} ${KEPT_FOR[values.keptFor] ?? 'off'}`)
+}
+
 // The host answers once it is asked: what it made of it is read a moment later.
-async function orderRollout(agent, action) {
+async function orderRollout(agent, action, reading = 'stages') {
   toast('running', t('sent'), action)
   try {
     const job = await settle(agent, action)
     if (job?.state === 'succeeded') {
       await new Promise((resolve) => setTimeout(resolve, ROLLOUT_DELAY))
-      await settle(agent, 'stages')
+      await settle(agent, reading)
       toast('succeeded', t('rolloutAsked'), t('rolloutAskedHelp'))
     } else if (job?.state === AWAITING) toast('running', t(AWAITING), t('rolloutWaits'))
     else toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
@@ -392,6 +401,10 @@ async function advanceRollout({ agent, name, release, share, then, held }) {
 
 async function abandonRollout({ agent, name, release }) {
   if (await ask(`${t('abandon')} · ${name}`, t('abandon'), [], `${name} · ${agent}\n${t('abandonHelp')}`)) await orderRollout(agent, `abandon ${name} ${release}`)
+}
+
+async function dropRelease({ agent, name, release }) {
+  if (await ask(`${t('drop')} · ${name}`, t('drop'), [], `${name} · ${agent}\n${t('dropHelp')}`)) await orderRollout(agent, `drop ${name} ${release}`, 'pages')
 }
 
 async function scheduleTask({ agent, name }) {
@@ -610,6 +623,8 @@ const drawn = screens({
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,
+    pages: changePages,
+    drop: dropRelease,
     schedule: scheduleTask,
     refuse: refuseVisitor,
     decide: decideFlaw,

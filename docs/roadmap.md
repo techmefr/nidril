@@ -8,8 +8,9 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Build from Git, HTTP check, automatic rollback, recovery after a crash
 - [x] GitHub, Gitea, Forgejo and GitLab webhooks (simulated deliveries)
 - [x] Bounded release history
-- [ ] NixOS module for the publisher
-- [ ] Sandboxed builds, previews
+- [x] NixOS module for the publisher
+- [x] Private previews of the branches of a static site
+- [ ] Sandboxed builds, previews of applications
 
 ## Fleet and control
 
@@ -17,8 +18,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Inventory, heartbeat, dated rights, durable jobs
 - [x] Operator API, command line, local web console
 - [x] Backup, restore and NixOS virtual machine tests
-- [ ] Approval of a plan before a change
-- [ ] Pagination and filters in the API
+- [x] Approval of a plan by someone else, in a protected environment
+- [x] Pages and filters for the jobs and the audit in the API
 - [ ] Several controllers
 
 ## Next

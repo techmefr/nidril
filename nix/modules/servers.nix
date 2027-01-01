@@ -125,6 +125,14 @@ let
       check = "127.0.0.1:${toString app.pages.port}";
       desk = "${base name}/desk";
     };
+  } // lib.optionalAttrs app.copies.enable {
+    copies = {
+      inherit (app.copies) seconds paths;
+      root = "${base name}/copies";
+      check = "127.0.0.1:${toString app.copies.port}";
+      log = "/var/log/nidril-copies/${name}/made.log";
+      desk = "${base name}/desk";
+    };
   }));
 
   # A database and its owner share a name, which PostgreSQL checks against the
@@ -163,6 +171,7 @@ let
       UMask = "0022";
       ExecStart = "${cfg.package}/bin/nidril-publish serve ${settings name app} %d";
       LoadCredential = [ "webhook:${app.secretsDirectory}/webhook" ]
+        ++ lib.optional app.copies.enable "refresh:${app.secretsDirectory}/refresh"
         ++ lib.optional (composed ? ${name} && app.environmentFile != null) "env:${app.environmentFile}";
       Restart = "on-failure";
       # Building an image without root needs newuidmap, a setuid program.
@@ -234,7 +243,9 @@ let
       DynamicUser = true;
       WorkingDirectory = "-${root}/current";
       ExecStart = lib.escapeShellArgs app.command;
-      EnvironmentFile = lib.optional (app.environmentFile != null) app.environmentFile ++ fromVault name;
+      # What calls for its pages to be made again comes first: the rest prevails.
+      EnvironmentFile = lib.optional app.copies.enable "${app.secretsDirectory}/refresh.env"
+        ++ lib.optional (app.environmentFile != null) app.environmentFile ++ fromVault name;
       Restart = "on-failure";
       RestartSec = 2;
       NoNewPrivileges = true;
@@ -306,13 +317,14 @@ let
     ++ lib.optional (app.previews.enable && app.previews.checkPort != null) app.previews.checkPort
     ++ lib.optional (app.stages.enable && app.stages.port != null) app.stages.port
     ++ lib.optional (app.pages.enable && app.pages.port != null) app.pages.port
+    ++ lib.optional (app.copies.enable && app.copies.port != null) app.copies.port
     ++ lib.optional (app.images.enable && app.images.port != null) app.images.port) (lib.attrValues apps);
   domains = lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues apps);
 
   command = pkgs.writeShellScriptBin "nidril-server" ''
     set -eu
-    name=''${1:?usage: nidril-server <name> <publish|history|job|retry|stage|pages|access> [argument]}
-    verb=''${2:?usage: nidril-server <name> <publish|history|job|retry|stage|pages|access> [argument]}
+    name=''${1:?usage: nidril-server <name> <publish|history|job|retry|stage|pages|copies|access> [argument]}
+    verb=''${2:?usage: nidril-server <name> <publish|history|job|retry|stage|pages|copies|access> [argument]}
     shift 2
     case "$name" in
     ${lib.concatStrings (lib.mapAttrsToList (name: app: ''
@@ -401,6 +413,12 @@ in
           port = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "Loopback port of the release that runs beside the live one."; };
         };
         images = import ../image-options.nix lib;
+        copies = {
+          enable = lib.mkEnableOption "nginx answering with copies of its public pages";
+          port = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "Loopback port where the publisher has a page made again."; };
+          seconds = lib.mkOption { type = lib.types.ints.between 1 604800; default = 60; description = "A copy older than this is made again, behind whoever asks for it."; };
+          paths = lib.mkOption { type = lib.types.listOf (lib.types.strMatching "/|(/[A-Za-z0-9._~-]+)+"); default = [ ]; description = "Pages that are the same for everyone, each with those beneath it. / is the home page alone."; };
+        };
         pages = {
           enable = lib.mkEnableOption "each page kept open on the release that served it, and no interruption when another takes its place";
           minutes = lib.mkOption { type = lib.types.ints.positive; default = 60; description = "How long a replaced release goes on for its pages."; };

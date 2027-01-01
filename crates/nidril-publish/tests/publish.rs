@@ -1,7 +1,8 @@
 use aws_lc_rs::hmac;
 use nidril_core::job::JobState;
 use nidril_publish::{
-    serve, Access, Config, Event, Previews, Probe, Publisher, Rejected, Secrets, RELEASE_FILE,
+    serve, Access, Config, Copies, Event, Previews, Probe, Publisher, Rejected, Secrets,
+    RELEASE_FILE,
 };
 use std::{
     fs,
@@ -14,12 +15,13 @@ use std::{
         Arc, Mutex,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 static ID: AtomicU64 = AtomicU64::new(0);
 const SECRET: &str = "webhook-canary-7d1f4b9a2c";
 const TOKEN: &str = "cms-canary-52e8a0c1d9f3";
+const REFRESH: &str = "refresh-canary-9c3a7e10b64f";
 const READ: &str = "read-canary-0b7e3f5a81c2";
 
 /// What the stand-in web server does with `current/`.
@@ -154,6 +156,7 @@ impl Lab {
         Secrets {
             webhook: SECRET.into(),
             cms: Some(TOKEN.into()),
+            refresh: Some(REFRESH.into()),
             build: [("CMS_TOKEN".to_string(), READ.to_string())].into(),
         }
     }
@@ -1779,4 +1782,182 @@ fn who_reads_only_the_first_line_makes_no_failure() {
         let said = String::from_utf8_lossy(&told.stderr).into_owned();
         assert!(told.status.success() && said.is_empty(), "{words:?} {said}");
     }
+}
+
+/// What a web server in front would do: it notes what it is asked, and answers
+/// what the page is worth at that time.
+fn copying(answers: Arc<Mutex<String>>, asked: Arc<Mutex<Vec<String>>>) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut line = String::new();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            reader.read_line(&mut line).unwrap();
+            let path = line.split(' ').nth(1).unwrap().to_string();
+            while reader.read_line(&mut line).unwrap() > 2 {}
+            asked.lock().unwrap().push(path);
+            let answer = answers.lock().unwrap().clone();
+            let _ = stream.write_all(answer.as_bytes());
+        }
+    });
+    address
+}
+
+#[test]
+fn copies_of_pages_belong_to_a_release_and_are_made_again_when_asked() {
+    let lab = Lab::new();
+    let (root, desk) = (lab.dir.join("copies"), lab.dir.join("desk"));
+    for directory in [&root, &desk.join("inbox"), &desk.join("done")] {
+        fs::create_dir_all(directory).unwrap();
+    }
+    let log = lab.dir.join("made.log");
+    let good = "HTTP/1.1 200 OK\r\nCache-Control: s-maxage=60\r\n\r\nhi".to_string();
+    let answers = Arc::new(Mutex::new(good.clone()));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let mut config = lab.config();
+    config.copies = Some(Copies {
+        seconds: 60,
+        paths: vec!["/".into(), "/blog".into()],
+        root: root.clone(),
+        check: copying(answers.clone(), asked.clone()),
+        log: log.clone(),
+        desk: desk.clone(),
+    });
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    let of = || fs::read_link(root.join("of")).unwrap();
+
+    // Each release leaves the copies of the one before.
+    publisher.tidy_copies().unwrap();
+    assert!(of().to_str().unwrap().starts_with("epochs/none-"));
+    let commit = lab.commit("mkdir -p dist && cp page dist/index.html", "one");
+    publisher
+        .accept(&Event::Git(commit.parse().unwrap()))
+        .unwrap();
+    publisher.run_next().unwrap();
+    let first = of();
+    assert!(!first.to_str().unwrap().contains("none"), "{first:?}");
+    publisher.tidy_copies().unwrap();
+    assert_eq!(of(), first, "nothing changed");
+    let commit = lab.commit("mkdir -p dist && cp page dist/index.html", "two");
+    publisher
+        .accept(&Event::Git(commit.parse().unwrap()))
+        .unwrap();
+    publisher.run_next().unwrap();
+    assert_ne!(of(), first);
+    assert!(root.join(of()).is_dir());
+    assert_eq!(fs::read_dir(root.join("epochs")).unwrap().count(), 2);
+
+    // Only pages whose copies are kept are asked for.
+    for refused in [
+        "/blogger",
+        "/other",
+        "blog",
+        "/blog/../admin",
+        "/blog/a b",
+        "/blog\r\nX: y",
+        "",
+        "//blog",
+        "/blog#a",
+    ] {
+        assert!(
+            publisher.ask_copies(&[refused.to_string()]).is_err(),
+            "{refused}"
+        );
+    }
+    assert!(publisher.ask_copies(&[]).is_err());
+    assert!(publisher
+        .ask_copies(&vec!["/blog".to_string(); 51])
+        .is_err());
+    assert!(publisher.make_copy().unwrap().is_none());
+    for path in ["/", "/blog", "/blog", "/blog/a?b=1"] {
+        publisher.ask_copies(&[path.to_string()]).unwrap();
+    }
+    while let Some((path, made)) = publisher.make_copy().unwrap() {
+        made.unwrap_or_else(|e| panic!("{path}: {e}"));
+    }
+    let mut seen = asked.lock().unwrap().clone();
+    seen.sort();
+    assert_eq!(seen, ["/", "/blog", "/blog/a?b=1"], "once each");
+
+    // What is not a page to keep is not said to be made.
+    for answer in [
+        "HTTP/1.1 502 Bad Gateway\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nCache-Control: private\r\n\r\nme",
+        "HTTP/1.1 200 OK\r\nSet-Cookie: me=1\r\n\r\nme",
+        "",
+    ] {
+        *answers.lock().unwrap() = answer.to_string();
+        publisher.ask_copies(&["/blog".to_string()]).unwrap();
+        let (_, made) = publisher.make_copy().unwrap().unwrap();
+        assert!(made.is_err(), "{answer}");
+    }
+
+    // The last try of each page tells whether it is failing.
+    assert!(publisher
+        .told_copies()
+        .unwrap()
+        .starts_with("state=good seconds=60 made=0 failing=0 "));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let lines = [
+        format!("{}.1 502 /old", now - 9000),
+        format!("{}.1 500 /blog/a?secret=1", now - 30),
+        format!("{}.1 200 /blog/a", now - 20),
+        format!("{}.1 200 /blog/b", now - 20),
+        format!("{}.1 502, 502 /blog/b", now - 10),
+        "nonsense".to_string(),
+    ];
+    fs::write(&log, lines.join("\n")).unwrap();
+    let told = publisher.told_copies().unwrap();
+    assert!(
+        told.starts_with("state=failing seconds=60 made=2 failing=1 "),
+        "{told}"
+    );
+    assert!(
+        told.ends_with(&format!(" page=/blog/b status=502 since={}", now - 10)),
+        "{told}"
+    );
+
+    // The console asks at the desk, a program by a call with its own token.
+    fs::write(desk.join("inbox/1-1"), "refresh lab /blog/c\n").unwrap();
+    fs::write(desk.join("inbox/1-2"), "refresh lab /other\n").unwrap();
+    publisher.attend().unwrap();
+    assert!(fs::read_to_string(desk.join("done/1-1"))
+        .unwrap()
+        .starts_with("ok"));
+    assert!(fs::read_to_string(desk.join("done/1-2"))
+        .unwrap()
+        .starts_with("failed"));
+    *answers.lock().unwrap() = good;
+    asked.lock().unwrap().clear();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let served = Arc::new(publisher);
+    thread::spawn(move || serve(served, listener));
+    let call = |token: &str, body: &str| {
+        let mut stream = TcpStream::connect(address).unwrap();
+        let length = body.len();
+        write!(stream, "POST /hooks/pages HTTP/1.1\r\nAuthorization: Bearer {token}\r\nContent-Length: {length}\r\n\r\n{body}").unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        reply.split(' ').nth(1).unwrap().to_string()
+    };
+    let body = r#"{"paths":["/blog/d"]}"#;
+    for token in ["", "wrong", TOKEN, SECRET] {
+        assert_eq!(call(token, body), "401");
+    }
+    assert_eq!(call(REFRESH, "nonsense"), "400");
+    assert_eq!(call(REFRESH, r#"{"paths":["/other"]}"#), "400");
+    assert_eq!(call(REFRESH, body), "202");
+    let limit = Instant::now() + Duration::from_secs(10);
+    while asked.lock().unwrap().len() < 2 && Instant::now() < limit {
+        thread::sleep(Duration::from_millis(50));
+    }
+    let mut seen = asked.lock().unwrap().clone();
+    seen.sort();
+    assert_eq!(seen, ["/blog/c", "/blog/d"]);
 }

@@ -16,7 +16,8 @@ const WHOLE = 100
 const NEEDS_ATTENTION = ['failed', 'offline']
 
 export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'tasks', 'network', 'data', 'permissions']
-export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions', 'stages', 'pages']
+export const COPY_DELAYS = { copy_60: '60', copy_600: '600', copy_3600: '3600', copy_86400: '86400' }
+export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions', 'stages', 'pages', 'copies']
 const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
   { kind: 'node', letter: 'N', help: 'nodeHelp' },
@@ -397,6 +398,7 @@ export function screens({ t, element, button, when, soon, act }) {
     },
     configuration: (row, data) => [
       panel(t('configuration'), configuration(row)),
+      ...copiesPanel(data, row),
       ...imagesPanel(data, row),
       ...variablesOf(data).filter((one) => one.agent === row.agent && one.application === row.name).map((one) => variablesPanel(one, t('secrets'))),
     ],
@@ -506,6 +508,32 @@ export function screens({ t, element, button, when, soon, act }) {
       return [element('code', one.release.slice(0, SHORT_REVISION)), health, when(one.until), button(t('drop'), () => act.drop(one), 'danger')]
     })
     return panel(t('openPages'), table(t('openPages'), ['previousVersion', 'state', 'keptUntil', ''], rows, 'noKeptPage'), extra, t('openPagesNote'))
+  }
+
+  const COPIED = ['node', 'dockerfile', 'compose']
+  const COPY_BADGES = { good: 'succeeded', failing: 'failed', unread: 'unmeasured' }
+  const copiesPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const copies = facts.declared(read('declared')).copied.get(row.name) ?? null
+    const can = facts.capabilities(read('capabilities'))
+    const canCopy = COPIED.includes(row.made?.kind) && can.changes.includes('copies')
+    if (!copies && !canCopy) return []
+    const who = { agent: row.agent, name: row.name }
+    const change = canCopy ? button(t('configure'), () => act.copies({ ...who, copies })) : ''
+    if (!copies) return [panel(t('cachedPages'), nothing('noCopies'), change || null, t('copiesNote'))]
+    const again = can.hasCopies ? button(t('refreshPage'), () => act.refresh({ ...who, paths: copies.paths })) : ''
+    const told = facts.pageCopies(read('copies'), Date.now() / 1000).find((one) => one.name === row.name)
+    const state = told?.state ?? 'unread'
+    const delay = Object.entries(COPY_DELAYS).find(([, seconds]) => seconds === copies.seconds)
+    const shown = [
+      [t('copyState'), element('span', t(`copies_${state}`), `badge ${COPY_BADGES[state]}`)],
+      ...(told?.failed?.page ? [[t('lastFailure'), box('span', null, element('code', told.failed.page), ` · ${told.failed.status} · ${when(told.failed.since)}`)]] : []),
+      [t('copyPages'), copies.paths.join(', ')],
+      [t('copyDelay'), delay ? t(delay[0]) : `${copies.seconds} s`],
+      [t('copiesMade'), told?.made ?? '—'],
+      [t('copyCall'), element('code', 'POST /hooks/pages')],
+    ]
+    return [panel(t('cachedPages'), pairs(shown), box('div', 'actions', again, change), t('copiesNote'))]
   }
 
   const IMAGE_ROUTE = '/_nidril/image'

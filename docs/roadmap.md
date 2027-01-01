@@ -16,6 +16,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A preview shown to someone by a link that expires, or to a machine by a token
 - [x] A release shown to a growing share of the visitors, compared with the live one, given up at any time
 - [x] Pages already open kept on their release, and no interruption between two releases of a Node application
+- [x] Pages answered from a copy of their release, made again after a delay or a call
 - [x] Images resized and converted on request, for declared widths, qualities and origins
 - [ ] Sandboxed builds, previews of containers
 

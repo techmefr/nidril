@@ -53,6 +53,10 @@ let
   resized = app: lib.optionalAttrs (app.images or null != null) {
     images = { enable = true; inherit (app.images) port widths qualities origins; };
   };
+  isCopied = app: app.copies or null != null;
+  copied = app: lib.optionalAttrs (isCopied app) {
+    copies = { enable = true; inherit (app.copies) port seconds paths; };
+  };
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
   guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ]) reached;
@@ -268,6 +272,12 @@ in
         && lib.all (host: builtins.match "[a-z0-9.-]+" host != null) app.images.origins);
       message = "services.nidril.declare: the images of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = !(isCopied app) || (
+        lib.elem app.kind [ "node" "dockerfile" "compose" ]
+        && builtins.isInt app.copies.port && app.copies.port > 1023 && app.copies.port < 65536
+        && builtins.isInt app.copies.seconds);
+      message = "services.nidril.declare: the copies of the pages of ${name} are not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = (app.limit or null == null || (builtins.isInt app.limit && app.limit > 0 && app.limit <= 100000))
         && lib.all (address: lib.isString address && builtins.match "[0-9a-f.:]+(/[0-9]+)?" address != null) (app.refused or [ ]);
       message = "services.nidril.declare: what the visitors of ${name} may do is not acceptable.";
@@ -316,21 +326,21 @@ in
       stages = { enable = true; inherit (app.stages) port steps minutes; };
     } // lib.optionalAttrs (app.pages or null != null) {
       pages = { enable = true; inherit (app.pages) port minutes; };
-    } // resized app // route name app) (of "node") // lib.mapAttrs (name: app: {
+    } // resized app // copied app // route name app) (of "node") // lib.mapAttrs (name: app: {
       runtime = "dockerfile";
       inherit (app) repository source branch inner data;
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
-    } // resized app // route name app) boxed // lib.mapAttrs (name: app: {
+    } // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
       inherit (app) repository source branch entry inner;
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
-    } // resized app // route name app) composed;
+    } // resized app // copied app // route name app) composed;
 
     # The image is pinned: a restart never brings another version.
     services.nidril.containers = lib.mapAttrs (name: app: {
@@ -432,6 +442,8 @@ in
         (lib.filterAttrs (_: app: app.stages or null == null) (of "node"))
       ++ lib.mapAttrsToList (name: _: "R /var/lib/nidril-servers/${name}/pages - - - -")
         (lib.filterAttrs (_: app: app.pages or null == null) (of "node"))
+      ++ lib.mapAttrsToList (name: _: "R /var/lib/nidril-servers/${name}/copies - - - -")
+        (lib.filterAttrs (_: app: !(isCopied app)) served)
       ++ lib.optional (images != { }) "d /var/lib/nidril-containers 0700 root root -"
       ++ lib.mapAttrsToList (name: _: "d ${data name} 0755 - - -") (lib.filterAttrs (_: app: app.data != null) images);
 

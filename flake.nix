@@ -137,6 +137,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      copies = import ./nix/tests/copies.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       sites = import ./nix/tests/sites.nix {
         inherit pkgs;
         module = self.nixosModules.default;

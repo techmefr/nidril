@@ -6,7 +6,7 @@ let
     tag = "latest";
     copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
   };
-  api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; database = false; cache = false; };
+  api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; database = false; cache = false; copies = { port = 8681; seconds = 600; paths = [ "/blog" ]; }; };
   web = {
     kind = "image"; image = "docker.io/me/web:1"; port = 8620; inner = 8080; data = "/data"; asked = 1;
     digest = "sha256:${lib.concatStrings (lib.genList (_: "a") 64)}";
@@ -37,6 +37,17 @@ let
   };
   refusals = more: lib.filter (lib.hasPrefix "services.nidril.signin")
     (map (one: one.message) (lib.filter (one: !one.assertion) (pkgs.nixos { imports = [ base more ]; }).config.assertions));
+  # In the place of a release, which this test does not build.
+  pages = pkgs.writeText "pages.py" ''
+    import http.server
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(f"got:{self.headers.get('Cookie')}".encode())
+        do_POST = do_GET
+    http.server.ThreadingHTTPServer(("127.0.0.1", 8610), Handler).serve_forever()
+  '';
 in
 # What asks for a sign-in is never left open for want of one, or of a certificate.
 assert lib.any (lib.hasInfix "there is none") (refusals { imports = [ covered (declared { web = asks web; }) ]; services.nidril.signin.enable = lib.mkForce false; });
@@ -145,6 +156,25 @@ pkgs.testers.runNixOSTest {
         assert code == "204", code
         assert machine.succeed(f"{hook} -H 'X-Hub-Signature-256: sha256={'0' * 64}'") == "401"
         assert browse("nobody", "https://api.home.test/")[1].startswith("https://signin.home.test/")
+
+    with subtest("a page answered from a copy asks for the sign-in all the same"):
+        machine.succeed("systemd-run --unit stand-in ${pkgs.python3}/bin/python3 ${pages}")
+        machine.wait_for_open_port(8610)
+        url = "https://api.home.test/blog/a"
+        for kept in ["MISS", "HIT"]:
+            code, end = browse("ana", url, "-D /tmp/head")
+            assert (code, end) == ("200", url), (code, end)
+            assert machine.succeed("cat /tmp/page") == "got:None"
+        assert "HIT" in machine.succeed("grep -i x-nidril-cache /tmp/head")
+        assert browse("nobody", url)[1].startswith("https://signin.home.test/")
+        machine.fail("grep -q got: /tmp/page")
+        ticket = next(line.split("\t")[6] for line in machine.succeed("cat /tmp/ana.jar").splitlines() if "api.home.test" in line and line.split("\t")[5] == "__Host-nidril")
+        sent = machine.succeed(f"curl -ks -d a=b -H 'Cookie: __Host-nidril={ticket}; mine=1' {url}")
+        assert "mine=1" in sent and ticket not in sent, sent
+        call = "curl -ks -o /dev/null -w '%{http_code}' --data '{\"paths\":[\"/blog/a\"]}' https://api.home.test/hooks/pages"
+        assert machine.succeed(call) == "401"
+        token = machine.succeed("cat /var/lib/nidril-secrets/api/refresh").strip()
+        assert machine.succeed(f"{call} -H 'Authorization: Bearer {token}'") == "202"
 
     with subtest("someone removed is out of everything, sessions included"):
         sign_in("bob")

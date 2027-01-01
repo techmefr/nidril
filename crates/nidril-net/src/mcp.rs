@@ -37,6 +37,10 @@ fn tools() -> Value {
           "description": "Old releases a host keeps for the pages they served, and until when",
           "inputSchema": { "type": "object", "required": ["agent"],
             "properties": { "agent": { "type": "string" } } } },
+        { "name": "copies",
+          "description": "Copies of pages a host answers with, and those that could not be made again",
+          "inputSchema": { "type": "object", "required": ["agent"],
+            "properties": { "agent": { "type": "string" } } } },
         { "name": "logs",
           "description": "Last journal lines of a declared service on a host",
           "inputSchema": { "type": "object", "required": ["agent", "unit"],
@@ -61,7 +65,7 @@ fn ask(call: &mut Call<'_>, name: &str, body: &Value) -> Result<Value, String> {
 fn action(tool: &str, arguments: &Value) -> Result<String, String> {
     if matches!(
         tool,
-        "ports" | "capabilities" | "decisions" | "stages" | "pages"
+        "ports" | "capabilities" | "decisions" | "stages" | "pages" | "copies"
     ) {
         return Ok(tool.into());
     }
@@ -119,7 +123,7 @@ pub fn mcp_message(line: &str, key: &str, wait: Duration, call: &mut Call<'_>) -
             let done = match params["name"].as_str() {
                 Some(
                     tool @ ("logs" | "inspect" | "ports" | "capabilities" | "vulnerabilities"
-                    | "decisions" | "stages" | "pages"),
+                    | "decisions" | "stages" | "pages" | "copies"),
                 ) => read(call, tool, &params["arguments"], key, wait),
                 Some(name @ ("agents" | "jobs" | "audit")) => {
                     ask(call, name, &json!({})).map(|answer| answer.to_string())

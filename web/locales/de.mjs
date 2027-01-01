@@ -333,6 +333,7 @@ export default {
   role_signin: "Anmeldung",
   role_signinHelp: "Eine einzige Anmeldung per Passkey vor den Werkzeugen ohne eigene Konten.",
   toolSignin: "Benötigt ein Zertifikat. Auf dem Rechner liefert „nidril-signin invite Name“ den Link einer Person.",
+  toolAuthelia: "Passwörter statt Passkeys. Gleicher Einladungsbefehl, gleiches Zertifikat.",
   signinNote: "Eine „nicht angebundene“ Anwendung verlangt diese Anmeldung nicht: Nur ihre Adresse schützt sie.",
   join_signin: "Anmeldung erforderlich",
   join_own: "Konten der Anwendung",

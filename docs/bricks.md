@@ -7,7 +7,7 @@ what is asked of the role stay the same.
 | Role | Tools |
 | --- | --- |
 | `probes`: whether applications answer | `gatus`, `uptime-kuma` |
-| `signin`: one sign-in for the tools without accounts | `pocket-id` |
+| `signin`: one sign-in for the tools without accounts | `pocket-id`, `authelia` |
 | `logs`: the journals kept longer, and searched | `victorialogs`, `loki` |
 | `metrics`: the load of the host over time | `prometheus`, `victoriametrics` |
 
@@ -82,6 +82,19 @@ The accounts are in the backups when they are enabled. The keys in
 add that folder to `services.nidril.backup.paths` if the repository suits you.
 
 If the sign-in is down, what it guards stays closed.
+
+`authelia` holds passwords of at least 12 characters instead of passkeys: prefer
+`pocket-id` unless passkeys are not an option. The commands are the same, with three
+differences:
+
+- the link of `invite` chooses a password. Nobody can ask for one from outside, since
+  the host sends no mail: who forgot theirs is invited again;
+- `remove` closes every open session at once; the others come back without typing
+  anything. An account taken out of `/var/lib/authelia/users.yml` by hand keeps what it
+  had open for up to 12 hours;
+- a second factor is not offered: adding one is confirmed by mail.
+
+Accounts do not move from one tool to the other: invite people again after a change.
 
 ## Logs
 

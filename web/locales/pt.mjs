@@ -601,6 +601,8 @@ export default {
   variableValue: "Valor",
   hiddenValue: "Oculto",
   noVariable: "Nenhuma variável",
+  previewVariables: "Variáveis das pré-visualizações",
+  previewVariablesNote: "Nunca as de produção: uma pré-visualização só recebe as variáveis daqui, que qualquer ramo pode ler.",
   variableHelp: "Numa linha. A aplicação reinicia para o usar; não serve para construir um Dockerfile.",
   variableRestart: "A aplicação reinicia se estava em execução.",
   variableWaits: "Alguém tem de aprovar: verá o nome, não o valor.",

@@ -311,6 +311,20 @@ pkgs.testers.runNixOSTest {
         machine.fail("grep -rF 7f3a-never-told /var/lib/nidril-variables /var/lib/nidril-declare /var/lib/nidril-controller /var/lib/nidril-agent")
         machine.fail("runuser -u nidril -- cat /var/lib/nidril-variables-key/key")
 
+    with subtest("previews take variables of their own, and never those of the application"):
+        machine.succeed("systemctl start nidril-preview-api@feat-x.service")
+        inside = "tr '\\0' '\\n' </proc/$(systemctl show -p MainPID --value nidril-preview-api@feat-x)/environ"
+        real = seal("api", "TOKEN", "real-9b1")
+        assert execute(f"set api TOKEN {real}").startswith("ok")
+        assert "not sealed for" in execute(f"set api@previews TOKEN {real}")
+        assert execute(f"set api@previews STAGE {seal('api@previews', 'STAGE', 'trial-4c2')}").startswith("ok")
+        machine.wait_until_succeeds(f"{inside} | grep -qx STAGE=trial-4c2", timeout=60)
+        machine.fail(f"{inside} | grep real-9b1")
+        machine.fail("grep -r trial-4c2 /var/lib/nidril-secrets/api/env")
+        told = execute("variables")
+        assert "set api@previews STAGE" in told and "set api@previews TOKEN" not in told, told
+        machine.wait_until_succeeds("curl -fsS -H 'Host: feat-x--api.localhost' http://127.0.0.1/ | grep -qx feat-x", timeout=60)
+
     with subtest("a .env file is taken whole, or not at all"):
         names = "FIRST,SECOND"
         said = execute(f"import web {names} {seal('web', names, canary + chr(10) + 'plain')}")

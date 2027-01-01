@@ -40,6 +40,18 @@ name, not the value. The answer comes once the file is written.
 Without a browser, `nidril-variables seal <public key> <application> <NAME>` reads the
 value on its standard input and prints it sealed.
 
+## Variables of the previews
+
+A preview never receives the variables of its application: a branch nobody reviewed
+could read them. It has its own, `<application>@previews` in place of the application,
+set from the same screen and shared by all its branches. Give them test accounts.
+
+    set shop@previews STRIPE_KEY <sealed value>
+
+A value sealed for one does not open for the other, so that none goes from production
+to a preview. The right to deploy the application is needed for both. Previews that run
+are restarted.
+
 ## Importing a .env file
 
 `import <application> <NAME>,<NAME>... <sealed values>` sets several variables at once,

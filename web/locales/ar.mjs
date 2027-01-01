@@ -601,6 +601,8 @@ export default {
   variableValue: "القيمة",
   hiddenValue: "مخفية",
   noVariable: "لا متغيرات",
+  previewVariables: "متغيرات المعاينات",
+  previewVariablesNote: "لا تُستخدم متغيرات الإنتاج أبدًا: لا تتلقى المعاينة إلا المتغيرات المحددة هنا، ويمكن لأي فرع قراءتها.",
   variableHelp: "في سطر واحد. يُعاد تشغيل التطبيق ليأخذها، ولا تُستخدم في بناء Dockerfile.",
   variableRestart: "يُعاد تشغيل التطبيق إن كان يعمل.",
   variableWaits: "يجب أن يوافق شخص ما: سيرى الاسم لا القيمة.",

@@ -20,6 +20,13 @@ pub struct Variable {
     sealed: Option<String>,
 }
 
+/// What the previews of an application are given is apart from what it is given.
+const PREVIEWS: &str = "@previews";
+
+fn is_holder(text: &str) -> bool {
+    super::is_name(text.strip_suffix(PREVIEWS).unwrap_or(text))
+}
+
 fn is_variable(name: &str) -> bool {
     name.len() <= 64
         && name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
@@ -46,7 +53,7 @@ impl Variable {
     pub(crate) fn parse(words: &[&str]) -> Option<Self> {
         let (application, name, sealed) = match words {
             ["import", application, names, sealed]
-                if super::is_name(application)
+                if is_holder(application)
                     && are_variables(names)
                     && is_sealed(sealed, &IMPORTED) =>
             {
@@ -63,7 +70,7 @@ impl Variable {
             ["unset", application, name] => (application, name, None),
             _ => return None,
         };
-        (super::is_name(application) && is_variable(name)).then(|| Self {
+        (is_holder(application) && is_variable(name)).then(|| Self {
             application: (*application).into(),
             name: (*name).into(),
             is_import: false,
@@ -71,8 +78,10 @@ impl Variable {
         })
     }
 
+    /// Whose variable it is, for itself or for its previews.
     pub fn application(&self) -> &str {
-        &self.application
+        let holder = &self.application;
+        holder.strip_suffix(PREVIEWS).unwrap_or(holder)
     }
 }
 

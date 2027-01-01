@@ -488,6 +488,15 @@ fn a_sealed_variable_is_passed_on_and_its_answer_told() {
     let import = format!("import shop A,B_2 {}", "a".repeat(5442));
     assert_eq!(import.parse::<Action>().unwrap().to_string(), import);
     assert_eq!(nidril_exec::shown(&import), "import shop A,B_2 …");
+    // Those of its previews take the right to deploy the application itself.
+    let preview = format!("set shop@previews TOKEN {sealed}");
+    match preview.parse::<Action>().unwrap() {
+        Action::Variable(variable) => {
+            assert_eq!(variable.application(), "shop");
+            assert_eq!(variable.to_string(), preview);
+        }
+        other => panic!("{other}"),
+    }
     let many: Vec<String> = (0..65).map(|n| format!("V{n}")).collect();
     for wrong in [
         format!("import shop A,A {sealed}"),
@@ -503,6 +512,9 @@ fn a_sealed_variable_is_passed_on_and_its_answer_told() {
         format!("set shop TOKEN {}", "a".repeat(3000)),
         format!("set shop TOKEN {sealed}."),
         "unset shop".into(),
+        format!("set shop@other TOKEN {sealed}"),
+        format!("set @previews TOKEN {sealed}"),
+        format!("set shop@previews@previews TOKEN {sealed}"),
     ] {
         assert!(wrong.parse::<Action>().is_err(), "{wrong}");
     }

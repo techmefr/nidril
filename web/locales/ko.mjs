@@ -601,6 +601,8 @@ export default {
   variableValue: "값",
   hiddenValue: "숨김",
   noVariable: "변수 없음",
+  previewVariables: "미리보기 변수",
+  previewVariablesNote: "프로덕션 변수는 전달되지 않습니다. 미리보기는 여기서 지정한 변수만 받으며, 모든 브랜치가 읽을 수 있습니다.",
   variableHelp: "한 줄로 입력합니다. 애플리케이션이 다시 시작해 값을 읽습니다. Dockerfile 빌드에는 쓰이지 않습니다.",
   variableRestart: "실행 중이었다면 애플리케이션이 다시 시작됩니다.",
   variableWaits: "누군가 승인해야 합니다. 이름은 보이지만 값은 보이지 않습니다.",

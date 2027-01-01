@@ -601,6 +601,8 @@ export default {
   variableValue: "値",
   hiddenValue: "非表示",
   noVariable: "変数なし",
+  previewVariables: "プレビューの変数",
+  previewVariablesNote: "本番の変数は渡されません。プレビューが受け取るのはここで設定した変数だけで、どのブランチからも読めます。",
   variableHelp: "1 行で入力します。アプリは再起動して値を読み込みます。Dockerfile のビルドには使われません。",
   variableRestart: "アプリは稼働中だった場合に再起動します。",
   variableWaits: "承認が必要です。承認者には名前だけが見え、値は見えません。",

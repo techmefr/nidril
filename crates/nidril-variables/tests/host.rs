@@ -35,6 +35,7 @@ impl Lab {
     fn host(&self) -> Host {
         let apps = serde_json::json!({
             "shop": { "file": self.0.join("shop/env"), "style": "raw", "unit": "podman-shop.service" },
+            "shop@previews": { "file": self.0.join("shop/previews.env"), "style": "quoted", "unit": "nidril-preview-shop@*.service" },
         });
         Host {
             apps: serde_json::from_value(apps).unwrap(),
@@ -247,4 +248,35 @@ fn an_import_is_taken_whole_or_not_at_all() {
         );
         assert_eq!(lab.read("shop/env"), taken, "{id}");
     }
+}
+
+#[test]
+fn previews_have_their_own_variables_and_never_those_of_the_application() {
+    let lab = Lab::new("previews");
+    let real = lab.sealed("shop", "TOKEN", "real");
+    assert!(lab
+        .ask("1-0", &format!("set shop TOKEN {real}"))
+        .starts_with("ok\n"));
+    // What was sealed for one does not open for the other.
+    let moved = lab.ask("2-0", &format!("set shop@previews TOKEN {real}"));
+    assert!(moved.starts_with("failed\nnot sealed for"), "{moved}");
+    assert_eq!(lab.read("shop/previews.env"), "");
+
+    let trial = lab.sealed("shop@previews", "TOKEN", "trial");
+    assert!(lab
+        .ask("3-0", &format!("set shop TOKEN {trial}"))
+        .starts_with("failed\n"));
+    fs::write(lab.0.join("calls"), "").unwrap();
+    assert!(lab
+        .ask("4-0", &format!("set shop@previews TOKEN {trial}"))
+        .starts_with("ok\n"));
+    assert!(lab.read("shop/env").contains("real") && !lab.read("shop/env").contains("trial"));
+    assert!(lab.read("shop/previews.env").contains("trial"));
+    assert!(lab
+        .read("base/status")
+        .contains("set shop@previews TOKEN\n"));
+    assert_eq!(
+        lab.read("calls"),
+        "try-restart --no-block nidril-preview-shop@*.service\n"
+    );
 }

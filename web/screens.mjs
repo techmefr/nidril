@@ -400,7 +400,7 @@ export function screens({ t, element, button, when, soon, act }) {
       panel(t('configuration'), configuration(row)),
       ...copiesPanel(data, row),
       ...imagesPanel(data, row),
-      ...variablesOf(data).filter((one) => one.agent === row.agent && one.application === row.name).map((one) => variablesPanel(one, t('secrets'))),
+      ...variablesOf(data).filter((one) => one.agent === row.agent && ownerOf(one) === row.name).map((one) => variablesPanel(one, t(isOfPreviews(one) ? 'previewVariables' : 'secrets'))),
     ],
     tasks: (row, data) => {
       const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
@@ -773,13 +773,19 @@ export function screens({ t, element, button, when, soon, act }) {
       return (state?.applications ?? []).map((one) => ({ agent, key: online ? state.key : null, application: one.name, variables: one.variables }))
     })
 
-  const variablesPanel = ({ agent, key, application, variables }, title = application) => {
+  const OF_PREVIEWS = '@previews'
+  const isOfPreviews = ({ application }) => application.endsWith(OF_PREVIEWS)
+  const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
+
+  const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application) => {
+    const { agent, key, application, variables } = one
+    const note = isOfPreviews(one) ? `${agent} · ${t('previewVariablesNote')}` : agent
     const add = key ? box('div', 'actions', button(t('importVariables'), () => act.importVariables({ agent, key, application, variables })), button(t('addVariable'), () => act.setVariable({ agent, key, application }))) : null
     const rows = variables.map((name) => {
       const commands = key ? [button(t('replaceVariable'), () => act.setVariable({ agent, key, application, name })), button(t('removeVariable'), () => act.unsetVariable({ agent, application, name }), 'danger')] : []
       return [element('code', name), element('span', t('hiddenValue'), 'muted'), box('div', 'actions', ...commands)]
     })
-    return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], rows, 'noVariable'), add, agent)
+    return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], rows, 'noVariable'), add, note)
   }
 
   const secretsPage = (data) => {
@@ -787,7 +793,7 @@ export function screens({ t, element, button, when, soon, act }) {
     if (!all.length) return [nothing('neverMeasured')]
     const found = all.filter((one) => act.matches([one.application, one.agent, ...one.variables]))
     return [
-      stats(stat('key', t('secrets'), String(all.reduce((total, one) => total + one.variables.length, 0)), t('allMachines')), stat('package', t('services'), String(all.length), t('allMachines'))),
+      stats(stat('key', t('secrets'), String(all.reduce((total, one) => total + one.variables.length, 0)), t('allMachines')), stat('package', t('services'), String(all.filter((one) => !isOfPreviews(one)).length), t('allMachines'))),
       element('p', t('secretsNote'), 'notice calm'),
       ...(found.length ? found.map((one) => variablesPanel(one)) : [nothing('noMatch')]),
     ]

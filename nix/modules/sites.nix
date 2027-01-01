@@ -111,7 +111,7 @@ let
     esac
   '';
 
-  ports = lib.concatMap (site: [ site.hookPort site.checkPort ]) (lib.attrValues sites);
+  ports = lib.concatMap (site: [ site.hookPort site.checkPort ] ++ lib.optional (site.images.enable && site.images.port != null) site.images.port) (lib.attrValues sites);
   domains = lib.concatMap (site: [ site.domain ] ++ site.redirectFrom) (lib.attrValues sites);
 in
 {
@@ -137,6 +137,7 @@ in
         acme = lib.mkOption { type = lib.types.bool; default = false; description = "Its own certificate, asked to Let's Encrypt."; };
         redirectFrom = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
         public = lib.mkOption { type = lib.types.bool; default = false; description = "Answer anyone, not only the private networks."; };
+        images = import ../image-options.nix lib;
         previews = {
           enable = lib.mkEnableOption "a preview of every other branch, private";
           domain = lib.mkOption { type = lib.types.str; default = "preview.${config.domain}"; defaultText = "preview.<domain>"; };

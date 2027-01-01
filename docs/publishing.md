@@ -233,6 +233,32 @@ visitor moves from one to the other.
 Not yet for `dockerfile`, `compose` and static sites. From the console: **Open
 pages** in the Deployments tab of a Node application.
 
+### Images resized on request
+
+    images = { enable = true; port = 8304; widths = [ 640 1200 ]; qualities = [ 75 ]; };
+
+A photo of several megabytes is not what a phone needs. An application or a static
+site with `images` answers, at its own address:
+
+    /_nidril/image?url=/photo.jpg&w=640&q=75
+
+with the image brought to that width, never enlarged, in AVIF or WebP when the
+browser reads them. `q` may be left out: the first quality is used. In a page:
+
+    <img src="/_nidril/image?url=/photo.jpg&w=1200"
+         srcset="/_nidril/image?url=/photo.jpg&w=640 640w,
+                 /_nidril/image?url=/photo.jpg&w=1200 1200w" sizes="100vw">
+
+[imgproxy](https://imgproxy.net) makes it once, on the loopback, and nginx keeps it
+for `hours`, 24 by default. An image replaced under the same name is seen after
+that: give it another name to show it at once.
+
+Only the widths and qualities declared are made, from the application itself or from
+the hosts in `origins`, over HTTPS. Anything else is answered 400, and nobody is
+asked. Redirections are not followed, and no cookie is passed on: an image that
+needs a visitor to be known is not served there. Who may not see the application, or
+is not signed in, gets no image either.
+
 ### Its domain
 
 `domain` is where it answers, `redirectFrom` the other names sent there. With a

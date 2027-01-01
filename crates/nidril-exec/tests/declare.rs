@@ -40,6 +40,9 @@ fn only_a_plain_declaration_is_an_action() {
         "stages shop off",
         "pages shop 60",
         "pages shop off",
+        "images shop 640,1200 75",
+        "images shop 640 75,90 img.example.test",
+        "images shop off",
         "schedule shop clean-up daily",
         "unschedule shop clean-up",
         "previews shop off",
@@ -144,6 +147,19 @@ fn only_a_plain_declaration_is_an_action() {
         "pages shop 10081",
         "pages shop 60 more",
         "pages ../shop 60",
+        "images shop",
+        "images shop 640",
+        "images shop 15 75",
+        "images shop 3841 75",
+        "images shop 640,640 75",
+        "images shop 0640 75",
+        "images shop 640 0",
+        "images shop 640 101",
+        "images shop 640 1,2,3,4,5,6",
+        "images shop 640 75 localhost",
+        "images shop 640 75 127.0.0.1",
+        "images shop 640 75 https://img.example.test",
+        "images ../shop 640 75",
         "schedule shop clean",
         "schedule shop clean often",
         "schedule shop clean daily now",
@@ -317,7 +333,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     run(&open, "route blog www.example.org public").unwrap();
     let told = run(&open, "capabilities").unwrap();
     assert!(
-        told.contains("remove,route,limit,refuse,previews,schedule,stages,pages,public\n"),
+        told.contains("remove,route,limit,refuse,previews,schedule,stages,pages,images,public\n"),
         "{told}"
     );
     let told = run(&open, "declared").unwrap();
@@ -441,7 +457,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -667,4 +683,51 @@ fn an_old_release_is_told_and_dropped_only_where_pages_are_kept() {
     for bad in ["drop shop", "drop shop HEAD", "drop ../shop aaaaaaaa"] {
         assert!(bad.parse::<nidril_exec::Action>().is_err(), "{bad}");
     }
+}
+
+#[test]
+fn images_are_resized_for_what_is_built_here_within_what_is_said() {
+    let (file, host) = lab("images");
+    run(&host, "create site blog https://forge.test/me/blog main").unwrap();
+    run(&host, "create node shop https://forge.test/me/shop main").unwrap();
+    run(&host, "create database notes").unwrap();
+    for refused in [
+        "images notes 640 75",
+        "images absent 640 75",
+        "images shop off",
+    ] {
+        assert!(run(&host, refused).is_err(), "{refused}");
+    }
+    run(&host, "pages shop 60").unwrap();
+    run(&host, "images shop 640,1200 75,90 img.example.test").unwrap();
+    assert!(run(&host, "images shop 640,1200 75,90 img.example.test").is_err());
+    run(&host, "images blog 640 75").unwrap();
+    let declared = run(&host, "declared").unwrap();
+    for line in [
+        "\nimages=shop 640,1200 75,90 img.example.test\n",
+        "\nimages=blog 640 75\n",
+    ] {
+        assert!(format!("{declared}\n").contains(line), "{declared}");
+    }
+    let text = std::fs::read_to_string(&file).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let apps = &value["apps"];
+    let mut ports: Vec<u64> = [
+        &apps["blog"]["port"],
+        &apps["shop"]["port"],
+        &apps["shop"]["pages"]["port"],
+        &apps["shop"]["images"]["port"],
+        &apps["blog"]["images"]["port"],
+    ]
+    .iter()
+    .map(|port| port.as_u64().unwrap())
+    .collect();
+    ports.sort_unstable();
+    // Each application also takes the port after its own.
+    assert!(
+        ports.windows(2).all(|pair| pair[1] >= pair[0] + 2),
+        "{ports:?}"
+    );
+    run(&host, "images shop off").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("images=shop"));
 }

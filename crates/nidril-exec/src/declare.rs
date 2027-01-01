@@ -2,7 +2,7 @@
 //! the system configuration reads it and checks it again.
 
 use serde_json::{json, Map, Value};
-use std::{fmt, fs, io, net::IpAddr, path::Path};
+use std::{fmt, fs, io, net::IpAddr, ops::RangeInclusive, path::Path};
 
 /// Where ports of declared applications start: two for each.
 const FIRST_PORT: u64 = 8600;
@@ -29,6 +29,9 @@ const MOST_REQUESTS: u32 = 100_000;
 const MOST_REFUSED: usize = 200;
 const MOST_SCHEDULES: usize = 20;
 const MOST_STEPS: usize = 10;
+const MOST_WIDTHS: usize = 16;
+const MOST_QUALITIES: usize = 5;
+const MOST_ORIGINS: usize = 8;
 /// A week.
 const MOST_MINUTES: u32 = 10_080;
 const BY_HAND: &str = "by-hand";
@@ -75,6 +78,51 @@ impl Plan {
             steps: shares,
             minutes,
         })
+    }
+}
+
+/// The images an application lets be made: nothing else is.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Sizes {
+    widths: Vec<u16>,
+    qualities: Vec<u16>,
+    /// Other hosts whose images are accepted.
+    origins: Vec<String>,
+}
+
+impl Sizes {
+    fn parse(widths: &str, qualities: &str, origins: &[&str]) -> Option<Self> {
+        let numbers = |text: &str, most: usize, range: RangeInclusive<u16>| {
+            let found = text
+                .split(',')
+                .map(|word| {
+                    let number: u16 = word.parse().ok()?;
+                    (range.contains(&number) && number.to_string() == word).then_some(number)
+                })
+                .collect::<Option<Vec<u16>>>()?;
+            let is_plain = (0..found.len()).all(|at| !found[..at].contains(&found[at]));
+            (is_plain && found.len() <= most).then_some(found)
+        };
+        let is_known = origins.len() <= MOST_ORIGINS && origins.iter().all(|host| is_domain(host));
+        is_known.then_some(())?;
+        Some(Self {
+            widths: numbers(widths, MOST_WIDTHS, 16..=3840)?,
+            qualities: numbers(qualities, MOST_QUALITIES, 1..=100)?,
+            origins: origins.iter().map(|host| host.to_string()).collect(),
+        })
+    }
+}
+
+impl fmt::Display for Sizes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let listed = |numbers: &[u16]| {
+            let words: Vec<String> = numbers.iter().map(u16::to_string).collect();
+            words.join(",")
+        };
+        write!(f, "{} {}", listed(&self.widths), listed(&self.qualities))?;
+        self.origins
+            .iter()
+            .try_for_each(|host| write!(f, " {host}"))
     }
 }
 
@@ -163,6 +211,11 @@ pub enum Change {
     Pages {
         name: String,
         minutes: Option<u32>,
+    },
+    /// Let its images be resized on request, within what is said here.
+    Images {
+        name: String,
+        sizes: Option<Sizes>,
     },
     /// Take the newer versions of its image at night, or only when asked.
     Follow {
@@ -409,6 +462,16 @@ impl Change {
                 name: (*name).into(),
                 minutes: Some(minutes_of(minutes)?),
             }),
+            ["images", name, "off"] if is_name(name) => Some(Self::Images {
+                name: (*name).into(),
+                sizes: None,
+            }),
+            ["images", name, widths, qualities, origins @ ..] if is_name(name) => {
+                Some(Self::Images {
+                    name: (*name).into(),
+                    sizes: Some(Sizes::parse(widths, qualities, origins)?),
+                })
+            }
             [word @ ("follow" | "hold"), name] if is_name(name) => Some(Self::Follow {
                 name: (*name).into(),
                 is_followed: *word == "follow",
@@ -511,6 +574,7 @@ impl Change {
             | Self::Previews { name, .. }
             | Self::Stages { name, .. }
             | Self::Pages { name, .. }
+            | Self::Images { name, .. }
             | Self::Schedule { name, .. }
             | Self::Visitor { name, .. }
             | Self::Database(name)
@@ -628,6 +692,32 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["pages"] = wanted;
+            }
+            Self::Images { name, sizes } => {
+                const KINDS: [&str; 4] = ["site", "node", "dockerfile", "compose"];
+                let port = free_port(&apps);
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| {
+                        app["kind"]
+                            .as_str()
+                            .is_some_and(|kind| KINDS.contains(&kind))
+                    })
+                    .ok_or("only what is built from a repository has its images resized")?;
+                let port = app["images"]["port"].as_u64().unwrap_or(port);
+                let wanted = sizes.as_ref().map(|sizes| {
+                    json!({
+                        "port": port,
+                        "widths": sizes.widths,
+                        "qualities": sizes.qualities,
+                        "origins": sizes.origins,
+                    })
+                });
+                let wanted = wanted.unwrap_or_default();
+                if app["images"] == wanted {
+                    return Err("this is already so".into());
+                }
+                app["images"] = wanted;
             }
             Self::Follow { name, is_followed } => {
                 if *is_followed && !allowed.has_backup {
@@ -800,6 +890,7 @@ fn free_port(apps: &Map<String, Value>) -> u64 {
                 &app["previews"],
                 &app["stages"]["port"],
                 &app["pages"]["port"],
+                &app["images"]["port"],
             ]
             .map(Value::as_u64)
         })
@@ -878,6 +969,22 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         let minutes = app["pages"]["minutes"].as_u64()?;
         Some(format!("pages={name} {minutes}"))
     }));
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let listed = |key: &str, between: &str| {
+            let all = app["images"][key].as_array()?;
+            let words: Vec<String> = all
+                .iter()
+                .map(|one| one.as_str().map_or(one.to_string(), str::to_string))
+                .collect();
+            Some(words.join(between))
+        };
+        let (widths, qualities) = (listed("widths", ",")?, listed("qualities", ",")?);
+        let line = format!(
+            "images={name} {widths} {qualities} {}",
+            listed("origins", " ")?
+        );
+        Some(line.trim_end().to_string())
+    }));
     lines.extend(
         apps.iter()
             .filter(|(_, app)| app["follow"] == true)
@@ -932,6 +1039,10 @@ impl fmt::Display for Change {
             Self::Pages { name, minutes } => match minutes {
                 Some(minutes) => write!(f, "pages {name} {minutes}"),
                 None => write!(f, "pages {name} off"),
+            },
+            Self::Images { name, sizes } => match sizes {
+                Some(sizes) => write!(f, "images {name} {sizes}"),
+                None => write!(f, "images {name} off"),
             },
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })

@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages']
-const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'images', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -70,11 +70,12 @@ export function declared(output) {
   const previewed = new Set(lines.filter((line) => line.startsWith('previews=')).map((line) => line.slice('previews='.length)))
   const staged = new Map(lines.filter((line) => line.startsWith('stages=')).map((line) => line.slice('stages='.length).split(' ')).filter(([name, steps, pace]) => name && steps && pace).map(([name, steps, pace]) => [name, { steps, pace }]))
   const kept = new Map(lines.filter((line) => line.startsWith('pages=')).map((line) => line.slice('pages='.length).split(' ')).filter(([name, minutes]) => name && quantity(minutes)))
+  const resized = new Map(lines.filter((line) => line.startsWith('images=')).map((line) => line.slice('images='.length).split(' ')).filter(([name, widths, qualities]) => name && widths && qualities).map(([name, widths, qualities, ...origins]) => [name, { widths, qualities, origins }]))
   const schedules = lines.filter((line) => line.startsWith('schedule=')).map((line) => line.slice('schedule='.length).split(' ')).filter(([name, script, pace]) => name && script && PACES.includes(pace)).map(([name, script, pace]) => ({ name, script, pace }))
   const limits = new Map(lines.filter((line) => line.startsWith('limit=')).map((line) => line.slice('limit='.length).split(' ')).map(([name, rate]) => [name, quantity(rate)]))
   const refused = lines.filter((line) => line.startsWith('refused=')).map((line) => line.slice('refused='.length).split(' ')).map(([name, address]) => ({ name, address }))
   const isBrick = (item) => item.kind === 'brick'
-  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, schedules, limits, refused, status }
+  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, schedules, limits, refused, status }
 }
 
 export function openPorts(output) {
@@ -418,6 +419,25 @@ export function keptPages(output, now) {
       isGood: isKept && values.health === 'good',
     }
   })
+}
+
+const WIDTHS = { least: 16, most: 3840, count: 16 }
+const QUALITIES = { least: 1, most: 100, count: 5 }
+const MOST_ORIGINS = 8
+const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+
+function numbersOf(text, { least, most, count }) {
+  const numbers = [...new Set(text.split(/[\s,;]+/).filter(Boolean))].map(Number)
+  const isRight = numbers.length > 0 && numbers.length <= count && numbers.every((one) => Number.isInteger(one) && one >= least && one <= most)
+  return isRight ? [...new Set(numbers)].join(',') : null
+}
+
+// The images a service may make, as the host takes them, or nothing.
+export function imageSizes(widths, qualities, origins) {
+  const hosts = [...new Set(origins.toLowerCase().split(/[\s,;]+/).filter(Boolean).map((one) => one.replace(/^https:\/\//, '').replace(/\/$/, '')))]
+  const words = [numbersOf(widths, WIDTHS), numbersOf(qualities, QUALITIES)]
+  const areHosts = hosts.length <= MOST_ORIGINS && hosts.every((one) => HOST.test(one))
+  return words.includes(null) || !areHosts ? null : [...words, ...hosts].join(' ')
 }
 
 const ADDRESS = /^[0-9a-f.:]{2,45}$/

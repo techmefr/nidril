@@ -305,7 +305,8 @@ let
   ports = lib.concatMap (app: [ app.port app.hookPort ]
     ++ lib.optional (app.previews.enable && app.previews.checkPort != null) app.previews.checkPort
     ++ lib.optional (app.stages.enable && app.stages.port != null) app.stages.port
-    ++ lib.optional (app.pages.enable && app.pages.port != null) app.pages.port) (lib.attrValues apps);
+    ++ lib.optional (app.pages.enable && app.pages.port != null) app.pages.port
+    ++ lib.optional (app.images.enable && app.images.port != null) app.images.port) (lib.attrValues apps);
   domains = lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues apps);
 
   command = pkgs.writeShellScriptBin "nidril-server" ''
@@ -399,6 +400,7 @@ in
           minutes = lib.mkOption { type = lib.types.nullOr lib.types.ints.positive; default = null; description = "Go to the next step after this long, if it does not fail more than the live one. Otherwise, when asked."; };
           port = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "Loopback port of the release that runs beside the live one."; };
         };
+        images = import ../image-options.nix lib;
         pages = {
           enable = lib.mkEnableOption "each page kept open on the release that served it, and no interruption when another takes its place";
           minutes = lib.mkOption { type = lib.types.ints.positive; default = 60; description = "How long a replaced release goes on for its pages."; };

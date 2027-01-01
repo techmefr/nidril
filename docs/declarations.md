@@ -29,6 +29,10 @@ pages](publishing.md#pages-already-open), for 60 minutes, and `pages shop off` s
 `pages` tells which one is kept, and `drop shop <release>` sends its pages to the
 live one.
 
+`images shop 640,1200 75 images.example.com` lets a site, or an application built
+here, have [its images resized](publishing.md#images-resized-on-request): the widths,
+the qualities, then the other hosts accepted, if any. `images shop off` stops.
+
 `schedule shop clean daily` runs `npm run clean` in the live release of a Node
 application, with its variables and its database: every `5min`, `15min`, `30min`,
 `hourly`, `daily`, `weekly` or `monthly`. `unschedule shop clean` stops it. The Tasks

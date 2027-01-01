@@ -403,6 +403,26 @@ async function abandonRollout({ agent, name, release }) {
   if (await ask(`${t('abandon')} · ${name}`, t('abandon'), [], `${name} · ${agent}\n${t('abandonHelp')}`)) await orderRollout(agent, `abandon ${name} ${release}`)
 }
 
+const USUAL_WIDTHS = '128, 256, 384, 640, 828, 1080, 1200, 1920, 3840'
+const USUAL_QUALITY = '75'
+
+async function changeImages({ agent, name, sizes }) {
+  const spaced = (text) => text.replaceAll(',', ', ')
+  const state = { name: 'resizing', options: ['resizing_on', 'resizing_off'], value: 'resizing_on' }
+  const fields = [
+    ...(sizes ? [state] : []),
+    { name: 'widths', value: spaced(sizes?.widths ?? USUAL_WIDTHS) },
+    { name: 'qualities', value: spaced(sizes?.qualities ?? USUAL_QUALITY) },
+    { name: 'imageOrigins', value: sizes?.origins.join(', ') ?? '', optional: true },
+  ]
+  const values = await ask(`${t('images')} · ${name}`, t('configure'), fields, t('imagesHelp'))
+  if (!values) return
+  if (values.resizing === 'resizing_off') return send(agent, `images ${name} off`)
+  const wanted = facts.imageSizes(values.widths, values.qualities, values.imageOrigins)
+  if (wanted === null) return toast('failed', t('refused'), t('badSizes'))
+  await send(agent, `images ${name} ${wanted}`)
+}
+
 async function dropRelease({ agent, name, release }) {
   if (await ask(`${t('drop')} · ${name}`, t('drop'), [], `${name} · ${agent}\n${t('dropHelp')}`)) await orderRollout(agent, `drop ${name} ${release}`, 'pages')
 }
@@ -625,6 +645,7 @@ const drawn = screens({
     abandon: abandonRollout,
     pages: changePages,
     drop: dropRelease,
+    images: changeImages,
     schedule: scheduleTask,
     refuse: refuseVisitor,
     decide: decideFlaw,

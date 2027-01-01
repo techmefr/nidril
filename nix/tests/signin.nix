@@ -33,7 +33,7 @@ pkgs.testers.runNixOSTest {
   nodes.machine = {
     imports = [ base covered ];
     virtualisation.memorySize = 2048;
-    environment.systemPackages = [ pkgs.python3 ];
+    environment.systemPackages = [ pkgs.python3 pkgs.sqlite ];
     networking.hosts."127.0.0.1" = [ "signin.home.test" "metrics.home.test" "probes.home.test" "forgejo.home.test" ];
     services.nidril = {
       signin.recheck = "5s";
@@ -75,6 +75,8 @@ pkgs.testers.runNixOSTest {
     with subtest("nobody can make themselves the administrator"):
         code, _ = browse("nobody", "https://signin.home.test/api/signup/setup", "-X POST -H 'Content-Type: application/json' --data '{}'")
         assert code == "403", code
+        admins = "sqlite3 /var/lib/pocket-id/data/pocket-id.db \"select username from users where is_admin and id not like '0000%'\""
+        assert machine.succeed(f"runuser -u pocket-id -- {admins}").split() == ["admin"]
 
     with subtest("one sign-in opens two applications, at the page that was asked"):
         sign_in("ana")

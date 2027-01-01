@@ -51,9 +51,10 @@ let
     ${call}
     for _ in $(seq 60); do curl -fs -m 5 -o /dev/null http://127.0.0.1:1411/healthz && break; sleep 1; done
 
-    # Otherwise the first visitor would be offered to become the administrator.
-    [ "$(call GET /users | jq '.data | length')" != 0 ] \
-      || call POST /users -o /dev/null --data '{"username":"admin","firstName":"Admin","displayName":"Admin","isAdmin":true}'
+    # Otherwise the first visitor would be offered to become the administrator. The
+    # key itself is listed as someone, with an identifier made of zeros.
+    [ "$(call GET /users | jq '[.data[] | select(.id | test("^[0-]+$") | not)] | length')" != 0 ] \
+      || call POST /users -o /dev/null --data '{"username":"admin","email":"admin@${cfg.domain}","firstName":"Admin","displayName":"Admin","isAdmin":true}'
 
     wanted=${pkgs.writeText "client.json" (builtins.toJSON {
       name = "Nidril";
@@ -69,22 +70,26 @@ let
     else
       jq '. + { id: "${client}" }' "$wanted" | call POST /oidc/clients -o /dev/null --data @-
     fi
-    [ "$(call GET /oidc/clients/${client}/secrets | jq length)" != 0 ] \
+
+    # A client comes with a secret of its own making: ours takes its place.
+    secrets() { call GET /oidc/clients/${client}/secrets | jq -r --rawfile ours ${state}/client-secret ".[] | select(.prefix as \$prefix | (\$prefix != \"\" and (\$ours | startswith(\$prefix))) == $1) | .id"; }
+    [ -n "$(secrets true)" ] \
       || jq -n --rawfile secret ${state}/client-secret '{ secret: $secret }' | call POST /oidc/clients/${client}/secrets -o /dev/null --data @-
+    for id in $(secrets false); do call DELETE "/oidc/clients/${client}/secrets/$id" -o /dev/null; done
   '';
 
   people = pkgs.writeShellScriptBin "nidril-signin" ''
     set -euo pipefail
     export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.curl pkgs.jq ]}
-    usage() { echo "usage: nidril-signin invite <name> | remove <name>" >&2; exit 2; }
-    [ $# = 2 ] || usage
+    usage() { echo "usage: nidril-signin invite <name> [<email>] | remove <name>" >&2; exit 2; }
+    [ $# = 2 ] || [ "$1 $#" = "invite 3" ] || usage
     [[ "$2" =~ ^[a-z0-9]([a-z0-9._-]{0,48}[a-z0-9])?$ ]] || { echo "a name is made of lowercase letters, digits, dots and dashes" >&2; exit 2; }
     [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
     ${call}
     id=$(person "$2")
     case $1 in
       invite)
-        [ -n "$id" ] || id=$(jq -n --arg name "$2" '{ username: $name, firstName: $name, displayName: $name }' | call POST /users --data @- | jq -r .id)
+        [ -n "$id" ] || id=$(jq -n --arg name "$2" --arg email "''${3:-$2@${cfg.domain}}" '{ username: $name, email: $email, firstName: $name, displayName: $name }' | call POST /users --data @- | jq -r .id)
         token=$(call POST "/users/$id/one-time-access-token" --data '{"ttl":"1h"}' | jq -r .token)
         echo "Good once, for an hour, to add a passkey: ${address}/lc/$token"
         ;;

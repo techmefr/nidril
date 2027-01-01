@@ -47,8 +47,11 @@ adds or removes an application of the catalogue. Passkeys only work over TLS:
 
 On the host, as root:
 
-    nidril-signin invite ana
+    nidril-signin invite ana ana@example.org
     nidril-signin remove ana
+
+The tool wants an address for each person; without one, `ana@<services.nidril.domain>`
+is noted, and nothing is sent to it.
 
 `invite` makes the account when there is none and prints a link, good once and for an
 hour, to add a passkey: it is also how someone who lost theirs comes back. `remove`

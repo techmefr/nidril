@@ -22,7 +22,7 @@ let
       api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; stages = { port = 8660; steps = [ 20 100 ]; minutes = null; }; pages = { port = 8670; minutes = 30; }; images = { port = 8680; widths = [ 640 ]; qualities = [ 75 ]; origins = [ ]; }; copies = { port = 8681; seconds = 60; paths = [ "/" ]; }; schedules.clean = "daily"; database = false; cache = false; };
       shop = { kind = "database"; };
       box = { kind = "dockerfile"; source = "https://forge.invalid/me/box"; repository = "me/box"; branch = "main"; port = 8630; inner = 3000; data = "/data"; previews = 8690; };
-      stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; };
+      stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; previews = 8700; };
       web = webApp;
     };
   });
@@ -337,6 +337,16 @@ pkgs.testers.runNixOSTest {
         told = execute("variables")
         assert "set api@previews STAGE" in told and "set api@previews TOKEN" not in told, told
         machine.wait_until_succeeds("curl -fsS -H 'Host: feat-x--api.localhost' http://127.0.0.1/ | grep -qx feat-x", timeout=60)
+
+    with subtest("the branches of a Compose file are built and run with variables of their own"):
+        assert execute(f"set stack@previews STAGE {seal('stack@previews', 'STAGE', 'trial-8d1')}").startswith("ok")
+        machine.succeed("grep -q trial-8d1 /var/lib/nidril-secrets/stack/previews.env")
+        machine.fail("grep -q trial-8d1 /var/lib/nidril-secrets/stack/env")
+        ship = "/run/credentials/nidril-ship-stack.service"
+        machine.wait_until_succeeds(f"grep -q trial-8d1 {ship}/previews", timeout=60)
+        machine.fail(f"grep -q trial-8d1 {ship}/env")
+        machine.succeed("systemctl cat nidril-preview-stack@.service | grep -qx User=nidril-view-stack")
+        machine.fail("systemctl cat nidril-preview-stack@.service | grep -F secrets/stack/env")
 
     with subtest("a .env file is taken whole, or not at all"):
         names = "FIRST,SECOND"

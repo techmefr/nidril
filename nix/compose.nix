@@ -45,9 +45,10 @@ let
   '';
 in
 {
-  build = name: app: pkgs.writeShellScript "nidril-compose-build-${name}" ''
+  # The live branch and the others are not given the same variables.
+  build = name: app: variables: pkgs.writeShellScript "nidril-compose-build-${variables}-${name}" ''
     ${environment "${base name}/state" (ship name)}
-    ${read name app "/run/credentials/${ship name}.service/env"}
+    ${read name app "/run/credentials/${ship name}.service/${variables}"}
     names=()
     for service in $(jq -r '.services | keys[]' "$plan"); do
       of() { jq -r --arg service "$service" ".services[\$service]$1" "$plan"; }
@@ -72,9 +73,9 @@ in
     podman image prune --force >/dev/null
   '';
 
-  start = name: app: pkgs.writeShellScript "nidril-compose-start-${name}" ''
-    ${environment "${base name}/app" (service name)}
-    ${read name app "/run/credentials/${service name}.service/env"}
+  start = name: app: { title, home, runtime, variables, ... }: pkgs.writeShellScript "nidril-compose-start-${title}" ''
+    ${environment home runtime}
+    ${read name app variables}
     jq --arg entry ${lib.escapeShellArg app.entry} --arg port ${toString app.port} --arg inner ${toString app.inner} \
       -f ${shape} "$plan" >"$plan.next"
     mv "$plan.next" "$plan"
@@ -88,8 +89,8 @@ in
     podman-compose --project-name ${name} --file "$plan" up --no-build
   '';
 
-  stop = name: pkgs.writeShellScript "nidril-compose-stop-${name}" ''
-    ${environment "${base name}/app" (service name)}
-    podman stop --all --time 10 >/dev/null
+  stop = { title, home, runtime, grace, ... }: pkgs.writeShellScript "nidril-compose-stop-${title}" ''
+    ${environment home runtime}
+    podman stop --all --time ${toString grace} >/dev/null
   '';
 }

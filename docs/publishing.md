@@ -167,12 +167,20 @@ certificate and trust in the authors are those of a [site](#previews).
 With `dockerfile`, each preview is a container with the limits of the live one and
 without its data: the folder of `data` starts empty and goes with the container. Its
 processes have the same account as in the live container, and its image is held twice, as
-a release and by Podman. Not yet for `compose`.
+a release and by Podman.
 
-From the console: Network, then **Turn previews on** for a site, a Node
-application or a Dockerfile. They answer at `<branch>--<name>.<services.nidril.domain>`, one
-level that the certificate of the host covers, and are listed there. Turning them
-off removes them. In a configuration, `previews.separator = "--";` does the same.
+With `compose`, each preview runs all the services of the file, without root, within the
+limits of the live application. Its volumes start empty at each commit and go with it.
+The branch is built and run with the variables of the previews only,
+`previews.environmentFile`. A file that requires another one is refused: set it, then
+push a new commit. Having no network, a service of a preview reaches the others and
+nothing else.
+
+From the console: Network, then **Turn previews on** for a site, a Node application, a
+Dockerfile or a Compose file. They answer at
+`<branch>--<name>.<services.nidril.domain>`, one level that the certificate of the host
+covers, and are listed there. Turning them off removes them. In a configuration,
+`previews.separator = "--";` does the same.
 
 ### Releases by steps
 

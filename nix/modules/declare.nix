@@ -42,7 +42,7 @@ let
   reached = published // images;
   # Under the domain of the host, whatever the address of the application: one
   # level, which its certificate covers.
-  shownByBranch = [ "site" "node" "dockerfile" ];
+  shownByBranch = [ "site" "node" "dockerfile" "compose" ];
   previewed = name: app: lib.optionalAttrs (app.previews or null != null) {
     previews = {
       enable = true;
@@ -343,7 +343,7 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
-    } // resized app // copied app // route name app) composed;
+    } // branched name app // resized app // copied app // route name app) composed;
 
     # The image is pinned: a restart never brings another version.
     services.nidril.containers = lib.mapAttrs (name: app: {
@@ -387,7 +387,8 @@ in
         file = "${secrets name}/previews.env";
         style = if boxed ? ${name} then "raw" else "quoted";
         unit = "nidril-preview-${name}@*.service";
-      }) (lib.filterAttrs (_: app: app.previews or null != null) (of "node" // boxed));
+        publisher = if composed ? ${name} then "nidril-ship-${name}.service" else null;
+      }) (lib.filterAttrs (_: app: app.previews or null != null) (of "node" // boxed // composed));
     };
 
     networking.firewall.allowedTCPPorts = own.openedPorts;

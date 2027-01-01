@@ -521,7 +521,9 @@ fn branches_are_shown_beside_what_can_show_them_and_take_a_port_of_their_own() {
     .unwrap();
     run(&host, "previews box on").unwrap();
     assert!(run(&host, "declared").unwrap().contains("\npreviews=box"));
-    assert!(run(&host, "previews stack on").is_err());
+    run(&host, "previews stack on").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("\npreviews=stack"), "{told}");
 }
 
 #[test]

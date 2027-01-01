@@ -21,7 +21,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Pages answered from a copy of their release, made again after a delay or a call
 - [x] Images resized and converted on request, for declared widths, qualities and origins
 - [x] Previews of an application built from a Dockerfile, in a container without network
-- [ ] Sandboxed builds, previews of a Compose file
+- [x] Previews of a Compose file, with all its services and variables of their own
+- [ ] Sandboxed builds
 
 ## Fleet and control
 

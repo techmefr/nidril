@@ -892,6 +892,44 @@ fn a_restarted_application_is_kept_only_if_it_answers() {
 }
 
 #[test]
+fn a_branch_is_built_by_its_own_command_and_the_live_one_by_its_own() {
+    let lab = Lab::new();
+    let previews = lab.dir.join("previews");
+    fs::create_dir(&previews).unwrap();
+    let live = lab.commit("mkdir -p dist && cp page dist/index.html", "live");
+    lab.git(&["checkout", "--quiet", "-b", "draft"]);
+    let commit = lab.commit("mkdir -p dist && cp page dist/index.html", "draft");
+    let mut config = lab.config();
+    let told = |word: &str| {
+        let script = format!("mkdir -p dist && echo {word} > dist/index.html");
+        vec!["sh".to_string(), "-c".into(), script]
+    };
+    config.build = told("with-secrets");
+    config.previews = Some(Previews {
+        build: told("without"),
+        root: previews.clone(),
+        host: "preview.test".into(),
+        max: 1,
+        days: 30,
+        run: Vec::new(),
+        check: None,
+        secure: false,
+        separator: ".".into(),
+    });
+    let publisher = Publisher::new(config.clone(), lab.secrets()).unwrap();
+    for (branch, after) in [("draft", &commit), (config.branch.as_str(), &live)] {
+        let body = push("me/site", branch, after);
+        let signed = sign(SECRET, &body);
+        let event = Event::git(&config, &lab.secrets(), Some(&signed), &body).unwrap();
+        publisher.accept(&event).unwrap();
+        publisher.run_next().unwrap();
+    }
+    let page = |root: PathBuf| fs::read_to_string(root.join("current/index.html")).unwrap();
+    assert_eq!(page(previews.join("draft")), "without\n");
+    assert_eq!(page(lab.dir.join("root")), "with-secrets\n");
+}
+
+#[test]
 fn a_pushed_branch_gets_its_own_preview_and_loses_it_when_deleted() {
     let lab = Lab::new();
     let previews = lab.dir.join("previews");
@@ -907,6 +945,7 @@ fn a_pushed_branch_gets_its_own_preview_and_loses_it_when_deleted() {
     );
 
     config.previews = Some(Previews {
+        build: Vec::new(),
         root: previews.clone(),
         host: "preview.test".into(),
         max: 1,
@@ -977,6 +1016,7 @@ fn a_branch_of_an_application_runs_beside_it_and_never_touches_it() {
     assert!(Config::load(&json).is_ok());
 
     config.previews = Some(Previews {
+        build: Vec::new(),
         root: previews.clone(),
         host: "preview.test".into(),
         max: 1,
@@ -1049,6 +1089,7 @@ fn a_preview_opens_to_a_link_or_a_token_until_it_expires_or_is_revoked() {
     }
     let mut config = lab.config();
     config.previews = Some(Previews {
+        build: Vec::new(),
         root: previews.clone(),
         host: "preview.test".into(),
         max: 5,
@@ -1192,6 +1233,7 @@ fn a_preview_without_a_push_for_too_long_goes_and_the_others_stay() {
     age("renewed", 29);
     let mut config = lab.config();
     config.previews = Some(Previews {
+        build: Vec::new(),
         root: previews.clone(),
         host: "preview.test".into(),
         max: 5,

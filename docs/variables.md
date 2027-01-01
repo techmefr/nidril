@@ -50,7 +50,7 @@ set from the same screen and shared by all its branches. Give them test accounts
 
 A value sealed for one does not open for the other, so that none goes from production
 to a preview. The right to deploy the application is needed for both. Previews that run
-are restarted.
+are restarted. Those of a Compose file are also built with these variables.
 
 ## Importing a .env file
 

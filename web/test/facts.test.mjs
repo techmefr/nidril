@@ -239,6 +239,20 @@ test('a measure that was not taken is not a zero', () => {
   assert.ok(!facts.measures('web-1', '').some((one) => one.action === 'metrics'))
 })
 
+test('requests are counted by application, and a broken count is not shown', () => {
+  const hours = Array(24).fill(0).with(23, 4).join(',')
+  const output = `at=9\nsince=5\nrecent shop 4 1\nday shop 40 30 2 3 5 9000 120\nhours shop ${hours}\nerrors shop 1,2\nday quiet 0 0 0 0 0 0 -\nday odd 1 2`
+  const { at, since, items } = facts.requests(output)
+  assert.deepEqual([at, since, items.map((one) => one.name)], [9, 5, ['shop', 'quiet']])
+  const [shop, quiet] = items
+  assert.deepEqual([shop.total, shop.refused, shop.failed, shop.share, shop.bytes, shop.late], [40, 3, 5, 12.5, 9000, 120])
+  assert.deepEqual([shop.hours.at(-1), shop.hours.length, shop.errors], [4, 24, null])
+  assert.deepEqual([quiet.total, quiet.share, quiet.late], [0, null, null])
+  assert.deepEqual(facts.requests(undefined).items, [])
+  assert.ok(facts.measures('web-1', 'requests=on').some((one) => one.action === 'requests'))
+  assert.ok(!facts.measures('web-1', '').some((one) => one.action === 'requests'))
+})
+
 test('an address is told apart from the applications, and private unless said public', () => {
   const { items, routes, status } = facts.declared('shop node\nwiki image\nroute=shop www.example.org public\nroute=wiki w.example.org\nstatus=applied')
   assert.deepEqual(items.map((item) => item.name), ['shop', 'wiki'])

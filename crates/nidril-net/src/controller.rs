@@ -114,6 +114,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Probes
             | Action::Signin
             | Action::Metrics
+            | Action::Requests
             | Action::Certificates
             | Action::Firewall
             | Action::Backups

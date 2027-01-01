@@ -63,5 +63,6 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [ ] Groups
 - [x] Journals kept longer and searched, by a tool that can be changed
 - [x] Load of the host over time, by a tool that can be changed
-- [ ] Metrics of each application, other bricks
+- [x] Requests, failures and duration of each application, with an alert
+- [ ] Load and memory of each application over time, other bricks
 - [ ] Script catalogue, optional MCP access

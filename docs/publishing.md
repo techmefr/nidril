@@ -289,6 +289,20 @@ asked. Redirections are not followed, and no cookie is passed on: an image that
 needs a visitor to be known is not served there. Who may not see the application, or
 is not signed in, gets no image either.
 
+### Visits
+
+Each application created from the console has its requests counted over 24 hours: how
+many, the answers refused (4xx) and failed (5xx), the time that 95 answers in 100 take
+and the data sent. They are in its summary, and side by side in Observability. Otherwise:
+
+    services.nidril.requests.applications.shop = "shop.example.org";
+
+nginx notes a date, a status, a duration and a size in a journal of its own: never the
+address of a visitor, nor the page. It is read each minute. The duration includes the
+time the visitor takes to receive the answer. Webhooks and previews are not counted, a
+visit redirected to HTTPS counts for two requests, and a check through the public address
+is a visit like another. Nothing is kept beyond a day.
+
 ### Its domain
 
 `domain` is where it answers, `redirectFrom` the other names sent there. With a

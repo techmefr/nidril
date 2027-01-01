@@ -391,6 +391,7 @@ in
 
     # A role held by a tool that can be changed for another.
     services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; }) guarded;
+    services.nidril.requests.applications = lib.mapAttrs domainOf reached;
     services.nidril.vault = {
       enable = lib.mkIf (of "brick" ? vault) true;
       tool = lib.mkIf (of "brick" ? vault) (of "brick").vault.tool;

@@ -43,6 +43,7 @@ let
     log_subrequest on;
     access_log ${logs name}/made.log nidril_copies if=$nidril_was_made;
   '';
+  isCounted = cfg.requests.applications != { };
 in
 {
   config = lib.mkIf (apps != { }) {
@@ -105,6 +106,12 @@ in
         default 1;
         EXPIRED 0;
       }
+    '' + lib.optionalString isCounted ''
+      map $nidril_is_visit $nidril_counted {
+        volatile;
+        default $nidril_application;
+        0 "";
+      }
     '';
 
     services.nginx.virtualHosts = lib.mkMerge (lib.mapAttrsToList (name: app: {
@@ -126,6 +133,7 @@ in
             proxy_cache_background_update on;
             access_log /var/log/nginx/access.log combined if=$nidril_is_visit;
             ${lib.optionalString app.stages.enable "access_log /var/log/nidril-stages/${name}/access.log nidril_stages if=$nidril_staged;"}
+            ${lib.replaceStrings [ "$nidril_application" ] [ "$nidril_counted" ] cfg.requests.journal}
           '';
         }) // {
           # Anything that is not a page is asked of the application, as it came.

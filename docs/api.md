@@ -110,6 +110,11 @@ insisted. `unblock <address>` lets one back, with the right to deploy `guard`.
 
 `metrics`, with the same right, tells the load of the host, now and over a day.
 
+`requests`, with the same right, tells what visitors asked of each application over 24
+hours: how many requests, the answers in 2xx, 3xx, 4xx and 5xx, the bytes sent, the time that
+95 answers in 100 take (in milliseconds, up to a tenth over), then both counts hour by hour.
+See [publishing](publishing.md#visits).
+
 `certificates`, with the same right, tells which certificate the host serves for
 each HTTPS address: `valid`, `expired`, `untrusted` (a browser warns) or `absent`,
 and its end.

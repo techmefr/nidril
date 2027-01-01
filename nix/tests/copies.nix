@@ -54,6 +54,7 @@ pkgs.testers.runNixOSTest {
     services.nidril = {
       enable = true;
       privateNetworks = [ "127.0.0.1" ];
+      requests.applications = { full = "full.test"; web = "web.test"; };
       # With all that also chooses which release answers.
       servers.full = common "full" // {
         port = 8310;
@@ -70,6 +71,8 @@ pkgs.testers.runNixOSTest {
       };
     };
     environment.systemPackages = [ pkgs.git ];
+    # Counted when the test asks for it.
+    systemd.timers.nidril-requests.enable = false;
     networking.interfaces.eth1.ipv4.addresses = pkgs.lib.mkForce [{ address = "192.168.1.1"; prefixLength = 24; }];
     networking.hosts."127.0.0.1" = [ "web.test" "full.test" ];
     systemd.tmpfiles.rules = [ "d /var/lib/lab 0755 root root -" ] ++ pkgs.lib.concatMap (name: [
@@ -210,6 +213,26 @@ pkgs.testers.runNixOSTest {
         assert full(100)[0][0] == "two" and full(50)[1] == "HIT"
         machine.succeed("nidril-server full copies /blog/a")
         machine.wait_until_succeeds("nidril-server full copies | grep state=good", timeout=10)
+
+    with subtest("a visit counts once, whoever answers, and a page made again does not"):
+        def visits():
+            machine.succeed("systemctl start nidril-requests.service")
+            told = machine.succeed("grep '^day ' /var/lib/nidril-requests/status").splitlines()
+            return {line.split(" ")[1]: int(line.split(" ")[2]) for line in told}
+
+        before = visits()
+        for _ in range(4):
+            page("/blog/a")
+        page("/other")
+        machine.succeed("date -s '+15 minutes'")
+        old = page("/blog/a")[0]
+        machine.succeed("sleep 1")
+        assert state()["state"] == "good", state()
+        machine.succeed("nidril-server web copies /blog/a", "sleep 3")
+        assert page("/blog/a")[0] != old
+        machine.succeed("for i in 1 2 3; do curl -s http://full.test/blog/a; curl -s http://full.test/other; done")
+        after = visits()
+        assert {name: after[name] - before[name] for name in after} == {"web": 7, "full": 6}, (before, after)
 
     with subtest("who may not see the application sees no copy"):
         told = machine.succeed("curl -s -o /dev/null -w '%{http_code}' --interface 192.168.1.1 --resolve web.test:80:192.168.1.1 http://web.test/blog/a")

@@ -48,7 +48,7 @@ export function lastRun(output) {
   const values = pairs(output)
   const at = quantity(/^@(\d+)$/.exec(values.ExecMainExitTimestamp ?? '')?.[1])
   if (values.ActiveState === 'active' || values.ActiveState === 'activating') return { state: 'running', at: null }
-  if (at === null) return { state: output ? 'neverRun' : 'unmeasured', at: null }
+  if (!at) return { state: output ? 'neverRun' : 'unmeasured', at: null }
   return { state: values.Result === 'success' ? 'succeeded' : 'failed', at }
 }
 

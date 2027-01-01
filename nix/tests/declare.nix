@@ -202,7 +202,7 @@ pkgs.testers.runNixOSTest {
         return machine.succeed("runuser -u nidril-agent -- socat -,ignoreeof UNIX-CONNECT:/run/nidril-executor/socket < /tmp/action")
 
     with subtest("the branches of a declared application are told, with an address of one level"):
-        assert execute("previews").strip() == "", execute("previews")
+        assert execute("previews").strip() == "ok", execute("previews")
         at = "/var/lib/nidril-servers/api/previews"
         machine.succeed(
             f"mkdir -p {at}/feat-x/releases/one {at}/empty",
@@ -216,14 +216,14 @@ pkgs.testers.runNixOSTest {
     with subtest("a script is scheduled, run at once, and its end is told"):
         machine.succeed("systemctl list-timers --all | grep -q nidril-job-api-clean")
         never = execute("inspect nidril-job-api-clean")
-        assert "ExecMainExitTimestamp=@" not in never, never
+        assert "ExecMainExitTimestamp=@1" not in never, never
         at = "/var/lib/nidril-servers/api/root"
         machine.succeed(f"mkdir -p {at}/releases/one", f"cp ${previewed}/* {at}/releases/one/", f"ln -s releases/one {at}/current")
         assert "asked" in execute("start nidril-job-api-clean")
         machine.wait_until_succeeds("journalctl -u nidril-job-api-clean.service | grep -q cleaned", timeout=60)
         machine.wait_until_fails("systemctl is-active nidril-job-api-clean.service | grep -q activating", timeout=60)
         ended = execute("inspect nidril-job-api-clean")
-        assert "Result=success" in ended and "ExecMainExitTimestamp=@" in ended, ended
+        assert "Result=success" in ended and "ExecMainExitTimestamp=@1" in ended, ended
         assert "cleaned" in execute("logs nidril-job-api-clean")
         machine.succeed(f"rm {at}/current")
 

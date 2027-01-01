@@ -291,7 +291,8 @@ pkgs.testers.runNixOSTest {
         key = execute("variables").split("key=")[1].split()[0]
         return machine.succeed(f"node ${sealer} {key} {app} {name} {shlex.quote(value)}").strip()
 
-    canary = "canary \"7f3a\" $HOME #x"
+    # Long enough that no identifier holds it by chance.
+    canary = "canary \"7f3a-never-told\" $HOME #x"
 
     with subtest("a variable sealed in the browser reaches the application, and nobody reads it on the way"):
         machine.succeed("systemctl start nidril-variables")
@@ -304,10 +305,10 @@ pkgs.testers.runNixOSTest {
         machine.succeed("podman exec web /bin/env | grep -qx GREETING=hello")
         assert "set web TOKEN" in execute("variables")
         machine.succeed("test \"$(stat -c %a-%U /var/lib/nidril-secrets/web/env)\" = 600-root")
-        machine.fail("journalctl -b | grep -F 7f3a")
+        machine.fail("journalctl -b | grep -F 7f3a-never-told")
         machine.succeed("journalctl -b -u nidril-executor | grep -F 'asks: set web TOKEN'")
         machine.fail(f"journalctl -b | grep -F {sealed[:60]}")
-        machine.fail("grep -rF 7f3a /var/lib/nidril-variables /var/lib/nidril-declare /var/lib/nidril-controller /var/lib/nidril-agent")
+        machine.fail("grep -rF 7f3a-never-told /var/lib/nidril-variables /var/lib/nidril-declare /var/lib/nidril-controller /var/lib/nidril-agent")
         machine.fail("runuser -u nidril -- cat /var/lib/nidril-variables-key/key")
 
     with subtest("a .env file is taken whole, or not at all"):
@@ -322,7 +323,7 @@ pkgs.testers.runNixOSTest {
             assert said.startswith("failed"), said
         assert execute(f"import web SECOND,FIRST {seal('web', names, 'a' + chr(10) + 'b')}").startswith("failed")
         assert env == machine.succeed("cat /var/lib/nidril-secrets/web/env")
-        machine.fail("journalctl -b | grep -F 7f3a")
+        machine.fail("journalctl -b | grep -F 7f3a-never-told")
 
     with subtest("systemd and Compose read the same value"):
         for app in ["api", "stack"]:

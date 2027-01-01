@@ -83,7 +83,8 @@ pkgs.testers.runNixOSTest {
         assert browse("bob", METRICS)[1] == METRICS
         machine.succeed("nidril-signin remove bob")
         assert browse("bob", METRICS)[1].startswith("https://signin.home.test/")
-        assert browse("ana", METRICS)[1] == METRICS
+        code, end = browse("ana", METRICS)
+        assert end == METRICS, (code, end, machine.succeed("cat /tmp/ana.jar"))
         machine.fail("nidril-signin remove bob")
         assert "KO" in send("bob", "/api/firstfactor", username="bob", password=PHRASE, keepMeLoggedIn=False)
 

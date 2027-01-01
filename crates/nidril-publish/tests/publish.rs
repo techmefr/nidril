@@ -9,7 +9,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
@@ -1747,6 +1747,41 @@ fn pages_that_cannot_be_kept_are_refused() {
     rolled.json["manual_rollback"] = false.into();
     rolled.json["restart"] = serde_json::json!([]);
     assert!(rolled.load().is_err());
+}
+
+#[test]
+fn who_reads_only_the_first_line_makes_no_failure() {
+    let lab = Lab::new();
+    lab.config();
+    let file = lab.dir.join("config.json");
+    let mut config: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    config["previews"] = serde_json::json!({
+        "root": lab.dir.join("previews"),
+        "host": "site.test",
+    });
+    fs::write(&file, config.to_string()).unwrap();
+    let ask = |words: &[&str], output: Stdio| {
+        Command::new(env!("CARGO_BIN_EXE_nidril-publish"))
+            .arg("access")
+            .arg(&file)
+            .arg(&lab.dir)
+            .args(words)
+            .stdout(output)
+            .output()
+            .unwrap()
+    };
+    fs::create_dir_all(lab.dir.join("state")).unwrap();
+    let made = ask(&["token"], Stdio::piped());
+    assert!(made.status.success(), "{made:?}");
+    assert!(!ask(&["list"], Stdio::piped()).stdout.is_empty());
+
+    for words in [&["list"][..], &["log"], &["token"]] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let told = ask(words, writer.into());
+        let said = String::from_utf8_lossy(&told.stderr).into_owned();
+        assert!(told.status.success() && said.is_empty(), "{words:?} {said}");
+    }
 }
 
 /// What a web server in front would do: it notes what it is asked, and answers

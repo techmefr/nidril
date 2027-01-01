@@ -106,6 +106,8 @@ have accounts of their own, or are not joined.
 `blocked`, with the same right, tells which addresses the firewall refuses for having
 insisted. `unblock <address>` lets one back, with the right to deploy `guard`.
 
+`updates`, with the same right, tells which images in use have a newer version.
+
 `metrics`, with the same right, tells the load of the host, now and over a day.
 
 `certificates`, with the same right, tells which certificate the host serves for

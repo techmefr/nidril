@@ -34,6 +34,7 @@ pub(crate) struct Allowed {
     pub(crate) is_public: bool,
     pub(crate) ports: Vec<u16>,
     pub(crate) has_signin: bool,
+    pub(crate) has_backup: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -85,6 +86,11 @@ pub enum Change {
     Join {
         name: String,
         is_joined: bool,
+    },
+    /// Take the newer versions of its image at night, or only when asked.
+    Follow {
+        name: String,
+        is_followed: bool,
     },
     /// How many requests a visitor may make in a minute, or as many as they want.
     Limit {
@@ -281,6 +287,10 @@ impl Change {
                 name: (*name).into(),
                 is_joined: *word == "join",
             }),
+            [word @ ("follow" | "hold"), name] if is_name(name) => Some(Self::Follow {
+                name: (*name).into(),
+                is_followed: *word == "follow",
+            }),
             ["limit", name, "none"] if is_name(name) => Some(Self::Limit {
                 name: (*name).into(),
                 rate: None,
@@ -375,6 +385,7 @@ impl Change {
             | Self::Route { name, .. }
             | Self::Join { name, .. }
             | Self::Limit { name, .. }
+            | Self::Follow { name, .. }
             | Self::Visitor { name, .. }
             | Self::Database(name)
             | Self::Update(name)
@@ -428,6 +439,19 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["signin"] = json!(is_joined);
+            }
+            Self::Follow { name, is_followed } => {
+                if *is_followed && !allowed.has_backup {
+                    return Err("this host makes no backup to go back to".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["kind"] == "image")
+                    .ok_or("no image declared under this name")?;
+                if (app["follow"] == true) == *is_followed {
+                    return Err("this is already so".into());
+                }
+                app["follow"] = json!(is_followed);
             }
             Self::Limit { name, rate } => {
                 let app = reached(&mut apps, name)?;
@@ -632,6 +656,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["signin"] == true)
             .map(|(name, _)| format!("join={name}")),
     );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["follow"] == true)
+            .map(|(name, _)| format!("follow={name}")),
+    );
     lines.extend(apps.iter().filter_map(|(name, app)| {
         let rate = app["limit"].as_u64()?;
         Some(format!("limit={name} {rate}"))
@@ -666,6 +695,9 @@ impl fmt::Display for Change {
             }
             Self::Join { name, is_joined } => {
                 write!(f, "{} {name}", if *is_joined { "join" } else { "leave" })
+            }
+            Self::Follow { name, is_followed } => {
+                write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })
             }
             Self::Limit { name, rate } => match rate {
                 Some(rate) => write!(f, "limit {name} {rate}"),

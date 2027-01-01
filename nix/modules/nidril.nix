@@ -17,7 +17,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./logs.nix ./certificates.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ];
+  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./logs.nix ./certificates.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./updates.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -166,6 +166,7 @@ in {
               ++ [ "&${cfg.firewallReport}" ]
               ++ lib.optional cfg.variables.enable ":variables=/var/lib/nidril-variables"
               ++ lib.optional cfg.guard.enable ":guard=/var/lib/nidril-guard"
+              ++ lib.optional cfg.updates.enable ":updates=/var/lib/nidril-updates"
               ++ lib.optional cfg.backup.enable ":backup=/var/lib/nidril-backup-report"
               ++ lib.optional (cfg.declare.enable && cfg.declare.openablePorts != [ ]) ":open=${lib.concatMapStringsSep "," toString cfg.declare.openablePorts}")}
       '';

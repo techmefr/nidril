@@ -33,6 +33,8 @@ fn only_a_plain_declaration_is_an_action() {
         "use probes gatus",
         "join blog",
         "leave blog",
+        "follow wiki",
+        "hold wiki",
         "limit blog 60",
         "limit blog none",
         "refuse blog 203.0.113.9",
@@ -111,6 +113,8 @@ fn only_a_plain_declaration_is_an_action() {
         "close all",
         "use probes",
         "use probes nginx",
+        "follow",
+        "follow wiki now",
         "limit blog",
         "limit blog 0",
         "limit blog 060",
@@ -368,6 +372,26 @@ fn what_a_visitor_may_do_is_kept_and_told_for_each_application() {
         .unwrap()
         .ends_with("private\nrefused=blog 2001:db8::/32"));
     assert!(!fs::read_to_string(file).unwrap().contains("203.0.113.9"));
+}
+
+#[test]
+fn an_image_is_followed_only_where_there_is_a_backup() {
+    let (file, without) = lab("follow");
+    run(&without, "create image wiki docker.io/me/wiki:2 3000 /data").unwrap();
+    run(&without, "create site blog https://github.com/me/blog main").unwrap();
+    assert!(run(&without, "follow wiki").is_err());
+    assert!(!run(&without, "capabilities").unwrap().contains("follow"));
+
+    let report = file.with_file_name("report");
+    let host = Executor::new([]).unwrap().declaring(file).saved(report);
+    assert!(run(&host, "capabilities").unwrap().contains(",follow"));
+    run(&host, "follow wiki").unwrap();
+    assert!(run(&host, "follow wiki").is_err());
+    assert!(run(&host, "follow blog").is_err());
+    run(&host, "update wiki").unwrap();
+    assert!(run(&host, "declared").unwrap().contains("\nfollow=wiki"));
+    run(&without, "hold wiki").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("follow="));
 }
 
 #[test]

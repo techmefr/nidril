@@ -936,13 +936,19 @@ export function screens({ t, element, button, when, soon, act }) {
     const isImage = (item) => data.rows.some((row) => row.agent === item.agent && row.name === item.name && row.kind === 'image')
     const many = (level) => String(items.filter((item) => item.urgency === level).length)
     const matching = items.filter((item) => act.matches([item.id, item.package, item.name, item.agent]))
-    const rows = matching.slice(0, SHOWN_WEAKNESSES).map((item) => [
+    const rowsOf = (found) => found.slice(0, SHOWN_WEAKNESSES).map((item) => [
       element('span', t(`urgency_${item.urgency}`), `badge ${URGENCY_BADGES[item.urgency]}`),
       box('div', null, outside(item.id, `https://osv.dev/vulnerability/${encodeURIComponent(item.id)}`), element('small', `${[item.package, item.version].filter(Boolean).join(' ')} · ${t(`severity_${item.severity}`)}${item.score ? ` ${item.score}` : ''}`, 'muted block-text')),
       box('div', null, element('b', item.name), element('small', item.agent, 'muted block-text')),
       whyOf(item),
       box('div', null, element('p', todoOf(item, isImage(item))), ...(mayDecide(item.agent) ? [button(t('decide'), () => act.decide(item), 'quiet')] : [])),
     ])
+    // Cut by a search or by its length, a list does not prove that nothing is left.
+    const emptyOf = (key) => {
+      if (matching.length !== items.length) return 'noMatch'
+      return reports.every((one) => one.isWhole) ? key : 'flawsCut'
+    }
+    const flaws = (title, found, none, note) => panel(t(title), box('div', 'prose', table(t(title), ['urgency', 'flaw', 'service', 'why', 'todo'], rowsOf(found), none)), null, t(note))
     const put = aside.map((one) => [
       outside(one.id, `https://osv.dev/vulnerability/${encodeURIComponent(one.id)}`),
       box('div', null, element('b', one.name), element('small', one.agent, 'muted block-text')),
@@ -950,12 +956,13 @@ export function screens({ t, element, button, when, soon, act }) {
       when(one.until),
       button(t('reopenFlaw'), () => act.reopen(one), 'quiet'),
     ])
-    const seen = reports.map((one) => [`${one.name} · ${one.agent}`, `${t(`reach_${one.exposure}`)} · ${count('knownFlaws', one.total)} · ${one.scanned ? when(one.scanned) : '—'} · ${t('database_date')} ${one.database ?? '—'}`])
+    const seen = reports.map((one) => [`${one.name} · ${one.agent}`, `${t(`reach_${one.exposure}`)} · ${count('knownFlaws', one.total)}${one.fixable === null ? '' : ` · ${count('fixableFlaws', one.fixable)}`} · ${one.scanned ? when(one.scanned) : '—'} · ${t('database_date')} ${one.database ?? '—'}`])
     const opinions = reports.map((one) => opinionOf(data, one)).filter(Boolean)
     return [
       stats(stat('warning', t('urgency_now'), many('now'), t('urgencyNowNote')), stat('bell', t('urgency_soon'), many('soon'), t('urgencySoonNote')), stat('shield', t('exploited'), String(items.filter((item) => item.isExploited).length), t('whyExploited'))),
       searchBar(t('search'), matching.length, ...scan),
-      panel(t('knownFlawsTitle'), box('div', 'prose', table(t('knownFlawsTitle'), ['urgency', 'flaw', 'service', 'why', 'todo'], rows, 'noFlaw')), null, t('urgencyNote')),
+      flaws('flawsToTreat', matching.filter(facts.isActionable), emptyOf(items.length ? 'noFlawToTreat' : 'noFlaw'), 'flawsToTreatNote'),
+      flaws('flawsWaiting', matching.filter((item) => !facts.isActionable(item)), emptyOf('noFlawWaiting'), 'flawsWaitingNote'),
       ...(data.agents.some(({ agent }) => mayDecide(agent)) ? [panel(t('aside'), box('div', 'prose', table(t('aside'), ['flaw', 'service', 'decision', 'untilDate', ''], put, 'noAside')), null, t('asideNote'))] : []),
       panel(t('opinion'), box('div', null, ...(opinions.length ? opinions : [nothing('opinionOff')])), null, t('opinionNote')),
       panel(t('scanned'), pairs(seen), null, t('scannedNote')),

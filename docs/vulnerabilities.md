@@ -39,6 +39,11 @@ The console then orders the flaws. This order is a rule, not a judgement:
 | medium | plan | watch | watch |
 | low | watch | watch | watch |
 
+Flaws are then shown in two lists. **To treat** holds those with a fixed version, and
+those of urgency `now` even without one, since access can still be limited. **Waiting for
+a fix** holds the others: updating would change nothing, and each moves up by itself once
+a scan finds its fix. Each report also says how many flaws have one, `fixable=`.
+
 ## An explanation by a model
 
     services.nidril.explanations = {

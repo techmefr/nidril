@@ -291,6 +291,8 @@ export function report(output) {
     database: facts.database ?? null,
     exposure: Object.hasOwn(URGENCY_OF, facts.exposure ?? '') ? facts.exposure : 'unknown',
     total: quantity(facts.total) ?? items.length,
+    fixable: quantity(facts.fixable),
+    isWhole: items.length >= (quantity(facts.total) ?? 0),
     items,
   }
 }
@@ -300,6 +302,9 @@ export function urgency({ severity, isExploited }, exposure) {
   const levels = URGENCY_OF[exposure] ?? URGENCY_OF.public
   return (isExploited && levels.exploited) || levels[severity] || 'watch'
 }
+
+// Without a fix, updating changes nothing: only what cannot wait asks for more.
+export const isActionable = ({ fixed, urgency: level }) => fixed !== null || level === 'now'
 
 // The host notes them every minute: an older one says nothing of the present.
 const PROBE_SECONDS = 180

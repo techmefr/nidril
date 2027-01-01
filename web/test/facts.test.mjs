@@ -152,6 +152,23 @@ test('an exploited flaw of a public application comes before a critical one behi
   assert.equal(items[0].fixed, null)
 })
 
+test('a flaw without a fix waits, unless it cannot', () => {
+  const read = (exposure) => {
+    const readings = new Map([
+      ['web-1 capabilities', { output: 'scanned=wiki' }],
+      ['web-1 vulnerabilities wiki', { output: REPORT(exposure, 'CVE-1 low 2 - a 1 2', 'CVE-2 high 8 - b 1 -', EXPLOITED) }],
+    ])
+    return facts.weaknesses([{ agent: 'web-1' }], readings).items.filter(facts.isActionable).map((item) => item.id)
+  }
+  assert.deepEqual(read('public'), ['CVE-2023-44487', 'CVE-1'])
+  assert.deepEqual(read('private'), ['CVE-1'])
+  assert.deepEqual(read('unknown'), ['CVE-2023-44487', 'CVE-1'])
+  assert.equal(facts.report('scanned=1\ntotal=3\nfixable=2').fixable, 2)
+  assert.equal(facts.report('scanned=1\ntotal=3').fixable, null)
+  assert.equal(facts.report(REPORT('public', CRITICAL)).isWhole, true)
+  assert.equal(facts.report(`scanned=1\ntotal=3\n${CRITICAL}`).isWhole, false)
+})
+
 test('a report that says something else is not read as safe', () => {
   assert.equal(facts.report('').exposure, 'unknown')
   assert.equal(facts.report('exposure=constructor').exposure, 'unknown')

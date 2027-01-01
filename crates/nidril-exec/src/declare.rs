@@ -99,7 +99,7 @@ pub enum Change {
 const ROLES: [(&str, &[&str]); 5] = [
     ("logs", &["victorialogs", "loki"]),
     ("signin", &["pocket-id", "authelia"]),
-    ("guard", &["fail2ban"]),
+    ("guard", &["fail2ban", "crowdsec"]),
     ("probes", &["gatus", "uptime-kuma"]),
     ("metrics", &["prometheus", "victoriametrics"]),
 ];

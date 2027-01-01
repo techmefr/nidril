@@ -78,6 +78,12 @@
       guard = import ./nix/tests/guard.nix {
         inherit pkgs;
         module = self.nixosModules.default;
+        tool = "fail2ban";
+      };
+      guard-crowdsec = import ./nix/tests/guard.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+        tool = "crowdsec";
       };
       logs = import ./nix/tests/logs.nix {
         inherit pkgs;

@@ -8,7 +8,7 @@ what is asked of the role stay the same.
 | --- | --- |
 | `probes`: whether applications answer | `gatus`, `uptime-kuma` |
 | `signin`: one sign-in for the tools without accounts | `pocket-id`, `authelia` |
-| `guard`: addresses that insist are blocked | `fail2ban` |
+| `guard`: addresses that insist are blocked | `fail2ban`, `crowdsec` |
 | `logs`: the journals kept longer, and searched | `victorialogs`, `loki` |
 | `metrics`: the load of the host over time | `prometheus`, `victoriametrics` |
 
@@ -116,7 +116,13 @@ not replace strong passwords, keys and updates.
 
 The Network screen lists the blocked addresses, within a minute, and lets one back.
 The same is `blocked`, with the right to read `host`, and `unblock 203.0.113.9`, with
-the right to deploy `guard`. On the host: `fail2ban-client unban 203.0.113.9`.
+the right to deploy `guard`. On the host: `fail2ban-client unban 203.0.113.9`, or
+`cscli decisions delete --ip 203.0.113.9`.
+
+`crowdsec` counts the same things the same way. It is installed without an account:
+it sends nothing to its makers and does not receive their list of known addresses.
+It blocks within ten seconds, where `fail2ban` takes about one. Blocked addresses are
+not carried from one tool to the other.
 
 ## Logs
 

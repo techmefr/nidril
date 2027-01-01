@@ -17,6 +17,9 @@ let
     $b echo "$($b cat /page) $GREETING" > /www/index.html
     $b echo "$($b cat /page)" >> /data/seen
     $b cp /data/seen /www/seen
+    $b env > /www/env
+    $b id > /www/id
+    $b ip link > /www/links
     exec $b httpd -f -p "$PORT" -h /www
     EOF
   '';
@@ -39,8 +42,9 @@ pkgs.testers.runNixOSTest {
       environmentFile = "/var/lib/web-secrets/env";
       startSeconds = 30;
       domain = "web.test";
+      previews = { enable = true; checkPort = 8302; max = 2; environmentFile = "/var/lib/web-secrets/previews.env"; };
     };
-    environment.systemPackages = [ pkgs.git ];
+    environment.systemPackages = [ pkgs.git pkgs.openssl ];
     networking.hosts."127.0.0.1" = [ "web.test" ];
     systemd.tmpfiles.rules = [
       "d /var/lib/web-secrets 0700 root root -"
@@ -51,6 +55,8 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import json
+
     def images():
         return sorted(set(machine.succeed("podman images --quiet --all").split()))
 
@@ -112,5 +118,53 @@ pkgs.testers.runNixOSTest {
         machine.fail("curl -fsS http://127.0.0.1:8300/")
         machine.succeed("systemctl start nidril-app-web")
         machine.wait_until_succeeds("curl -fsS http://web.test/ | grep -q four", timeout=60)
+
+    def push(branch, after, expected="Succeeded"):
+        body = json.dumps({"ref": f"refs/heads/{branch}", "after": after, "repository": {"full_name": "me/web"}})
+        machine.succeed(f"printf '%s' '{body}' > /tmp/push.json")
+        signature = machine.succeed("openssl dgst -sha256 -hmac a-webhook-secret-for-the-test -r /tmp/push.json").split()[0]
+        number = machine.succeed(f"curl -fsS -H 'X-Hub-Signature-256: sha256={signature}' --data-binary @/tmp/push.json http://web.test/hooks/git").split()[-1]
+        machine.wait_until_succeeds(f"nidril-server web job {number} | head -1 | grep -E 'Succeeded|Failed'", timeout=180)
+        told = machine.succeed(f"nidril-server web job {number}")
+        if not told.startswith(expected):
+            print(machine.execute("journalctl --no-pager | grep -E 'preview|ship-web|podman' | tail -60")[1])
+        assert told.startswith(expected), told
+        return told
+
+    def shown(name, path="/"):
+        return machine.succeed(f"curl -fsS -H 'Host: {name}.preview.web.test' http://127.0.0.1{path}").strip()
+
+    def branch(name, page):
+        machine.succeed(git + f"checkout -q -B {name}")
+        return commit(page)
+
+    with subtest("another branch gets a container of its own, beside the live one"):
+        push("first", branch("first", "draft"))
+        assert shown("first") == "draft", shown("first")
+        machine.succeed("curl -fsS http://web.test/ | grep -q 'four salut'")
+        machine.fail("curl -s --interface 203.0.113.7 http://127.0.0.1/ -H 'Host: first.preview.web.test' | grep -q draft")
+
+    with subtest("it has neither the variables, nor the data, nor the network of the application"):
+        machine.succeed("echo GREETING=hello > /var/lib/web-secrets/previews.env && systemctl restart nidril-preview-web@first")
+        machine.wait_until_succeeds("curl -fsS -H 'Host: first.preview.web.test' http://127.0.0.1/ | grep -qx 'draft hello'", timeout=60)
+        told = shown("first", "/env")
+        assert "NIDRIL_PREVIEW=first" in told and "salut" not in told, told
+        assert shown("first", "/seen").split() == ["draft"], shown("first", "/seen")
+        assert "draft" not in machine.succeed("curl -fsS http://web.test/seen")
+        links = [line for line in shown("first", "/links").splitlines() if line[0].isdigit()]
+        assert len(links) == 1 and " lo:" in links[0], links
+        machine.fail("ss -ltnH | grep ':8080 '")
+        machine.succeed("test \"$(podman inspect nidril-preview-web-first --format '{{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}')\" = '536870912 512'")
+
+    with subtest("a broken commit leaves the preview that worked"):
+        push("first", branch("first", "broken"), "Failed")
+        machine.wait_until_succeeds("curl -fsS -H 'Host: first.preview.web.test' http://127.0.0.1/ | grep -q draft", timeout=60)
+
+    with subtest("a deleted branch takes its container and its image away, and nothing else"):
+        push("first", "0" * 40)
+        machine.fail("systemctl is-active nidril-preview-web@first.service")
+        machine.wait_until_fails("podman container exists nidril-preview-web-first", timeout=30)
+        machine.succeed("curl -fsS http://web.test/ | grep -q 'four salut'")
+        machine.wait_until_succeeds("test \"$(podman images --quiet --all | sort -u | wc -l)\" = 1", timeout=30)
   '';
 }

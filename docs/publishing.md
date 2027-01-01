@@ -162,11 +162,15 @@ A preview is only reachable from the private networks, or with an
 [access](#show-a-preview-to-someone). There are at most `previews.max` (5), one more is refused; a branch that never worked takes no
 place, and a commit that does not answer leaves the one before it. Without a
 push for `previews.days` (30), a preview is removed with its accesses. Domain,
-certificate and trust in the authors are those of a [site](#previews). Not yet
-for `dockerfile` and `compose`.
+certificate and trust in the authors are those of a [site](#previews).
 
-From the console: Network, then **Turn previews on** for an application of kind
-Node or a site. They answer at `<branch>--<name>.<services.nidril.domain>`, one
+With `dockerfile`, each preview is a container with the limits of the live one and
+without its data: the folder of `data` starts empty and goes with the container. Its
+processes have the same account as in the live container, and its image is held twice, as
+a release and by Podman. Not yet for `compose`.
+
+From the console: Network, then **Turn previews on** for a site, a Node
+application or a Dockerfile. They answer at `<branch>--<name>.<services.nidril.domain>`, one
 level that the certificate of the host covers, and are listed there. Turning them
 off removes them. In a configuration, `previews.separator = "--";` does the same.
 

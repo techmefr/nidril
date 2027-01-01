@@ -509,6 +509,19 @@ fn branches_are_shown_beside_what_can_show_them_and_take_a_port_of_their_own() {
     assert!(of("api", "port") > of("shop", "previews"));
     run(&host, "previews shop off").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("previews="));
+    run(
+        &host,
+        "create dockerfile box https://github.com/me/box main 3000",
+    )
+    .unwrap();
+    run(
+        &host,
+        "create compose stack https://github.com/me/stack main web 3000",
+    )
+    .unwrap();
+    run(&host, "previews box on").unwrap();
+    assert!(run(&host, "declared").unwrap().contains("\npreviews=box"));
+    assert!(run(&host, "previews stack on").is_err());
 }
 
 #[test]

@@ -76,8 +76,8 @@ const DATA = {
 
 const OUTPUTS = {
   7: 'applications=\nservices=nginx\nreads=status,logs,inspect,ports\nchanges=rollback\nmanaged=',
-  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\nprobes=on\nfind=on\nsignin=on\nmetrics=on\ncertificates=on\nfirewall=on\nbackups=on\nvariables=on',
-  9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nmetrics brick prometheus\nlogs brick victorialogs\nsignin brick pocket-id\nroute=shop shop.example.org public\nstatus=applied',
+  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,join,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\nprobes=on\nfind=on\nsignin=on\nmetrics=on\ncertificates=on\nfirewall=on\nbackups=on\nvariables=on',
+  9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nmetrics brick prometheus\nlogs brick victorialogs\nsignin brick pocket-id\nroute=shop shop.example.org public\njoin=wiki\nstatus=applied',
   10: '22 one address\n80 all addresses\n443 all addresses\n5432 one address',
   11: `current=${'a'.repeat(40)} previous=${'b'.repeat(40)}`,
   12: 'ActiveState=active\nNRestarts=0\nMemoryCurrent=18874368',
@@ -87,7 +87,7 @@ const OUTPUTS = {
   20: 'enabled=yes\nopenable=80,443,8443\ntcp 22 host\ntcp 80 console\ntcp 443 console\nudp 51820 host\ntcp 9100 host wg0',
   19: 'at=1767225600\nshop.example.org valid 4102444800\nold.example.org untrusted 4102444800',
   25: '2026-12-02T08:14:03Z connection refused by 127.0.0.1:5432\n2026-12-19T21:40:55Z connection refused by 127.0.0.1:5432',
-  24: 'tool=pocket-id\naddress=https://signin.example.org\ngatus signin\nprometheus signin\nshop none\nwiki none',
+  24: 'tool=pocket-id\naddress=https://signin.example.org\ngatus signin\nprometheus signin\nshop none\nwiki signin',
   23: `tool=prometheus\nat=${NOW}\ncpu 12 9 71\nmemory 54 51 63\ndisk 37 36 37`,
   18: `tool=gatus\nat=${NOW}\nshop up 42 100 60\nwiki down 0 35 60`,
   17: 'model=exemple\nat=1767225600\nplace=local\n>exposure=public\n>CVE-2021-44906 critical 9.8 - minimist 1.2.0 1.2.6\n<minimist 1.2.0 : une requête peut modifier des objets internes de Node. L’application étant publique, corriger d’abord cette faille.\n<Je ne sais pas si le code lit des arguments venant d’un visiteur.',

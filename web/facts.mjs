@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables']
-const CHANGES = ['create', 'update', 'use', 'route', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart']
+const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -44,7 +44,7 @@ export function declared(output) {
   const lines = (output ?? '').split('\n').filter(Boolean)
   const status = lines.find((line) => line.startsWith('status='))?.slice('status='.length) ?? null
   const items = lines
-    .filter((line) => !line.startsWith('status=') && !line.startsWith('route='))
+    .filter((line) => !line.startsWith('status=') && !line.startsWith('route=') && !line.startsWith('join='))
     .map((line) => line.split(' '))
     .map(([name, kind, tool]) => ({ name, kind, tool }))
   const routes = new Map(
@@ -53,8 +53,9 @@ export function declared(output) {
       .map((line) => line.slice('route='.length).split(' '))
       .map(([name, domain, reach]) => [name, { domain, isPublic: reach === 'public' }]),
   )
+  const joined = new Set(lines.filter((line) => line.startsWith('join=')).map((line) => line.slice('join='.length)))
   const isBrick = (item) => item.kind === 'brick'
-  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, status }
+  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, status }
 }
 
 export function openPorts(output) {

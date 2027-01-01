@@ -37,7 +37,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [ ] Vulnerabilities of the system, accepted flaws
 - [x] Availability of applications, by a tool that can be changed
 - [x] One sign-in with passkeys before the tools without accounts
-- [ ] The same before deployed applications, groups, another provider
+- [x] The same before deployed applications
+- [ ] Groups, another provider of sign-in
 - [x] Journals kept longer and searched, by a tool that can be changed
 - [x] Load of the host over time, by a tool that can be changed
 - [ ] Metrics of each application, other bricks

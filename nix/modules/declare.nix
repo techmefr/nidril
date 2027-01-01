@@ -39,6 +39,7 @@ let
     certificate = if isCovered (domainOf name app) then cfg.certificate else null;
   };
   reached = published // images;
+  joined = lib.filterAttrs (_: app: app.signin or false) reached;
   addresses = lib.mapAttrsToList domainOf images
     ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
@@ -199,7 +200,7 @@ in
       assertion = lib.length (lib.unique addresses) == lib.length addresses;
       message = "services.nidril.declare: two applications ask for the same address.";
     } {
-      assertion = lib.all (domain: lib.count (host: host == domain) hosts <= 1) routed;
+      assertion = lib.all (domain: lib.count (host: host == domain) hosts <= (if lib.elem domain (lib.mapAttrsToList domainOf joined) then 2 else 1)) routed;
       message = "services.nidril.declare: an address is already served by this host.";
     }] ++ lib.mapAttrsToList (name: app: {
       assertion = !isPublic app || (own.allowPublic && (!asksOne name app || config.security.acme.acceptTerms));
@@ -209,6 +210,9 @@ in
         builtins.match "([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?" app.domain != null
         && lib.isBool app.public);
       message = "services.nidril.declare: the address of ${name} is not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = lib.isBool (app.signin or false);
+      message = "services.nidril.declare: whether ${name} asks for the sign-in is not said plainly.";
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
@@ -310,6 +314,7 @@ in
     services.nidril.signin = {
       enable = lib.mkIf (of "brick" ? signin) true;
       tool = lib.mkIf (of "brick" ? signin) (of "brick").signin.tool;
+      joined = lib.mapAttrs (name: app: { domain = domainOf name app; hook = published ? ${name}; isProxied = app.kind != "site"; }) joined;
     };
     services.nidril.logs = {
       enable = lib.mkIf (of "brick" ? logs) true;

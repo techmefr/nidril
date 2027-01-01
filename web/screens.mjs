@@ -530,13 +530,17 @@ export function screens({ t, element, button, when, soon, act }) {
   const addressesPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => {
       const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
-      const { items, routes } = facts.declared(read('declared'))
+      const { items, routes, joined } = facts.declared(read('declared'))
       const { changes } = facts.capabilities(read('capabilities'))
       return items.filter((item) => ROUTED.includes(item.kind)).map((item) => {
         const route = routes.get(item.name) ?? { domain: null, isPublic: false }
         const reach = element('span', t(route.isPublic ? 'reach_public' : 'reach_private'), `badge ${route.isPublic ? 'unknown' : ''}`)
         const edit = changes.includes('route') ? button(t('route'), () => act.route({ agent, name: item.name, kind: item.kind, ...route, mayPublish: changes.includes('public') })) : ''
-        return [element('b', item.name), route.domain ?? t('defaultAddress'), reach, agent, edit]
+        const isJoined = joined.has(item.name)
+        const verb = isJoined ? 'leave' : 'join'
+        const sign = isJoined || changes.includes('join') ? button(t(verb), () => act.change({ name: item.name, agent }, `${verb} ${item.name}`, verb)) : ''
+        const access = box('span', null, reach, ...(isJoined ? [' ', element('span', t('join_signin'), 'badge succeeded')] : []))
+        return [element('b', item.name), route.domain ?? t('defaultAddress'), access, agent, box('div', 'actions', edit, sign)]
       })
     })
     return panel(t('addresses'), table(t('addresses'), ['service', 'address', 'access', 'agent', ''], rows, 'noAddress'), null, t('addressesNote'))

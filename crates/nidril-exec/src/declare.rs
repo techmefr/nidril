@@ -24,12 +24,14 @@ impl Kind {
 
 /// The one entry that holds the ports opened from the console.
 const FIREWALL: &str = "firewall";
+const SIGNIN: &str = "signin";
 
 /// What the host lets the console do beyond private applications.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Allowed {
     pub(crate) is_public: bool,
     pub(crate) ports: Vec<u16>,
+    pub(crate) has_signin: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -76,6 +78,11 @@ pub enum Change {
         name: String,
         domain: String,
         is_public: bool,
+    },
+    /// Ask for the sign-in of the host before the application, or stop asking.
+    Join {
+        name: String,
+        is_joined: bool,
     },
     /// Let a TCP port in, or stop doing so.
     Port {
@@ -230,6 +237,10 @@ impl Change {
                     is_public: *reach == "public",
                 })
             }
+            [word @ ("join" | "leave"), name] if is_name(name) => Some(Self::Join {
+                name: (*name).into(),
+                is_joined: *word == "join",
+            }),
             [word @ ("open" | "close"), port] => port_of(port).map(|number| Self::Port {
                 number,
                 is_open: *word == "open",
@@ -303,6 +314,7 @@ impl Change {
             | Self::Image { name, .. }
             | Self::Use { role: name, .. }
             | Self::Route { name, .. }
+            | Self::Join { name, .. }
             | Self::Database(name)
             | Self::Update(name)
             | Self::Remove(name) => name,
@@ -315,6 +327,9 @@ impl Change {
         let mut apps = read(file)?;
         match self {
             Self::Remove(name) => {
+                if name == SIGNIN && apps.values().any(|app| app["signin"] == true) {
+                    return Err("applications still ask for this sign-in".into());
+                }
                 apps.remove(name)
                     .ok_or("nothing declared under this name")?;
             }
@@ -345,6 +360,19 @@ impl Change {
                     .ok_or("no application declared under this name")?;
                 app["domain"] = json!(domain);
                 app["public"] = json!(is_public);
+            }
+            Self::Join { name, is_joined } => {
+                if *is_joined && !allowed.has_signin {
+                    return Err("there is no sign-in on this host".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["port"].is_u64())
+                    .ok_or("no application declared under this name")?;
+                if (app["signin"] == true) == *is_joined {
+                    return Err("this is already so".into());
+                }
+                app["signin"] = json!(is_joined);
             }
             Self::Port { number, is_open } => {
                 if apps
@@ -511,6 +539,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         };
         Some(format!("route={name} {domain} {reach}"))
     }));
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["signin"] == true)
+            .map(|(name, _)| format!("join={name}")),
+    );
     if let Ok(status) = fs::read_to_string(file.with_file_name("status")) {
         lines.push(format!("status={}", status.trim()));
     }
@@ -533,6 +566,9 @@ impl fmt::Display for Change {
             } => {
                 let reach = if *is_public { "public" } else { "private" };
                 write!(f, "route {name} {domain} {reach}")
+            }
+            Self::Join { name, is_joined } => {
+                write!(f, "{} {name}", if *is_joined { "join" } else { "leave" })
             }
             Self::Port { number, is_open } => {
                 write!(f, "{} {number}", if *is_open { "open" } else { "close" })

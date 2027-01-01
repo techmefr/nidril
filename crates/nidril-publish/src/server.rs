@@ -134,7 +134,9 @@ fn respond(publisher: &Publisher, request: &Request) -> (&'static str, String) {
 /// What nginx asks before it shows a preview to someone from outside.
 fn gate(publisher: &Publisher, request: &Request) -> (&'static str, String) {
     let access = Access::new(&publisher.config);
-    match request.path.as_str() {
+    // nginx leaves what followed the address of the link.
+    let path = request.path.split('?').next().unwrap_or_default();
+    match path {
         "/access/check" if access.allows(&request.preview, &request.cookie, &request.token) => {
             ("204 No Content", String::new())
         }

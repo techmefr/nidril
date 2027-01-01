@@ -1090,7 +1090,7 @@ fn a_preview_opens_to_a_link_or_a_token_until_it_expires_or_is_revoked() {
     assert_eq!(start, "https://draft.preview.test/.nidril/open");
     let given = format!("X-Nidril-Token: {secret}");
     assert!(get("/access/open", "other", &given).contains(" 403 "));
-    let entered = get("/access/open", "draft", &given);
+    let entered = get("/access/open?token=x", "draft", &given);
     assert!(
         entered.contains(" 303 ") && entered.contains("HttpOnly"),
         "{entered}"

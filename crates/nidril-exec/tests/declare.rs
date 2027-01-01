@@ -33,6 +33,7 @@ fn only_a_plain_declaration_is_an_action() {
         "use probes gatus",
         "use probes uptime-kuma",
         "use metrics victoriametrics",
+        "use signin pocket-id",
         "remove blog",
         "declared",
     ];
@@ -97,6 +98,7 @@ fn only_a_plain_declaration_is_an_action() {
         "use probes nginx",
         "use proxy gatus",
         "use metrics gatus",
+        "use signin prometheus",
         "use probes prometheus",
         "use probes gatus now",
     ] {

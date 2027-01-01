@@ -2,5 +2,6 @@
 # same list, in crates/nidril-exec/src/declare.rs.
 {
   probes = [ "gatus" "uptime-kuma" ];
+  signin = [ "pocket-id" ];
   metrics = [ "prometheus" "victoriametrics" ];
 }

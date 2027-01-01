@@ -15,7 +15,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-const MAX_REQUEST: u64 = 4 * 1024;
+const MAX_REQUEST: u64 = 8 * 1024;
 const MAX_FILE: u64 = 256 * 1024;
 const PRIVATE: u32 = 0o600;
 const SHARED: u32 = 0o640;
@@ -103,11 +103,33 @@ impl Host {
         }
     }
 
+    /// The names were sealed with the values, which hold on one line each. All of
+    /// them are taken, or none.
+    fn imported(
+        content: String,
+        style: Style,
+        names: &str,
+        values: &str,
+    ) -> Result<String, String> {
+        let names: Vec<&str> = names.split(',').collect();
+        let values: Vec<&str> = values.split('\n').collect();
+        if names.len() != values.len() {
+            return Err("there is not one value for each name".into());
+        }
+        names
+            .iter()
+            .zip(values)
+            .try_fold(content, |content, (name, value)| {
+                file::with(&content, style, name, Some(value))
+                    .map_err(|reason| format!("{name}: {reason}; nothing was changed"))
+            })
+    }
+
     /// Returns the application whose variables changed.
     fn apply(&self, request: &str) -> Result<String, String> {
         let words: Vec<&str> = request.trim_end().split(' ').collect();
         let (name, variable, sealed) = match words.as_slice() {
-            ["set", name, variable, sealed] => (*name, *variable, Some(*sealed)),
+            ["set" | "import", name, variable, sealed] => (*name, *variable, Some(*sealed)),
             ["unset", name, variable] => (*name, *variable, None),
             _ => return Err("not a request".into()),
         };
@@ -125,7 +147,10 @@ impl Host {
             }
         };
         let content = Self::current(app)?;
-        let next = file::with(&content, app.style, variable, value.as_deref())?;
+        let next = match (words[0], &value) {
+            ("import", Some(values)) => Self::imported(content, app.style, variable, values)?,
+            _ => file::with(&content, app.style, variable, value.as_deref())?,
+        };
         write(&app.file, next.as_bytes(), PRIVATE)
             .map_err(|e| format!("variables not written: {}", e.kind()))?;
         Ok(name.into())

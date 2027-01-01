@@ -40,6 +40,24 @@ name, not the value. The answer comes once the file is written.
 Without a browser, `nidril-variables seal <public key> <application> <NAME>` reads the
 value on its standard input and prints it sealed.
 
+## Importing a .env file
+
+`import <application> <NAME>,<NAME>... <sealed values>` sets several variables at once,
+with a single restart: all of them are taken, or none. From the Secrets screen, choose
+the file or paste it. It is read in the page, which shows the names, whether each is
+added or replaced, and no value, before anything is sent. A line that is not understood
+stops everything, and only its number is told.
+
+- 64 variables and 4000 bytes of values at most in one go.
+- Comments, `export`, and values between quotes are understood. `$NAME` is kept as it
+  is, and `\n` between quotes stays two characters.
+- `PORT`, `HOME`, `PATH` and the names of Docker, Compose and Podman are left out, and
+  said so.
+- There is no export: a value is never given back.
+
+The values are sealed together, in the order of the names and one on each line, with
+the list of names in place of the name.
+
 ## What is accepted
 
 - One line of 2048 bytes at most, without a space at either end.

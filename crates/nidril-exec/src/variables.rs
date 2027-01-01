@@ -5,11 +5,17 @@ use std::fmt;
 
 /// A public key and a tag around at least nothing, and around the longest value.
 const SEALED: std::ops::RangeInclusive<usize> = 108..=2840;
+/// The same around the values of an import.
+const IMPORTED: std::ops::RangeInclusive<usize> = 108..=5442;
+const MOST_NAMES: usize = 64;
+const LONGEST_NAMES: usize = 1200;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Variable {
     application: String,
+    /// Several, each once and with a comma between them, when they come together.
     name: String,
+    is_import: bool,
     /// `None` removes it.
     sealed: Option<String>,
 }
@@ -20,8 +26,17 @@ fn is_variable(name: &str) -> bool {
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn is_sealed(text: &str) -> bool {
-    SEALED.contains(&text.len())
+fn are_variables(text: &str) -> bool {
+    let names: Vec<&str> = text.split(',').collect();
+    let once: std::collections::BTreeSet<&&str> = names.iter().collect();
+    text.len() <= LONGEST_NAMES
+        && names.len() <= MOST_NAMES
+        && once.len() == names.len()
+        && names.iter().all(|name| is_variable(name))
+}
+
+fn is_sealed(text: &str, lengths: &std::ops::RangeInclusive<usize>) -> bool {
+    lengths.contains(&text.len())
         && text
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -30,7 +45,19 @@ fn is_sealed(text: &str) -> bool {
 impl Variable {
     pub(crate) fn parse(words: &[&str]) -> Option<Self> {
         let (application, name, sealed) = match words {
-            ["set", application, name, sealed] if is_sealed(sealed) => {
+            ["import", application, names, sealed]
+                if super::is_name(application)
+                    && are_variables(names)
+                    && is_sealed(sealed, &IMPORTED) =>
+            {
+                return Some(Self {
+                    application: (*application).into(),
+                    name: (*names).into(),
+                    is_import: true,
+                    sealed: Some((*sealed).into()),
+                })
+            }
+            ["set", application, name, sealed] if is_sealed(sealed, &SEALED) => {
                 (application, name, Some((*sealed).into()))
             }
             ["unset", application, name] => (application, name, None),
@@ -39,6 +66,7 @@ impl Variable {
         (super::is_name(application) && is_variable(name)).then(|| Self {
             application: (*application).into(),
             name: (*name).into(),
+            is_import: false,
             sealed,
         })
     }
@@ -54,6 +82,7 @@ impl fmt::Display for Variable {
             application, name, ..
         } = self;
         match &self.sealed {
+            Some(sealed) if self.is_import => write!(f, "import {application} {name} {sealed}"),
             Some(sealed) => write!(f, "set {application} {name} {sealed}"),
             None => write!(f, "unset {application} {name}"),
         }

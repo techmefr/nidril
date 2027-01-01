@@ -173,9 +173,17 @@ test('a brick is a role and its tool, not a service', () => {
 })
 
 test('a probe that says nothing known is not shown as up', () => {
-  const { tool, items } = facts.probes('tool=gatus\nshop up 12 100 60\nwiki unknown - - -\nodd fine 1 1 1')
+  const { tool, items } = facts.probes('tool=gatus\nat=1000\nshop up 12 100 60\nwiki unknown - - -\nodd fine 1 1 1', 1060)
   assert.equal(tool, 'gatus')
   assert.deepEqual(items.map((item) => [item.name, item.state, item.latency]), [['shop', 'up', 12], ['wiki', 'unknown', null], ['odd', 'unknown', 1]])
+})
+
+test('an old probe, or one without a date, is not taken for the present', () => {
+  const told = (output, now) => facts.probes(output, now).items.map((item) => item.state)
+  assert.deepEqual(told('at=1000\nshop up 12 100 60\nwiki down 0 35 60', 1180), ['up', 'down'])
+  assert.deepEqual(told('at=1000\nshop up 12 100 60\nwiki down 0 35 60', 1181), ['unknown', 'unknown'])
+  assert.deepEqual(told('shop up 12 100 60', 1000), ['unknown'])
+  assert.equal(facts.probes('at=1000\nshop up 12 100 60', 9999).at, 1000)
 })
 
 test('an address is told apart from the applications, and private unless said public', () => {

@@ -445,12 +445,13 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const probesPanel = (data) => {
+    const now = Date.now() / 1000
     const rows = data.agents.flatMap(({ agent }) => {
       const reading = data.readings.get(facts.readingKey(agent, 'probes'))
-      const { tool, items } = facts.probes(reading?.output)
-      return items.map((item) => [element('b', item.name), badge(PROBE_BADGES[item.state]), item.latency === null ? '—' : `${item.latency} ms`, item.share === null ? '—' : `${percent(item.share)} (${item.count})`, `${tool ?? '—'} · ${agent}`])
+      const { tool, at, items } = facts.probes(reading?.output, now)
+      return items.map((item) => [element('b', item.name), badge(PROBE_BADGES[item.state]), item.latency === null ? '—' : `${item.latency} ms`, item.share === null ? '—' : `${percent(item.share)} (${item.count})`, at === null ? '—' : when(at), `${tool ?? '—'} · ${agent}`])
     })
-    return panel(t('role_probes'), table(t('role_probes'), ['service', 'state', 'latency', 'answered', 'tool'], rows, 'noProbe'), link(t('bricks'), '#catalogue', 'quiet'), t('role_probesHelp'))
+    return panel(t('role_probes'), table(t('role_probes'), ['service', 'state', 'latency', 'answered', 'seen', 'tool'], rows, 'noProbe'), link(t('bricks'), '#catalogue', 'quiet'), t('role_probesHelp'))
   }
 
   const cataloguePage = (data) => {

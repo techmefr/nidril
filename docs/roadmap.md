@@ -41,6 +41,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Another provider of sign-in
 - [x] Addresses that insist are blocked, and let back from the console
 - [x] A second tool for blocking
+- [x] A registry for the images of one's own applications
+- [ ] Rights by project in the registry, and a second tool
 - [ ] Groups
 - [x] Journals kept longer and searched, by a tool that can be changed
 - [x] Load of the host over time, by a tool that can be changed

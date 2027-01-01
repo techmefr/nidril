@@ -17,6 +17,7 @@ let
     };
     pocket-id = { package = pkgs.pocket-id; port = 1411; about = "One sign-in, with passkeys"; };
     authelia = { package = pkgs.authelia; port = 9091; about = "One sign-in, with passwords"; };
+    distribution = { package = pkgs.distribution; port = 5000; about = "Images of your own applications"; };
     forgejo = { package = pkgs.forgejo; port = 3000; about = "Git forge"; };
     ntfy = { package = pkgs.ntfy-sh; port = 2586; about = "Push notifications to phones"; };
   };

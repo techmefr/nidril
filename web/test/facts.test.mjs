@@ -186,6 +186,14 @@ test('an old probe, or one without a date, is not taken for the present', () => 
   assert.equal(facts.probes('at=1000\nshop up 12 100 60', 9999).at, 1000)
 })
 
+test('a measure that was not taken is not a zero', () => {
+  const { tool, at, items } = facts.metrics('tool=prometheus\nat=5\ncpu 12 9 71\nmemory - - -\nodd 1 2 3\ndisk 1 2')
+  assert.deepEqual([tool, at], ['prometheus', 5])
+  assert.deepEqual(items, [{ name: 'cpu', now: 12, average: 9, most: 71 }, { name: 'memory', now: null, average: null, most: null }])
+  assert.ok(facts.measures('web-1', 'metrics=on').some((one) => one.action === 'metrics'))
+  assert.ok(!facts.measures('web-1', '').some((one) => one.action === 'metrics'))
+})
+
 test('an address is told apart from the applications, and private unless said public', () => {
   const { items, routes, status } = facts.declared('shop node\nwiki image\nroute=shop www.example.org public\nroute=wiki w.example.org\nstatus=applied')
   assert.deepEqual(items.map((item) => item.name), ['shop', 'wiki'])

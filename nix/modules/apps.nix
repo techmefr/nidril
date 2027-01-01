@@ -8,6 +8,13 @@ let
   catalogue = {
     uptime-kuma = { package = pkgs.uptime-kuma; port = 3001; about = "Availability monitoring"; };
     gatus = { package = pkgs.gatus; port = 3002; about = "Availability monitoring, configured by Nidril"; };
+    prometheus = { package = pkgs.prometheus; port = 9090; about = "Load of this host over time"; };
+    victoriametrics = {
+      package = pkgs.victoriametrics; port = 8428; about = "Load of this host over time, in less room";
+      # It takes and erases measures on the same port: only what reads is passed on.
+      opens = "/vmui/";
+      only = [ "/vmui/" ] ++ lib.concatMap (at: map (path: "${at}/api/v1/${path}") [ "query" "query_range" "series" "labels" "label/" "status/" ]) [ "" "/prometheus" ];
+    };
     forgejo = { package = pkgs.forgejo; port = 3000; about = "Git forge"; };
     ntfy = { package = pkgs.ntfy-sh; port = 2586; about = "Push notifications to phones"; };
   };
@@ -77,9 +84,13 @@ in
       services.nginx.virtualHosts = lib.mapAttrs' (name: app:
         let own = cfg.apps.${name}; in
         lib.nameValuePair own.domain ({
-          locations."/" = {
-            proxyPass = "http://127.0.0.1:${toString app.port}";
+          # With a path, nginx passes on the one it has checked, not the one it was sent.
+          locations = lib.listToAttrs (map (path: lib.nameValuePair (if app ? only && !lib.hasSuffix "/" path then "= ${path}" else path) {
+            proxyPass = "http://127.0.0.1:${toString app.port}${lib.optionalString (app ? only) path}";
             proxyWebsockets = true;
+          }) (app.only or [ "/" ])) // lib.optionalAttrs (app ? only) {
+            "= /".return = "302 ${app.opens}";
+            "/".return = "404";
           };
           extraConfig = lib.optionalString (!own.public) ''
             ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}
@@ -104,6 +115,12 @@ in
           storage = { type = "sqlite"; path = "/var/lib/gatus/data.db"; };
         };
       };
+    })
+    (lib.mkIf cfg.apps.prometheus.enable {
+      services.prometheus = { enable = true; listenAddress = "127.0.0.1"; port = 9090; };
+    })
+    (lib.mkIf cfg.apps.victoriametrics.enable {
+      services.victoriametrics = { enable = true; listenAddress = "127.0.0.1:8428"; };
     })
     (lib.mkIf cfg.apps.forgejo.enable {
       services.forgejo = {

@@ -124,6 +124,10 @@ impl Copies {
             };
             // Several tries are told "502, 200": the last one counts.
             let status = words.next_back().unwrap_or_default();
+            // Nobody was asked: the line says nothing.
+            if status == "-" {
+                continue;
+            }
             let Some(at) = at.parse().ok().filter(|at: &f64| *at > since) else {
                 continue;
             };

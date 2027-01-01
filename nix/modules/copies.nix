@@ -92,12 +92,16 @@ in
         default 0;
         "~*(private|no-store|no-cache)" 1;
       }
+      # A page made again and the visit that caused it share what was worked out
+      # before: these are worked out each time.
       map $upstream_status $nidril_was_made {
+        volatile;
         default 1;
         "" 0;
       }
       # Made again behind a visitor, whose own visit is written besides.
       map $upstream_cache_status $nidril_is_visit {
+        volatile;
         default 1;
         EXPIRED 0;
       }

@@ -312,6 +312,10 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!(walled.execute(&"firewall".parse().unwrap()).is_ok());
     assert!(run("firewall").is_err());
 
+    let measured = Executor::new([]).unwrap().measured(dir.clone());
+    assert!(measured.execute(&"metrics".parse().unwrap()).is_ok());
+    assert!(run("metrics").is_err());
+
     let saved = Executor::new([]).unwrap().saved(dir.clone());
     assert!(saved.execute(&"backups".parse().unwrap()).is_ok());
     assert!(run("backups").is_err());

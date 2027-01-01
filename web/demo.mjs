@@ -42,6 +42,7 @@ const DATA = {
     { id: 21, agent: 'web-1', action: 'backups', key: 'u', state: 'succeeded' },
     { id: 20, agent: 'web-1', action: 'firewall', key: 't', state: 'succeeded' },
     { id: 19, agent: 'web-1', action: 'certificates', key: 's', state: 'succeeded' },
+    { id: 23, agent: 'web-1', action: 'metrics', key: 'w', state: 'succeeded' },
     { id: 18, agent: 'web-1', action: 'probes', key: 'r', state: 'succeeded' },
     { id: 17, agent: 'web-1', action: 'explanation shop', key: 'q', state: 'succeeded' },
     { id: 16, agent: 'web-1', action: 'vulnerabilities wiki', key: 'p', state: 'succeeded' },
@@ -73,8 +74,8 @@ const DATA = {
 
 const OUTPUTS = {
   7: 'applications=\nservices=nginx\nreads=status,logs,inspect,ports\nchanges=rollback\nmanaged=',
-  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\nprobes=on\ncertificates=on\nfirewall=on\nbackups=on\nvariables=on',
-  9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nroute=shop shop.example.org public\nstatus=applied',
+  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\nprobes=on\nmetrics=on\ncertificates=on\nfirewall=on\nbackups=on\nvariables=on',
+  9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nmetrics brick prometheus\nroute=shop shop.example.org public\nstatus=applied',
   10: '22 one address\n80 all addresses\n443 all addresses\n5432 one address',
   11: `current=${'a'.repeat(40)} previous=${'b'.repeat(40)}`,
   12: 'ActiveState=active\nNRestarts=0\nMemoryCurrent=18874368',
@@ -83,6 +84,7 @@ const OUTPUTS = {
   21: 'at=1767225600\nlast=1767225600\nfailed=-\nnext=1767312000\nstorage=ok\nplace=here\nsize=734003200\ncopies=11\ntrial=ok 1767225600 48\ndatabase notes\nfiles wiki\ncontroller nidril',
   20: 'enabled=yes\nopenable=80,443,8443\ntcp 22 host\ntcp 80 console\ntcp 443 console\nudp 51820 host\ntcp 9100 host wg0',
   19: 'at=1767225600\nshop.example.org valid 4102444800\nold.example.org untrusted 4102444800',
+  23: `tool=prometheus\nat=${NOW}\ncpu 12 9 71\nmemory 54 51 63\ndisk 37 36 37`,
   18: `tool=gatus\nat=${NOW}\nshop up 42 100 60\nwiki down 0 35 60`,
   17: 'model=exemple\nat=1767225600\nplace=local\n>exposure=public\n>CVE-2021-44906 critical 9.8 - minimist 1.2.0 1.2.6\n<minimist 1.2.0 : une requête peut modifier des objets internes de Node. L’application étant publique, corriger d’abord cette faille.\n<Je ne sais pas si le code lit des arguments venant d’un visiteur.',
   15: 'scanned=1767225600\ndatabase=2026-01-01T06:00:00Z\nexposure=public\ntotal=3\nCVE-2021-44906 critical 9.8 - minimist 1.2.0 1.2.6\nCVE-2020-8203 high 7.4 - lodash 4.17.15 4.17.19\nCVE-2020-28500 medium 5.3 - lodash 4.17.15 4.17.21',

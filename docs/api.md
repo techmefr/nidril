@@ -97,6 +97,8 @@ same as tools. Nothing here changes a host.
 `probes`, with the same right, tells which applications answer; see
 [bricks](bricks.md).
 
+`metrics`, with the same right, tells the load of the host, now and over a day.
+
 `certificates`, with the same right, tells which certificate the host serves for
 each HTTPS address: `valid`, `expired`, `untrusted` (a browser warns) or `absent`,
 and its end.

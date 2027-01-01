@@ -25,7 +25,11 @@ const MODELS = [
 ]
 
 // A role of the host and the tools that can hold it, one instead of another.
-export const ROLES = [{ role: 'probes', tools: [{ name: 'gatus', isAutomatic: true }, { name: 'uptime-kuma', isAutomatic: false }] }]
+export const ROLES = [
+  { role: 'probes', tools: [{ name: 'gatus', note: 'toolAutomatic' }, { name: 'uptime-kuma', note: 'toolManual' }] },
+  { role: 'metrics', tools: [{ name: 'prometheus', note: 'toolMeasures' }, { name: 'victoriametrics', note: 'toolMeasures' }] },
+]
+const MEASURE_NAMES = { cpu: 'load', memory: 'memory', disk: 'diskUsed' }
 const PROBE_BADGES = { up: 'online', down: 'failed', unknown: 'unmeasured' }
 const CERTIFICATE_BADGES = { valid: 'succeeded', expired: 'failed', untrusted: 'failed', absent: 'failed' }
 const SCAN = 'nidril-scan'
@@ -439,7 +443,7 @@ export function screens({ t, element, button, when, soon, act }) {
       const options = tools.map((tool) => {
         const isUsed = tool.name === used
         const command = isUsed ? button(t('remove'), () => act.change(target, `remove ${role}`, 'remove'), 'danger') : button(t(verbOf()), () => act.change(target, `use ${role} ${tool.name}`, verbOf()))
-        const about = box('div', null, element('b', tool.name), element('small', t(tool.isAutomatic ? 'toolAutomatic' : 'toolManual'), 'muted block-text'))
+        const about = box('div', null, element('b', tool.name), element('small', t(tool.note), 'muted block-text'))
         return [about, isUsed ? t('used') : '—', command]
       })
       return box('div', 'prose', element('h3', `${t(`role_${role}`)} · ${agent}`), element('p', t(`role_${role}Help`), 'muted'), table(`${t(`role_${role}`)} · ${agent}`, ['tool', 'state', ''], options))
@@ -455,6 +459,14 @@ export function screens({ t, element, button, when, soon, act }) {
       return items.map((item) => [element('b', item.name), badge(PROBE_BADGES[item.state]), item.latency === null ? '—' : `${item.latency} ms`, item.share === null ? '—' : `${percent(item.share)} (${item.count})`, at === null ? '—' : when(at), `${tool ?? '—'} · ${agent}`])
     })
     return panel(t('role_probes'), table(t('role_probes'), ['service', 'state', 'latency', 'answered', 'seen', 'tool'], rows, 'noProbe'), link(t('bricks'), '#catalogue', 'quiet'), t('role_probesHelp'))
+  }
+
+  const metricsPanel = (data) => {
+    const rows = data.agents.flatMap(({ agent }) => {
+      const { tool, at, items } = facts.metrics(data.readings.get(facts.readingKey(agent, 'metrics'))?.output)
+      return items.map((item) => [element('b', t(MEASURE_NAMES[item.name])), percent(item.now), percent(item.average), percent(item.most), at === null ? '—' : when(at), `${tool ?? '—'} · ${agent}`])
+    })
+    return panel(t('role_metrics'), table(t('role_metrics'), ['name', 'atReading', 'dayAverage', 'dayMost', 'seen', 'tool'], rows, 'noMetrics'), link(t('bricks'), '#catalogue', 'quiet'), t('role_metricsHelp'))
   }
 
   const cataloguePage = (data) => {
@@ -647,6 +659,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('chart', t('load'), percent(last.load), t('allMachines')), stat('data', t('memory'), percent(last.memory), t('allMachines')), stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length), stat('warning', t('levelBad'), String(down.length), t('board'))),
       probesPanel(data),
+      metricsPanel(data),
       resources(data),
       everything(data),
     ]

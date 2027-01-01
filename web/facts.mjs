@@ -498,7 +498,30 @@ export function metrics(output) {
     .map((line) => line.split(' '))
     .filter((words) => words.length === 4 && MEASURED.includes(words[0]))
     .map(([name, now, average, most]) => ({ name, now: quantity(now), average: quantity(average), most: quantity(most) }))
-  return { tool: values.tool ?? null, at: quantity(values.at), items }
+  return { tool: values.tool ?? null, at: quantity(values.at), items, loads: loads(lines) }
+}
+
+const MEBIBYTE = 1024 * 1024
+const LOAD_COUNTS = 6
+const decimal = (text) => (/^\d+(\.\d+)?$/.test(text ?? '') ? Number(text) : null)
+const bytes = (text) => (decimal(text) === null ? null : decimal(text) * MEBIBYTE)
+// An hour without a measure stays without one.
+const measuredHours = (text, read) => {
+  const values = (text ?? '').split(',').map(read)
+  return values.length === HOURS && values.some((value) => value !== null) ? values : null
+}
+
+// The share of the processor and the memory of each application.
+function loads(lines) {
+  const words = lines.map((line) => line.split(' '))
+  const hoursOf = (name, kind) => words.find((line) => line[0] === 'hours' && line[1] === name && line[2] === kind)?.[3]
+  return words
+    .filter(([kind, , ...counts]) => kind === 'load' && counts.length === LOAD_COUNTS)
+    .map(([, name, now, average, most, ...held]) => ({
+      name,
+      cpu: { now: decimal(now), average: decimal(average), most: decimal(most), hours: measuredHours(hoursOf(name, 'cpu'), decimal) },
+      memory: { now: bytes(held[0]), average: bytes(held[1]), most: bytes(held[2]), hours: measuredHours(hoursOf(name, 'memory'), bytes) },
+    }))
 }
 
 const HOURS = 24

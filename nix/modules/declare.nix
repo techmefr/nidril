@@ -418,6 +418,8 @@ in
     services.nidril.metrics = {
       enable = lib.mkIf (of "brick" ? metrics) true;
       tool = lib.mkIf (of "brick" ? metrics) (of "brick").metrics.tool;
+      applications = lib.mapAttrs (name: _: { units = map (kind: "nidril-${kind}-${name}") [ "app" "next" "past" ]; }) served
+        // lib.optionalAttrs (backend == "podman") (lib.mapAttrs (name: _: { containers = [ name ]; }) images);
     };
     services.nidril.probes = {
       enable = lib.mkIf (of "brick" ? probes) true;

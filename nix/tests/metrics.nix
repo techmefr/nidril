@@ -4,6 +4,11 @@ let
   declared = tool: pkgs.writeText "declared.json" (builtins.toJSON {
     apps.metrics = { kind = "brick"; inherit tool; };
   });
+  image = pkgs.dockerTools.buildImage {
+    name = "nidril-test";
+    tag = "latest";
+    copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
+  };
 in
 pkgs.testers.runNixOSTest {
   name = "nidril-metrics";
@@ -19,6 +24,21 @@ pkgs.testers.runNixOSTest {
       executor.enable = true;
       declare = { enable = true; file = declared "prometheus"; };
       metrics.every = "2s";
+      metrics.applications = {
+        busy.units = [ "busy" "busy-next" ];
+        calm.units = [ "calm" ];
+        boxed.containers = [ "boxed" ];
+        absent.units = [ "absent" ];
+      };
+    };
+    # Half a core and 200 MB, then next to nothing.
+    systemd.services.busy = { wantedBy = [ "multi-user.target" ]; serviceConfig = { CPUQuota = "50%"; ExecStart = "${pkgs.python3}/bin/python3 ${pkgs.writeText "busy.py" "held = bytearray(b'x') * (200 * 1024 * 1024)\nwhile True: pass\n"}"; }; };
+    systemd.services.calm = { wantedBy = [ "multi-user.target" ]; serviceConfig.ExecStart = "${pkgs.coreutils}/bin/sleep infinity"; };
+    virtualisation.oci-containers.containers.boxed = {
+      image = "localhost/nidril-test:latest";
+      imageFile = image;
+      cmd = [ "/bin/sh" "-c" "while true; do :; done" ];
+      extraOptions = [ "--cpus=0.2" ];
     };
     specialisation.other.configuration.services.nidril.declare.file = lib.mkForce (declared "victoriametrics");
   };
@@ -36,7 +56,7 @@ pkgs.testers.runNixOSTest {
     def measured():
         for name in ["cpu", "memory", "disk"]:
             seen(f"^{name} [0-9]+ [0-9]+ [0-9]+$")
-        shares = [int(word) for line in machine.succeed(f"cat {STATUS}").splitlines() if "=" not in line for word in line.split()[1:]]
+        shares = [int(word) for line in machine.succeed(f"cat {STATUS}").splitlines() if line.split()[0] in ["cpu", "memory", "disk"] for word in line.split()[1:]]
         assert len(shares) == 9 and all(0 <= share <= 100 for share in shares), shares
 
     def code(path, host="metrics.home.test"):
@@ -50,6 +70,44 @@ pkgs.testers.runNixOSTest {
         told = ask("metrics")
         assert told.startswith("ok\ntool=prometheus\nat=") and "\nmemory " in told, told
         assert "metrics=on" in ask("capabilities")
+
+    def load(name):
+        """What is told of an application: load now, average, most, then the same of memory."""
+        lines = [line.split() for line in machine.succeed(f"cat {STATUS}").splitlines()]
+        return next(line[2:] for line in lines if line[:2] == ["load", name])
+
+    def told(name, holds, timeout=180):
+        for _ in range(timeout // 3):
+            machine.succeed("systemctl start nidril-metrics.service")
+            if holds(load(name)):
+                return
+            machine.sleep(3)
+        raise AssertionError((name, load(name), machine.succeed(f"cat {STATUS}")))
+
+    def each_is_measured():
+        told("busy", lambda one: "-" not in one and 20 <= float(one[0]) <= 60 and 200 <= int(one[3]) <= 260)
+        told("boxed", lambda one: "-" not in one and 8 <= float(one[0]) <= 30)
+        told("calm", lambda one: "-" not in one and float(one[0]) < 1 and int(one[3]) < 20)
+        assert load("absent") == ["-"] * 6, load("absent")
+
+    with subtest("each application is measured apart, containers too"):
+        each_is_measured()
+        hours = [line.split() for line in machine.succeed(f"grep '^hours busy ' {STATUS}").splitlines()]
+        assert [line[2] for line in hours] == ["cpu", "memory"], hours
+        for line in hours:
+            values = line[3].split(",")
+            assert len(values) == 24 and values[0] == "-" and values[-1] != "-", values
+
+    with subtest("an application that stops has no load, and not the last one known"):
+        machine.succeed("systemctl stop calm.service")
+        told("calm", lambda one: one[0] == "-" and one[3] == "-")
+        machine.succeed("systemctl start calm.service")
+
+    with subtest("when nothing is noted any more, nothing is told as being now"):
+        machine.succeed("systemctl stop nidril-loads.timer", "touch -d '1 hour ago' /run/nidril-loads/applications.prom")
+        told("busy", lambda one: one[0] == "-" and one[3] == "-" and one[2] != "-")
+        machine.succeed("systemctl start nidril-loads.timer")
+        each_is_measured()
 
     with subtest("measures stay on the loopback, and others cannot read them"):
         machine.fail("ss -ltn | grep -E '(0.0.0.0|\\*|\\[::\\]):(9090|9100|8428)'")
@@ -68,6 +126,7 @@ pkgs.testers.runNixOSTest {
         machine.fail("systemctl is-active prometheus.service")
         seen("^tool=victoriametrics$")
         measured()
+        each_is_measured()
         assert code("/api/v1/query?query=up") == "200"
         assert code("/vmui/") == "200"
         machine.succeed("test -d /var/lib/prometheus2")

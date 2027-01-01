@@ -385,6 +385,7 @@ export function screens({ t, element, button, when, soon, act }) {
           stat('upload', t('version'), row.release.current?.slice(0, SHORT_REVISION) ?? '—', t('live')),
         ),
         ...trafficOf(data, row),
+        ...loadOf(data, row),
         box('div', 'split even', panel(t('configuration'), configuration(row)), recent(history, serviceHref(row, 'deployments'))),
       ]
     },
@@ -629,6 +630,31 @@ export function screens({ t, element, button, when, soon, act }) {
   const isFailing = (item) => item.share !== null && item.share >= ERROR_SHARE
   const failures = (item) => element('span', item.share ? `${number(item.failed)} · ${item.share} %` : '0', isFailing(item) ? 'badge failed' : null)
   const duration = (item) => (item.late === null ? '—' : `${number(item.late)} ms`)
+  const LOADS = [['cpu', 'processor', percent], ['memory', 'memory', size]]
+  const loadsOf = (data, agent) => facts.metrics(data.readings.get(facts.readingKey(agent, 'metrics'))?.output)
+
+  const loadsPanel = (data) => {
+    const rows = data.agents.flatMap(({ agent }) => {
+      const { at, loads } = loadsOf(data, agent)
+      return loads.flatMap((one) => LOADS.map(([kind, word, told]) => [link(one.name, serviceHref({ agent, name: one.name })), t(word), told(one[kind].now), told(one[kind].average), told(one[kind].most), at === null ? '—' : when(at), agent]))
+    })
+    return panel(t('appLoads'), table(t('appLoads'), ['service', 'name', 'atReading', 'dayAverage', 'dayMost', 'seen', 'agent'], rows, 'noAppLoads'), null, t('appLoadsNote'))
+  }
+
+  const overDay = (title, { hours, now }, told) => {
+    const most = Math.max(...hours, 1)
+    return plotted(title, t('perHour'), hours.map((value) => (value === null ? null : (value / most) * PERCENT)), told(now), [told(Math.ceil(most)), '', '0'], 'day')
+  }
+
+  const loadOf = (data, row) => {
+    const one = loadsOf(data, row.agent).loads.find(({ name }) => name === row.name)
+    if (!one) return []
+    const known = LOADS.filter(([kind]) => one[kind].hours)
+    const graphs = known.length ? [box('div', 'series-pair', ...known.map(([kind, word, told]) => overDay(t(word), one[kind], told)))] : []
+    const details = pairs(LOADS.flatMap(([kind, word, told]) => [[`${t(word)} · ${t('dayAverage')}`, told(one[kind].average)], [`${t(word)} · ${t('dayMost')}`, told(one[kind].most)]]))
+    return [panel(t('appLoads'), box('div', null, ...graphs, details), graphs.length ? graphChoice() : null, t('appLoadsNote'))]
+  }
+
   const requestsOf = (data, agent) => facts.requests(data.readings.get(facts.readingKey(agent, 'requests'))?.output)
 
   const trafficPanel = (data) => {
@@ -880,6 +906,7 @@ export function screens({ t, element, button, when, soon, act }) {
       probesPanel(data),
       trafficPanel(data),
       metricsPanel(data),
+      loadsPanel(data),
       resources(data),
       everything(data),
     ]

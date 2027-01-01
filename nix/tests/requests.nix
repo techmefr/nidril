@@ -130,6 +130,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a few failures among a few requests are not an outage"):
         machine.succeed("systemctl stop nginx && rm -f /var/lib/nidril-requests/counts && systemctl start nginx")
+        machine.wait_for_open_port(80)
         machine.succeed(f"truncate -s 0 {JOURNAL}")
         visit("shop.test", "/500/0", 5)
         assert count()["recent", "shop"] == ["5", "5"]

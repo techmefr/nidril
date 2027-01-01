@@ -225,7 +225,14 @@ pages are passed on.
 The console shows each share when it was read, its average and its peak over a day.
 The action `metrics` reads the same. Without an answer, it says so with a dash.
 
-Only the host is measured, not each application. Both tools ask the same exporter,
+Each declared application is measured apart: its share of the processor of the host and
+its memory, without the files the kernel keeps at hand. The releases kept for a staged
+rollout or for open pages count with it, its scheduled tasks and its database do not. One
+that is stopped has no measure. A reading holds some eighty applications, and the graphs
+of a dozen. Elsewhere, `services.nidril.metrics.applications` names the services and the
+containers of Podman to measure.
+
+Both tools ask the same exporter,
 so changing one for the other changes neither the measures nor the address.
 
 ## Changing the tool

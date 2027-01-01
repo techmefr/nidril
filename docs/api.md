@@ -108,7 +108,8 @@ insisted. `unblock <address>` lets one back, with the right to deploy `guard`.
 
 `updates`, with the same right, tells which images in use have a newer version.
 
-`metrics`, with the same right, tells the load of the host, now and over a day.
+`metrics`, with the same right, tells the load of the host and of each
+application, now and over a day.
 
 `requests`, with the same right, tells what visitors asked of each application over 24
 hours: how many requests, the answers in 2xx, 3xx, 4xx and 5xx, the bytes sent, the time that

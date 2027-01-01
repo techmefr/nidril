@@ -20,6 +20,50 @@ let
     memory = ''max(100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes))'';
     disk = ''max(100 * (1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}))'';
   };
+
+  # Each application, by the groups of processes the kernel already counts.
+  applications = own.applications;
+  isSplit = applications != { };
+  noted = "/run/nidril-loads";
+  loads = {
+    cpu = ''100 * sum by (application) (rate(nidril_application_cpu_seconds_total[5m])) / scalar(count(node_cpu_seconds_total{mode="idle"})) and on (application) nidril_application_running'';
+    memory = "sum by (application) (nidril_application_memory_bytes) / 1048576";
+  };
+  # What was noted too long ago is not how things are.
+  isFresh = "on () (time() - max(node_textfile_mtime_seconds) < 180)";
+
+  note = pkgs.writeShellScript "nidril-loads" ''
+    set -euo pipefail
+    groups=/sys/fs/cgroup
+    running=
+    of() {
+      local group=$1 used held cached
+      used=$(awk '$1 == "usage_usec" { print $2 }' "$group/cpu.stat" 2>/dev/null) || return 0
+      held=$(cat "$group/memory.current" 2>/dev/null) || return 0
+      # Files the kernel keeps at hand, and gives back when asked.
+      cached=$(awk '$1 == "inactive_file" { print $2 }' "$group/memory.stat" 2>/dev/null) || return 0
+      [ -n "$used" ] && [ -n "$cached" ] || return 0
+      running=1
+      awk -v name="$application" -v unit="$unit" -v used="$used" -v held="$held" -v cached="$cached" 'BEGIN {
+        printf "nidril_application_cpu_seconds_total{application=\"%s\",unit=\"%s\"} %.6f\n", name, unit, used / 1000000
+        printf "nidril_application_memory_bytes{application=\"%s\",unit=\"%s\"} %d\n", name, unit, (held > cached ? held - cached : 0)
+      }'
+    }
+    {
+      ${lib.concatStrings (lib.mapAttrsToList (name: one: ''
+        application=${name} running=
+        ${lib.concatMapStringsSep "\n" (unit: "unit=${unit}; of $groups/system.slice/${unit}.service") one.units}
+        ${lib.concatMapStringsSep "\n" (container: ''
+          unit=${container}
+          if id=$(cat /run/${container}/ctr-id 2>/dev/null) && [[ $id =~ ^[0-9a-f]{64}$ ]]; then of "$groups/machine.slice/libpod-$id.scope"; fi
+        '') one.containers}
+        [ -z "$running" ] || echo "nidril_application_running{application=\"${name}\"} 1"
+      '') applications)}
+    } >${noted}/next
+    chmod 0644 ${noted}/next
+    mv ${noted}/next ${noted}/applications.prom
+  '';
+
   address = { prometheus = "http://127.0.0.1:9090"; victoriametrics = "http://127.0.0.1:8428"; }.${own.tool};
 
   read = pkgs.writeShellScript "nidril-metrics" ''
@@ -37,6 +81,26 @@ let
         share=${lib.escapeShellArg share}
         echo "${name} $(ask "$share") $(ask "avg_over_time(($share)[1d:1m])") $(ask "max_over_time(($share)[1d:1m])")"
       '') shares)}
+      ${lib.optionalString isSplit ''
+        now=$(date +%s)
+        each() {
+          curl -fsS -m 10 --data-urlencode "query=$1" ${address}/api/v1/query | jq -c '[.data.result[] | { key: .metric.application, value: .value[1] }] | from_entries' 2>/dev/null || echo '{}'
+        }
+        hours() {
+          curl -fsS -m 20 --data-urlencode "query=$1" -d "start=$((now - 82800))" -d "end=$now" -d step=3600 -d nocache=1 ${address}/api/v1/query_range \
+            | jq -c --argjson now "$now" '[.data.result[] | { key: .metric.application, value: ([.values[] | { key: (23 - (($now - .[0]) / 3600 | round) | tostring), value: .[1] }] | from_entries) }] | from_entries' 2>/dev/null || echo '{}'
+        }
+        cpu=${lib.escapeShellArg loads.cpu} memory=${lib.escapeShellArg loads.memory}
+        fresh=${lib.escapeShellArg isFresh}
+        jq -nr --argjson names ${lib.escapeShellArg (builtins.toJSON (builtins.attrNames applications))} \
+          --argjson a "$(each "($cpu) and $fresh")" --argjson b "$(each "avg_over_time(($cpu)[1d:1m])")" --argjson c "$(each "max_over_time(($cpu)[1d:1m])")" \
+          --argjson d "$(each "($memory) and $fresh")" --argjson e "$(each "avg_over_time(($memory)[1d:1m])")" --argjson f "$(each "max_over_time(($memory)[1d:1m])")" \
+          --argjson g "$(hours "avg_over_time(($cpu)[1h:1m])")" --argjson h "$(hours "avg_over_time(($memory)[1h:1m])")" '
+          def told(scale): if . == null then "-" else (tonumber * scale | round / scale | tostring) end;
+          def day(scale): . as $one | [range(24) | $one[tostring] | told(scale)] | join(",");
+          ($names[] | . as $name | "load \(.) \([$a, $b, $c | .[$name] | told(10)] + [$d, $e, $f | .[$name] | told(1)] | join(" "))"),
+          ($names[] | . as $name | select($g[.] and $h[.]) | "hours \(.) cpu \($g[.] | day(10))", "hours \(.) memory \($h[.] | day(1))")'
+      ''}
     } >${state}/next
     mv ${state}/next ${state}/status
   '';
@@ -50,6 +114,17 @@ in
       description = "Both are configured by Nidril. What one kept is not given to the other.";
     };
     every = lib.mkOption { type = lib.types.strMatching "[1-9][0-9]*[smh]"; default = "30s"; };
+    applications = lib.mkOption {
+      default = { };
+      example = { shop.units = [ "nidril-app-shop" ]; };
+      description = "Applications whose load is measured apart, by the services and containers each is made of.";
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          units = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
+          containers = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Containers of Podman, which run apart from their service."; };
+        };
+      });
+    };
     days = lib.mkOption { type = lib.types.ints.between 1 3650; default = 30; description = "How long measures are kept."; };
   };
 
@@ -88,6 +163,34 @@ in
         timerConfig = { OnActiveSec = "30s"; OnUnitActiveSec = "1m"; AccuracySec = "5s"; };
       };
     }
+    (lib.mkIf isSplit {
+      services.prometheus.exporters.node = { enabledCollectors = [ "textfile" ]; extraFlags = [ "--collector.textfile.directory=${noted}" ]; };
+      systemd.services.nidril-loads = {
+        description = "Note the load of each application";
+        path = [ pkgs.coreutils pkgs.gawk ];
+        startLimitIntervalSec = 0;
+        serviceConfig = {
+          Type = "oneshot";
+          User = "nidril-metrics";
+          Group = "nidril-metrics";
+          ExecStart = note;
+          RuntimeDirectory = "nidril-loads";
+          RuntimeDirectoryPreserve = true;
+          NoNewPrivileges = true;
+          CapabilityBoundingSet = "";
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          ProtectControlGroups = true;
+          PrivateTmp = true;
+          PrivateDevices = true;
+          PrivateNetwork = true;
+        };
+      };
+      systemd.timers.nidril-loads = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = { OnActiveSec = "5s"; OnUnitActiveSec = own.every; AccuracySec = "1s"; };
+      };
+    })
     (lib.mkIf (own.tool == "prometheus") {
       services.prometheus = { retentionTime = "${toString own.days}d"; scrapeConfigs = scrapes; };
     })

@@ -199,9 +199,12 @@ pkgs.testers.runNixOSTest {
         assert see("first", "/reach") == "page-first "
         pid = machine.succeed("systemctl show -P MainPID nidril-preview-web@first.service").strip()
         assert "GREETING" not in machine.succeed(f"tr '\\0' '\\n' < /proc/{pid}/environ")
-        users = {machine.succeed(f"stat -c %u /proc/$(systemctl show -P MainPID nidril-{unit}.service)").strip()
-                 for unit in ["preview-web@first", "preview-web@second", "app-web"]}
-        assert len(users) == 3, users
+        pids = {unit: machine.succeed(f"systemctl show -P MainPID nidril-{unit}.service").strip()
+                for unit in ["preview-web@first", "preview-web@second", "app-web"]}
+        assert len({machine.succeed(f"stat -c %u /proc/{pids[unit]}") for unit in ["preview-web@first", "app-web"]}) == 2
+        for space in ["net", "pid", "ipc", "mnt"]:
+            spaces = {machine.succeed(f"readlink /proc/{pid}/ns/{space}") for pid in pids.values()}
+            assert len(spaces) == 3, (space, spaces)
 
     with subtest("a preview is private, and one too many is refused"):
         machine.succeed("ip address add 203.0.113.7/32 dev lo")

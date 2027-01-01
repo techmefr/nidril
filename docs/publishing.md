@@ -152,8 +152,8 @@ when an application is removed, and dumped by the backup.
 
 Each push to another branch of the same repository is built and run beside the
 application, at `<branch>.preview.<domain>`, until the branch is deleted. Every
-preview has its own system user and its own network, which holds only itself:
-it receives neither `environmentFile`, nor the vault, nor `DATABASE_URL` or
+preview runs as another user than the application, and sees no other process and
+no network but its own: it receives neither `environmentFile`, nor the vault, nor `DATABASE_URL` or
 `REDIS_URL`, and it cannot call another service, here or on the internet. Give
 it what it needs to start without them in `previews.environment`; it can tell by
 `NIDRIL_PREVIEW`, the name of the preview.

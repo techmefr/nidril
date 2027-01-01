@@ -1,5 +1,5 @@
 # The other branches of a server application, each run beside it: its own
-# service, its own user and its own network, which holds nothing but itself.
+# service, which sees no other process and no network but itself.
 # Visitors reach it through a socket that only nginx may open.
 { config, lib, pkgs, ... }:
 let
@@ -43,6 +43,12 @@ let
         Restart = "on-failure";
         RestartSec = 5;
         PrivateNetwork = true;
+        # The previews of one application share a user: nothing else of theirs is.
+        PrivatePIDs = true;
+        PrivateIPC = true;
+        TemporaryFileSystem = "/dev/shm";
+        # The first process of its own space may not hear that it is asked to end.
+        TimeoutStopSec = 5;
         # A network of its own does not close the sockets that are files.
         InaccessiblePaths = [ "-/run/postgresql" "-/run/nidril-previews" "-${base name}/root" ]
           ++ map (cache: "-/run/redis-${cache}") cfg.caches;

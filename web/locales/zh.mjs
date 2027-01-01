@@ -333,6 +333,7 @@ export default {
   role_signin: "登录",
   role_signinHelp: "在没有账户的工具之前，使用通行密钥统一登录一次。",
   toolSignin: "需要证书。在主机上运行“nidril-signin invite 名称”可获得某人的链接。",
+  toolAuthelia: "使用密码而不是通行密钥。邀请命令和证书相同。",
   signinNote: "“未接入”的应用不要求此登录：仅由其地址保护。",
   join_signin: "需要登录",
   join_own: "应用自有账户",

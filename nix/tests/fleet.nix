@@ -107,6 +107,8 @@ pkgs.testers.runNixOSTest {
     )
     host.fail(f"""{api} submit '{{"agent":"host","key":"n2","action":"rollback blog {a}"}}'""")
     # No route out: what is local still works, the pages included.
+    # Otherwise a late lease brings the route back.
+    host.succeed("systemctl stop dhcpcd.service")
     host.succeed("ip route flush default; ip -6 route flush default")
     assert host.succeed("ip route show default; ip -6 route show default") == ""
     host.fail("curl -m 5 -s http://1.1.1.1")

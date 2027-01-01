@@ -36,6 +36,7 @@ fn only_a_plain_declaration_is_an_action() {
         "use probes uptime-kuma",
         "use metrics victoriametrics",
         "use signin pocket-id",
+        "use signin authelia",
         "use logs loki",
         "find nginx connection refused",
         "find nginx GET /a.b",

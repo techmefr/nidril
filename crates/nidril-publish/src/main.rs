@@ -1,7 +1,12 @@
 use nidril_publish::{
     serve, Access, Config, Event, Outcome, Publisher, Secrets, LINK_HOURS, TOKEN_DAYS,
 };
-use std::{net::TcpListener, path::Path, sync::Arc};
+use std::{
+    io::{self, Write},
+    net::TcpListener,
+    path::Path,
+    sync::Arc,
+};
 
 const USAGE: &str = "usage:
   nidril-publish serve <config.json> <secrets-dir>
@@ -27,6 +32,17 @@ fn operator() -> String {
         .unwrap_or_else(|| "operator".into())
 }
 
+/// Whoever reads may stop after the first line: nothing failed here.
+fn say(text: &str) -> Outcome<()> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    match io::stdout().write_all(format!("{text}\n").as_bytes()) {
+        Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
 fn run() -> Outcome<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -47,24 +63,25 @@ fn run() -> Outcome<()> {
         ["publish", config, secrets, commit] => {
             let event = Event::Git(commit.parse()?);
             let (id, _) = load(config, secrets)?.accept_by(&event, "operator")?;
-            println!("job {id}");
+            say(&format!("job {id}"))?;
             Ok(())
         }
         ["promote", config, secrets, release] => {
             let event = Event::Promote(release.parse()?);
             let (id, _) = load(config, secrets)?.accept_by(&event, "operator")?;
-            println!("job {id}");
+            say(&format!("job {id}"))?;
             Ok(())
         }
         ["history", config, secrets] => {
+            let mut lines = Vec::new();
             for (id, state, report) in load(config, secrets)?.history()? {
                 let told: Vec<&str> = report
                     .lines()
                     .filter(|l| l.starts_with("release=") || l.starts_with("initiator="))
                     .collect();
-                println!("{id} {state:?} {}", told.join(" "));
+                lines.push(format!("{id} {state:?} {}", told.join(" ")));
             }
-            Ok(())
+            say(&lines.join("\n"))
         }
         // Before the publisher can load: the secrets may not exist yet.
         ["env", config, secrets, file, rest @ ..] if rest.is_empty() || rest == ["--apply"] => {
@@ -74,21 +91,24 @@ fn run() -> Outcome<()> {
                 &std::fs::read_to_string(file)?,
                 !rest.is_empty(),
             )?;
-            print!("{told}");
+            say(told.trim_end())?;
             Ok(())
         }
         ["health", config, secrets] => {
             load(config, secrets)?.alive()?;
-            println!("alive");
+            say("alive")?;
             Ok(())
         }
         ["job", config, secrets, id] => {
             let (state, report) = load(config, secrets)?.job(id.parse()?)?;
-            println!("{state:?}\n{report}");
+            say(&format!("{state:?}\n{report}"))?;
             Ok(())
         }
         ["retry", config, secrets, id] => {
-            println!("job {}", load(config, secrets)?.retry(id.parse()?)?);
+            say(&format!(
+                "job {}",
+                load(config, secrets)?.retry(id.parse()?)?
+            ))?;
             Ok(())
         }
         ["stage", config, secrets, rest @ ..] => {
@@ -100,7 +120,7 @@ fn run() -> Outcome<()> {
             };
             let event = match rest {
                 [] => {
-                    println!("{}", told.replace(' ', "\n"));
+                    say(&told.replace(' ', "\n"))?;
                     return Ok(());
                 }
                 ["advance"] => Event::Advance {
@@ -110,21 +130,21 @@ fn run() -> Outcome<()> {
                 ["abandon"] => Event::Abandon(value("release=")?.parse()?),
                 _ => return Err(USAGE.into()),
             };
-            println!("job {}", publisher.order(&event, &operator())?);
+            say(&format!("job {}", publisher.order(&event, &operator())?))?;
             Ok(())
         }
         ["pages", config, secrets, rest @ ..] => {
             let publisher = load(config, secrets)?;
             let told = publisher.kept()?;
             match rest {
-                [] => println!("{}", told.replace(' ', "\n")),
+                [] => say(&told.replace(' ', "\n"))?,
                 ["drop"] => {
                     let found = told
                         .split(' ')
                         .find_map(|word| word.strip_prefix("release="));
                     let release = found.ok_or("no release is kept for its pages")?;
                     publisher.drop_pages(&release.parse()?)?;
-                    println!("the pages of {release} go to the live release");
+                    say(&format!("the pages of {release} go to the live release"))?;
                 }
                 _ => return Err(USAGE.into()),
             }
@@ -135,14 +155,12 @@ fn run() -> Outcome<()> {
             let access = Access::new(&config);
             let by = operator();
             match rest {
-                ["link", preview] => println!("{}", access.link(preview, LINK_HOURS, &by)?),
-                ["link", preview, hours] => {
-                    println!("{}", access.link(preview, hours.parse()?, &by)?)
-                }
-                ["token"] => println!("{}", access.token(TOKEN_DAYS, &by)?),
-                ["token", days] => println!("{}", access.token(days.parse()?, &by)?),
-                ["list"] => access.list()?.iter().for_each(|line| println!("{line}")),
-                ["log"] => print!("{}", access.log()?),
+                ["link", preview] => say(&access.link(preview, LINK_HOURS, &by)?)?,
+                ["link", preview, hours] => say(&access.link(preview, hours.parse()?, &by)?)?,
+                ["token"] => say(&access.token(TOKEN_DAYS, &by)?)?,
+                ["token", days] => say(&access.token(days.parse()?, &by)?)?,
+                ["list"] => say(&access.list()?.join("\n"))?,
+                ["log"] => say(access.log()?.trim_end())?,
                 ["revoke", id] => access.revoke(id.parse()?, &by)?,
                 _ => return Err(USAGE.into()),
             }

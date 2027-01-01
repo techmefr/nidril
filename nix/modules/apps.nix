@@ -95,6 +95,7 @@ in
           locations = lib.listToAttrs (map (path: lib.nameValuePair (if app ? only && !lib.hasSuffix "/" path then "= ${path}" else path) {
             proxyPass = "http://127.0.0.1:${toString app.port}${lib.optionalString (app ? only) path}";
             proxyWebsockets = true;
+            extraConfig = lib.optionalString own.signin "proxy_set_header Cookie $nidril_cookie;";
           }) (app.only or [ "/" ])) // lib.optionalAttrs (app ? only) {
             "= /".return = "302 ${app.opens}";
             "/".return = "404";

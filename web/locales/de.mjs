@@ -338,6 +338,8 @@ export default {
   join_own: "Konten der Anwendung",
   join_none: "Nicht angebunden",
   noSignin: "Keine zentrale Anmeldung. Installieren Sie einen Baustein für die Anmeldung aus dem Katalog und messen Sie dann.",
+  join: "Anmeldung verlangen",
+  leave: "Anmeldung nicht mehr verlangen",
   role_logs: "Protokolle",
   role_logsHelp: "Ein Werkzeug bewahrt die Protokolle Ihrer Dienste länger auf als der Rechner, um darin zu suchen.",
   toolLogs: "Von Nidril befüllt. Es hat keine eigene Seite: Gesucht wird hier, mit Ihren Rechten.",

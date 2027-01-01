@@ -172,6 +172,7 @@ impl FromStr for Action {
             | ["use", ..]
             | ["route", ..]
             | ["open" | "close", ..]
+            | ["join" | "leave", ..]
             | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
@@ -324,6 +325,7 @@ impl Executor {
     /// Show who asks for the sign-in, kept in this directory.
     pub fn joined(mut self, report: PathBuf) -> Self {
         self.signin = Some(report);
+        self.allowed.has_signin = true;
         self
     }
 
@@ -533,6 +535,7 @@ impl Executor {
         let mut changes = vec!["rollback"];
         if self.declarations.is_some() {
             changes.extend(["create", "update", "remove", "route"]);
+            changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.is_public.then_some("public"));
             changes.extend((!self.allowed.ports.is_empty()).then_some("open"));
         }

@@ -193,6 +193,12 @@ test('only plain words are looked for in the kept journals', () => {
   assert.equal(facts.capabilities('find=on').canFind, true)
 })
 
+test('an application that asks for the sign-in is told, and is not taken for another one', () => {
+  const { items, joined } = facts.declared('blog site\nshop node\nroute=blog www.example.org private\njoin=blog\nstatus=applied')
+  assert.deepEqual(items.map((item) => item.name), ['blog', 'shop'])
+  assert.deepEqual([...joined], ['blog'])
+})
+
 test('an application is never said to be protected by guess', () => {
   const { tool, address, items } = facts.signin('tool=pocket-id\naddress=https://signin.example.org\ngatus signin\nforgejo own\nshop none\nodd maybe')
   assert.deepEqual([tool, address], ['pocket-id', 'https://signin.example.org'])

@@ -338,6 +338,8 @@ export default {
   join_own: "Cuentas de la aplicación",
   join_none: "No conectada",
   noSignin: "Sin inicio de sesión único. Instale una pieza de inicio de sesión desde el catálogo y luego mida.",
+  join: "Exigir el inicio de sesión",
+  leave: "Dejar de exigir el inicio de sesión",
   role_logs: "Registros",
   role_logsHelp: "Una herramienta guarda los registros de sus servicios más tiempo que la máquina, para buscar en ellos.",
   toolLogs: "La rellena Nidril. No tiene página propia: se busca aquí, con sus permisos.",

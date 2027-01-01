@@ -109,8 +109,8 @@ const OUTPUTS = {
   23: `tool=prometheus\nat=${NOW}\ncpu 12 9 71\nmemory 54 51 63\ndisk 37 36 37\nload shop 8.4 5.2 31.7 312 290 418\nload wiki 0.3 0.2 4.1 96 94 120\nload api - 1.1 6 - 140 155\nhours shop cpu 2.1,1.8,1.2,1,0.9,1.1,2.4,4.6,7.8,9.2,8.8,7.1,6.4,8.9,11.2,9.7,8.1,6.6,5.9,7.4,8.8,6.2,4.1,8.4\nhours shop memory 262,260,258,255,-,-,270,281,296,310,318,305,299,312,330,324,311,300,296,304,312,301,288,312`,
   18: `tool=gatus\nat=${NOW}\nshop up 42 100 60\nwiki down 0 35 60`,
   17: 'model=exemple\nat=1767225600\nplace=local\n>exposure=public\n>CVE-2021-44906 critical 9.8 - minimist 1.2.0 1.2.6\n<minimist 1.2.0 : une requête peut modifier des objets internes de Node. L’application étant publique, corriger d’abord cette faille.\n<Je ne sais pas si le code lit des arguments venant d’un visiteur.',
-  15: 'scanned=1767225600\ndatabase=2026-01-01T06:00:00Z\nexposure=public\ntotal=3\nCVE-2021-44906 critical 9.8 - minimist 1.2.0 1.2.6\nCVE-2020-8203 high 7.4 - lodash 4.17.15 4.17.19\nCVE-2020-28500 medium 5.3 - lodash 4.17.15 4.17.21',
-  16: 'scanned=1767225600\ndatabase=2026-01-01T06:00:00Z\nexposure=private\ntotal=2\nCVE-2023-44487 high 7.5 exploited nghttp2 1.52.0 1.57.0\nCVE-2021-44906 critical 9.8 - minimist 1.2.0 -',
+  15: 'scanned=1767225600\ndatabase=2026-01-01T06:00:00Z\nexposure=public\ntotal=3\nfixable=3\nCVE-2021-44906 critical 9.8 - minimist 1.2.0 1.2.6\nCVE-2020-8203 high 7.4 - lodash 4.17.15 4.17.19\nCVE-2020-28500 medium 5.3 - lodash 4.17.15 4.17.21',
+  16: 'scanned=1767225600\ndatabase=2026-01-01T06:00:00Z\nexposure=private\ntotal=2\nfixable=1\nCVE-2023-44487 high 7.5 exploited nghttp2 1.52.0 1.57.0\nCVE-2021-44906 critical 9.8 - minimist 1.2.0 -',
   14: '2026-01-01T10:00:00 web-1 shop[812]: listening on 8602\n2026-01-01T10:00:04 web-1 shop[812]: GET / 200\n2026-01-01T10:01:12 web-1 shop[812]: token [hidden]',
 }
 

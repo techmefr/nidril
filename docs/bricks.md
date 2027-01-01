@@ -10,6 +10,7 @@ what is asked of the role stay the same.
 | `signin`: one sign-in for the tools without accounts | `pocket-id`, `authelia` |
 | `guard`: addresses that insist are blocked | `fail2ban`, `crowdsec` |
 | `registry`: the images of your own applications | `distribution` |
+| `vault`: the secrets of the applications | `openbao` |
 | `logs`: the journals kept longer, and searched | `victorialogs`, `loki` |
 | `metrics`: the load of the host over time | `prometheus`, `victoriametrics` |
 
@@ -151,6 +152,42 @@ Deleted images give their room back on Sunday night, when the registry stops for
 moment. Deleting the image of an application leaves it running, until it has to be
 fetched again. The images are not in the backups: add `/var/lib/docker-registry` to
 `services.nidril.backup.paths` if they cannot be built again.
+
+## Vault
+
+    services.nidril.vault.enable = true;
+
+The [variables](variables.md) set from the console are kept in clear in a file only
+root can read. With the vault, a secret is encrypted on the disk, kept in up to 20
+versions, and given to its application when it starts, in a file held in memory. On
+the host, as root:
+
+    nidril-vault put shop STRIPE_KEY        (the value is then typed, or piped)
+    nidril-vault unset shop STRIPE_KEY
+    nidril-vault list shop
+    nidril-vault history shop
+    nidril-vault back shop 3
+
+The application is restarted if it was running. What is in the vault prevails over a
+variable of the same name. Values follow the same rules as the variables. No value
+is ever shown, by any of these commands.
+
+- For Node.js, Dockerfile and images. Not for Compose files yet.
+- For an image or a Dockerfile, Podman copies what it is given in its own files, in
+  `/var/lib/containers`, which root alone can read: there, a secret in use is in clear
+  on the disk. Only a Node.js application has it in memory alone.
+- OpenBao opens itself when the host starts, with a key in `/var/lib/nidril-vault`.
+  This protects a copied or stolen backup, or the folder of the vault alone. It does
+  not protect from root on this host, nor from the theft of the whole disk.
+- If the vault does not answer, an application that is running goes on, and one that
+  starts does not.
+- It is reached on the host only. Who asked for what is in the journal of `openbao`,
+  with names and without values.
+- The root token is given back at installation. `/var/lib/nidril-vault/recovery` can
+  make another: move it somewhere else.
+- A snapshot is in the backups when they are enabled. It cannot be opened without
+  `/var/lib/nidril-vault`, which is not there: keep a copy of `seal` and `keeper.json`
+  apart from the backups.
 
 ## Logs
 

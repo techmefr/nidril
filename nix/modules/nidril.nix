@@ -17,7 +17,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./logs.nix ./certificates.nix ./firewall.nix ./variables.nix ];
+  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./logs.nix ./certificates.nix ./firewall.nix ./variables.nix ./guard.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -165,6 +165,7 @@ in {
               ++ lib.optional cfg.certificates.enable "~/var/lib/nidril-certificates"
               ++ [ "&${cfg.firewallReport}" ]
               ++ lib.optional cfg.variables.enable ":variables=/var/lib/nidril-variables"
+              ++ lib.optional cfg.guard.enable ":guard=/var/lib/nidril-guard"
               ++ lib.optional cfg.backup.enable ":backup=/var/lib/nidril-backup-report"
               ++ lib.optional (cfg.declare.enable && cfg.declare.openablePorts != [ ]) ":open=${lib.concatMapStringsSep "," toString cfg.declare.openablePorts}")}
       '';
@@ -176,7 +177,8 @@ in {
         RuntimeDirectoryMode = "0750";
         ReadWritePaths = map toString (lib.attrValues cfg.executor.applications)
           ++ lib.optional cfg.declare.enable "/var/lib/nidril-declare"
-          ++ lib.optional cfg.variables.enable "/var/lib/nidril-variables";
+          ++ lib.optional cfg.variables.enable "/var/lib/nidril-variables"
+          ++ lib.optional cfg.guard.enable "/var/lib/nidril-guard";
         RestrictAddressFamilies = [ "AF_UNIX" ];
         Restart = "on-failure";
       };

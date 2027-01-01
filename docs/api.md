@@ -103,6 +103,9 @@ read the resource `logs`; see [bricks](bricks.md#logs).
 `signin`, with the same right, tells which applications ask for the single sign-in,
 have accounts of their own, or are not joined.
 
+`blocked`, with the same right, tells which addresses the firewall refuses for having
+insisted. `unblock <address>` lets one back, with the right to deploy `guard`.
+
 `metrics`, with the same right, tells the load of the host, now and over a day.
 
 `certificates`, with the same right, tells which certificate the host serves for

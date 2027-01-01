@@ -199,6 +199,14 @@ test('an application that asks for the sign-in is told, and is not taken for ano
   assert.deepEqual([...joined], ['blog'])
 })
 
+test('a blocked address is told with its end, and a silent tool is not taken for a calm one', () => {
+  const { tool, isUp, never, watched, items } = facts.blocked('tool=fail2ban\nat=1\nnever=127.0.0.1,::1\nstate=up\nwatch sshd\nblocked 203.0.113.9 sshd 1800\nblocked 2001:db8::7 nidril-web -\nblocked <b> sshd 1\nblocked')
+  assert.deepEqual([tool, isUp, never, watched], ['fail2ban', true, ['127.0.0.1', '::1'], ['sshd']])
+  assert.deepEqual(items, [{ address: '203.0.113.9', rule: 'sshd', until: 1800 }, { address: '2001:db8::7', rule: 'nidril-web', until: null }])
+  assert.equal(facts.blocked('tool=fail2ban\nstate=down').isUp, false)
+  assert.equal(facts.blocked(null).tool, null)
+})
+
 test('an application is never said to be protected by guess', () => {
   const { tool, address, items } = facts.signin('tool=pocket-id\naddress=https://signin.example.org\ngatus signin\nforgejo own\nshop none\nodd maybe')
   assert.deepEqual([tool, address], ['pocket-id', 'https://signin.example.org'])

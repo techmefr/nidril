@@ -8,6 +8,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fmt, fs,
     io::{self, BufRead, BufReader, Read, Write},
+    net::IpAddr,
     os::unix::{
         fs::{FileTypeExt, PermissionsExt},
         net::{UnixListener, UnixStream},
@@ -39,6 +40,7 @@ const SENSITIVE: [&str; 6] = [
 ];
 
 mod declare;
+mod inbox;
 mod variables;
 pub use declare::{Change, Kind};
 pub use variables::Variable;
@@ -81,6 +83,10 @@ pub enum Action {
     Firewall,
     /// What is backed up, when, and whether it was restored.
     Backups,
+    /// The addresses the firewall refuses for having insisted.
+    Blocked,
+    /// Let one of them come back.
+    Unblock(IpAddr),
     /// Set or remove a variable of an application; its value travels sealed.
     Variable(Variable),
     /// The names of the variables, and the key to seal a value with.
@@ -152,6 +158,8 @@ impl FromStr for Action {
             ["certificates"] => Ok(Self::Certificates),
             ["firewall"] => Ok(Self::Firewall),
             ["backups"] => Ok(Self::Backups),
+            ["blocked"] => Ok(Self::Blocked),
+            ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
             ["variables"] => Ok(Self::Variables),
             words @ ["set" | "unset", ..] => {
                 Variable::parse(words).map(Self::Variable).ok_or(Refused)
@@ -204,6 +212,8 @@ impl fmt::Display for Action {
             Self::Certificates => f.write_str("certificates"),
             Self::Firewall => f.write_str("firewall"),
             Self::Backups => f.write_str("backups"),
+            Self::Blocked => f.write_str("blocked"),
+            Self::Unblock(address) => write!(f, "unblock {address}"),
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
         }
@@ -243,6 +253,7 @@ pub struct Executor {
     firewall: Option<PathBuf>,
     backups: Option<PathBuf>,
     variables: Option<PathBuf>,
+    guard: Option<PathBuf>,
     allowed: declare::Allowed,
 }
 
@@ -274,6 +285,7 @@ impl Executor {
             firewall: None,
             backups: None,
             variables: None,
+            guard: None,
             allowed: declare::Allowed::default(),
         };
         valid.then_some(executor).ok_or(Refused)
@@ -319,6 +331,12 @@ impl Executor {
     /// Search the journals kept behind this socket.
     pub fn keeping(mut self, socket: PathBuf) -> Self {
         self.kept = Some(socket);
+        self
+    }
+
+    /// Show which addresses are blocked, and let them back, through this directory.
+    pub fn guarding(mut self, directory: PathBuf) -> Self {
+        self.guard = Some(directory);
         self
     }
 
@@ -561,6 +579,7 @@ impl Executor {
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
+            + self.guard.as_ref().map_or("", |_| "\nguard=on")
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -579,7 +598,14 @@ impl Executor {
             Action::Variables => return Self::report(self.variables.as_deref(), STATUS),
             Action::Variable(variable) => {
                 let directory = self.variables.as_deref();
-                return variable.pass(directory.ok_or("this is not enabled on this host")?);
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&variable.to_string(), directory);
+            }
+            Action::Blocked => return Self::report(self.guard.as_deref(), STATUS),
+            Action::Unblock(_) => {
+                let directory = self.guard.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
             }
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
@@ -607,6 +633,8 @@ impl Executor {
             | Action::Certificates
             | Action::Firewall
             | Action::Backups
+            | Action::Blocked
+            | Action::Unblock(_)
             | Action::Variable(_)
             | Action::Variables
             | Action::Ports

@@ -28,10 +28,12 @@ const MODELS = [
 export const ROLES = [
   { role: 'probes', tools: [{ name: 'gatus', note: 'toolAutomatic' }, { name: 'uptime-kuma', note: 'toolManual' }] },
   { role: 'signin', tools: [{ name: 'pocket-id', note: 'toolSignin' }, { name: 'authelia', note: 'toolAuthelia' }] },
+  { role: 'guard', tools: [{ name: 'fail2ban', note: 'toolGuard' }] },
   { role: 'logs', tools: [{ name: 'victorialogs', note: 'toolLogs' }, { name: 'loki', note: 'toolLogs' }] },
   { role: 'metrics', tools: [{ name: 'prometheus', note: 'toolMeasures' }, { name: 'victoriametrics', note: 'toolMeasures' }] },
 ]
 const JOIN_BADGES = { signin: 'succeeded', own: '', none: 'unknown' }
+const RULE_NAMES = { sshd: 'rule_ssh', 'nidril-web': 'rule_web' }
 const MEASURE_NAMES = { cpu: 'load', memory: 'memory', disk: 'diskUsed' }
 const PROBE_BADGES = { up: 'online', down: 'failed', unknown: 'unmeasured' }
 const CERTIFICATE_BADGES = { valid: 'succeeded', expired: 'failed', untrusted: 'failed', absent: 'failed' }
@@ -581,6 +583,17 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('firewall'), table(t('firewall'), ['port', 'reach', 'openedBy', 'agent', ''], rows, 'noFirewall'), null, t('firewallHelp'))
   }
 
+  const guardPanel = (data) => {
+    const named = (rule) => (RULE_NAMES[rule] ? t(RULE_NAMES[rule]) : rule)
+    const rows = data.agents.flatMap(({ agent }) => {
+      const { tool, isUp, items } = facts.blocked(data.readings.get(facts.readingKey(agent, 'blocked'))?.output)
+      if (tool === null) return []
+      if (!isUp) return [['—', element('span', t('guardDown'), 'badge failed'), '—', `${tool} · ${agent}`, '']]
+      return items.map((item) => [element('b', item.address), named(item.rule), item.until === null ? '—' : when(item.until), `${tool} · ${agent}`, button(t('unblock'), () => act.change({ name: item.address, agent }, `unblock ${item.address}`, 'unblock'))])
+    })
+    return panel(t('role_guard'), table(t('role_guard'), ['address', 'reason', 'blockedUntil', 'tool', ''], rows, 'noBlocked'), link(t('bricks'), '#catalogue', 'quiet'), t('guardNote'))
+  }
+
   const networkPage = (data) => {
     const ports = data.agents.flatMap((agent) => facts.openPorts(data.readings.get(facts.readingKey(agent.agent, 'ports'))?.output).map((one) => ({ ...one, agent: agent.agent })))
     const tiles = serviceTiles(data.tiles)
@@ -593,6 +606,7 @@ export function screens({ t, element, button, when, soon, act }) {
       signinPanel(data),
       certificatesPanel(data),
       firewallPanel(data),
+      guardPanel(data),
       panel(t('ports'), table(t('ports'), ['agent', 'port', 'reach'], portRows, 'neverMeasured'), null, t('firewallNote')),
       panel(t('links'), table(t('links'), ['address', 'service', 'project', 'protocol'], routes, 'noServices')),
     ]

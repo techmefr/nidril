@@ -70,6 +70,7 @@ pkgs.testers.runNixOSTest {
       };
     };
     services.nidril.backup.enable = true;
+    services.nidril.metrics = { enable = true; every = "5s"; };
     # Asked for by the test alone.
     systemd.timers = { nidril-updates.wantedBy = lib.mkForce [ ]; nidril-follow.wantedBy = lib.mkForce [ ]; };
     environment.systemPackages = [ pkgs.socat pkgs.nodejs pkgs.docker-compose ];
@@ -234,6 +235,12 @@ pkgs.testers.runNixOSTest {
         told = execute("requests")
         counts = [line.split(" ") for line in told.splitlines() if line.startswith("day api ")]
         assert len(counts) == 1 and int(counts[0][2]) >= 1, told
+
+    with subtest("the load of a declared image is measured, and one that does not run has none"):
+        machine.wait_until_succeeds("systemctl start nidril-metrics.service && grep -qE '^load web [0-9]' /var/lib/nidril-metrics/status", timeout=180)
+        told = [line.split() for line in execute("metrics").splitlines() if line.startswith("load ")]
+        measured = {line[1]: line[5] != "-" for line in told}
+        assert measured == {"web": True, "api": False, "box": False, "stack": False}, told
 
     with subtest("a script is scheduled, run at once, and its end is told"):
         machine.succeed("systemctl list-timers --all | grep -q nidril-job-api-clean")

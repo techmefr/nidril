@@ -225,7 +225,7 @@ in
               # The address comes first, before anything the visitor chooses.
               { type = "nidril-web"; pattern = ''^%{IP:source_ip} - .*"[A-Z]+ [^"? ]*/(?i:${lib.concatStringsSep "|" sought})[^"]*" (?:400|403|404)\s''; }
               # And here last, after the name that was tried.
-              { type = "sshd"; pattern = ''(?:Failed (?:password|keyboard-interactive/pam|none) for .*|Invalid user .*) from %{IP:source_ip} port [0-9]+(?: ssh2)?$''; }
+              { type = "sshd"; pattern = ''(?:Failed (?:password|keyboard-interactive/pam|none) for|Invalid user|error: PAM: .* for) .* from %{IP:source_ip}(?: port [0-9]+)?(?: ssh2)?$''; }
             ];
             s02Enrich = [{
               name = "nidril/never";

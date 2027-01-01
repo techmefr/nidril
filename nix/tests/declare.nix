@@ -263,6 +263,20 @@ pkgs.testers.runNixOSTest {
         machine.fail("grep -rF 7f3a /var/lib/nidril-variables /var/lib/nidril-declare /var/lib/nidril-controller /var/lib/nidril-agent")
         machine.fail("runuser -u nidril -- cat /var/lib/nidril-variables-key/key")
 
+    with subtest("a .env file is taken whole, or not at all"):
+        names = "FIRST,SECOND"
+        said = execute(f"import web {names} {seal('web', names, canary + chr(10) + 'plain')}")
+        assert said.startswith("ok"), said
+        machine.wait_until_succeeds("podman exec web /bin/env | grep -qx SECOND=plain", timeout=60)
+        assert machine.succeed("podman exec web /bin/env | grep ^FIRST=").strip() == f"FIRST={canary}"
+        env = machine.succeed("cat /var/lib/nidril-secrets/web/env")
+        for wanted, values in [(names, "one"), ("FIRST,PORT", "one\n1"), (names, "one\n two")]:
+            said = execute(f"import web {wanted} {seal('web', wanted, values)}")
+            assert said.startswith("failed"), said
+        assert execute(f"import web SECOND,FIRST {seal('web', names, 'a' + chr(10) + 'b')}").startswith("failed")
+        assert env == machine.succeed("cat /var/lib/nidril-secrets/web/env")
+        machine.fail("journalctl -b | grep -F 7f3a")
+
     with subtest("systemd and Compose read the same value"):
         for app in ["api", "stack"]:
             said = execute(f"set {app} TOKEN {seal(app, 'TOKEN', canary)}")

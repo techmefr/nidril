@@ -20,7 +20,7 @@ use std::{
 };
 
 /// Room for a sealed value.
-const MAX_REQUEST: u64 = 4 * 1024;
+const MAX_REQUEST: u64 = 8 * 1024;
 const MAX_REPLY: u64 = 4 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const JOURNAL_LINES: &str = "100";
@@ -164,7 +164,7 @@ impl FromStr for Action {
             ["updates"] => Ok(Self::Updates),
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
             ["variables"] => Ok(Self::Variables),
-            words @ ["set" | "unset", ..] => {
+            words @ ["set" | "unset" | "import", ..] => {
                 Variable::parse(words).map(Self::Variable).ok_or(Refused)
             }
             ["ports"] => Ok(Self::Ports),
@@ -230,6 +230,7 @@ impl fmt::Display for Action {
 pub fn shown(action: &str) -> String {
     match action.split(' ').collect::<Vec<_>>().as_slice() {
         ["set", name, variable, _] => format!("set {name} {variable} …"),
+        ["import", name, variables, _] => format!("import {name} {variables} …"),
         _ => action.into(),
     }
 }

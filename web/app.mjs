@@ -5,6 +5,7 @@ import * as facts from './facts.mjs'
 import { deployments } from './model.mjs'
 import { found, opens, step } from './palette.mjs'
 import { screens } from './screens.mjs'
+import { readDotenv } from './dotenv.mjs'
 import { isValue, isVariable, seal } from './seal.mjs'
 import * as views from './views.mjs'
 import { wizard } from './wizard.mjs'
@@ -103,7 +104,7 @@ function ask(title, ok, fields = [], text = '') {
   $('dialog-ok').hidden = !ok
   const inputs = fields.map((field) => {
     const label = element('label', t(field.name))
-    const input = element(field.options ? 'select' : 'input')
+    const input = element(field.options ? 'select' : field.type === 'area' ? 'textarea' : 'input')
     input.name = field.name
     if (field.options) {
       for (const value of field.options) {
@@ -111,6 +112,11 @@ function ask(title, ok, fields = [], text = '') {
         option.value = value
         input.append(option)
       }
+    } else if (field.type === 'area') {
+      input.className = 'masked'
+      input.rows = 6
+      input.spellcheck = false
+      input.autocomplete = 'off'
     } else {
       input.type = field.type ?? 'text'
       input.required = !field.optional
@@ -133,8 +139,8 @@ function ask(title, ok, fields = [], text = '') {
     $('form').onsubmit = (event) => {
       event.preventDefault()
       const values = {}
-      for (const input of $('fields').querySelectorAll('input, select')) {
-        values[input.name] = input.type === 'file' ? input.files[0] : input.type === 'password' ? input.value : input.value.trim()
+      for (const input of $('fields').querySelectorAll('input, select, textarea')) {
+        values[input.name] = input.type === 'file' ? input.files[0] : input.type === 'password' || input.type === 'textarea' ? input.value : input.value.trim()
       }
       finish(values)
     }
@@ -380,6 +386,34 @@ async function setVariable({ agent, key, application, name }) {
   }
 }
 
+// The file is read here, shown without its values, and leaves sealed: all of it
+// is taken by the host, or nothing.
+async function importVariables({ agent, key, application, variables }) {
+  const given = await ask(`${t('importVariables')} · ${application}`, t('preview'), [{ name: 'envFile', type: 'file', optional: true }, { name: 'envText', type: 'area' }], t('importHelp'))
+  if (!given) return
+  const { entries, left, problems, isTooLarge } = readDotenv(given.envFile ? await given.envFile.text() : given.envText, variables)
+  const title = `${t('importVariables')} · ${application}`
+  if (problems.length) {
+    const lines = problems.map(({ line, name, reason }) => `${t('line')} ${line}${name ? ` · ${name}` : ''} — ${t(reason)}`)
+    await ask(title, '', [], `${t('importRefused')}\n${lines.join('\n')}`)
+    return
+  }
+  if (!entries.length) return toast('failed', t('refused'), t('importEmpty'))
+  if (isTooLarge) return toast('failed', t('refused'), t('importTooLarge'))
+  const preview = [
+    ...entries.map(({ name, value, isNew }) => `${name} — ${t(isNew ? 'isAdded' : 'isReplaced')}${value ? '' : ` (${t('isEmpty')})`}`),
+    ...left.map((name) => `${name} — ${t('isLeft')}`),
+  ]
+  if (!(await ask(title, t('importVariables'), [], `${application} · ${agent}\n${preview.join('\n')}\n${t('variableRestart')}`))) return
+  try {
+    const names = entries.map((entry) => entry.name).join(',')
+    const sealed = await seal(key, application, names, entries.map((entry) => entry.value).join('\n'))
+    await changeVariable(agent, `import ${application} ${names} ${sealed}`, 'variablesImported')
+  } catch {
+    toast('failed', t('refused'), t('notSealed'))
+  }
+}
+
 async function unsetVariable({ agent, application, name }) {
   if (await ask(`${t('removeVariable')} · ${name}`, t('removeVariable'), [], `${application} · ${agent}\n${t('removeVariableHelp')}`)) await changeVariable(agent, `unset ${application} ${name}`, 'variableGone')
 }
@@ -493,6 +527,7 @@ const drawn = screens({
     limit: changeLimit,
     refuse: refuseVisitor,
     setVariable,
+    importVariables,
     unsetVariable,
     create: createApp,
     detail,

@@ -391,6 +391,7 @@ export function variables(reading, agent, jobs) {
   for (const job of since) {
     const [verb, name, variable] = job.action.split(' ')
     if (verb === 'set') applications.get(name)?.add(variable)
+    if (verb === 'import') for (const one of (variable ?? '').split(',')) applications.get(name)?.add(one)
     if (verb === 'unset') applications.get(name)?.delete(variable)
   }
   return { key, applications: [...applications].map(([name, names]) => ({ name, variables: [...names].sort() })) }

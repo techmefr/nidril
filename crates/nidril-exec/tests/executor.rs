@@ -485,7 +485,18 @@ fn a_sealed_variable_is_passed_on_and_its_answer_told() {
     opener.join().unwrap();
 
     let sealed = "a".repeat(120);
+    let import = format!("import shop A,B_2 {}", "a".repeat(5442));
+    assert_eq!(import.parse::<Action>().unwrap().to_string(), import);
+    assert_eq!(nidril_exec::shown(&import), "import shop A,B_2 …");
+    let many: Vec<String> = (0..65).map(|n| format!("V{n}")).collect();
     for wrong in [
+        format!("import shop A,A {sealed}"),
+        format!("import shop A,,B {sealed}"),
+        format!("import shop A,B- {sealed}"),
+        format!("import ../x A,B {sealed}"),
+        format!("import shop {} {sealed}", many.join(",")),
+        format!("import shop A,B {}", "a".repeat(5443)),
+        "import shop A,B".to_string(),
         "set shop TOKEN plain".to_string(),
         format!("set shop A-B {sealed}"),
         format!("set ../x TOKEN {sealed}"),

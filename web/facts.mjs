@@ -279,14 +279,19 @@ export function urgency({ severity, isExploited }, exposure) {
   return (isExploited && levels.exploited) || levels[severity] || 'watch'
 }
 
-export function probes(output) {
+// The host notes them every minute: an older one says nothing of the present.
+const PROBE_SECONDS = 180
+
+export function probes(output, now) {
   const lines = (output ?? '').split('\n').filter(Boolean)
   const facts = pairs(lines.filter((line) => /^[a-z]+=/.test(line)).join('\n'))
+  const at = quantity(facts.at)
+  const isFresh = at !== null && now - at <= PROBE_SECONDS
   const items = lines
     .map((line) => line.split(' '))
     .filter((words) => words.length === 5)
-    .map(([name, state, latency, share, count]) => ({ name, state: state === 'up' || state === 'down' ? state : 'unknown', latency: quantity(latency), share: quantity(share), count: quantity(count) }))
-  return { tool: facts.tool ?? null, at: quantity(facts.at), items }
+    .map(([name, state, latency, share, count]) => ({ name, state: isFresh && (state === 'up' || state === 'down') ? state : 'unknown', latency: quantity(latency), share: quantity(share), count: quantity(count) }))
+  return { tool: facts.tool ?? null, at, items }
 }
 
 const RULE = /^(tcp|udp) (\d+(?:-\d+)?) (console|host)(?: (\S+))?$/

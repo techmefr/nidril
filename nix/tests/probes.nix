@@ -74,6 +74,13 @@ pkgs.testers.runNixOSTest {
         machine.fail("ss -ltn | grep -E '(0.0.0.0|\\*):300[12]'")
         machine.fail(f"runuser -u nobody -- cat {STATUS}")
 
+    with subtest("when the tool itself is down, nothing is still said to be up"):
+        machine.succeed("systemctl stop gatus.service")
+        seen("^web unknown - - -$")
+        machine.fail(f"grep -E ' (up|down) ' {STATUS}")
+        machine.succeed("systemctl start gatus.service")
+        seen("^web up ")
+
     with subtest("another tool takes the role: same address, applications untouched, history kept"):
         started = machine.succeed("systemctl show -p ActiveEnterTimestampMonotonic --value podman-web.service")
         machine.succeed("/run/current-system/specialisation/other/bin/switch-to-configuration test")

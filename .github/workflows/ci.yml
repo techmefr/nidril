@@ -76,12 +76,45 @@ jobs:
         with:
           persist-credentials: false
       - run: node --test web/test/*.test.mjs
-  nix:
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - run: nix flake check --print-build-logs --no-update-lock-file
+      # Every check belongs to one part. Some start three virtual machines: more than
+      # two checks at a time exhaust the memory of the runner.
+      - name: Checks of this part
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        run: |
+          set -euo pipefail
+          nix eval --json --no-update-lock-file .#checks.x86_64-linux --apply builtins.attrNames > names.json
+          mapfile -t checks < <(jq -r --argjson part "$PART" --argjson parts "$PARTS" \
+            'to_entries[] | select(.key % $parts == $part) | ".#checks.x86_64-linux." + .value' names.json)
+          test "${#checks[@]}" -gt 0
+          printf '%s\n' "${checks[@]}"
+          nix build --no-link --print-build-logs --no-update-lock-file --keep-going --max-jobs 2 "${checks[@]}"
+  nix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: checks
+    if: always()
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.checks.result }}
+        run: test "$RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # The checks are built above: the rest of the flake is evaluated here.
+      - run: nix flake check --no-build --no-update-lock-file

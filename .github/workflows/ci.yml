@@ -116,5 +116,5 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      # The checks are built above: the rest of the flake is evaluated here.
-      - run: nix flake check --no-build --no-update-lock-file
+      # The parts build the package and use the module: the shell is what is left.
+      - run: nix eval --raw --no-update-lock-file .#devShells.x86_64-linux.default.drvPath

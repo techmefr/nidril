@@ -240,10 +240,10 @@ pkgs.testers.runNixOSTest {
         sent = f"-H 'X-Nidril-Access: {token}'"
         assert outside("second", sent, "/sent") == "page-second None None 200", outside("second", sent, "/sent")
         assert outside("second", "-H 'X-Nidril-Access: wrong'").endswith(" 403")
-        log = machine.succeed("nidril-server web access log")
-        assert "opened 1 link preview=first" in log and "by=ada" in log and "used 1 link" in log and "revoked 1 link" in log, log
+        journal = machine.succeed("nidril-server web access log")
+        assert "opened 1 link preview=first" in journal and "by=ada" in journal and "used 1 link" in journal and "revoked 1 link" in journal, journal
         for value in [secret, token]:
-            assert value not in log
+            assert value not in journal
             machine.fail(f"grep -rqF {value} /var/log /var/lib/nidril-servers")
             machine.fail(f"journalctl --no-pager | grep -qF {value}")
 

@@ -410,3 +410,15 @@ test('the release kept for its pages is told while its publisher speaks', () => 
   assert.equal(items.length, 1)
   assert.deepEqual(facts.measures('web-1', 'applications=\nservices=\npages=on').map((one) => one.action), ['pages'])
 })
+
+test('only whole widths, qualities and names of sites are sent', () => {
+  assert.equal(facts.imageSizes('640, 1200', '75', ''), '640,1200 75')
+  assert.equal(facts.imageSizes('640 640', '75;90', 'https://Images.example.com/, cdn.example.com'), '640 75,90 images.example.com cdn.example.com')
+  for (const [widths, qualities, origins] of [['', '75', ''], ['15', '75', ''], ['3841', '75', ''], ['640', '0', ''], ['640', '101', ''], ['640', '1,2,3,4,5,6', ''], ['6.5', '75', ''], ['640', '75', 'localhost'], ['640', '75', '127.0.0.1'], ['640', '75', 'http://a.example.com'], ['640', '75', 'a.example.com/path']]) {
+    assert.equal(facts.imageSizes(widths, qualities, origins), null, `${widths} ${qualities} ${origins}`)
+  }
+  const { resized, items } = facts.declared('shop node\nimages=shop 640,1200 75 images.example.com\nimages=blog 640 75\nstatus=applied')
+  assert.deepEqual(resized.get('shop'), { widths: '640,1200', qualities: '75', origins: ['images.example.com'] })
+  assert.deepEqual(resized.get('blog').origins, [])
+  assert.equal(items.length, 1)
+})

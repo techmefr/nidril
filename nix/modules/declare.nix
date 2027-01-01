@@ -50,6 +50,9 @@ let
       certificate = cfg.certificate;
     };
   };
+  resized = app: lib.optionalAttrs (app.images or null != null) {
+    images = { enable = true; inherit (app.images) port widths qualities origins; };
+  };
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
   guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ]) reached;
@@ -259,6 +262,12 @@ in
         && builtins.isInt app.pages.minutes && app.pages.minutes > 0);
       message = "services.nidril.declare: the open pages of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = app.images or null == null || (
+        lib.elem app.kind [ "site" "node" "dockerfile" "compose" ]
+        && builtins.isInt app.images.port && app.images.port > 1023 && app.images.port < 65536
+        && lib.all (host: builtins.match "[a-z0-9.-]+" host != null) app.images.origins);
+      message = "services.nidril.declare: the images of ${name} are not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = (app.limit or null == null || (builtins.isInt app.limit && app.limit > 0 && app.limit <= 100000))
         && lib.all (address: lib.isString address && builtins.match "[0-9a-f.:]+(/[0-9]+)?" address != null) (app.refused or [ ]);
       message = "services.nidril.declare: what the visitors of ${name} may do is not acceptable.";
@@ -291,7 +300,7 @@ in
       checkPort = app.port + 1;
       secretsDirectory = secrets name;
       packages = [ pkgs.nodejs ];
-    } // previewed name app // route name app) (of "site");
+    } // previewed name app // resized app // route name app) (of "site");
 
     services.nidril.servers = lib.mapAttrs (name: app: {
       runtime = "node";
@@ -307,21 +316,21 @@ in
       stages = { enable = true; inherit (app.stages) port steps minutes; };
     } // lib.optionalAttrs (app.pages or null != null) {
       pages = { enable = true; inherit (app.pages) port minutes; };
-    } // route name app) (of "node") // lib.mapAttrs (name: app: {
+    } // resized app // route name app) (of "node") // lib.mapAttrs (name: app: {
       runtime = "dockerfile";
       inherit (app) repository source branch inner data;
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
-    } // route name app) boxed // lib.mapAttrs (name: app: {
+    } // resized app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
       inherit (app) repository source branch entry inner;
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
-    } // route name app) composed;
+    } // resized app // route name app) composed;
 
     # The image is pinned: a restart never brings another version.
     services.nidril.containers = lib.mapAttrs (name: app: {

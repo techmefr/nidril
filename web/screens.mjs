@@ -397,6 +397,7 @@ export function screens({ t, element, button, when, soon, act }) {
     },
     configuration: (row, data) => [
       panel(t('configuration'), configuration(row)),
+      ...imagesPanel(data, row),
       ...variablesOf(data).filter((one) => one.agent === row.agent && one.application === row.name).map((one) => variablesPanel(one, t('secrets'))),
     ],
     tasks: (row, data) => {
@@ -505,6 +506,25 @@ export function screens({ t, element, button, when, soon, act }) {
       return [element('code', one.release.slice(0, SHORT_REVISION)), health, when(one.until), button(t('drop'), () => act.drop(one), 'danger')]
     })
     return panel(t('openPages'), table(t('openPages'), ['previousVersion', 'state', 'keptUntil', ''], rows, 'noKeptPage'), extra, t('openPagesNote'))
+  }
+
+  const IMAGE_ROUTE = '/_nidril/image'
+  const RESIZED = ['site', 'node', 'dockerfile', 'compose']
+  const imagesPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const sizes = facts.declared(read('declared')).resized.get(row.name) ?? null
+    const canResize = RESIZED.includes(row.made?.kind) && facts.capabilities(read('capabilities')).changes.includes('images')
+    if (!sizes && !canResize) return []
+    const change = canResize ? button(t('configure'), () => act.images({ agent: row.agent, name: row.name, sizes })) : null
+    if (!sizes) return [panel(t('images'), nothing('noImages'), change, t('imagesNote'))]
+    const width = sizes.widths.split(',')[0]
+    const shown = [
+      [t('widths'), sizes.widths.replaceAll(',', ', ')],
+      [t('qualities'), sizes.qualities.replaceAll(',', ', ')],
+      [t('imageOrigins'), sizes.origins.join(', ') || t('onlyItself')],
+      [t('imageAddress'), element('code', `${IMAGE_ROUTE}?url=/photo.jpg&w=${width}`)],
+    ]
+    return [panel(t('images'), pairs(shown), change, t('imagesNote'))]
   }
 
   const deploymentsPage = (data) => {

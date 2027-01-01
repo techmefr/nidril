@@ -133,6 +133,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      images = import ./nix/tests/images.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       sites = import ./nix/tests/sites.nix {
         inherit pkgs;
         module = self.nixosModules.default;

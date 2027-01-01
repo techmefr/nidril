@@ -1,6 +1,8 @@
 use aws_lc_rs::hmac;
 use nidril_core::job::JobState;
-use nidril_publish::{serve, Config, Event, Previews, Publisher, Rejected, Secrets, RELEASE_FILE};
+use nidril_publish::{
+    serve, Config, Event, Previews, Probe, Publisher, Rejected, Secrets, RELEASE_FILE,
+};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -905,6 +907,8 @@ fn a_pushed_branch_gets_its_own_preview_and_loses_it_when_deleted() {
         root: previews.clone(),
         host: "preview.test".into(),
         max: 1,
+        run: Vec::new(),
+        check: None,
     });
     let publisher = Publisher::new(config.clone(), lab.secrets()).unwrap();
     let ask = |branch: &str, after: &str| {
@@ -937,4 +941,92 @@ fn a_pushed_branch_gets_its_own_preview_and_loses_it_when_deleted() {
     let (state, report) = ask("feat/x", &"0".repeat(40));
     assert_eq!(state, JobState::Succeeded, "{report}");
     assert_eq!(fs::read_dir(&previews).unwrap().count(), 0);
+}
+
+#[test]
+fn a_branch_of_an_application_runs_beside_it_and_never_touches_it() {
+    let lab = Lab::new();
+    let previews = lab.dir.join("previews");
+    fs::create_dir(&previews).unwrap();
+    let calls = lab.dir.join("calls");
+    let script = lab.dir.join("unit.sh");
+    let said = format!("echo \"$*\" >>{}", calls.display());
+    fs::write(&script, said).unwrap();
+    let program = |word: &str| vec!["sh".into(), script.display().to_string(), word.into()];
+
+    let mut config = lab.config();
+    config.restart = program("live");
+    config.start_seconds = 1;
+    config.readiness = vec![Probe::Http { path: "/".into() }];
+    let json = lab.dir.join("config.json");
+    let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+    value["restart"] = serde_json::json!(config.restart);
+    value["readiness"] = serde_json::json!([{ "type": "http", "path": "/" }]);
+    value["previews"] = serde_json::json!({ "root": previews, "host": "preview.test" });
+    fs::write(&json, value.to_string()).unwrap();
+    assert!(Config::load(&json).is_err());
+    value["previews"]["run"] = serde_json::json!(program("branch"));
+    value["previews"]["check"] = serde_json::json!(lab.web);
+    fs::write(&json, value.to_string()).unwrap();
+    assert!(Config::load(&json).is_ok());
+
+    config.previews = Some(Previews {
+        root: previews.clone(),
+        host: "preview.test".into(),
+        max: 1,
+        run: program("branch"),
+        check: Some(lab.web),
+    });
+    // Nobody answers there: a preview asks its own server.
+    config.check = "127.0.0.1:1".parse().unwrap();
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    let ask = |event: Event| {
+        let (id, _) = publisher.accept(&event).unwrap();
+        publisher.run_next().unwrap();
+        publisher.job(id).unwrap()
+    };
+    let asked = || fs::read_to_string(&calls).unwrap_or_default();
+    let branch = |name: &str, commit: &str| Event::Preview {
+        branch: name.into(),
+        commit: commit.parse().unwrap(),
+    };
+    lab.git(&["checkout", "--quiet", "-b", "broken"]);
+    let broken = lab.commit("exit 1", "broken");
+    lab.git(&["checkout", "--quiet", "-b", "draft"]);
+    let good = lab.commit("mkdir -p dist && cp page dist/index.html", "draft");
+
+    // One that never worked leaves its place.
+    let (state, report) = ask(branch("broken", &broken));
+    assert_eq!(state, JobState::Failed, "{report}");
+    assert_eq!(asked(), "branch stop broken\n");
+    assert_eq!(fs::read_dir(&previews).unwrap().count(), 0);
+
+    let (state, report) = ask(branch("draft", &good));
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert!(asked().ends_with("branch start draft\n"));
+
+    // The next commit does not answer: the one before it is started again.
+    let silent = lab.commit("mkdir -p dist && echo x > dist/other", "silent");
+    *lab.mode.lock().unwrap() = Web::Follows;
+    fs::write(
+        &script,
+        format!(
+            "echo \"$*\" >>{}\n[ \"$(cat {}/draft/current/other 2>/dev/null)\" != x ]",
+            calls.display(),
+            previews.display()
+        ),
+    )
+    .unwrap();
+    let (state, report) = ask(branch("draft", &silent));
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("is back and verified"), "{report}");
+
+    let (state, _) = ask(Event::Closed {
+        branch: "draft".into(),
+        seed: "a".repeat(64),
+    });
+    assert_eq!(state, JobState::Succeeded);
+    assert!(asked().ends_with("branch stop draft\n"));
+    assert_eq!(fs::read_dir(&previews).unwrap().count(), 0);
+    assert!(!asked().contains("live") && !lab.dir.join("root/current").exists());
 }

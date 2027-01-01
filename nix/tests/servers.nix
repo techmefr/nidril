@@ -1,15 +1,30 @@
 { pkgs, module }:
 let
   server = pkgs.writeText "server.py" ''
-    import http.server, os, sys
+    import http.server, os, socket, sys
     text = open("page").read().strip()
     if text == "broken":
         sys.exit(1)
+    def reached():
+        for family, where in [
+            (socket.AF_INET, ("127.0.0.1", 80)),
+            (socket.AF_UNIX, "/run/postgresql/.s.PGSQL.5432"),
+            (socket.AF_UNIX, "/run/redis-api/redis.sock"),
+        ]:
+            try:
+                with socket.socket(family) as s:
+                    s.settimeout(2)
+                    s.connect(where)
+                yield f"[{where}]"
+            except OSError:
+                pass
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(f"{text} {os.environ.get("GREETING", "")}".encode())
+            if self.path == "/reach":
+                self.wfile.write(" ".join(reached()).encode())
     http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
   '';
   # A Node project with a local dependency: nothing to fetch, one link to keep.
@@ -37,6 +52,7 @@ pkgs.testers.runNixOSTest {
       environmentFile = "/var/lib/web-secrets/env";
       startSeconds = 20;
       domain = "web.test";
+      previews = { enable = true; checkPort = 8302; max = 2; };
       schedules.note = { every = "daily"; run = "cat page > /tmp/x && echo \"ran $(cat /tmp/x) $GREETING\""; };
     };
     services.nidril.servers.api = {
@@ -62,7 +78,7 @@ pkgs.testers.runNixOSTest {
       };
     };
     security.acme = { acceptTerms = true; defaults.email = "ops@example.invalid"; };
-    environment.systemPackages = [ pkgs.git ];
+    environment.systemPackages = [ pkgs.git pkgs.openssl ];
     networking.hosts."127.0.0.1" = [ "web.test" "api.test" "www.api.test" ];
     systemd.tmpfiles.rules = [
       "d /var/lib/web-secrets 0700 root root -"
@@ -74,12 +90,14 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import json
+
     git = "runuser -u nidril-ship-web -- git -C /var/lib/site -c user.name=t -c user.email=t@example.invalid "
 
     def commit(page):
         machine.succeed(f"echo {page} > /var/lib/site/page")
         machine.succeed(git + "add -A")
-        machine.succeed(git + f"commit -qm {page}")
+        machine.succeed(git + f"commit -q --allow-empty -m {page}")
         return machine.succeed(git + "rev-parse HEAD").strip()
 
     def publish(commit, expected):
@@ -139,5 +157,82 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a publisher restarts its application and nothing else"):
         machine.fail("runuser -u nidril-ship-web -- systemctl restart nginx.service")
+        machine.fail("runuser -u nidril-ship-web -- systemctl stop nidril-app-web.service")
+        machine.fail("runuser -u nidril-ship-web -- systemctl stop nidril-preview-api@x.service")
+
+    def push(branch, after):
+        body = json.dumps({"ref": f"refs/heads/{branch}", "after": after, "repository": {"full_name": "me/web"}})
+        machine.succeed(f"printf '%s' '{body}' > /tmp/push.json")
+        signature = machine.succeed("openssl dgst -sha256 -hmac a-webhook-secret-for-the-test -r /tmp/push.json").split()[0]
+        number = machine.succeed(
+            f"curl -fsS -H 'X-Hub-Signature-256: sha256={signature}' --data-binary @/tmp/push.json http://web.test/hooks/git"
+        ).split()[-1]
+        machine.wait_until_succeeds(f"nidril-server web job {number} | head -1 | grep -E 'Succeeded|Failed'", timeout=120)
+        told = machine.succeed(f"nidril-server web job {number}")
+        print(told)
+        return told
+
+    def branch(name, page):
+        machine.succeed(git + f"checkout -q -B {name}")
+        return push(name, commit(page))
+
+    def see(name, path="/"):
+        return machine.succeed(f"curl -fsS -H 'Host: {name}.preview.web.test' http://127.0.0.1{path}")
+
+    previews = "/var/lib/nidril-servers/web/previews"
+    gone = "0" * 40
+
+    with subtest("two branches run beside the application, each at its own address"):
+        for name in ["first", "second"]:
+            told = branch(name, f"page-{name}")
+            if not told.startswith("Succeeded"):
+                print(machine.execute("journalctl --no-pager | grep -E 'preview|ship-web|polkit|nginx' | tail -60")[1])
+            assert told.startswith("Succeeded"), told
+        assert see("first") == "page-first ", see("first")
+        assert see("second") == "page-second "
+        assert machine.succeed("curl -fsS http://web.test/") == "three salut"
+
+    with subtest("a preview reaches neither the application nor a database"):
+        assert machine.succeed("curl -fsS http://web.test/reach").startswith("three salut[('127.0.0.1', 80)]")
+        assert see("first", "/reach") == "page-first "
+        pid = machine.succeed("systemctl show -P MainPID nidril-preview-web@first.service").strip()
+        assert "GREETING" not in machine.succeed(f"tr '\\0' '\\n' < /proc/{pid}/environ")
+        users = {machine.succeed(f"stat -c %u /proc/$(systemctl show -P MainPID nidril-{unit}.service)").strip()
+                 for unit in ["preview-web@first", "preview-web@second", "app-web"]}
+        assert len(users) == 3, users
+
+    with subtest("a preview is private, and one too many is refused"):
+        machine.succeed("ip address add 203.0.113.7/32 dev lo")
+        assert machine.succeed(
+            "curl -s -o /dev/null -w '%{http_code}' --interface 203.0.113.7 -H 'Host: first.preview.web.test' http://203.0.113.7/"
+        ) == "403"
+        told = branch("third", "page-third")
+        assert told.startswith("Failed") and "too many previews" in told, told
+        assert sorted(machine.succeed(f"ls {previews}").split()) == ["first", "second"]
+
+    with subtest("a broken commit leaves the preview that worked"):
+        told = branch("first", "broken")
+        assert told.startswith("Failed") and "is back and verified" in told, told
+        assert see("first") == "page-first "
+
+    with subtest("a deleted branch takes only its own preview away"):
+        assert push("first", gone).startswith("Succeeded")
+        machine.fail("systemctl is-active nidril-preview-web@first.service")
+        machine.fail("test -e /run/nidril-previews/web/first.sock")
+        assert machine.succeed(f"ls {previews}").split() == ["second"]
+        assert see("second") == "page-second "
+        assert machine.succeed("curl -fsS http://web.test/") == "three salut"
+
+    with subtest("a branch that never worked takes no place"):
+        told = branch("fourth", "broken")
+        assert told.startswith("Failed"), told
+        assert machine.succeed(f"ls {previews}").split() == ["second"]
+        machine.fail("systemctl is-active nidril-preview-web@fourth.service")
+
+    with subtest("previews come back with the host"):
+        machine.shutdown()
+        machine.start()
+        machine.wait_for_unit("nginx.service")
+        machine.wait_until_succeeds("curl -fsS -H 'Host: second.preview.web.test' http://127.0.0.1/ | grep -q page-second", timeout=60)
   '';
 }

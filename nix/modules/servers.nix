@@ -68,7 +68,17 @@ let
   compose = import ../compose.nix { inherit config lib pkgs base ship service; };
   building = boxed // composed;
 
-  settings = name: app: pkgs.writeText "nidril-server-${name}.json" (builtins.toJSON {
+  # "start" or "stop", then the name of a preview.
+  preview = name: pkgs.writeShellScript "nidril-preview-${name}" ''
+    case "$1" in
+    start) verb=restart ;;
+    stop) verb=stop ;;
+    *) exit 1 ;;
+    esac
+    exec ${config.systemd.package}/bin/systemctl "$verb" "nidril-preview-${name}@$2.service"
+  '';
+
+  settings = name: app: pkgs.writeText "nidril-server-${name}.json" (builtins.toJSON ({
     listen = "127.0.0.1:${toString app.hookPort}";
     inherit (app) repository branch source build directory output;
     timeout_seconds = app.timeoutSeconds;
@@ -79,7 +89,15 @@ let
     check_host = app.domain;
     restart = [ "${config.systemd.package}/bin/systemctl" "restart" "${service name}.service" ];
     readiness = [ { type = "http"; path = app.healthPath; } ];
-  });
+  } // lib.optionalAttrs app.previews.enable {
+    previews = {
+      root = "${base name}/previews";
+      host = app.previews.domain;
+      inherit (app.previews) max;
+      run = [ "${preview name}" ];
+      check = "127.0.0.1:${toString app.previews.checkPort}";
+    };
+  }));
 
   # A database and its owner share a name, which PostgreSQL checks against the
   # user of the service: no password, nothing listening.
@@ -240,7 +258,8 @@ let
     lib.optionalAttrs app.acme { forceSSL = true; enableACME = true; }
     // lib.optionalAttrs (!app.acme && app.certificate != null) { forceSSL = true; useACMEHost = app.certificate; };
 
-  ports = lib.concatMap (app: [ app.port app.hookPort ]) (lib.attrValues apps);
+  ports = lib.concatMap (app: [ app.port app.hookPort ]
+    ++ lib.optional (app.previews.enable && app.previews.checkPort != null) app.previews.checkPort) (lib.attrValues apps);
   domains = lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues apps);
 
   command = pkgs.writeShellScriptBin "nidril-server" ''
@@ -328,6 +347,14 @@ in
         acme = lib.mkOption { type = lib.types.bool; default = false; description = "Its own certificate, asked to Let's Encrypt. Needs a public domain pointing here, and security.acme."; };
         redirectFrom = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Other names sent to the domain, \"www.\" for one."; };
         public = lib.mkOption { type = lib.types.bool; default = false; description = "Answer anyone, not only the private networks."; };
+        previews = {
+          enable = lib.mkEnableOption "every other branch run beside the application, private, without its secrets, its database or a network";
+          domain = lib.mkOption { type = lib.types.str; default = "preview.${config.domain}"; defaultText = "preview.<domain>"; };
+          certificate = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "A wildcard certificate of the preview domain."; };
+          checkPort = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "Loopback port the publisher checks the previews on."; };
+          environment = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; description = "Public variables of the previews, over those of the application."; };
+          max = lib.mkOption { type = lib.types.ints.positive; default = 5; };
+        };
       };
     }));
   };

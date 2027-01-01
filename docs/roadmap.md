@@ -10,7 +10,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Bounded release history
 - [x] NixOS module for the publisher
 - [x] Private previews of the branches of a static site
-- [ ] Sandboxed builds, previews of applications
+- [x] Private previews of the branches of an application, without its secrets, database or network
+- [ ] Sandboxed builds, previews of containers
 
 ## Fleet and control
 

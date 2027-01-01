@@ -146,6 +146,24 @@ application, and its scheduled tasks, receive `DATABASE_URL` and `REDIS_URL`
 (also `PGHOST`, `PGUSER`, `PGDATABASE` and `REDIS_SOCKET`). Databases are kept
 when an application is removed, and dumped by the backup.
 
+### Previews of its branches
+
+    previews = { enable = true; checkPort = 8490; };
+
+Each push to another branch of the same repository is built and run beside the
+application, at `<branch>.preview.<domain>`, until the branch is deleted. Every
+preview has its own system user and its own network, which holds only itself:
+it receives neither `environmentFile`, nor the vault, nor `DATABASE_URL` or
+`REDIS_URL`, and it cannot call another service, here or on the internet. Give
+it what it needs to start without them in `previews.environment`; it can tell by
+`NIDRIL_PREVIEW`, the name of the preview.
+
+A preview is only reachable from the private networks. There are at most
+`previews.max` (5), one more is refused; a branch that never worked takes no
+place, and a commit that does not answer leaves the one before it. Domain,
+certificate and trust in the authors are those of a [site](#previews). Not yet
+for `dockerfile` and `compose`.
+
 ### Its domain
 
 `domain` is where it answers, `redirectFrom` the other names sent there. With a

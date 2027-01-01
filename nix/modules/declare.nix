@@ -307,6 +307,10 @@ in
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
+    services.nidril.signin = {
+      enable = lib.mkIf (of "brick" ? signin) true;
+      tool = lib.mkIf (of "brick" ? signin) (of "brick").signin.tool;
+    };
     services.nidril.metrics = {
       enable = lib.mkIf (of "brick" ? metrics) true;
       tool = lib.mkIf (of "brick" ? metrics) (of "brick").metrics.tool;

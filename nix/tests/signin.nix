@@ -1,0 +1,126 @@
+{ pkgs, module }:
+let
+  inherit (pkgs) lib;
+  base = {
+    imports = [ module ];
+    services.nidril = {
+      enable = true;
+      domain = "home.test";
+      controller.enable = true;
+      agent.enable = true;
+      executor.enable = true;
+      metrics.enable = true;
+      probes.enable = true;
+      signin.enable = true;
+    };
+  };
+  # No authority answers there: a temporary certificate is served.
+  covered = {
+    services.nidril.certificate = "home.test";
+    security.acme = {
+      acceptTerms = true;
+      defaults = { email = "ops@example.invalid"; server = "https://127.0.0.1:1/directory"; };
+      certs."home.test" = { webroot = "/var/lib/acme/challenges"; group = "nginx"; };
+    };
+  };
+  refusals = more: lib.filter (lib.hasPrefix "services.nidril.signin")
+    (map (one: one.message) (lib.filter (one: !one.assertion) (pkgs.nixos { imports = [ base more ]; }).config.assertions));
+in
+assert refusals { } != [ ];
+assert refusals covered == [ ];
+pkgs.testers.runNixOSTest {
+  name = "nidril-signin";
+  nodes.machine = {
+    imports = [ base covered ];
+    virtualisation.memorySize = 2048;
+    environment.systemPackages = [ pkgs.python3 ];
+    networking.hosts."127.0.0.1" = [ "signin.home.test" "metrics.home.test" "probes.home.test" "forgejo.home.test" ];
+    services.nidril = {
+      signin.recheck = "5s";
+      apps.forgejo.enable = true;
+      backup.enable = true;
+    };
+  };
+
+  testScript = ''
+    def ask(action):
+        code = f"import socket; s = socket.socket(socket.AF_UNIX); s.connect('/run/nidril-executor/socket'); s.sendall(b'{action}\\n'); print(s.makefile().read())"
+        return machine.succeed(f'runuser -u nidril-agent -- python3 -c "{code}"').strip()
+
+    def browse(who, url, more=""):
+        """The status and the address where a browser ends."""
+        jar = f"/tmp/{who}.jar"
+        return machine.succeed(f"curl -ksL --max-redirs 10 -b {jar} -c {jar} -o /tmp/page -w '%{{http_code}} %{{url_effective}}' {more} '{url}'").split()
+
+    def sign_in(who):
+        link = machine.succeed(f"nidril-signin invite {who}").split()[-1]
+        assert link.startswith("https://signin.home.test/lc/"), link
+        token = link.rsplit("/", 1)[1]
+        code, _ = browse(who, f"https://signin.home.test/api/one-time-access-token/{token}", "-X POST")
+        assert code == "200", machine.succeed("cat /tmp/page")
+
+    machine.wait_for_unit("multi-user.target")
+    machine.wait_for_unit("pocket-id.service")
+    machine.wait_for_unit("oauth2-proxy.service")
+    machine.wait_for_unit("nidril-signin-register.service")
+    machine.wait_for_open_port(443)
+    machine.wait_for_open_port(9090)
+
+    with subtest("an application without accounts is closed to who has not signed in"):
+        for url in ["https://metrics.home.test/api/v1/query?query=up", "https://probes.home.test/"]:
+            code, end = browse("nobody", url)
+            assert end.startswith("https://signin.home.test/"), (code, end)
+        machine.fail("grep -q resultType /tmp/page")
+
+    with subtest("nobody can make themselves the administrator"):
+        code, _ = browse("nobody", "https://signin.home.test/api/signup/setup", "-X POST -H 'Content-Type: application/json' --data '{}'")
+        assert code == "403", code
+
+    with subtest("one sign-in opens two applications, at the page that was asked"):
+        sign_in("ana")
+        code, end = browse("ana", "https://metrics.home.test/api/v1/query?query=up&time=now")
+        assert code in ("200", "400") and end == "https://metrics.home.test/api/v1/query?query=up&time=now", (code, end)
+        assert browse("ana", "https://metrics.home.test/api/v1/query?query=up")[0] == "200"
+        machine.succeed("grep -q resultType /tmp/page")
+        code, end = browse("ana", "https://probes.home.test/")
+        assert code == "200" and end == "https://probes.home.test/", (code, end)
+
+    with subtest("the cookie of an application goes to no other"):
+        kept = [line.split("\t") for line in machine.succeed("grep __Host-nidril /tmp/ana.jar").splitlines()]
+        assert sorted(line[0].replace("#HttpOnly_", "") for line in kept) == ["metrics.home.test", "probes.home.test"], kept
+
+    with subtest("someone removed is out of everything, sessions included"):
+        sign_in("bob")
+        assert browse("bob", "https://metrics.home.test/api/v1/query?query=up")[1].startswith("https://metrics.home.test/")
+        machine.succeed("nidril-signin remove bob", "sleep 7")
+        code, end = browse("bob", "https://metrics.home.test/api/v1/query?query=up")
+        assert end.startswith("https://signin.home.test/"), (code, end)
+        assert browse("ana", "https://metrics.home.test/api/v1/query?query=up")[0] == "200"
+        machine.fail("nidril-signin remove bob")
+
+    with subtest("how each application is joined is told, and who is not"):
+        told = ask("signin").splitlines()
+        assert "tool=pocket-id" in told and "prometheus signin" in told and "gatus signin" in told and "forgejo own" in told, told
+        assert "signin=on" in ask("capabilities")
+
+    with subtest("no key is shown"):
+        for name in ["api-key", "client-secret", "cookie-secret", "encryption-key"]:
+            machine.succeed(f"test \"$(stat -c %a /var/lib/nidril-signin/{name})\" = 600")
+            machine.fail(f"journalctl | grep -qF \"$(cat /var/lib/nidril-signin/{name})\"")
+        machine.fail("ss -ltn | grep -E '(0.0.0.0|\\*|\\[::\\]):(1411|4180)'")
+
+    with subtest("the accounts are in the backup"):
+        machine.succeed("systemctl start restic-backups-nidril.service", "nidril-restore-drill /tmp/drill")
+        machine.succeed("grep -q \"'ana'\" /tmp/drill/var/lib/nidril-backup/staging/dumps/signin")
+
+    with subtest("registering again changes nothing, and a new session still opens"):
+        machine.succeed("systemctl restart nidril-signin-register.service")
+        sign_in("eve")
+        assert browse("eve", "https://probes.home.test/")[1] == "https://probes.home.test/"
+
+    with subtest("when the sign-in is down, everything stays closed"):
+        machine.succeed("systemctl stop oauth2-proxy.service")
+        code, _ = browse("ana", "https://metrics.home.test/api/v1/query?query=up")
+        assert code.startswith("5"), code
+  '';
+}

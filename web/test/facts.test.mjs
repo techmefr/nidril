@@ -186,6 +186,14 @@ test('an old probe, or one without a date, is not taken for the present', () => 
   assert.equal(facts.probes('at=1000\nshop up 12 100 60', 9999).at, 1000)
 })
 
+test('an application is never said to be protected by guess', () => {
+  const { tool, address, items } = facts.signin('tool=pocket-id\naddress=https://signin.example.org\ngatus signin\nforgejo own\nshop none\nodd maybe')
+  assert.deepEqual([tool, address], ['pocket-id', 'https://signin.example.org'])
+  assert.deepEqual(items.map((item) => item.join), ['signin', 'own', 'none', 'none'])
+  assert.equal(facts.signin('address=javascript:alert(1)').address, null)
+  assert.deepEqual(facts.signin(null).items, [])
+})
+
 test('a measure that was not taken is not a zero', () => {
   const { tool, at, items } = facts.metrics('tool=prometheus\nat=5\ncpu 12 9 71\nmemory - - -\nodd 1 2 3\ndisk 1 2')
   assert.deepEqual([tool, at], ['prometheus', 5])

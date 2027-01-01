@@ -89,7 +89,8 @@ pub enum Change {
 }
 
 /// The roles of a host, and the tools that can hold each.
-const ROLES: [(&str, &[&str]); 2] = [
+const ROLES: [(&str, &[&str]); 3] = [
+    ("signin", &["pocket-id"]),
     ("probes", &["gatus", "uptime-kuma"]),
     ("metrics", &["prometheus", "victoriametrics"]),
 ];

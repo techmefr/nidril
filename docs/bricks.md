@@ -7,6 +7,7 @@ what is asked of the role stay the same.
 | Role | Tools |
 | --- | --- |
 | `probes`: whether applications answer | `gatus`, `uptime-kuma` |
+| `signin`: one sign-in for the tools without accounts | `pocket-id` |
 | `metrics`: the load of the host over time | `prometheus`, `victoriametrics` |
 
 From the console, the catalogue installs, replaces or removes a brick on a host
@@ -35,6 +36,35 @@ not answer, the state is unknown: measure again. The action `probes` reads the s
 its targets are added by hand, and the console says `unknown` for each
 application rather than guessing.
 
+## Sign-in
+
+    services.nidril.signin.enable = true;
+
+Gatus, Prometheus and VictoriaMetrics have no accounts. With this brick, their pages
+ask for a sign-in first, whatever the network. `services.nidril.apps.<name>.signin`
+adds or removes an application of the catalogue. Passkeys only work over TLS:
+`services.nidril.certificate` must cover `signin.<services.nidril.domain>`.
+
+On the host, as root:
+
+    nidril-signin invite ana
+    nidril-signin remove ana
+
+`invite` makes the account when there is none and prints a link, good once and for an
+hour, to add a passkey: it is also how someone who lost theirs comes back. `remove`
+closes the sessions already open within a minute (`recheck`). The account `admin` is
+made at installation, so that no visitor can take its place; invite it to administer
+the tool itself.
+
+The console tells how each application is joined: by this sign-in, by its own
+accounts, or not at all. Applications deployed from the console are not joined yet.
+
+The accounts are in the backups when they are enabled. The keys in
+`/var/lib/nidril-signin` are not, and the accounts cannot be used again without them:
+add that folder to `services.nidril.backup.paths` if the repository suits you.
+
+If the sign-in is down, what it guards stays closed.
+
 ## Load of the host
 
     services.nidril.metrics = { enable = true; tool = "prometheus"; };
@@ -42,7 +72,7 @@ application rather than guessing.
 Processor, memory and the root disk are measured every 30 seconds and kept 30 days
 (`every`, `days`), with nothing to set. The tool is served privately at
 `metrics.<services.nidril.domain>`; it has no accounts, so the private networks are
-its only door. `victoriametrics` also takes and erases measures: only its reading
+its only door unless the [sign-in](#sign-in) is enabled. `victoriametrics` also takes and erases measures: only its reading
 pages are passed on.
 
 The console shows each share when it was read, its average and its peak over a day.

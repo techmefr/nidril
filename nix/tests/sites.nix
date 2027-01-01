@@ -81,9 +81,9 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed(f"ls {previews}").strip() == ""
 
     with subtest("a preview nobody pushes to any more goes by itself"):
-        machine.succeed(git + "checkout -q -b fresh && " + git + "checkout -q -b stale")
-        finish(push("fresh", commit("fresh")))
-        finish(push("stale", commit("stale")))
+        for name in ["fresh", "stale"]:
+            machine.succeed(git + f"checkout -q -b {name}")
+            finish(push(name, commit(name)))
         assert machine.succeed(f"ls {previews}").split() == ["fresh", "stale"]
         machine.succeed(f"touch -h -d '31 days ago' {previews}/stale/current && systemctl restart nidril-site-web.service")
         machine.wait_until_fails(f"test -e {previews}/stale", timeout=60)

@@ -17,7 +17,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./logs.nix ./certificates.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ];
+  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./logs.nix ./certificates.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";

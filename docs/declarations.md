@@ -48,6 +48,28 @@ on the host.
 Two applications never share an address, and an address already served by a host
 written by hand in the configuration is refused.
 
+## Visitors
+
+    limit shop 120
+    limit shop none
+    refuse shop 203.0.113.9
+    refuse shop 203.0.113.0/24
+    admit shop 203.0.113.9
+
+From the Network screen or with these actions, which need the right to deploy the
+application. `limit` is a number of requests a minute for each visitor, known by their
+address: they can be made at once, then come back little by little. Beyond, the answer
+is 429. `refuse` answers 403 to an address or a network, up to 200 of them. Both are
+settled before the application and before the sign-in.
+
+The webhook of the forge is not counted, and is refused like the rest to a refused
+address. The probes do not pass there. Visitors behind one address, an office for
+example, share the same count. The previews of a site are neither limited nor refused.
+There is no list by country.
+
+To close every port of the host to those who insist, see
+[blocking](bricks.md#blocking).
+
 ## A port
 
     open 443

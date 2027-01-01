@@ -534,7 +534,7 @@ export function screens({ t, element, button, when, soon, act }) {
   const addressesPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => {
       const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
-      const { items, routes, joined } = facts.declared(read('declared'))
+      const { items, routes, joined, limits, refused } = facts.declared(read('declared'))
       const { changes } = facts.capabilities(read('capabilities'))
       return items.filter((item) => ROUTED.includes(item.kind)).map((item) => {
         const route = routes.get(item.name) ?? { domain: null, isPublic: false }
@@ -543,11 +543,18 @@ export function screens({ t, element, button, when, soon, act }) {
         const isJoined = joined.has(item.name)
         const verb = isJoined ? 'leave' : 'join'
         const sign = isJoined || changes.includes('join') ? button(t(verb), () => act.change({ name: item.name, agent }, `${verb} ${item.name}`, verb)) : ''
-        const access = box('span', null, reach, ...(isJoined ? [' ', element('span', t('join_signin'), 'badge succeeded')] : []))
-        return [element('b', item.name), route.domain ?? t('defaultAddress'), access, agent, box('div', 'actions', edit, sign)]
+        const access = box('span', null, reach, ...(isJoined ? [' ', element('span', t('join_signin'), 'badge succeeded')] : []), ...(limits.has(item.name) ? [' ', element('span', t('atMost').replace('{count}', limits.get(item.name)), 'badge')] : []), ...(refused.some((one) => one.name === item.name) ? [' ', element('span', t('refusedCount').replace('{count}', refused.filter((one) => one.name === item.name).length), 'badge')] : []))
+        const slow = changes.includes('limit') ? button(t('limit'), () => act.limit({ agent, name: item.name, rate: limits.get(item.name) ?? null })) : ''
+        const refuse = changes.includes('refuse') ? button(t('refuse'), () => act.refuse({ agent, name: item.name })) : ''
+        return [element('b', item.name), route.domain ?? t('defaultAddress'), access, agent, box('div', 'actions', edit, sign, slow, refuse)]
       })
     })
     return panel(t('addresses'), table(t('addresses'), ['service', 'address', 'access', 'agent', ''], rows, 'noAddress'), null, t('addressesNote'))
+  }
+
+  const refusedPanel = (data) => {
+    const rows = data.agents.flatMap(({ agent }) => facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output).refused.map(({ name, address }) => [element('b', address), name, agent, button(t('admit'), () => act.change({ name, agent }, `admit ${name} ${address}`, 'admit'))]))
+    return panel(t('refusedVisitors'), table(t('refusedVisitors'), ['address', 'service', 'agent', ''], rows, 'noRefused'), null, t('refusedNote'))
   }
 
   const certificatesPanel = (data) => {
@@ -605,6 +612,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('globe', t('address'), String(tiles.length), t('servicesNote')), stat('plug', t('ports'), String(ports.length), t('allMachines')), stat('shield', t('exposedPorts'), String(open), t('firewallNote'))),
       addressesPanel(data),
+      refusedPanel(data),
       signinPanel(data),
       certificatesPanel(data),
       firewallPanel(data),

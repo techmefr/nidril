@@ -2,7 +2,7 @@
 //! the system configuration reads it and checks it again.
 
 use serde_json::{json, Map, Value};
-use std::{fmt, fs, io, path::Path};
+use std::{fmt, fs, io, net::IpAddr, path::Path};
 
 /// Where ports of declared applications start: two for each.
 const FIRST_PORT: u64 = 8600;
@@ -25,6 +25,8 @@ impl Kind {
 /// The one entry that holds the ports opened from the console.
 const FIREWALL: &str = "firewall";
 const SIGNIN: &str = "signin";
+const MOST_REQUESTS: u32 = 100_000;
+const MOST_REFUSED: usize = 200;
 
 /// What the host lets the console do beyond private applications.
 #[derive(Clone, Debug, Default)]
@@ -84,6 +86,17 @@ pub enum Change {
         name: String,
         is_joined: bool,
     },
+    /// How many requests a visitor may make in a minute, or as many as they want.
+    Limit {
+        name: String,
+        rate: Option<u32>,
+    },
+    /// Refuse an address or a network before the application, or stop doing so.
+    Visitor {
+        name: String,
+        address: String,
+        is_refused: bool,
+    },
     /// Let a TCP port in, or stop doing so.
     Port {
         number: u16,
@@ -110,6 +123,30 @@ fn is_brick(role: &str, tool: &str) -> bool {
     ROLES
         .iter()
         .any(|(name, tools)| *name == role && tools.contains(&tool))
+}
+
+/// An address, or a network written by its first one. Not half of the world.
+fn is_visitor(text: &str) -> bool {
+    let (address, length) = match text.split_once('/') {
+        Some((address, length)) => (address, Some(length)),
+        None => (text, None),
+    };
+    let Ok(address) = address.parse::<IpAddr>() else {
+        return false;
+    };
+    let (bits, most, least) = match address {
+        IpAddr::V4(four) => (u128::from(u32::from(four)) << 96, 32, 8),
+        IpAddr::V6(six) if six.to_ipv4_mapped().is_none() => (u128::from(six), 128, 16),
+        IpAddr::V6(_) => return false,
+    };
+    let Some(length) = length else {
+        return address.to_string() == text;
+    };
+    length.parse::<u32>().is_ok_and(|length| {
+        (least..most).contains(&length)
+            && bits << length == 0
+            && format!("{address}/{length}") == text
+    })
 }
 
 /// A full name of the DNS, in its plain form.
@@ -244,6 +281,25 @@ impl Change {
                 name: (*name).into(),
                 is_joined: *word == "join",
             }),
+            ["limit", name, "none"] if is_name(name) => Some(Self::Limit {
+                name: (*name).into(),
+                rate: None,
+            }),
+            ["limit", name, rate] if is_name(name) => Some(Self::Limit {
+                name: (*name).into(),
+                rate: Some(rate.parse().ok().filter(|number: &u32| {
+                    (1..=MOST_REQUESTS).contains(number) && number.to_string() == *rate
+                })?),
+            }),
+            [word @ ("refuse" | "admit"), name, address]
+                if is_name(name) && is_visitor(address) =>
+            {
+                Some(Self::Visitor {
+                    name: (*name).into(),
+                    address: (*address).into(),
+                    is_refused: *word == "refuse",
+                })
+            }
             [word @ ("open" | "close"), port] => port_of(port).map(|number| Self::Port {
                 number,
                 is_open: *word == "open",
@@ -318,6 +374,8 @@ impl Change {
             | Self::Use { role: name, .. }
             | Self::Route { name, .. }
             | Self::Join { name, .. }
+            | Self::Limit { name, .. }
+            | Self::Visitor { name, .. }
             | Self::Database(name)
             | Self::Update(name)
             | Self::Remove(name) => name,
@@ -357,10 +415,7 @@ impl Change {
                 if apps.iter().any(is_taken) {
                     return Err("this address is already taken".into());
                 }
-                let app = apps
-                    .get_mut(name)
-                    .filter(|app| app["port"].is_u64())
-                    .ok_or("no application declared under this name")?;
+                let app = reached(&mut apps, name)?;
                 app["domain"] = json!(domain);
                 app["public"] = json!(is_public);
             }
@@ -368,14 +423,37 @@ impl Change {
                 if *is_joined && !allowed.has_signin {
                     return Err("there is no sign-in on this host".into());
                 }
-                let app = apps
-                    .get_mut(name)
-                    .filter(|app| app["port"].is_u64())
-                    .ok_or("no application declared under this name")?;
+                let app = reached(&mut apps, name)?;
                 if (app["signin"] == true) == *is_joined {
                     return Err("this is already so".into());
                 }
                 app["signin"] = json!(is_joined);
+            }
+            Self::Limit { name, rate } => {
+                let app = reached(&mut apps, name)?;
+                if app["limit"].as_u64() == rate.map(u64::from) {
+                    return Err("this is already so".into());
+                }
+                app["limit"] = json!(rate);
+            }
+            Self::Visitor {
+                name,
+                address,
+                is_refused,
+            } => {
+                let app = reached(&mut apps, name)?;
+                let mut refused: Vec<Value> =
+                    app["refused"].as_array().cloned().unwrap_or_default();
+                let known = refused.iter().position(|one| one == address);
+                match (known, is_refused) {
+                    (None, true) if refused.len() >= MOST_REFUSED => {
+                        return Err("too many addresses are refused already".into())
+                    }
+                    (None, true) => refused.push(json!(address)),
+                    (Some(at), false) => drop(refused.remove(at)),
+                    _ => return Err("this is already so".into()),
+                }
+                app["refused"] = json!(refused);
             }
             Self::Port { number, is_open } => {
                 if apps
@@ -519,6 +597,13 @@ fn read(file: &Path) -> Result<Map<String, Value>, String> {
     Ok(value["apps"].as_object().cloned().unwrap_or_default())
 }
 
+/// An application that has an address.
+fn reached<'a>(apps: &'a mut Map<String, Value>, name: &str) -> Result<&'a mut Value, String> {
+    apps.get_mut(name)
+        .filter(|app| app["port"].is_u64())
+        .ok_or_else(|| "no application declared under this name".into())
+}
+
 /// What is declared, and how the last application of it ended.
 pub(crate) fn list(file: &Path) -> Result<String, String> {
     let apps = read(file)?;
@@ -547,6 +632,15 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["signin"] == true)
             .map(|(name, _)| format!("join={name}")),
     );
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let rate = app["limit"].as_u64()?;
+        Some(format!("limit={name} {rate}"))
+    }));
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        let refused = app["refused"].as_array().cloned().unwrap_or_default();
+        let line = |one: &Value| Some(format!("refused={name} {}", one.as_str()?));
+        refused.iter().filter_map(line).collect::<Vec<_>>()
+    }));
     if let Ok(status) = fs::read_to_string(file.with_file_name("status")) {
         lines.push(format!("status={}", status.trim()));
     }
@@ -572,6 +666,18 @@ impl fmt::Display for Change {
             }
             Self::Join { name, is_joined } => {
                 write!(f, "{} {name}", if *is_joined { "join" } else { "leave" })
+            }
+            Self::Limit { name, rate } => match rate {
+                Some(rate) => write!(f, "limit {name} {rate}"),
+                None => write!(f, "limit {name} none"),
+            },
+            Self::Visitor {
+                name,
+                address,
+                is_refused,
+            } => {
+                let word = if *is_refused { "refuse" } else { "admit" };
+                write!(f, "{word} {name} {address}")
             }
             Self::Port { number, is_open } => {
                 write!(f, "{} {number}", if *is_open { "open" } else { "close" })

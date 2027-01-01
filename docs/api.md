@@ -105,6 +105,8 @@ and its end.
 in, and what is backed up, when, and whether a restore was tried; see
 [creating from the console](declarations.md) and [backups](recovery.md).
 
+`variables`, `set` and `unset` are described in [variables](variables.md).
+
 `vulnerabilities <application>` needs the right to read the resource
 `vulnerabilities`; see [known vulnerabilities](vulnerabilities.md).
 

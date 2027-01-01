@@ -2,7 +2,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation', 'probes', 'certificates', 'firewall', 'backups']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation', 'probes', 'certificates', 'firewall', 'backups', 'variables']
 const CHANGES = ['create', 'update', 'use', 'route', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on' }
 }
 
 export function declared(output) {
@@ -237,7 +237,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.hasVariables ? ['variables'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -307,6 +307,23 @@ export function firewall(output) {
   const isOpen = (port) => rules.some((rule) => rule.protocol === 'tcp' && rule.port === port && !rule.network)
   const isEnabled = values.enabled ? values.enabled === 'yes' : null
   return { isEnabled, rules, trusted, closed: names(values.openable).filter((port) => !isOpen(port)) }
+}
+
+// The names read on the host, then what was changed from here since.
+export function variables(reading, agent, jobs) {
+  if (!reading) return null
+  const lines = reading.output.split('\n').filter(Boolean)
+  const key = lines.find((line) => line.startsWith('key='))?.slice('key='.length) ?? null
+  const words = lines.filter((line) => !line.startsWith('key=')).map((line) => line.split(' '))
+  const applications = new Map(words.filter(([kind]) => kind === 'app').map(([, name]) => [name, new Set()]))
+  for (const [kind, name, variable] of words) if (kind === 'set') applications.get(name)?.add(variable)
+  const since = newestFirst(jobs.filter((job) => job.agent === agent && job.id > reading.id && job.state === 'succeeded')).reverse()
+  for (const job of since) {
+    const [verb, name, variable] = job.action.split(' ')
+    if (verb === 'set') applications.get(name)?.add(variable)
+    if (verb === 'unset') applications.get(name)?.delete(variable)
+  }
+  return { key, applications: [...applications].map(([name, names]) => ({ name, variables: [...names].sort() })) }
 }
 
 const KEPT = ['database', 'files', 'controller']

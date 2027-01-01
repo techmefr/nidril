@@ -354,7 +354,10 @@ export function screens({ t, element, button, when, soon, act }) {
       const reading = data.readings.get(facts.readingKey(row.agent, `logs ${row.unit}`))
       return [panel(t('logs'), journal(reading?.output), button(t('read'), () => act.read(row.agent, `logs ${row.unit}`)), t('logsMasked'))]
     },
-    configuration: (row) => [panel(t('configuration'), configuration(row))],
+    configuration: (row, data) => [
+      panel(t('configuration'), configuration(row)),
+      ...variablesOf(data).filter((one) => one.agent === row.agent && one.application === row.name).map((one) => variablesPanel(one, t('secrets'))),
+    ],
     network: (row) => [panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row) => [
       panel(t('data'), row.made ? pairs([[t('database'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole')),
@@ -573,6 +576,32 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('data'), table(t('data'), ['name', 'kind', 'agent', 'project', 'environment'], rows.map((row) => [link(row.name, serviceHref(row, 'data')), kinds(row), row.agent, shown(row.project), shown(row.environment)]), 'noDatabase'))]
   }
 
+  const variablesOf = (data) =>
+    data.agents.flatMap(({ agent, online }) => {
+      const state = facts.variables(data.readings.get(facts.readingKey(agent, 'variables')), agent, data.jobs)
+      return (state?.applications ?? []).map((one) => ({ agent, key: online ? state.key : null, application: one.name, variables: one.variables }))
+    })
+
+  const variablesPanel = ({ agent, key, application, variables }, title = application) => {
+    const add = key ? button(t('addVariable'), () => act.setVariable({ agent, key, application })) : null
+    const rows = variables.map((name) => {
+      const commands = key ? [button(t('replaceVariable'), () => act.setVariable({ agent, key, application, name })), button(t('removeVariable'), () => act.unsetVariable({ agent, application, name }), 'danger')] : []
+      return [element('code', name), element('span', t('hiddenValue'), 'muted'), box('div', 'actions', ...commands)]
+    })
+    return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], rows, 'noVariable'), add, agent)
+  }
+
+  const secretsPage = (data) => {
+    const all = variablesOf(data)
+    if (!all.length) return [nothing('neverMeasured')]
+    const found = all.filter((one) => act.matches([one.application, one.agent, ...one.variables]))
+    return [
+      stats(stat('key', t('secrets'), String(all.reduce((total, one) => total + one.variables.length, 0)), t('allMachines')), stat('package', t('services'), String(all.length), t('allMachines'))),
+      element('p', t('secretsNote'), 'notice calm'),
+      ...(found.length ? found.map((one) => variablesPanel(one)) : [nothing('noMatch')]),
+    ]
+  }
+
   const savedOf = (data) => {
     const now = Date.now() / 1000
     return data.agents.map(({ agent }) => ({ agent, state: facts.backups(data.readings.get(facts.readingKey(agent, 'backups'))?.output, now) })).filter((one) => one.state)
@@ -707,6 +736,7 @@ export function screens({ t, element, button, when, soon, act }) {
     network: networkPage,
     data: dataPage,
     backupsPage,
+    secrets: secretsPage,
     observability: observabilityPage,
     security: securityPage,
     logs: logsPage,

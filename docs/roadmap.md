@@ -23,7 +23,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 
 ## Next
 
-- [ ] Secret stores
+- [x] Variables and secrets set from the console, sealed for their host
+- [ ] Import of a `.env` file, external secret stores
 - [x] Container, Dockerfile and Compose workloads
 - [x] Address of an application, private or public, from the console
 - [x] Certificates really served, and their end

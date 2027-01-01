@@ -128,4 +128,7 @@ without a server error, or the previous system comes back. Data written meanwhil
 is not undone.
 
 Its [variables](variables.md) are set from the console. The data folder is in the [backups](recovery.md)
-when they are enabled. Not covered yet: private registries.
+when they are enabled. An image can come from the
+[registry of the host](bricks.md#registry). For another private one, give
+`services.nidril.declare.authFile` a file made by `skopeo login`: it is used to look
+up the version, and not yet to start the container.

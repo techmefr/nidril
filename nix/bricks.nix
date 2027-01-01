@@ -4,6 +4,7 @@
   probes = [ "gatus" "uptime-kuma" ];
   signin = [ "pocket-id" "authelia" ];
   guard = [ "fail2ban" "crowdsec" ];
+  registry = [ "distribution" ];
   logs = [ "victorialogs" "loki" ];
   metrics = [ "prometheus" "victoriametrics" ];
 }

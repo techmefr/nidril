@@ -176,10 +176,15 @@ in
       defaultText = "nixos-rebuild";
       description = "Called with build, test or switch, then --flake and the flake.";
     };
+    authFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Accounts for registries that ask for one, in a file kept on the host. An image without an account there is asked for anonymously.";
+    };
     resolve = lib.mkOption {
       type = lib.types.str;
       default = "${pkgs.writeShellScript "nidril-resolve" ''
-        exec ${pkgs.skopeo}/bin/skopeo --insecure-policy inspect --no-tags --format '{{.Digest}}' "docker://$1"
+        exec ${pkgs.skopeo}/bin/skopeo --insecure-policy inspect --no-tags ${lib.optionalString (own.authFile != null) "--authfile ${own.authFile} "}--format '{{.Digest}}' "docker://$1"
       ''}";
       defaultText = "skopeo inspect";
       description = "Called with an image and its tag, prints the digest it points to now.";
@@ -311,6 +316,10 @@ in
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
+    services.nidril.registry = {
+      enable = lib.mkIf (of "brick" ? registry) true;
+      tool = lib.mkIf (of "brick" ? registry) (of "brick").registry.tool;
+    };
     services.nidril.guard = {
       enable = lib.mkIf (of "brick" ? guard) true;
       tool = lib.mkIf (of "brick" ? guard) (of "brick").guard.tool;

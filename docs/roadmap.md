@@ -39,6 +39,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] One sign-in with passkeys before the tools without accounts
 - [x] The same before deployed applications
 - [x] Another provider of sign-in
+- [x] Addresses that insist are blocked, and let back from the console
+- [ ] A second tool for blocking
 - [ ] Groups
 - [x] Journals kept longer and searched, by a tool that can be changed
 - [x] Load of the host over time, by a tool that can be changed

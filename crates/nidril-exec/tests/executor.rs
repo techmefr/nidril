@@ -365,6 +365,11 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!(joined.execute(&"signin".parse().unwrap()).is_ok());
     assert!(run("signin").is_err());
 
+    let guarding = Executor::new([]).unwrap().guarding(dir.clone());
+    assert!(guarding.execute(&"blocked".parse().unwrap()).is_ok());
+    assert!(run("blocked").is_err());
+    assert!(run("unblock 203.0.113.9").is_err());
+
     let measured = Executor::new([]).unwrap().measured(dir.clone());
     assert!(measured.execute(&"metrics".parse().unwrap()).is_ok());
     assert!(run("metrics").is_err());

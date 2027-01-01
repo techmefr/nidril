@@ -2,8 +2,8 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables']
-const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables', 'blocked']
+const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on' }
 }
 
 export function declared(output) {
@@ -238,7 +238,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.hasVariables ? ['variables'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -315,6 +315,22 @@ export function signin(output) {
     .map((line) => line.split(' '))
     .map(([name, join]) => ({ name, join: JOINS.includes(join) ? join : 'none' }))
   return { tool: values.tool ?? null, address: /^https:\/\/[a-z0-9.-]+$/.test(values.address ?? '') ? values.address : null, items }
+}
+
+const ADDRESS = /^[0-9a-f.:]{2,45}$/
+
+// Which addresses are refused. A tool that does not answer blocks nobody we know of.
+export function blocked(output) {
+  const lines = (output ?? '').split('\n').filter(Boolean)
+  const values = pairs(lines.filter((line) => /^[a-z]+=/.test(line)).join('\n'))
+  const words = lines.map((line) => line.split(' '))
+  return {
+    tool: values.tool ?? null,
+    isUp: values.state === 'up',
+    never: names(values.never),
+    watched: words.filter(([word, name]) => word === 'watch' && name).map(([, name]) => name),
+    items: words.filter(([word, address, rule]) => word === 'blocked' && ADDRESS.test(address ?? '') && rule).map(([, address, rule, until]) => ({ address, rule, until: quantity(until) })),
+  }
 }
 
 const MEASURED = ['cpu', 'memory', 'disk']

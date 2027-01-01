@@ -160,7 +160,8 @@ it what it needs to start without them in `previews.environment`; it can tell by
 
 A preview is only reachable from the private networks, or with an
 [access](#show-a-preview-to-someone). There are at most `previews.max` (5), one more is refused; a branch that never worked takes no
-place, and a commit that does not answer leaves the one before it. Domain,
+place, and a commit that does not answer leaves the one before it. Without a
+push for `previews.days` (30), a preview is removed with its accesses. Domain,
 certificate and trust in the authors are those of a [site](#previews). Not yet
 for `dockerfile` and `compose`.
 
@@ -202,7 +203,8 @@ and `retry` work by hand.
 With `previews.enable`, each push to another branch of the same repository is
 built and served at `<branch>.preview.<domain>`, and removed when the branch is
 deleted. A preview is only reachable from the private networks or with an access,
-is built without any build secret, and there are at most `previews.max` (5). The preview domain
+is built without any build secret, and there are at most `previews.max` (5). Without a push
+for `previews.days` (30), one is removed. The preview domain
 needs a wildcard DNS record, and `previews.certificate` a wildcard certificate.
 The build still runs as the publisher: enable previews only for a repository
 whose branch authors you trust. Forks are never built.

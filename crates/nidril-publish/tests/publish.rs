@@ -907,6 +907,7 @@ fn a_pushed_branch_gets_its_own_preview_and_loses_it_when_deleted() {
         root: previews.clone(),
         host: "preview.test".into(),
         max: 1,
+        days: 30,
         run: Vec::new(),
         check: None,
         secure: false,
@@ -976,6 +977,7 @@ fn a_branch_of_an_application_runs_beside_it_and_never_touches_it() {
         root: previews.clone(),
         host: "preview.test".into(),
         max: 1,
+        days: 30,
         run: program("branch"),
         check: Some(lab.web),
         secure: false,
@@ -1047,6 +1049,7 @@ fn a_preview_opens_to_a_link_or_a_token_until_it_expires_or_is_revoked() {
         root: previews.clone(),
         host: "preview.test".into(),
         max: 5,
+        days: 30,
         run: Vec::new(),
         check: None,
         secure: true,
@@ -1155,7 +1158,7 @@ fn a_preview_opens_to_a_link_or_a_token_until_it_expires_or_is_revoked() {
     assert!(told[2].starts_with("opened 2 token"));
     assert!(told[3].starts_with("revoked 2 token") && told[3].ends_with("by=you"));
     assert!(
-        told[4].ends_with("by=branch-deleted") && told.len() == 5,
+        told[4].ends_with("by=preview-removed") && told.len() == 5,
         "{log}"
     );
 
@@ -1163,4 +1166,53 @@ fn a_preview_opens_to_a_link_or_a_token_until_it_expires_or_is_revoked() {
     access.token(1, "me").unwrap();
     fs::write(&json, "{").unwrap();
     assert!(!sees("draft", &machine));
+}
+
+#[test]
+fn a_preview_without_a_push_for_too_long_goes_and_the_others_stay() {
+    let lab = Lab::new();
+    let previews = lab.dir.join("previews");
+    for name in ["old", "new", "renewed"] {
+        fs::create_dir_all(previews.join(name).join("releases/one")).unwrap();
+        std::os::unix::fs::symlink("releases/one", previews.join(name).join("current")).unwrap();
+    }
+    let age = |name: &str, days: u32| {
+        let link = previews.join(name).join("current");
+        let status = Command::new("touch")
+            .args(["-h", "-d", &format!("{days} days ago")])
+            .arg(link)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    age("old", 31);
+    age("renewed", 29);
+    let mut config = lab.config();
+    config.previews = Some(Previews {
+        root: previews.clone(),
+        host: "preview.test".into(),
+        max: 5,
+        days: 30,
+        run: Vec::new(),
+        check: None,
+        secure: false,
+        separator: ".".into(),
+    });
+    let publisher = Publisher::new(config.clone(), lab.secrets()).unwrap();
+    let access = Access::new(&config);
+    access.link("old", 720, "me").unwrap();
+    access.link("new", 720, "me").unwrap();
+    publisher.expire().unwrap();
+    publisher.expire().unwrap();
+    let id = publisher.run_next().unwrap().unwrap();
+    assert_eq!(publisher.job(id).unwrap().0, JobState::Succeeded);
+    assert_eq!(publisher.run_next().unwrap(), None);
+    let mut left: Vec<_> = fs::read_dir(&previews)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["new", "renewed"]);
+    let open = access.list().unwrap();
+    assert!(open.len() == 1 && open[0].contains("preview=new"));
 }

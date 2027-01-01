@@ -102,6 +102,9 @@ pub struct Previews {
     /// More branches than this are refused.
     #[serde(default = "previews_max")]
     pub max: usize,
+    /// Without a push for this long, a preview is removed.
+    #[serde(default = "previews_days")]
+    pub days: u64,
     /// For a server application: run, without a shell, followed by `start` or
     /// `stop` and the name of the preview.
     #[serde(default)]
@@ -137,6 +140,10 @@ impl Previews {
 
 fn dot() -> String {
     ".".into()
+}
+
+fn previews_days() -> u64 {
+    30
 }
 
 fn previews_max() -> usize {

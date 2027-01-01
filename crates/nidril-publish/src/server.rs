@@ -11,10 +11,12 @@ use std::{
     net::{TcpListener, TcpStream},
     sync::Arc,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// How often previews nobody pushes to any more are looked for.
+const EXPIRY: Duration = Duration::from_secs(60);
 const MAX_HEAD: u64 = 8 * 1024;
 /// The largest delivery GitHub makes.
 const MAX_BODY: usize = 25 * 1024 * 1024;
@@ -189,11 +191,20 @@ fn answer(publisher: &Publisher, mut stream: TcpStream) -> io::Result<()> {
 /// Settle what a crash left, then receive events and publish, until stopped.
 pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
     let worker = publisher.clone();
+    let mut looked = None;
     thread::spawn(move || loop {
         // Also settles a job a failed write left open.
         match worker.recover().and_then(|_| worker.run_next()) {
             Ok(Some(id)) => eprintln!("job {id} finished"),
-            Ok(None) => thread::sleep(Duration::from_secs(1)),
+            Ok(None) => {
+                if looked.is_none_or(|at: Instant| at.elapsed() > EXPIRY) {
+                    looked = Some(Instant::now());
+                    if let Err(e) = worker.expire() {
+                        eprintln!("old previews not looked for: {e}");
+                    }
+                }
+                thread::sleep(Duration::from_secs(1));
+            }
             Err(e) => {
                 eprintln!("publication stopped: {e}");
                 thread::sleep(Duration::from_secs(10));

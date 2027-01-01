@@ -20,7 +20,7 @@ let
     previews = {
       root = "${base name}/previews";
       host = site.previews.domain;
-      inherit (site.previews) max separator;
+      inherit (site.previews) max days separator;
       secure = site.previews.certificate != null;
     };
   }));
@@ -143,6 +143,7 @@ in
           certificate = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "A wildcard certificate of the preview domain."; };
           separator = lib.mkOption { type = lib.types.enum [ "." "--" ]; default = "."; description = "Between the branch and the domain. \"--\" adds no level: a certificate of the parent domain is enough."; };
           max = lib.mkOption { type = lib.types.ints.positive; default = 5; };
+          days = lib.mkOption { type = lib.types.ints.positive; default = 30; description = "Without a push for this long, a preview is removed."; };
         };
       };
     }));

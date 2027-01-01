@@ -168,7 +168,7 @@ impl<'a> Access<'a> {
             let (gone, kept) = std::mem::take(&mut grants.open).into_iter().partition(of);
             grants.open = kept;
             let gone: Vec<Grant> = gone;
-            let told = |grant: &Grant| format!("revoked {} by=branch-deleted", grant.told());
+            let told = |grant: &Grant| format!("revoked {} by=preview-removed", grant.told());
             Ok(((), gone.iter().map(told).collect()))
         })
     }

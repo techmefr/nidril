@@ -79,5 +79,14 @@ pkgs.testers.runNixOSTest {
         finish(push("feat/x", "0" * 40))
         assert "link" not in machine.succeed("nidril-site web access list")
         assert machine.succeed(f"ls {previews}").strip() == ""
+
+    with subtest("a preview nobody pushes to any more goes by itself"):
+        machine.succeed(git + "checkout -q -b fresh && " + git + "checkout -q -b stale")
+        finish(push("fresh", commit("fresh")))
+        finish(push("stale", commit("stale")))
+        assert machine.succeed(f"ls {previews}").split() == ["fresh", "stale"]
+        machine.succeed(f"touch -h -d '31 days ago' {previews}/stale/current && systemctl restart nidril-site-web.service")
+        machine.wait_until_fails(f"test -e {previews}/stale", timeout=60)
+        assert machine.succeed("curl -fsS -H 'Host: fresh--web.test' http://127.0.0.1/") == "fresh\n"
   '';
 }

@@ -93,7 +93,7 @@ let
     previews = {
       root = "${base name}/previews";
       host = app.previews.domain;
-      inherit (app.previews) max separator;
+      inherit (app.previews) max days separator;
       secure = app.previews.certificate != null;
       run = [ "${preview name}" ];
       check = "127.0.0.1:${toString app.previews.checkPort}";
@@ -356,6 +356,7 @@ in
           checkPort = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "Loopback port the publisher checks the previews on."; };
           environment = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; description = "Public variables of the previews, over those of the application."; };
           max = lib.mkOption { type = lib.types.ints.positive; default = 5; };
+          days = lib.mkOption { type = lib.types.ints.positive; default = 30; description = "Without a push for this long, a preview is removed."; };
         };
       };
     }));

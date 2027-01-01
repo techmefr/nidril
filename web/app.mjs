@@ -348,6 +348,13 @@ async function changeLimit({ agent, name, rate }) {
   await send(agent, `limit ${name} ${wanted || 'none'}`)
 }
 
+async function scheduleTask({ agent, name }) {
+  const values = await ask(`${t('schedule')} · ${name}`, t('schedule'), [{ name: 'script' }, { name: 'pace', options: facts.PACES.map((pace) => `pace_${pace}`), value: 'pace_daily' }], t('scheduleHelp'))
+  if (!values) return
+  if (!facts.isScript(values.script)) return toast('failed', t('refused'), t('badScript'))
+  await send(agent, `schedule ${name} ${values.script} ${values.pace.slice('pace_'.length)}`)
+}
+
 async function refuseVisitor({ agent, name }) {
   const values = await ask(`${t('refuse')} · ${name}`, t('refuse'), [{ name: 'visitor' }], t('refuseHelp'))
   if (!values) return
@@ -525,6 +532,7 @@ const drawn = screens({
     route: changeRoute,
     port: changePort,
     limit: changeLimit,
+    schedule: scheduleTask,
     refuse: refuseVisitor,
     setVariable,
     importVariables,

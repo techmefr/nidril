@@ -11,6 +11,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] NixOS module for the publisher
 - [x] Private previews of the branches of a static site
 - [x] Private previews of the branches of an application, without its secrets, database or network
+- [x] Previews turned on and listed from the console
+- [x] Scheduled tasks of a Node application from the console
 - [x] A preview shown to someone by a link that expires, or to a machine by a token
 - [ ] Sandboxed builds, previews of containers
 

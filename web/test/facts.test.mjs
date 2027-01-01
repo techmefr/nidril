@@ -308,3 +308,20 @@ test('a declared container is one service that can be updated', () => {
   assert.deepEqual([wiki.name, wiki.unit, wiki.kind, wiki.declared, wiki.made.image], ['wiki', 'podman-wiki', 'image', true, 'docker.io/me/wiki:2'])
   assert.equal(facts.changes([{ id: 4, agent: 'web-1', action: 'update wiki', state: 'queued', key: 'k' }], [])[0].name, 'wiki')
 })
+
+test('a branch shown beside an application is told with its address, and nothing else is a link', () => {
+  const shown = facts.previews('shop feat-x https://feat-x--shop.example.org\nshop odd javascript:alert(1)\nshop more https://a.example.org/x\nbroken')
+  assert.deepEqual(shown, [{ name: 'shop', branch: 'feat-x', url: 'https://feat-x--shop.example.org' }])
+  assert.deepEqual([...facts.declared('shop node\npreviews=shop').previewed], ['shop'])
+  assert.deepEqual(facts.previews(null), [])
+})
+
+test('a task that never ran is not said to have succeeded', () => {
+  assert.deepEqual(facts.lastRun('ActiveState=inactive\nResult=success\nExecMainExitTimestamp='), { state: 'neverRun', at: null })
+  assert.deepEqual(facts.lastRun('ActiveState=inactive\nResult=success\nExecMainExitTimestamp=@1700'), { state: 'succeeded', at: 1700 })
+  assert.deepEqual(facts.lastRun('ActiveState=failed\nResult=exit-code\nExecMainExitTimestamp=@1700'), { state: 'failed', at: 1700 })
+  assert.equal(facts.lastRun('ActiveState=activating\nResult=success').state, 'running')
+  assert.equal(facts.lastRun(undefined).state, 'unmeasured')
+  assert.deepEqual(facts.declared('shop node\nschedule=shop clean daily\nschedule=shop odd often').schedules, [{ name: 'shop', script: 'clean', pace: 'daily' }])
+  assert.equal(facts.isScript('clean-up') && !facts.isScript('Clean') && !facts.isScript('a b') && !facts.isScript('--x'), true)
+})

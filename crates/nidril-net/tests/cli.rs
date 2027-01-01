@@ -22,16 +22,14 @@ struct Lab {
 impl Lab {
     /// A served controller with one placed agent and the operator `ana`.
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "nidril-cli-{}-{}",
-            std::process::id(),
-            ID.fetch_add(1, Ordering::Relaxed)
-        ));
+        let id = ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("nidril-cli-{}-{id}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         for name in ["state", "ana", "out"] {
             fs::create_dir(dir.join(name)).unwrap();
         }
-        let free = TcpListener::bind("127.0.0.1:0").unwrap();
+        // An address of its own: nobody takes the port before the server does.
+        let free = TcpListener::bind(format!("127.0.{}.1:0", id + 1)).unwrap();
         let address = free.local_addr().unwrap().to_string();
         drop(free);
         let fleet = |args: &[&str]| {

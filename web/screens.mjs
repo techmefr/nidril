@@ -13,7 +13,7 @@ const SHOWN_RECENT = 5
 const SHORT_REVISION = 7
 const NEEDS_ATTENTION = ['failed', 'offline']
 
-export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'network', 'data', 'permissions']
+export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'tasks', 'network', 'data', 'permissions']
 export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities']
 const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
@@ -388,6 +388,21 @@ export function screens({ t, element, button, when, soon, act }) {
       panel(t('configuration'), configuration(row)),
       ...variablesOf(data).filter((one) => one.agent === row.agent && one.application === row.name).map((one) => variablesPanel(one, t('secrets'))),
     ],
+    tasks: (row, data) => {
+      const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+      const { changes } = facts.capabilities(read('capabilities'))
+      const rows = facts.declared(read('declared')).schedules.filter((one) => one.name === row.name).map(({ script, pace }) => {
+        const unit = `nidril-job-${row.name}-${script}`
+        const { state, at } = facts.lastRun(read(`inspect ${unit}`))
+        const last = box('div', null, state === 'unmeasured' ? stateBadge(state) : element('span', t(state), `badge ${state}`), at === null ? '' : element('small', when(at), 'muted block-text'))
+        const run = button(t('runNow'), () => act.change({ name: script, agent: row.agent }, `start ${unit}`, 'runNow'))
+        const logs = button(t('logs'), () => act.read(row.agent, `logs ${unit}`))
+        const stop = button(t('unschedule'), () => act.change({ name: script, agent: row.agent }, `unschedule ${row.name} ${script}`, 'unschedule'), 'danger')
+        return [element('b', script), t(`pace_${pace}`), last, box('div', 'actions', run, logs, stop)]
+      })
+      const add = changes.includes('schedule') ? button(t('schedule'), () => act.schedule({ agent: row.agent, name: row.name })) : null
+      return [panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t('tasksNote'))]
+    },
     network: (row) => [panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row) => [
       panel(t('data'), row.made ? pairs([[t('database'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole')),
@@ -430,13 +445,14 @@ export function screens({ t, element, button, when, soon, act }) {
   const servicePage = (data, [agent, name, tab = 'summary']) => {
     const row = pickService(data, [agent, name])
     if (!row) return missing()
-    const active = SERVICE_TABS.includes(tab) ? tab : 'summary'
+    const tabs = SERVICE_TABS.filter((one) => one !== 'tasks' || row.kind === 'node')
+    const active = tabs.includes(tab) ? tab : 'summary'
     const about = [row.project, row.environment, t(row.kind)].filter(Boolean).join(' · ')
     const commands = row.managed ? ['restart', row.state === 'stopped' ? 'start' : 'stop'].map((verb) => button(t(verb), () => act.change(row, `${verb} ${row.unit}`, verb), verb === 'stop' ? 'danger' : '')) : []
     if (row.declared && row.kind === 'image') commands.push(button(t('update'), () => act.change(row, `update ${row.name}`, 'update')))
     if (row.declared) commands.push(button(t('remove'), () => act.change(row, `remove ${row.name}`, 'remove'), 'danger'))
     const head = box('div', 'service-head', initial(row.name), box('div', 'grow-text', box('p', 'service-title', element('strong', row.name), stateBadge(row.state)), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
-    const bar = box('nav', 'tabs shown', ...SERVICE_TABS.map((one) => {
+    const bar = box('nav', 'tabs shown', ...tabs.map((one) => {
       const node = link(t(one), serviceHref(row, one))
       if (one === active) node.setAttribute('aria-current', 'page')
       return node
@@ -549,11 +565,12 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('system'), table(t('system'), ['agent', 'kernel', 'architecture', 'version', 'state'], hosts)), panel(t('fromConsole'), table(t('fromConsole'), ['agent', 'services', 'lastApply'], all))]
   }
 
+  const PREVIEWED = ['site', 'node']
   const ROUTED = ['site', 'node', 'dockerfile', 'compose', 'image']
   const addressesPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => {
       const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
-      const { items, routes, joined, limits, refused } = facts.declared(read('declared'))
+      const { items, routes, joined, previewed, limits, refused } = facts.declared(read('declared'))
       const { changes } = facts.capabilities(read('capabilities'))
       return items.filter((item) => ROUTED.includes(item.kind)).map((item) => {
         const route = routes.get(item.name) ?? { domain: null, isPublic: false }
@@ -565,10 +582,17 @@ export function screens({ t, element, button, when, soon, act }) {
         const access = box('span', null, reach, ...(isJoined ? [' ', element('span', t('join_signin'), 'badge succeeded')] : []), ...(limits.has(item.name) ? [' ', element('span', t('atMost').replace('{count}', limits.get(item.name)), 'badge')] : []), ...(refused.some((one) => one.name === item.name) ? [' ', element('span', t('refusedCount').replace('{count}', refused.filter((one) => one.name === item.name).length), 'badge')] : []))
         const slow = changes.includes('limit') ? button(t('limit'), () => act.limit({ agent, name: item.name, rate: limits.get(item.name) ?? null })) : ''
         const refuse = changes.includes('refuse') ? button(t('refuse'), () => act.refuse({ agent, name: item.name })) : ''
-        return [element('b', item.name), route.domain ?? t('defaultAddress'), access, agent, box('div', 'actions', edit, sign, slow, refuse)]
+        const isPreviewed = previewed.has(item.name)
+        const branches = PREVIEWED.includes(item.kind) && changes.includes('previews') ? button(t(isPreviewed ? 'previewsOff' : 'previewsOn'), () => act.change({ name: item.name, agent }, `previews ${item.name} ${isPreviewed ? 'off' : 'on'}`, isPreviewed ? 'previewsOff' : 'previewsOn')) : ''
+        return [element('b', item.name), route.domain ?? t('defaultAddress'), access, agent, box('div', 'actions', edit, sign, slow, refuse, branches)]
       })
     })
     return panel(t('addresses'), table(t('addresses'), ['service', 'address', 'access', 'agent', ''], rows, 'noAddress'), null, t('addressesNote'))
+  }
+
+  const previewsPanel = (data) => {
+    const rows = data.agents.flatMap(({ agent }) => facts.previews(data.readings.get(facts.readingKey(agent, 'previews'))?.output).map(({ name, branch, url }) => [outside(branch, url), name, agent]))
+    return panel(t('previews'), table(t('previews'), ['branch', 'service', 'agent'], rows, 'noPreview'), null, t('previewsNote'))
   }
 
   const refusedPanel = (data) => {
@@ -631,6 +655,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('globe', t('address'), String(tiles.length), t('servicesNote')), stat('plug', t('ports'), String(ports.length), t('allMachines')), stat('shield', t('exposedPorts'), String(open), t('firewallNote'))),
       addressesPanel(data),
+      previewsPanel(data),
       refusedPanel(data),
       signinPanel(data),
       certificatesPanel(data),

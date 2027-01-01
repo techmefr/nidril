@@ -102,6 +102,9 @@ pub struct Previews {
     /// More branches than this are refused.
     #[serde(default = "previews_max")]
     pub max: usize,
+    /// Without a push for this long, a preview is removed.
+    #[serde(default = "previews_days")]
+    pub days: u64,
     /// For a server application: run, without a shell, followed by `start` or
     /// `stop` and the name of the preview.
     #[serde(default)]
@@ -109,12 +112,21 @@ pub struct Previews {
     /// The server answering for the previews, when it is not the same.
     #[serde(default)]
     pub check: Option<SocketAddr>,
+    /// Between the name of a preview and the host: "--" keeps one level, which the
+    /// certificate of the parent domain covers.
+    #[serde(default = "dot")]
+    pub separator: String,
     /// Whether they are served over TLS.
     #[serde(default)]
     pub secure: bool,
 }
 
 impl Previews {
+    /// Where a preview answers.
+    pub(crate) fn address(&self, name: &str) -> String {
+        format!("{name}{}{}", self.separator, self.host)
+    }
+
     pub(crate) fn command(&self, verb: &str, name: &str) -> Vec<String> {
         let words = [verb.to_string(), name.to_string()];
         let is_set = !self.run.is_empty();
@@ -124,6 +136,14 @@ impl Previews {
             .chain(words.into_iter().filter(|_| is_set))
             .collect()
     }
+}
+
+fn dot() -> String {
+    ".".into()
+}
+
+fn previews_days() -> u64 {
+    30
 }
 
 fn previews_max() -> usize {
@@ -186,7 +206,7 @@ impl Config {
         Self {
             branch: branch.into(),
             root: previews.root.join(name),
-            check_host: format!("{name}.{}", previews.host),
+            check_host: previews.address(name),
             previews: None,
             restart: previews.command("start", name),
             readiness: match previews.run.is_empty() {

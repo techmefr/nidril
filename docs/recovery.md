@@ -42,7 +42,35 @@ serveur PostgreSQL fait pour cela, sans réseau, puis efface tout. Rien n'est re
 Il faut deux fois la taille des données en espace libre. L'essai n'est jamais lancé
 tout seul.
 
-## Restaurer
+## Restaurer une seule application
+
+Sur la machine, en root :
+
+    nidril-restore copies
+    nidril-restore app boutique 1a2b3c4d
+
+Les données et la base de l'application reviennent comme dans cette sauvegarde
+(`latest`, la dernière, si rien n'est précisé). Les autres applications ne bougent
+pas. Tout est préparé et vérifié à côté avant que l'application soit arrêtée ; si elle
+ne tient pas cinq secondes avec ces données, ce qui était là est remis.
+
+Ce qui était là est gardé jusqu'à votre choix :
+
+    nidril-restore undo boutique    revenir à l'état d'avant
+    nidril-restore keep boutique    l'effacer et garder ce qui a été restauré
+
+Il faut la place des deux. Ne sont pas repris : le code et la version de
+l'application, ses variables, son cache Redis. Un fichier de base copié pendant une
+écriture (SQLite, ou la base d'une pile Compose) peut être incomplet.
+
+## Reprendre un fichier
+
+    nidril-restore look 1a2b3c4d /var/lib/nidril-containers/wiki
+    nidril-restore take 1a2b3c4d /var/lib/nidril-containers/wiki/page /tmp/repris
+
+Toujours dans un dossier neuf : ce qui est utilisé n'est pas touché.
+
+## Tout restaurer
 
     nidril-restore-drill /tmp/essai
 

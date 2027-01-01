@@ -164,6 +164,65 @@ pkgs.testers.runNixOSTest {
         host.succeed("grep -qx newer /var/lib/nidril-containers/wiki/page")
         assert host.succeed("runuser -u postgres -- psql -d shop -Atc 'select v from t'").strip() == "canary-shop"
 
+    def copies():
+        return [line.split()[0] for line in host.succeed("nidril-restore copies").splitlines()]
+
+    def shop():
+        return host.succeed("runuser -u postgres -- psql -d shop -Atc 'select string_agg(v, chr(44) order by v) from t'").strip()
+
+    def wiki():
+        return host.succeed("cat /var/lib/nidril-containers/wiki/page").strip()
+
+    def folder():
+        return host.succeed("cd /var/lib/nidril-containers/wiki && find . -type f -exec sha256sum {} + -printf '%T@ %m %u\\n' | sort")
+
+    copy = copies()[-1]
+
+    with subtest("a copy is looked into, and a file of it taken elsewhere, without touching the one in use"):
+        before = folder()
+        page = "/var/lib/nidril-containers/wiki/page"
+        assert page in host.succeed(f"nidril-restore look {copy} /var/lib/nidril-containers/wiki").splitlines()
+        host.succeed(f"nidril-restore take {copy} {page} /tmp/taken")
+        assert host.succeed(f"cat /tmp/taken{page}").strip() == "canary-wiki"
+        host.succeed("test $(find /tmp/taken -type f | wc -l) = 1")
+        assert folder() == before and wiki() == "newer"
+        host.fail(f"nidril-restore take {copy} {page} /var/lib/nidril-containers/wiki")
+        host.fail(f"nidril-restore take {copy} /nowhere /tmp/nothing")
+        host.fail("test -e /tmp/nothing")
+        assert folder() == before
+
+    with subtest("one application comes back, and the others do not move"):
+        host.succeed("runuser -u postgres -- psql -d shop -c \"insert into t values ('later'), ('\\connect postgres')\"")
+        host.succeed(f"nidril-restore app wiki {copy}")
+        assert wiki() == "canary-wiki" and "later" in shop()
+        host.succeed("systemctl is-active podman-wiki.service")
+        host.wait_until_succeeds("curl -fs http://127.0.0.1:8620/page | grep -qx canary-wiki", 60)
+        host.fail(f"nidril-restore app wiki {copy}")
+        host.succeed("nidril-restore undo wiki")
+        assert wiki() == "newer"
+        host.succeed("systemctl is-active podman-wiki.service")
+        host.fail("nidril-restore undo wiki")
+
+    with subtest("one database comes back from the copy of them all, and can be put back as it was"):
+        host.succeed(f"nidril-restore app shop {copy}")
+        assert shop() == "canary-shop" and wiki() == "newer"
+        assert host.succeed("runuser -u postgres -- psql -d postgres -Atc 'select v from t'").strip() == "canary-row"
+        host.succeed("nidril-restore undo shop")
+        assert "later" in shop()
+        host.succeed(f"nidril-restore app shop {copy}", "nidril-restore keep shop")
+        assert shop() == "canary-shop"
+        assert host.succeed("runuser -u postgres -- psql -Atc \"select count(*) from pg_database where datname like 'shop_%'\"").strip() == "0"
+
+    with subtest("what cannot be brought back changes nothing"):
+        host.fail(f"nidril-restore app stack {copy}")
+        host.fail("nidril-restore app wiki 0123456789")
+        host.fail(f"nidril-restore app absent {copy}")
+        host.fail(f"nidril-restore app wiki '{copy};reboot'")
+        host.fail("runuser -u nobody -- nidril-restore copies")
+        assert wiki() == "newer" and shop() == "canary-shop"
+        host.succeed("systemctl is-active podman-wiki.service")
+        host.fail("ls -d /var/lib/nidril-containers/wiki.* /var/lib/nidril-backup/restore.*")
+
     with subtest("a dump that does not load fails the trial"):
         host.succeed("mkdir -p /var/lib/nidril-backup/staging/dumps && echo 'select broken from nowhere;' > /var/lib/nidril-backup/staging/dumps/postgres")
         host.succeed("restic -r /var/backup/nidril --password-file /var/lib/nidril-backup/password backup /var/lib/nidril-backup/staging && rm -rf /var/lib/nidril-backup/staging")

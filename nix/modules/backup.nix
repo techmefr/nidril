@@ -210,16 +210,18 @@ let
           ${restic} --no-cache ${wait} restore "$copy" --include "$folder" --verify --target "$folder.fresh"
           [ -d "$folder.fresh$folder" ] || { echo "the data of $2 is not in this copy, nothing changed" >&2; exit 1; }
         fi
-        if [ -n "$database" ]; then
-          ${restic} --no-cache ${wait} dump "$copy" ${staging}/dumps/postgres >"$fresh/all" || { echo "the databases are not in this copy, nothing changed" >&2; exit 1; }
-          systemd-run --wait --collect --quiet --pipe -p DynamicUser=yes -p PrivateNetwork=yes -p PrivateTmp=yes \
-            -p ProtectHome=yes -p ProtectSystem=strict -p NoNewPrivileges=yes -p InaccessiblePaths=-/run/postgresql \
-            ${extract} "$database" <"$fresh/all" >"$fresh/one" || { echo "the database of $2 could not be read, nothing changed" >&2; exit 1; }
-          rm "$fresh/all"
-          drop "''${database}_fresh"
-          sql -c "create database \"''${database}_fresh\" owner \"$database\" template template0"
-          ( cd /; runuser -u postgres -- pg_restore --exit-on-error -d "''${database}_fresh" ) <"$fresh/one" || { echo "the database of $2 could not be loaded, nothing changed" >&2; exit 1; }
-        fi
+        ${lib.optionalString hasDatabases ''
+          if [ -n "$database" ]; then
+            ${restic} --no-cache ${wait} dump "$copy" ${staging}/dumps/postgres >"$fresh/all" || { echo "the databases are not in this copy, nothing changed" >&2; exit 1; }
+            systemd-run --wait --collect --quiet --pipe -p DynamicUser=yes -p PrivateNetwork=yes -p PrivateTmp=yes \
+              -p ProtectHome=yes -p ProtectSystem=strict -p NoNewPrivileges=yes -p InaccessiblePaths=-/run/postgresql \
+              ${extract} "$database" <"$fresh/all" >"$fresh/one" || { echo "the database of $2 could not be read, nothing changed" >&2; exit 1; }
+            rm "$fresh/all"
+            drop "''${database}_fresh"
+            sql -c "create database \"''${database}_fresh\" owner \"$database\" template template0"
+            ( cd /; runuser -u postgres -- pg_restore --exit-on-error -d "''${database}_fresh" ) <"$fresh/one" || { echo "the database of $2 could not be loaded, nothing changed" >&2; exit 1; }
+          fi
+        ''}
         date -Is >"$aside/$2"
         undone() { back "$2"; resume || true; echo "$1: what was there is back" >&2; exit 1; }
         pause || undone "$2 did not stop" "$2"

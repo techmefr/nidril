@@ -16,6 +16,8 @@ pub enum Event {
     Preview { branch: String, commit: Revision },
     /// A branch was deleted: its preview goes. `seed` tells deliveries apart.
     Closed { branch: String, seed: String },
+    /// A preview nobody pushed to for too long goes. `seed` tells tries apart.
+    Expired { preview: String, seed: u64 },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -35,6 +37,7 @@ impl Event {
             Self::Promote(release) => format!("promote {release}"),
             Self::Preview { branch, commit } => format!("preview {commit} {branch}"),
             Self::Closed { branch, seed } => format!("close {seed} {branch}"),
+            Self::Expired { preview, seed } => format!("expire {seed} {preview}"),
         }
     }
 

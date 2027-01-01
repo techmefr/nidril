@@ -251,6 +251,9 @@ pkgs.testers.runNixOSTest {
         told = branch("first", "broken")
         assert told.startswith("Failed") and "is back and verified" in told, told
         assert see("first") == "page-first "
+        for _ in range(8):
+            machine.succeed("systemctl kill -s KILL nidril-preview-web@first.service; systemctl restart nidril-preview-web@first.service")
+        machine.wait_until_succeeds("curl -fsS -H 'Host: first.preview.web.test' http://127.0.0.1/ | grep -q page-first", timeout=30)
 
     with subtest("a deleted branch takes only its own preview away"):
         assert push("first", gone).startswith("Succeeded")

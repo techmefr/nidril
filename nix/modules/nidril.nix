@@ -167,6 +167,9 @@ in {
               ++ lib.optional cfg.variables.enable ":variables=/var/lib/nidril-variables"
               ++ lib.optional cfg.guard.enable ":guard=/var/lib/nidril-guard"
               ++ lib.optional cfg.updates.enable ":updates=/var/lib/nidril-updates"
+              ++ lib.concatLists (lib.mapAttrsToList (kind: apps: lib.mapAttrsToList (name: app:
+                ":preview=${name}=/var/lib/nidril-${kind}/${name}/previews=http${lib.optionalString (app.previews.certificate != null) "s"}://*${app.previews.separator}${app.previews.domain}"
+              ) (lib.filterAttrs (_: app: app.previews.enable) apps)) { inherit (cfg) servers sites; })
               ++ lib.optional cfg.backup.enable ":backup=/var/lib/nidril-backup-report"
               ++ lib.optional (cfg.declare.enable && cfg.declare.openablePorts != [ ]) ":open=${lib.concatMapStringsSep "," toString cfg.declare.openablePorts}")}
       '';

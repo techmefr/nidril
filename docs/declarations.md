@@ -14,6 +14,15 @@ the services fail. A declared Node application can also be read, started, stoppe
 and restarted from there. The result is in `/var/lib/nidril-declare/status` and in the
 job `declared`.
 
+`previews shop on` runs the other branches of a site or a Node application
+[beside it](publishing.md#previews-of-its-branches), `previews shop off` removes
+them, and `previews` lists those shown with their address.
+
+`schedule shop clean daily` runs `npm run clean` in the live release of a Node
+application, with its variables and its database: every `5min`, `15min`, `30min`,
+`hourly`, `daily`, `weekly` or `monthly`. `unschedule shop clean` stops it. The Tasks
+tab of the application shows how each ended, its journal, and runs one at once.
+
 An application is reached at `<name>.<services.nidril.domain>`, privately. Its
 webhook secret is made on the host, in `/var/lib/nidril-secrets/<name>/webhook`.
 `remove <name>` stops serving it; its files and database stay.

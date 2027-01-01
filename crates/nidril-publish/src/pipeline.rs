@@ -17,7 +17,7 @@ use nidril_static::Policy;
 use nidril_store::{Job, Store};
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, path::PathBuf};
 
 /// Written into every release, so that the server can be asked which it serves.
@@ -140,6 +140,10 @@ impl Publisher {
         if kind == "promote" {
             return self.promotion(store, job, &value.parse()?);
         }
+        if kind == "expire" {
+            let (_, name) = value.split_once(' ').ok_or("unknown job")?;
+            return self.take_away(name);
+        }
         if kind == "preview" || kind == "close" {
             let (value, branch) = value.split_once(' ').ok_or("unknown job")?;
             return match kind {
@@ -211,11 +215,42 @@ impl Publisher {
 
     /// Take the preview of a deleted branch away.
     fn close(&self, branch: &str) -> Outcome<String> {
+        self.take_away(&preview_name(branch))
+    }
+
+    /// Ask for the removal of the previews that no push renewed for too long.
+    pub fn expire(&self) -> Outcome<()> {
+        let Some(previews) = &self.config.previews else {
+            return Ok(());
+        };
+        let now = SystemTime::now();
+        let hour = now.duration_since(UNIX_EPOCH)?.as_secs() / 3600;
+        let life = Duration::from_secs(previews.days * 24 * 3600);
+        for entry in fs::read_dir(&previews.root)? {
+            let entry = entry?;
+            // The link moves with each release. Without one, nothing was shown.
+            let renewed = fs::symlink_metadata(entry.path().join("current"))
+                .or_else(|_| entry.metadata())?
+                .modified()?;
+            let Ok(preview) = entry.file_name().into_string() else {
+                continue;
+            };
+            if now.duration_since(renewed).is_ok_and(|age| age > life) {
+                let event = Event::Expired {
+                    preview,
+                    seed: hour,
+                };
+                self.accept_by(&event, "expiry")?;
+            }
+        }
+        Ok(())
+    }
+
+    fn take_away(&self, name: &str) -> Outcome<String> {
         let previews = self.config.previews.as_ref().ok_or("previews are off")?;
-        let name = preview_name(branch);
-        Access::new(&self.config).forget(&name)?;
-        self.stop(previews, &name)?;
-        match fs::remove_dir_all(previews.root.join(&name)) {
+        Access::new(&self.config).forget(name)?;
+        self.stop(previews, name)?;
+        match fs::remove_dir_all(previews.root.join(name)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(format!("preview={name}\nremoved")),
         }

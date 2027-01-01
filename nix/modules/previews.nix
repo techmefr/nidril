@@ -13,7 +13,7 @@ let
   door = name: "nidril-previewdoor-${name}";
 
   # The branch is the first label of the host, and nothing else.
-  host = app: "~^(?<preview>[a-z0-9-]+)\\.${lib.replaceStrings [ "." ] [ "\\." ] app.previews.domain}$";
+  host = app: "~^(?<preview>[a-z0-9-]+)${lib.replaceStrings [ "." ] [ "\\." ] (app.previews.separator + app.previews.domain)}$";
   target = name: {
     proxyPass = "http://unix:${sockets name}/$preview.sock:";
     proxyWebsockets = true;
@@ -70,7 +70,10 @@ let
       bindsTo = [ "${unit name}@%i.service" ];
       partOf = [ "${unit name}@%i.service" ];
       after = [ "${unit name}@%i.service" ];
-      unitConfig.JoinsNamespaceOf = "${unit name}@%i.service";
+      unitConfig = {
+        JoinsNamespaceOf = "${unit name}@%i.service";
+        StartLimitIntervalSec = 0;
+      };
       serviceConfig = {
         ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${toString app.port}";
         DynamicUser = true;
@@ -108,7 +111,11 @@ in
     systemd.sockets = lib.mapAttrs' (name: _: lib.nameValuePair "${door name}@" {
       description = "Way into the preview %i of ${name}";
       partOf = [ "${unit name}@%i.service" ];
+      # It follows each restart of the preview: a commit that keeps ending must
+      # not close the way to the one that is put back.
+      unitConfig.StartLimitIntervalSec = 0;
       socketConfig = {
+        TriggerLimitIntervalSec = 0;
         ListenStream = "${sockets name}/%i.sock";
         SocketUser = config.services.nginx.user;
         SocketMode = "0600";

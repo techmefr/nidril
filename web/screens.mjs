@@ -13,7 +13,7 @@ const SHOWN_RECENT = 5
 const SHORT_REVISION = 7
 const NEEDS_ATTENTION = ['failed', 'offline']
 
-export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'network', 'data', 'permissions']
+export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'tasks', 'network', 'data', 'permissions']
 export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities']
 const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
@@ -388,6 +388,21 @@ export function screens({ t, element, button, when, soon, act }) {
       panel(t('configuration'), configuration(row)),
       ...variablesOf(data).filter((one) => one.agent === row.agent && one.application === row.name).map((one) => variablesPanel(one, t('secrets'))),
     ],
+    tasks: (row, data) => {
+      const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+      const { changes } = facts.capabilities(read('capabilities'))
+      const rows = facts.declared(read('declared')).schedules.filter((one) => one.name === row.name).map(({ script, pace }) => {
+        const unit = `nidril-job-${row.name}-${script}`
+        const { state, at } = facts.lastRun(read(`inspect ${unit}`))
+        const last = box('div', null, state === 'unmeasured' ? stateBadge(state) : element('span', t(state), `badge ${state}`), at === null ? '' : element('small', when(at), 'muted block-text'))
+        const run = button(t('runNow'), () => act.change({ name: script, agent: row.agent }, `start ${unit}`, 'runNow'))
+        const logs = button(t('logs'), () => act.read(row.agent, `logs ${unit}`))
+        const stop = button(t('unschedule'), () => act.change({ name: script, agent: row.agent }, `unschedule ${row.name} ${script}`, 'unschedule'), 'danger')
+        return [element('b', script), t(`pace_${pace}`), last, box('div', 'actions', run, logs, stop)]
+      })
+      const add = changes.includes('schedule') ? button(t('schedule'), () => act.schedule({ agent: row.agent, name: row.name })) : null
+      return [panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t('tasksNote'))]
+    },
     network: (row) => [panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row) => [
       panel(t('data'), row.made ? pairs([[t('database'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole')),
@@ -430,13 +445,14 @@ export function screens({ t, element, button, when, soon, act }) {
   const servicePage = (data, [agent, name, tab = 'summary']) => {
     const row = pickService(data, [agent, name])
     if (!row) return missing()
-    const active = SERVICE_TABS.includes(tab) ? tab : 'summary'
+    const tabs = SERVICE_TABS.filter((one) => one !== 'tasks' || row.kind === 'node')
+    const active = tabs.includes(tab) ? tab : 'summary'
     const about = [row.project, row.environment, t(row.kind)].filter(Boolean).join(' · ')
     const commands = row.managed ? ['restart', row.state === 'stopped' ? 'start' : 'stop'].map((verb) => button(t(verb), () => act.change(row, `${verb} ${row.unit}`, verb), verb === 'stop' ? 'danger' : '')) : []
     if (row.declared && row.kind === 'image') commands.push(button(t('update'), () => act.change(row, `update ${row.name}`, 'update')))
     if (row.declared) commands.push(button(t('remove'), () => act.change(row, `remove ${row.name}`, 'remove'), 'danger'))
     const head = box('div', 'service-head', initial(row.name), box('div', 'grow-text', box('p', 'service-title', element('strong', row.name), stateBadge(row.state)), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
-    const bar = box('nav', 'tabs shown', ...SERVICE_TABS.map((one) => {
+    const bar = box('nav', 'tabs shown', ...tabs.map((one) => {
       const node = link(t(one), serviceHref(row, one))
       if (one === active) node.setAttribute('aria-current', 'page')
       return node

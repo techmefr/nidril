@@ -35,6 +35,8 @@ fn only_a_plain_declaration_is_an_action() {
         "leave blog",
         "follow wiki",
         "previews shop on",
+        "schedule shop clean-up daily",
+        "unschedule shop clean-up",
         "previews shop off",
         "hold wiki",
         "limit blog 60",
@@ -119,6 +121,12 @@ fn only_a_plain_declaration_is_an_action() {
         "follow wiki now",
         "previews shop",
         "previews shop maybe",
+        "schedule shop clean",
+        "schedule shop clean often",
+        "schedule shop clean daily now",
+        "schedule shop ;reboot daily",
+        "schedule shop --help daily",
+        "unschedule shop",
         "previews ../shop on",
         "limit blog",
         "limit blog 0",
@@ -286,7 +294,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     run(&open, "route blog www.example.org public").unwrap();
     let told = run(&open, "capabilities").unwrap();
     assert!(
-        told.contains("remove,route,limit,refuse,previews,public\n"),
+        told.contains("remove,route,limit,refuse,previews,schedule,public\n"),
         "{told}"
     );
     let told = run(&open, "declared").unwrap();
@@ -409,7 +417,8 @@ fn a_host_that_did_not_ask_for_it_declares_nothing() {
 fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
-    assert!(told.contains("changes=rollback,create,update,remove,route,limit,refuse,previews\n"));
+    assert!(told
+        .contains("changes=rollback,create,update,remove,route,limit,refuse,previews,schedule\n"));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
     assert!(told.contains("changes=rollback\n"));
@@ -462,4 +471,25 @@ fn only_previews_that_hold_a_release_are_told() {
         .unwrap()
         .previewing("shop=/x=https://a")
         .is_err());
+}
+
+#[test]
+fn a_script_of_a_node_application_is_run_at_a_known_pace_until_it_is_not() {
+    let (_, host) = lab("schedule");
+    run(&host, "create node shop https://github.com/me/shop main").unwrap();
+    run(&host, "create site blog https://github.com/me/blog main").unwrap();
+    assert!(run(&host, "schedule blog clean daily").is_err());
+    assert!(run(&host, "unschedule shop clean").is_err());
+    run(&host, "schedule shop clean daily").unwrap();
+    assert!(run(&host, "schedule shop clean daily").is_err());
+    run(&host, "schedule shop clean hourly").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("\nschedule=shop clean hourly"), "{told}");
+    assert!(!told.contains("daily"));
+    for number in 1..20 {
+        run(&host, &format!("schedule shop task-{number} weekly")).unwrap();
+    }
+    assert!(run(&host, "schedule shop one-more weekly").is_err());
+    run(&host, "unschedule shop clean").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains(" clean "));
 }

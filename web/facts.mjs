@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews']
-const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock']
+const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -40,6 +40,18 @@ export function capabilities(output) {
   return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on' }
 }
 
+export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly']
+export const isScript = (text) => /^[a-z][a-z0-9-]{0,39}$/.test(text)
+
+// How a task ended the last time. One that never ran has no end, and no success.
+export function lastRun(output) {
+  const values = pairs(output)
+  const at = quantity(/^@(\d+)$/.exec(values.ExecMainExitTimestamp ?? '')?.[1])
+  if (values.ActiveState === 'active' || values.ActiveState === 'activating') return { state: 'running', at: null }
+  if (at === null) return { state: output ? 'neverRun' : 'unmeasured', at: null }
+  return { state: values.Result === 'success' ? 'succeeded' : 'failed', at }
+}
+
 export function declared(output) {
   const lines = (output ?? '').split('\n').filter(Boolean)
   const status = lines.find((line) => line.startsWith('status='))?.slice('status='.length) ?? null
@@ -56,10 +68,11 @@ export function declared(output) {
   const joined = new Set(lines.filter((line) => line.startsWith('join=')).map((line) => line.slice('join='.length)))
   const followed = new Set(lines.filter((line) => line.startsWith('follow=')).map((line) => line.slice('follow='.length)))
   const previewed = new Set(lines.filter((line) => line.startsWith('previews=')).map((line) => line.slice('previews='.length)))
+  const schedules = lines.filter((line) => line.startsWith('schedule=')).map((line) => line.slice('schedule='.length).split(' ')).filter(([name, script, pace]) => name && script && PACES.includes(pace)).map(([name, script, pace]) => ({ name, script, pace }))
   const limits = new Map(lines.filter((line) => line.startsWith('limit=')).map((line) => line.slice('limit='.length).split(' ')).map(([name, rate]) => [name, quantity(rate)]))
   const refused = lines.filter((line) => line.startsWith('refused=')).map((line) => line.slice('refused='.length).split(' ')).map(([name, address]) => ({ name, address }))
   const isBrick = (item) => item.kind === 'brick'
-  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, limits, refused, status }
+  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, schedules, limits, refused, status }
 }
 
 export function openPorts(output) {

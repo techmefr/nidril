@@ -23,7 +23,8 @@ let
   data = name: "/var/lib/nidril-containers/${name}";
   secrets = name: "/var/lib/nidril-secrets/${name}";
   units = map (name: "nidril-app-${name}") (builtins.attrNames served)
-    ++ map container (builtins.attrNames images);
+    ++ map container (builtins.attrNames images)
+    ++ lib.concatLists (lib.mapAttrsToList (name: app: map (script: "nidril-job-${name}-${script}") (builtins.attrNames (app.schedules or { }))) (of "node"));
 
   # Where it is reached. The certificate of the parent domain covers one level.
   domainOf = name: app: app.domain or "${name}.${cfg.domain}";
@@ -235,6 +236,11 @@ in
       assertion = lib.isBool (app.signin or false);
       message = "services.nidril.declare: whether ${name} asks for the sign-in is not said plainly.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = app.schedules or { } == { } || (app.kind == "node"
+        && lib.all (script: builtins.match "[a-z][a-z0-9-]{0,39}" script != null) (builtins.attrNames app.schedules)
+        && lib.all (every: lib.elem every [ "5min" "15min" "30min" "hourly" "daily" "weekly" "monthly" ]) (lib.attrValues app.schedules));
+      message = "services.nidril.declare: the scheduled tasks of ${name} are not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.previews or null == null || (
         lib.elem app.kind [ "site" "node" ] && !lib.hasInfix "--" name
         && builtins.isInt app.previews && app.previews > 1023 && app.previews < 65536);
@@ -281,6 +287,7 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
+      schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; }) (app.schedules or { });
     } // lib.optionalAttrs (app.previews or null != null) {
       previews = (previewed name app).previews // { checkPort = app.previews; };
     } // route name app) (of "node") // lib.mapAttrs (name: app: {

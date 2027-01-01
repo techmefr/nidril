@@ -188,6 +188,7 @@ impl FromStr for Action {
             | ["open" | "close", ..]
             | ["join" | "leave", ..]
             | ["previews", _, _]
+            | ["schedule" | "unschedule", ..]
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit", ..]
             | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
@@ -511,7 +512,7 @@ impl Executor {
             return Err("service not managed".into());
         }
         // These last longer than anyone waits: they are asked for, not followed.
-        let is_asked = LONG.contains(&name);
+        let is_asked = LONG.contains(&name) || name.starts_with("nidril-job-");
         let done = Command::new(&self.systemctl)
             .arg("--no-ask-password")
             .args(is_asked.then_some("--no-block"))
@@ -576,7 +577,12 @@ impl Executor {
         }
         // Named properties only: the environment of a service is never asked.
         let shown = Command::new(&self.systemctl)
-            .args(["show", &format!("{name}.service"), "--no-pager"])
+            .args([
+                "show",
+                &format!("{name}.service"),
+                "--no-pager",
+                "--timestamp=unix",
+            ])
             .arg(format!("--property={}", PROPERTIES.join(",")))
             .output()
             .map_err(|e| format!("service unreadable: {e}"))?;
@@ -614,7 +620,7 @@ impl Executor {
         let mut changes = vec!["rollback"];
         if self.declarations.is_some() {
             changes.extend([
-                "create", "update", "remove", "route", "limit", "refuse", "previews",
+                "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
@@ -777,7 +783,7 @@ const LONG: [&str; 3] = [
 ];
 const STATUS: &str = "status";
 
-const PROPERTIES: [&str; 8] = [
+const PROPERTIES: [&str; 10] = [
     "ActiveState",
     "SubState",
     "MainPID",
@@ -786,6 +792,8 @@ const PROPERTIES: [&str; 8] = [
     "CPUUsageNSec",
     "TasksCurrent",
     "ActiveEnterTimestamp",
+    "Result",
+    "ExecMainExitTimestamp",
 ];
 
 /// Whole lines from the start of a report, the most urgent ones, that fit.

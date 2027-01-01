@@ -27,6 +27,11 @@ const FIREWALL: &str = "firewall";
 const SIGNIN: &str = "signin";
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_REFUSED: usize = 200;
+const MOST_SCHEDULES: usize = 20;
+/// How often a task can be run.
+const PACES: [&str; 7] = [
+    "5min", "15min", "30min", "hourly", "daily", "weekly", "monthly",
+];
 
 /// What the host lets the console do beyond private applications.
 #[derive(Clone, Debug, Default)]
@@ -86,6 +91,12 @@ pub enum Change {
     Join {
         name: String,
         is_joined: bool,
+    },
+    /// Run a script of its package.json from time to time, or stop doing so.
+    Schedule {
+        name: String,
+        script: String,
+        pace: Option<String>,
     },
     /// Run its other branches beside it, or stop doing so.
     Previews {
@@ -247,6 +258,15 @@ fn is_entry(text: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
+/// The name of a script, which is also part of the name of a unit.
+fn is_script(text: &str) -> bool {
+    text.len() <= 40
+        && text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 /// The folder to keep, if one is given. `None` when it is not acceptable.
 fn kept(words: &[&str]) -> Option<Option<String>> {
     match words {
@@ -292,6 +312,22 @@ impl Change {
                 name: (*name).into(),
                 is_joined: *word == "join",
             }),
+            ["schedule", name, script, pace]
+                if is_name(name) && is_script(script) && PACES.contains(pace) =>
+            {
+                Some(Self::Schedule {
+                    name: (*name).into(),
+                    script: (*script).into(),
+                    pace: Some((*pace).into()),
+                })
+            }
+            ["unschedule", name, script] if is_name(name) && is_script(script) => {
+                Some(Self::Schedule {
+                    name: (*name).into(),
+                    script: (*script).into(),
+                    pace: None,
+                })
+            }
             ["previews", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Previews {
                 name: (*name).into(),
                 is_on: *word == "on",
@@ -396,6 +432,7 @@ impl Change {
             | Self::Limit { name, .. }
             | Self::Follow { name, .. }
             | Self::Previews { name, .. }
+            | Self::Schedule { name, .. }
             | Self::Visitor { name, .. }
             | Self::Database(name)
             | Self::Update(name)
@@ -449,6 +486,24 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["signin"] = json!(is_joined);
+            }
+            Self::Schedule { name, script, pace } => {
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["kind"] == "node")
+                    .ok_or("only a Node application has scheduled tasks")?;
+                let mut tasks = app["schedules"].as_object().cloned().unwrap_or_default();
+                let was = match pace {
+                    Some(pace) => tasks.insert(script.clone(), json!(pace)),
+                    None => tasks.remove(script),
+                };
+                if was.as_ref().and_then(Value::as_str) == pace.as_deref() {
+                    return Err("this is already so".into());
+                }
+                if tasks.len() > MOST_SCHEDULES {
+                    return Err("too many tasks are scheduled already".into());
+                }
+                app["schedules"] = tasks.into();
             }
             Self::Previews { name, is_on } => {
                 let port = free_port(&apps);
@@ -684,6 +739,14 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
     );
     lines.extend(
         apps.iter()
+            .filter_map(|(name, app)| Some((name, app["schedules"].as_object()?)))
+            .flat_map(|(name, tasks)| tasks.iter().map(move |task| (name, task)))
+            .filter_map(|(name, (script, pace))| {
+                Some(format!("schedule={name} {script} {}", pace.as_str()?))
+            }),
+    );
+    lines.extend(
+        apps.iter()
             .filter(|(_, app)| app["previews"].is_u64())
             .map(|(name, _)| format!("previews={name}")),
     );
@@ -727,6 +790,10 @@ impl fmt::Display for Change {
             Self::Join { name, is_joined } => {
                 write!(f, "{} {name}", if *is_joined { "join" } else { "leave" })
             }
+            Self::Schedule { name, script, pace } => match pace {
+                Some(pace) => write!(f, "schedule {name} {script} {pace}"),
+                None => write!(f, "unschedule {name} {script}"),
+            },
             Self::Previews { name, is_on } => {
                 write!(f, "previews {name} {}", if *is_on { "on" } else { "off" })
             }

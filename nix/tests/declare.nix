@@ -19,7 +19,7 @@ let
   declarations = pkgs.writeText "declared.json" (builtins.toJSON {
     apps = {
       blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; };
-      api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; database = false; cache = false; };
+      api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; schedules.clean = "daily"; database = false; cache = false; };
       shop = { kind = "database"; };
       box = { kind = "dockerfile"; source = "https://forge.invalid/me/box"; repository = "me/box"; branch = "main"; port = 8630; inner = 3000; data = "/data"; };
       stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; };
@@ -39,7 +39,7 @@ let
   '';
   previewed = pkgs.runCommand "previewed" { } ''
     mkdir $out
-    echo '{"name":"api","version":"1.0.0","scripts":{"start":"node server.js"}}' > $out/package.json
+    echo '{"name":"api","version":"1.0.0","scripts":{"start":"node server.js","clean":"echo cleaned $TOKEN"}}' > $out/package.json
     echo 'require("http").createServer((q, r) => r.end(process.env.NIDRIL_PREVIEW + "\n")).listen(process.env.PORT, "127.0.0.1")' > $out/server.js
   '';
   reader = pkgs.writeText "compose.yaml" (builtins.toJSON {
@@ -212,6 +212,20 @@ pkgs.testers.runNixOSTest {
         assert "api feat-x http://feat-x--api.localhost" in execute("previews"), execute("previews")
         assert "empty" not in execute("previews")
         machine.wait_until_succeeds("curl -fsS -H 'Host: feat-x--api.localhost' http://127.0.0.1/ | grep -qx feat-x", timeout=60)
+
+    with subtest("a script is scheduled, run at once, and its end is told"):
+        machine.succeed("systemctl list-timers --all | grep -q nidril-job-api-clean")
+        never = execute("inspect nidril-job-api-clean")
+        assert "ExecMainExitTimestamp=@" not in never, never
+        at = "/var/lib/nidril-servers/api/root"
+        machine.succeed(f"mkdir -p {at}/releases/one", f"cp ${previewed}/* {at}/releases/one/", f"ln -s releases/one {at}/current")
+        assert "asked" in execute("start nidril-job-api-clean")
+        machine.wait_until_succeeds("journalctl -u nidril-job-api-clean.service | grep -q cleaned", timeout=60)
+        machine.wait_until_fails("systemctl is-active nidril-job-api-clean.service | grep -q activating", timeout=60)
+        ended = execute("inspect nidril-job-api-clean")
+        assert "Result=success" in ended and "ExecMainExitTimestamp=@" in ended, ended
+        assert "cleaned" in execute("logs nidril-job-api-clean")
+        machine.succeed(f"rm {at}/current")
 
     def versions():
         machine.succeed("systemctl start nidril-updates.service")

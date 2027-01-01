@@ -63,6 +63,8 @@ pub enum Action {
     Explanation(String),
     /// Which applications answer, as the tool in charge last saw them.
     Probes,
+    /// Which applications ask for the sign-in, and which do not.
+    Signin,
     /// The load of this host, now and over the last day.
     Metrics,
     /// The certificate served for each address, and its end.
@@ -133,6 +135,7 @@ impl FromStr for Action {
             ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
             ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
             ["probes"] => Ok(Self::Probes),
+            ["signin"] => Ok(Self::Signin),
             ["metrics"] => Ok(Self::Metrics),
             ["certificates"] => Ok(Self::Certificates),
             ["firewall"] => Ok(Self::Firewall),
@@ -182,6 +185,7 @@ impl fmt::Display for Action {
             Self::Declare(change) => change.fmt(f),
             Self::Declared => f.write_str("declared"),
             Self::Probes => f.write_str("probes"),
+            Self::Signin => f.write_str("signin"),
             Self::Metrics => f.write_str("metrics"),
             Self::Certificates => f.write_str("certificates"),
             Self::Firewall => f.write_str("firewall"),
@@ -218,6 +222,7 @@ pub struct Executor {
     scans: Option<PathBuf>,
     explanations: Option<PathBuf>,
     probes: Option<PathBuf>,
+    signin: Option<PathBuf>,
     metrics: Option<PathBuf>,
     certificates: Option<PathBuf>,
     firewall: Option<PathBuf>,
@@ -247,6 +252,7 @@ impl Executor {
             scans: None,
             explanations: None,
             probes: None,
+            signin: None,
             metrics: None,
             certificates: None,
             firewall: None,
@@ -291,6 +297,12 @@ impl Executor {
     /// Show what the probes saw, kept in this directory.
     pub fn probed(mut self, results: PathBuf) -> Self {
         self.probes = Some(results);
+        self
+    }
+
+    /// Show who asks for the sign-in, kept in this directory.
+    pub fn joined(mut self, report: PathBuf) -> Self {
+        self.signin = Some(report);
         self
     }
 
@@ -486,6 +498,7 @@ impl Executor {
             })
             .collect::<String>()
             + self.probes.as_ref().map_or("", |_| "\nprobes=on")
+            + self.signin.as_ref().map_or("", |_| "\nsignin=on")
             + self.metrics.as_ref().map_or("", |_| "\nmetrics=on")
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
@@ -500,6 +513,7 @@ impl Executor {
             Action::Vulnerabilities(name) => return Self::report(self.scans.as_deref(), name),
             Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
             Action::Probes => return Self::report(self.probes.as_deref(), STATUS),
+            Action::Signin => return Self::report(self.signin.as_deref(), STATUS),
             Action::Metrics => return Self::report(self.metrics.as_deref(), STATUS),
             Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
@@ -529,6 +543,7 @@ impl Executor {
             | Action::Vulnerabilities(_)
             | Action::Explanation(_)
             | Action::Probes
+            | Action::Signin
             | Action::Metrics
             | Action::Certificates
             | Action::Firewall

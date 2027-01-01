@@ -97,6 +97,9 @@ same as tools. Nothing here changes a host.
 `probes`, with the same right, tells which applications answer; see
 [bricks](bricks.md).
 
+`signin`, with the same right, tells which applications ask for the single sign-in,
+have accounts of their own, or are not joined.
+
 `metrics`, with the same right, tells the load of the host, now and over a day.
 
 `certificates`, with the same right, tells which certificate the host serves for

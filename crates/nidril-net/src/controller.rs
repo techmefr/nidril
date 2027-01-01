@@ -110,6 +110,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(
             Action::Declared
             | Action::Probes
+            | Action::Signin
             | Action::Metrics
             | Action::Certificates
             | Action::Firewall

@@ -67,6 +67,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      signin = import ./nix/tests/signin.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       metrics = import ./nix/tests/metrics.nix {
         inherit pkgs;
         module = self.nixosModules.default;

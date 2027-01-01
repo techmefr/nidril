@@ -27,8 +27,10 @@ const MODELS = [
 // A role of the host and the tools that can hold it, one instead of another.
 export const ROLES = [
   { role: 'probes', tools: [{ name: 'gatus', note: 'toolAutomatic' }, { name: 'uptime-kuma', note: 'toolManual' }] },
+  { role: 'signin', tools: [{ name: 'pocket-id', note: 'toolSignin' }] },
   { role: 'metrics', tools: [{ name: 'prometheus', note: 'toolMeasures' }, { name: 'victoriametrics', note: 'toolMeasures' }] },
 ]
+const JOIN_BADGES = { signin: 'succeeded', own: '', none: 'unknown' }
 const MEASURE_NAMES = { cpu: 'load', memory: 'memory', disk: 'diskUsed' }
 const PROBE_BADGES = { up: 'online', down: 'failed', unknown: 'unmeasured' }
 const CERTIFICATE_BADGES = { valid: 'succeeded', expired: 'failed', untrusted: 'failed', absent: 'failed' }
@@ -461,6 +463,14 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('role_probes'), table(t('role_probes'), ['service', 'state', 'latency', 'answered', 'seen', 'tool'], rows, 'noProbe'), link(t('bricks'), '#catalogue', 'quiet'), t('role_probesHelp'))
   }
 
+  const signinPanel = (data) => {
+    const rows = data.agents.flatMap(({ agent }) => {
+      const { tool, address, items } = facts.signin(data.readings.get(facts.readingKey(agent, 'signin'))?.output)
+      return items.map((item) => [element('b', item.name), element('span', t(`join_${item.join}`), `badge ${JOIN_BADGES[item.join]}`), address ?? '—', `${tool ?? '—'} · ${agent}`])
+    })
+    return panel(t('role_signin'), table(t('role_signin'), ['service', 'access', 'address', 'tool'], rows, 'noSignin'), link(t('bricks'), '#catalogue', 'quiet'), t('signinNote'))
+  }
+
   const metricsPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => {
       const { tool, at, items } = facts.metrics(data.readings.get(facts.readingKey(agent, 'metrics'))?.output)
@@ -575,6 +585,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('globe', t('address'), String(tiles.length), t('servicesNote')), stat('plug', t('ports'), String(ports.length), t('allMachines')), stat('shield', t('exposedPorts'), String(open), t('firewallNote'))),
       addressesPanel(data),
+      signinPanel(data),
       certificatesPanel(data),
       firewallPanel(data),
       panel(t('ports'), table(t('ports'), ['agent', 'port', 'reach'], portRows, 'neverMeasured'), null, t('firewallNote')),

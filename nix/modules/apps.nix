@@ -7,14 +7,15 @@ let
   # Name, where it comes from, the loopback port it is reached on.
   catalogue = {
     uptime-kuma = { package = pkgs.uptime-kuma; port = 3001; about = "Availability monitoring"; };
-    gatus = { package = pkgs.gatus; port = 3002; about = "Availability monitoring, configured by Nidril"; };
-    prometheus = { package = pkgs.prometheus; port = 9090; about = "Load of this host over time"; };
+    gatus = { package = pkgs.gatus; port = 3002; hasAccounts = false; about = "Availability monitoring, configured by Nidril"; };
+    prometheus = { package = pkgs.prometheus; port = 9090; hasAccounts = false; about = "Load of this host over time"; };
     victoriametrics = {
-      package = pkgs.victoriametrics; port = 8428; about = "Load of this host over time, in less room";
+      package = pkgs.victoriametrics; port = 8428; hasAccounts = false; about = "Load of this host over time, in less room";
       # It takes and erases measures on the same port: only what reads is passed on.
       opens = "/vmui/";
       only = [ "/vmui/" ] ++ lib.concatMap (at: map (path: "${at}/api/v1/${path}") [ "query" "query_range" "series" "labels" "label/" "status/" ]) [ "" "/prometheus" ];
     };
+    pocket-id = { package = pkgs.pocket-id; port = 1411; about = "One sign-in, with passkeys"; };
     forgejo = { package = pkgs.forgejo; port = 3000; about = "Git forge"; };
     ntfy = { package = pkgs.ntfy-sh; port = 2586; about = "Push notifications to phones"; };
   };
@@ -29,7 +30,7 @@ let
     '') catalogue)}
   '';
 
-  entry = name: _: lib.mkOption {
+  entry = name: app: lib.mkOption {
     default = { };
     type = lib.types.submodule {
       options = {
@@ -44,6 +45,12 @@ let
           default = cfg.certificate;
           defaultText = "services.nidril.certificate";
           description = "Name of a security.acme certificate covering the domain. Without one, plain HTTP.";
+        };
+        signin = lib.mkOption {
+          type = lib.types.bool;
+          default = cfg.signin.enable && !(app.hasAccounts or true);
+          defaultText = "when services.nidril.signin is enabled and the application has no accounts of its own";
+          description = "Ask for the sign-in of services.nidril.signin before anything is answered.";
         };
         public = lib.mkOption {
           type = lib.types.bool;

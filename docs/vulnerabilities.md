@@ -67,6 +67,37 @@ order above, a report or a host. An application is asked about again only when i
 flaws, or the model, change. Without an answer, the facts stay readable, and an
 older answer is removed.
 
+## Putting a flaw off, or accepting it
+
+On the Security screen, or as actions, with the right to deploy `vulnerabilities`:
+
+    postpone <application> <flaw> <days, 1 to 180> <reason>
+    accept <application> <flaw> <reason>
+    reopen <application> <flaw>
+
+The reason is one of `planned`, `nofix`, `protected`, `unused` and `mistaken`.
+`nofix` is refused when a fixed version is known. An accepted risk is asked about
+again after a year. Who decided, and when, is in the audit trail; in a protected
+environment, someone else approves.
+
+Nothing is repaired: the flaw is only left out of the list. A decision covers one
+flaw in one application of one host, as it was known that day. `decisions`, with the
+right to read `vulnerabilities`, lists them with what became of each:
+
+| State | Meaning |
+| --- | --- |
+| `held` | the flaw is set aside until the date, in seconds since 1970 |
+| `ended` | the date has passed |
+| `exploited` | attacks use it now, and did not that day |
+| `exposed` | more people can reach the application than that day |
+| `fixable` | `nofix` was the reason, and a fixed version is out |
+| `gone` | the last report does not have it any more |
+| `unread` | there is no report to compare with |
+
+Only `held` hides a flaw, and only when the decisions were read after the report.
+They are kept in `/var/lib/nidril-decisions`, as many as fit in one reply, about 50
+for a host. MCP offers the list, and no way to decide.
+
 ## Reading and asking
 
 `vulnerabilities <application>` needs the right to read the resource
@@ -82,5 +113,5 @@ after about 4 KB; its totals stay exact.
 ## Limits
 
 - The packages of the system itself, and sites served as files, are not scanned.
-- No flaw can be postponed or accepted yet.
+- The console shows what to correct; it does not correct a flaw by itself yet.
 - What the database does not know is not reported: an empty list is not a proof.

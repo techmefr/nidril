@@ -38,6 +38,7 @@ const DATA = {
     },
   ],
   jobs: [
+    { id: 30, agent: 'web-1', action: 'decisions', key: 'ad', state: 'succeeded' },
     { id: 29, agent: 'web-1', action: 'inspect nidril-job-shop-clean', key: 'ac', state: 'succeeded' },
     { id: 28, agent: 'web-1', action: 'previews', key: 'ab', state: 'succeeded' },
     { id: 27, agent: 'web-1', action: 'updates', key: 'aa', state: 'succeeded' },
@@ -80,8 +81,9 @@ const DATA = {
 
 const OUTPUTS = {
   7: 'applications=\nservices=nginx\nreads=status,logs,inspect,ports\nchanges=rollback\nmanaged=',
-  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,limit,refuse,previews,schedule,join,follow,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\nprobes=on\nfind=on\nsignin=on\nguard=on\nupdates=on\npreviews=on\nmetrics=on\ncertificates=on\nfirewall=on\nbackups=on\nvariables=on',
+  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,limit,refuse,previews,schedule,join,follow,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\ndecisions=on\nprobes=on\nfind=on\nsignin=on\nguard=on\nupdates=on\npreviews=on\nmetrics=on\ncertificates=on\nfirewall=on\nbackups=on\nvariables=on',
   9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nmetrics brick prometheus\nlogs brick victorialogs\nsignin brick pocket-id\nguard brick fail2ban\nroute=shop shop.example.org public\njoin=wiki\nfollow=wiki\npreviews=shop\nschedule=shop clean daily\nschedule=shop digest weekly\nlimit=shop 120\nrefused=shop 203.0.113.9\nstatus=applied',
+  30: `shop CVE-2020-28500 accepted unused ${NOW + 31000000} held\nwiki CVE-2023-44487 postponed planned ${NOW - 86400} ended`,
   29: `ActiveState=inactive\nResult=success\nExecMainExitTimestamp=@${NOW - 7200}`,
   28: 'shop feat-basket-3fa91c https://feat-basket-3fa91c--shop.example.org\nshop redesign https://redesign--shop.example.org',
   10: '22 one address\n80 all addresses\n443 all addresses\n5432 one address',

@@ -39,9 +39,11 @@ const SENSITIVE: [&str; 6] = [
     "apikey",
 ];
 
+mod decisions;
 mod declare;
 mod inbox;
 mod variables;
+pub use decisions::Decision;
 pub use declare::{Change, Kind};
 pub use variables::Variable;
 
@@ -69,6 +71,10 @@ pub enum Action {
     Inspect(String),
     /// Known vulnerabilities of one application, as last written by the scan.
     Vulnerabilities(String),
+    /// What was decided of the known flaws, and whether it still stands.
+    Decisions,
+    /// Put off, accept or open again one known flaw.
+    Decide(Decision),
     /// What a model said of that report, and what it was sent.
     Explanation(String),
     /// Which applications answer, as the tool in charge last saw them.
@@ -156,6 +162,10 @@ impl FromStr for Action {
             ["inspect", name] if is_name(name) => Ok(Self::Inspect((*name).into())),
             ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
             ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
+            ["decisions"] => Ok(Self::Decisions),
+            words @ ["postpone" | "accept" | "reopen", ..] => {
+                Decision::parse(words).map(Self::Decide).ok_or(Refused)
+            }
             ["probes"] => Ok(Self::Probes),
             ["signin"] => Ok(Self::Signin),
             ["metrics"] => Ok(Self::Metrics),
@@ -210,6 +220,8 @@ impl fmt::Display for Action {
             Self::Inspect(name) => write!(f, "inspect {name}"),
             Self::Vulnerabilities(name) => write!(f, "vulnerabilities {name}"),
             Self::Explanation(name) => write!(f, "explanation {name}"),
+            Self::Decisions => f.write_str("decisions"),
+            Self::Decide(decision) => decision.fmt(f),
             Self::Variable(variable) => variable.fmt(f),
             Self::Variables => f.write_str("variables"),
             Self::Ports => f.write_str("ports"),
@@ -257,6 +269,7 @@ pub struct Executor {
     /// Where creations asked from the console are written.
     declarations: Option<PathBuf>,
     scans: Option<PathBuf>,
+    decisions: Option<PathBuf>,
     explanations: Option<PathBuf>,
     probes: Option<PathBuf>,
     kept: Option<PathBuf>,
@@ -291,6 +304,7 @@ impl Executor {
             net: "/proc/net".into(),
             declarations: None,
             scans: None,
+            decisions: None,
             explanations: None,
             probes: None,
             kept: None,
@@ -330,6 +344,12 @@ impl Executor {
     /// Show the reports the scan leaves in this directory.
     pub fn scanned(mut self, reports: PathBuf) -> Self {
         self.scans = Some(reports);
+        self
+    }
+
+    /// Keep what is decided of the flaws of these reports in this directory.
+    pub fn deciding(mut self, directory: PathBuf) -> Self {
+        self.decisions = Some(directory);
         self
     }
 
@@ -414,6 +434,14 @@ impl Executor {
     pub fn walled(mut self, report: PathBuf) -> Self {
         self.firewall = Some(report);
         self
+    }
+
+    /// Where the reports are, and what was decided of them.
+    fn judged(&self) -> Result<(&Path, &Path), String> {
+        self.scans
+            .as_deref()
+            .zip(self.decisions.as_deref())
+            .ok_or_else(|| "this is not enabled on this host".into())
     }
 
     fn report(directory: Option<&std::path::Path>, name: &str) -> Result<String, String> {
@@ -641,6 +669,7 @@ impl Executor {
                 format!("\n{word}={}", names.join(","))
             })
             .collect::<String>()
+            + self.judged().map_or("", |_| "\ndecisions=on")
             + self.probes.as_ref().map_or("", |_| "\nprobes=on")
             + self.kept.as_ref().map_or("", |_| "\nfind=on")
             + self.signin.as_ref().map_or("", |_| "\nsignin=on")
@@ -661,6 +690,14 @@ impl Executor {
             Action::Inspect(name) => return self.inspect(name),
             Action::Vulnerabilities(name) => return Self::report(self.scans.as_deref(), name),
             Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
+            Action::Decisions => {
+                let (reports, directory) = self.judged()?;
+                return decisions::list(reports, directory);
+            }
+            Action::Decide(decision) => {
+                let (reports, directory) = self.judged()?;
+                return decision.write(reports, directory);
+            }
             Action::Probes => return Self::report(self.probes.as_deref(), STATUS),
             Action::Signin => return Self::report(self.signin.as_deref(), STATUS),
             Action::Metrics => return Self::report(self.metrics.as_deref(), STATUS),
@@ -701,6 +738,8 @@ impl Executor {
             | Action::Inspect(_)
             | Action::Vulnerabilities(_)
             | Action::Explanation(_)
+            | Action::Decisions
+            | Action::Decide(_)
             | Action::Probes
             | Action::Signin
             | Action::Metrics

@@ -157,6 +157,7 @@ in {
               ++ lib.optional cfg.declare.enable "%/var/lib/nidril-declare/declared.json"
               ++ lib.optional (cfg.declare.enable && cfg.declare.allowPublic) ":public"
               ++ lib.optional cfg.vulnerabilities.enable "!/var/lib/nidril-scan/reports"
+              ++ lib.optional cfg.vulnerabilities.enable ":decisions=/var/lib/nidril-decisions"
               ++ lib.optional cfg.explanations.enable "?/var/lib/nidril-explain/answers"
               ++ lib.optional cfg.probes.enable "^/var/lib/nidril-probes"
               ++ lib.optional cfg.signin.enable ":signin=${cfg.signinReport}"
@@ -182,7 +183,8 @@ in {
         ReadWritePaths = map toString (lib.attrValues cfg.executor.applications)
           ++ lib.optional cfg.declare.enable "/var/lib/nidril-declare"
           ++ lib.optional cfg.variables.enable "/var/lib/nidril-variables"
-          ++ lib.optional cfg.guard.enable "/var/lib/nidril-guard";
+          ++ lib.optional cfg.guard.enable "/var/lib/nidril-guard"
+          ++ lib.optional cfg.vulnerabilities.enable "/var/lib/nidril-decisions";
         RestrictAddressFamilies = [ "AF_UNIX" ];
         Restart = "on-failure";
       };

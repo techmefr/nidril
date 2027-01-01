@@ -131,7 +131,7 @@ in
     systemd.tmpfiles.rules = [
       "d ${state} 0750 nidril-scan ${reader} -"
       "d ${state}/reports 2750 nidril-scan ${reader} -"
-    ];
+    ] ++ lib.optional cfg.executor.enable "d /var/lib/nidril-decisions 0700 nidril nidril -";
     systemd.services.nidril-scan = {
       description = "Known vulnerabilities of what runs";
       path = [ pkgs.coreutils pkgs.gnugrep pkgs.gnutar pkgs.jq pkgs.skopeo ];

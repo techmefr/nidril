@@ -58,11 +58,23 @@ let
     target=${lib.escapeShellArg own.target}
     before=$(mktemp)
     if [ -f "$target" ]; then cp "$target" "$before"; else echo '{"apps":{}}' >"$before"; fi
-    jq -e '.apps | type == "object"' ${inbox}/declared.json >/dev/null || { say "refused: not a declaration"; exit 1; }
+    # Others may ask while this runs: only what was there at the start is applied.
+    asked=$(mktemp)
+    cp ${inbox}/declared.json "$asked"
+    jq -e '.apps | type == "object"' "$asked" >/dev/null || { say "refused: not a declaration"; exit 1; }
+
+    # What is refused is taken back, and what was asked since then is kept.
     back() {
       install -m 0644 "$before" "$target"
-      install -m 0644 -o nidril -g nidril "$before" ${inbox}/declared.json
+      later=$(mktemp)
+      jq --slurpfile before "$before" --slurpfile asked "$asked" '.apps as $now | $before[0].apps as $was | $asked[0].apps as $refused
+        | .apps = (reduce (($now + $was + $refused) | keys[]) as $name ({};
+          (if $now[$name] == $refused[$name] then $was[$name] else $now[$name] end) as $app
+          | if $app == null then . else .[$name] = $app end))' ${inbox}/declared.json >"$later" || cp "$before" "$later"
+      install -m 0644 -o nidril -g nidril "$later" ${inbox}/declared.back
+      mv ${inbox}/declared.back ${inbox}/declared.json
       say "$1"
+      [ "$(jq -S . "$later")" = "$(jq -S . "$before")" ] || exec "$0"
       exit 1
     }
 
@@ -73,7 +85,7 @@ let
       del(.digest)
       | ($old[0].apps[$name] // {}) as $was
       | if .kind == "image" and .image == $was.image and .asked == $was.asked and $was.digest != null
-        then .digest = $was.digest else . end))' ${inbox}/declared.json >"$wanted"
+        then .digest = $was.digest else . end))' "$asked" >"$wanted"
     [ "$(jq -S . "$wanted")" = "$(jq -S . "$before")" ] && exit 0
     say applying
     for name in $(jq -r '.apps | to_entries[] | select(.value.kind == "image" and .value.digest == null) | .key' "$wanted"); do
@@ -119,7 +131,9 @@ let
         commit=$(git ls-remote "$source" "refs/heads/$branch" | cut -f1)
         [ -n "$commit" ] && command -v "$tool" >/dev/null && "$tool" "$name" publish "$commit"
       done
-    exit 0
+
+    # Nothing tells of a request made meanwhile: look again. Without one, this ends.
+    exec "$0"
   '';
 in
 {

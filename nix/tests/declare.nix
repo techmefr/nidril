@@ -29,7 +29,8 @@ let
   # Stands for nixos-rebuild, which a test machine cannot run.
   rebuild = pkgs.writeShellScript "rebuild" ''
     echo "$1" >> /var/lib/rebuild.log
-    [ ! -e /var/lib/refuse ]
+    while [ -e /var/lib/hold ]; do sleep 0.2; done
+    [ ! -e /var/lib/refuse ] && ! grep -q '"refused"' /var/lib/applied.json
   '';
 in
 pkgs.testers.runNixOSTest {
@@ -114,6 +115,36 @@ pkgs.testers.runNixOSTest {
         assert "other" in machine.succeed("cat /var/lib/applied.json")
         assert "other" in machine.succeed("cat /var/lib/nidril-declare/declared.json")
         machine.succeed("rm /var/lib/refuse")
+
+    def put(*names):
+        apps = {name: {"kind": "database"} for name in names}
+        machine.succeed(f"echo '{json.dumps({'apps': apps})}' > /tmp/new && runuser -u nidril -- cp /tmp/new /var/lib/nidril-declare/declared.json")
+
+    def during(first, second):
+        machine.succeed("touch /var/lib/hold; rm -f /var/lib/nidril-declare/status /var/lib/rebuild.log")
+        put(*first)
+        machine.wait_until_succeeds("grep -q build /var/lib/rebuild.log")
+        put(*second)
+        machine.succeed("rm /var/lib/hold")
+
+    def settled(*names):
+        machine.wait_until_succeeds("grep -qx applied /var/lib/nidril-declare/status && test \"$(systemctl show -p ActiveState --value nidril-apply)\" != activating", timeout=60)
+        for file in ("/var/lib/applied.json", "/var/lib/nidril-declare/declared.json"):
+            kept = json.loads(machine.succeed(f"cat {file}"))["apps"]
+            assert sorted(kept) == sorted(names), (file, kept)
+
+    with subtest("what is asked during a rebuild is applied after it"):
+        during(["other", "first"], ["other", "first", "second"])
+        settled("other", "first", "second")
+
+    with subtest("a refused request does not take with it the one made meanwhile"):
+        held = ["other", "first", "second"]
+        during([*held, "refused"], [*held, "refused", "third"])
+        settled(*held, "third")
+
+    with subtest("a removal made meanwhile is kept too"):
+        during([*held, "third", "refused"], ["third", "refused"])
+        settled("third")
 
     def ask(apps, end):
         machine.succeed("rm -f /var/lib/nidril-declare/status")

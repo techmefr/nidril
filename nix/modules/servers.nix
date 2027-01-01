@@ -67,6 +67,13 @@ let
   composed = lib.filterAttrs (_: app: app.runtime == "compose") apps;
   compose = import ../compose.nix { inherit config lib pkgs base ship service; };
   building = boxed // composed;
+  composing = name: {
+    title = name;
+    home = "${base name}/app";
+    runtime = service name;
+    variables = "/run/credentials/${service name}.service/env";
+    grace = 10;
+  };
 
   # "start" or "stop", then the name of a preview.
   preview = name: pkgs.writeShellScript "nidril-preview-${name}" ''
@@ -105,6 +112,7 @@ let
       host = app.previews.domain;
       inherit (app.previews) max days separator;
       secure = app.previews.certificate != null;
+      build = lib.optional (app.runtime == "compose") "${compose.build name app "previews"}";
       run = [ "${preview name}" ];
       check = "127.0.0.1:${toString app.previews.checkPort}";
     };
@@ -159,6 +167,8 @@ let
       // lib.optionalAttrs app.cache { SupplementaryGroups = [ "redis-${name}" ]; };
   };
 
+  hasOwnVariables = name: app: composed ? ${name} && app.previews.enable && app.previews.environmentFile != null;
+
   ships = lib.mapAttrs' (name: app: lib.nameValuePair (ship name) {
     description = "Publisher of ${name}";
     wantedBy = [ "multi-user.target" ];
@@ -172,7 +182,10 @@ let
       ExecStart = "${cfg.package}/bin/nidril-publish serve ${settings name app} %d";
       LoadCredential = [ "webhook:${app.secretsDirectory}/webhook" ]
         ++ lib.optional app.copies.enable "refresh:${app.secretsDirectory}/refresh"
-        ++ lib.optional (composed ? ${name} && app.environmentFile != null) "env:${app.environmentFile}";
+        ++ lib.optional (composed ? ${name} && app.environmentFile != null) "env:${app.environmentFile}"
+        ++ lib.optional (hasOwnVariables name app) "previews:${app.previews.environmentFile}";
+      # Taken when that file does not exist yet: a comment, so no variable.
+      SetCredential = lib.optional (hasOwnVariables name app) "previews:#";
       Restart = "on-failure";
       # Building an image without root needs newuidmap, a setuid program.
       NoNewPrivileges = !(building ? ${name});
@@ -218,8 +231,8 @@ let
       User = service name;
       Group = service name;
       WorkingDirectory = "-${root}/current";
-      ExecStart = compose.start name app;
-      ExecStop = compose.stop name;
+      ExecStart = compose.start name app (composing name);
+      ExecStop = compose.stop (composing name);
       LoadCredential = lib.optional (app.environmentFile != null) "env:${app.environmentFile}";
       RuntimeDirectory = service name;
       RuntimeDirectoryMode = "0700";
@@ -347,7 +360,7 @@ in
         timeoutSeconds = lib.mkDefault 1800;
         startSeconds = lib.mkDefault 180;
       }) (lib.mkIf (config.runtime == "compose") {
-        build = lib.mkDefault [ "${compose.build name config}" ];
+        build = lib.mkDefault [ "${compose.build name config "env"}" ];
         output = lib.mkDefault "nidril-release";
         command = lib.mkDefault [ podman ];
         timeoutSeconds = lib.mkDefault 1800;

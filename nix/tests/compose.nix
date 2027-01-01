@@ -60,8 +60,9 @@ pkgs.testers.runNixOSTest {
       environmentFile = "/var/lib/shop-secrets/env";
       startSeconds = 60;
       domain = "shop.test";
+      previews = { enable = true; checkPort = 8302; max = 2; environmentFile = "/var/lib/shop-secrets/previews.env"; };
     };
-    environment.systemPackages = [ pkgs.git ];
+    environment.systemPackages = [ pkgs.git pkgs.openssl ];
     networking.hosts."127.0.0.1" = [ "shop.test" ];
     systemd.tmpfiles.rules = [
       "d /var/lib/shop-secrets 0700 root root -"
@@ -72,6 +73,8 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import json
+
     git = "runuser -u nidril-ship-shop -- git -C /var/lib/site -c user.name=t -c user.email=t@example.invalid "
 
     def commit(page):
@@ -134,5 +137,59 @@ pkgs.testers.runNixOSTest {
         machine.fail("pgrep -u nidril-app-shop")
         machine.succeed("systemctl start nidril-app-shop")
         machine.wait_until_succeeds("curl -fsS http://shop.test/ | grep -q '^three'", timeout=60)
+
+    def push(branch, after, expected="Succeeded"):
+        body = json.dumps({"ref": f"refs/heads/{branch}", "after": after, "repository": {"full_name": "me/shop"}})
+        machine.succeed(f"printf '%s' '{body}' > /tmp/push.json")
+        signature = machine.succeed("openssl dgst -sha256 -hmac a-webhook-secret-for-the-test -r /tmp/push.json").split()[0]
+        number = machine.succeed(f"curl -fsS -H 'X-Hub-Signature-256: sha256={signature}' --data-binary @/tmp/push.json http://shop.test/hooks/git").split()[-1]
+        machine.wait_until_succeeds(f"nidril-server shop job {number} | head -1 | grep -E 'Succeeded|Failed'", timeout=240)
+        told = machine.succeed(f"nidril-server shop job {number}")
+        if not told.startswith(expected):
+            print(machine.execute("cat /var/lib/nidril-servers/shop/state/*.log; journalctl --no-pager | grep -E 'preview|ship-shop' | tail -80")[1])
+        assert told.startswith(expected), told
+
+    def branch(name, page):
+        machine.succeed(git + f"checkout -q -B {name}")
+        return commit(page)
+
+    def shown(name):
+        return machine.succeed(f"curl -fsS -H 'Host: {name}.preview.shop.test' http://127.0.0.1/").split()
+
+    with subtest("a branch is not built with the variables of production"):
+        push("first", branch("first", "early"), "Failed")
+        machine.succeed("cat /var/lib/nidril-servers/shop/state/*.log | grep -q 'a variable of the host'")
+        machine.succeed("echo WORD=trial > /var/lib/shop-secrets/previews.env && systemctl restart nidril-ship-shop")
+        machine.wait_for_open_port(8301)
+
+    with subtest("it gets all its services, with its own variables and data"):
+        push("first", branch("first", "draft"))
+        assert shown("first") == ["draft", "trial", "from-the-repository", "x"], shown("first")
+        machine.succeed("curl -fsS http://shop.test/ | grep -q '^three confidential'")
+
+    with subtest("two branches run at once, and reach nothing of the host"):
+        push("second", branch("second", "other"))
+        assert [shown("first")[0], shown("second")[0]] == ["draft", "other"]
+        for name in ["first", "second"]:
+            pid = machine.succeed(f"systemctl show -P MainPID nidril-preview-shop@{name}").strip()
+            links = machine.succeed(f"nsenter -t {pid} -n ip -o link").strip().splitlines()
+            assert len(links) == 1 and " lo:" in links[0], links
+            machine.fail(f"tr '\\0' '\\n' < /proc/{pid}/environ | grep confidential")
+        machine.fail("ps -eo user,args | grep '[b]usybox' | grep '^root'")
+        machine.succeed("test \"$(systemctl show -p MemoryMax --value nidril-preview-shop@first)\" = 536870912")
+        machine.fail("runuser -u nobody -- ls /var/lib/nidril-servers/shop/views/first")
+
+    with subtest("a broken commit leaves the preview that worked"):
+        push("first", branch("first", "broken"), "Failed")
+        machine.wait_until_succeeds("curl -fsS -H 'Host: first.preview.shop.test' http://127.0.0.1/ | grep -q '^draft'", timeout=90)
+
+    with subtest("a deleted branch leaves nothing, and the others stay"):
+        push("first", "0" * 40)
+        machine.fail("systemctl is-active nidril-preview-shop@first")
+        left = machine.succeed("ls /var/lib/nidril-servers/shop/views").split()
+        assert left == ["second"], left
+        machine.succeed("test \"$(systemctl show -P Result nidril-preview-shop@first)\" = success")
+        assert shown("second")[0] == "other"
+        machine.succeed("curl -fsS http://shop.test/ | grep -q '^three'")
   '';
 }

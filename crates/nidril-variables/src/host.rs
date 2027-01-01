@@ -182,7 +182,7 @@ impl Host {
             if self.systemctl(&words).is_none() {
                 eprintln!("{} were not restarted", app.unit);
             }
-            return;
+            return self.tell_publisher(app);
         }
         let state = self.systemctl(&["show", "-p", "ActiveState", "--value", &app.unit]);
         if state.is_some_and(|state| state != "inactive")
@@ -192,6 +192,11 @@ impl Host {
         {
             eprintln!("{} was not restarted", app.unit);
         }
+        self.tell_publisher(app);
+    }
+
+    /// Some read the variables too, to build.
+    fn tell_publisher(&self, app: &App) {
         let Some(publisher) = &app.publisher else {
             return;
         };

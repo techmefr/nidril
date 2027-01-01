@@ -14,7 +14,7 @@ the services fail. A declared Node application can also be read, started, stoppe
 and restarted from there. The result is in `/var/lib/nidril-declare/status` and in the
 job `declared`.
 
-`previews shop on` runs the other branches of a site, a Node application or a Dockerfile
+`previews shop on` runs the other branches of a site, a Node application, a Dockerfile or a Compose file
 [beside it](publishing.md#previews-of-its-branches), `previews shop off` removes
 them, and `previews` lists those shown with their address.
 

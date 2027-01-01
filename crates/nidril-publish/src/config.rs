@@ -115,6 +115,10 @@ pub struct Previews {
     /// Without a push for this long, a preview is removed.
     #[serde(default = "previews_days")]
     pub days: u64,
+    /// What builds a branch, when it is not what builds the live one: a build
+    /// that reads secrets by itself has to be given others.
+    #[serde(default)]
+    pub build: Vec<String>,
     /// For a server application: run, without a shell, followed by `start` or
     /// `stop` and the name of the preview.
     #[serde(default)]
@@ -322,6 +326,10 @@ impl Config {
             liveness: Vec::new(),
             paths: Vec::new(),
             secret_environment: BTreeMap::new(),
+            build: match previews.build.is_empty() {
+                true => self.build.clone(),
+                false => previews.build.clone(),
+            },
             manual_rollback: false,
             ..self.clone()
         }

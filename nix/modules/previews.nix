@@ -21,6 +21,62 @@ let
   access = app: import ../preview-access.nix { inherit lib; networks = cfg.privateNetworks; inherit (app) hookPort; };
 
   isBoxed = app: app.runtime == "dockerfile";
+  isComposed = app: app.runtime == "compose";
+  viewer = name: "nidril-view-${name}";
+  composed = lib.filterAttrs (_: isComposed) apps;
+  compose = import ../compose.nix { inherit config lib pkgs base ship; service = viewer; };
+  views = name: "${base name}/views";
+  # Its name comes as the first argument: the store holds one program for all.
+  viewing = name: {
+    title = "preview-${name}";
+    home = "${views name}/$1";
+    runtime = "${unit name}-$1";
+    # Given by the environment: nothing of the live one is within reach.
+    variables = "/dev/null";
+    # Nothing it holds is kept.
+    grace = 2;
+  };
+  stacks = lib.concatMapAttrs (name: app: {
+    "${unit name}@" = {
+      description = "Preview %i of ${name}";
+      wants = [ "${door name}@%i.socket" ];
+      unitConfig = {
+        ConditionPathExists = "${base name}/previews/%i/current";
+        StartLimitIntervalSec = 0;
+      };
+      environment = { NIDRIL_PREVIEW = "%i"; } // app.environment // app.previews.environment;
+      serviceConfig = {
+        Type = "exec";
+        User = viewer name;
+        Group = viewer name;
+        WorkingDirectory = "-${base name}/previews/%i/current";
+        ExecStartPre = "+${pkgs.coreutils}/bin/install -d -m 0700 -o ${viewer name} -g ${viewer name} ${views name}/%i";
+        ExecStart = "${compose.start name app (viewing name)} %i";
+        ExecStop = "${compose.stop (viewing name)} %i";
+        # Its images and its data go with it, whoever they belong to inside.
+        ExecStopPost = "+${pkgs.coreutils}/bin/rm -rf --one-file-system ${views name}/%i";
+        EnvironmentFile = lib.optional (app.previews.environmentFile != null) "-${app.previews.environmentFile}";
+        # Not a mount of its own, which could not be removed from here.
+        ReadWritePaths = [ (views name) ];
+        RuntimeDirectory = "${unit name}-%i";
+        RuntimeDirectoryMode = "0700";
+        PrivateNetwork = true;
+        CPUWeight = 20;
+        MemoryMax = lib.toUpper app.memory;
+        TasksMax = 2048;
+        TimeoutStopSec = 30;
+        Restart = "on-failure";
+        RestartSec = 5;
+        # newuidmap, as for the live one.
+        NoNewPrivileges = false;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        InaccessiblePaths = [ "-/run/postgresql" "-/run/nidril-previews" "-${base name}/root" ];
+        TemporaryFileSystem = "/run/systemd:ro";
+      };
+    };
+  }) composed;
   podman = "${config.virtualisation.podman.package}/bin/podman";
   image = name: "localhost/nidril/${name}-preview";
   container = name: "nidril-preview-${name}-";
@@ -77,7 +133,7 @@ let
     };
   }) (lib.filterAttrs (_: isBoxed) apps);
 
-  services = lib.concatMapAttrs (name: app: lib.optionalAttrs (!isBoxed app) {
+  services = lib.concatMapAttrs (name: app: lib.optionalAttrs (!isBoxed app && !isComposed app) {
     "${unit name}@" = {
       description = "Preview %i of ${name}";
       wants = [ "${door name}@%i.socket" ];
@@ -123,7 +179,7 @@ let
         TasksMax = 512;
       };
     };
-  }) apps // boxes // lib.concatMapAttrs (name: app: {
+  }) apps // boxes // stacks // lib.concatMapAttrs (name: app: {
     "${door name}@" = {
       description = "Way into the preview %i of ${name}";
       bindsTo = [ "${unit name}@%i.service" ];
@@ -160,8 +216,6 @@ in
 {
   config = lib.mkIf (apps != { }) {
     assertions = lib.concatLists (lib.mapAttrsToList (name: app: [
-      { assertion = app.runtime != "compose";
-        message = "services.nidril.servers.${name}: a Compose file has no previews yet."; }
       { assertion = app.previews.checkPort != null;
         message = "services.nidril.servers.${name}: previews need checkPort, a free port of the loopback."; }
     ]) apps);
@@ -181,7 +235,14 @@ in
         RemoveOnStop = true;
       };
     }) apps;
-    systemd.tmpfiles.rules = lib.mapAttrsToList (name: _: "d ${base name}/previews 0755 ${ship name} ${ship name} -") apps;
+    systemd.tmpfiles.rules = lib.mapAttrsToList (name: _: "d ${base name}/previews 0755 ${ship name} ${ship name} -") apps
+      ++ lib.mapAttrsToList (name: _: "d ${views name} 0755 root root -") composed;
+    users.users = lib.mapAttrs' (name: _: lib.nameValuePair (viewer name) {
+      isSystemUser = true;
+      group = viewer name;
+      autoSubUidGidRange = true;
+    }) composed;
+    users.groups = lib.mapAttrs' (name: _: lib.nameValuePair (viewer name) { }) composed;
 
     # Each publisher starts and stops the previews of its own application.
     security.polkit.extraConfig = lib.concatStrings (lib.mapAttrsToList (name: _: ''

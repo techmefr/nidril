@@ -208,3 +208,43 @@ fn a_link_is_not_followed_and_a_stopped_application_stays_stopped() {
         .starts_with("ok\n"));
     assert!(!lab.read("calls").contains("restart"));
 }
+
+#[test]
+fn an_import_is_taken_whole_or_not_at_all() {
+    let lab = Lab::new("import");
+    fs::write(lab.0.join("shop/env"), "# by hand\nA=old\nKEPT=1\n").unwrap();
+    let sealed = lab.sealed("shop", "A,B,C", "new\ntwo words\n");
+    let said = lab.ask("1-0", &format!("import shop A,B,C {sealed}\n"));
+    assert!(said.starts_with("ok\n"), "{said}");
+    let taken = "# by hand\nA=new\nKEPT=1\nB=two words\nC=\n";
+    assert_eq!(lab.read("shop/env"), taken);
+    assert!(lab.read("base/status").contains("set shop B"));
+    assert_eq!(lab.read("calls").matches("restart").count(), 1);
+
+    let many = vec!["x".repeat(61); 64].join("\n");
+    let names: Vec<String> = (0..64).map(|n| format!("V{n}")).collect();
+    let sealed = lab.sealed("shop", &names.join(","), &many);
+    let said = lab.ask(
+        "1-1",
+        &format!("import shop {} {sealed}\n", names.join(",")),
+    );
+    assert!(said.starts_with("ok\n"), "{said}");
+    fs::write(lab.0.join("shop/env"), taken).unwrap();
+
+    for (id, names, sealed_names, values) in [
+        ("2-0", "A,B", "A,B", "ok\n spaced"),
+        ("2-1", "A,PORT", "A,PORT", "x\n1"),
+        ("2-2", "A,B", "A,B", "one"),
+        ("2-3", "A,B", "A,B", "one\ntwo\nthree"),
+        ("2-4", "A,B", "B,A", "canary\ntwo"),
+        ("2-5", "A,X-Y", "A,X-Y", "one\ntwo"),
+    ] {
+        let sealed = lab.sealed("shop", sealed_names, values);
+        let said = lab.ask(id, &format!("import shop {names} {sealed}\n"));
+        assert!(
+            said.starts_with("failed\n") && !said.contains("canary"),
+            "{said}"
+        );
+        assert_eq!(lab.read("shop/env"), taken, "{id}");
+    }
+}

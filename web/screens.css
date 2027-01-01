@@ -1027,3 +1027,16 @@ pre.terminal {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+/* A pasted file holds secrets: not for whoever looks over a shoulder. */
+textarea.masked {
+  width: 100%;
+  resize: vertical;
+  padding: 10px;
+  border: 1px solid;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-family: monospace;
+  -webkit-text-security: disc;
+}

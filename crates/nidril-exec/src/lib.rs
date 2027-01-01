@@ -85,6 +85,8 @@ pub enum Action {
     Backups,
     /// Which images in use have a newer version.
     Updates,
+    /// The branches shown beside each application, and where.
+    Previews,
     /// The addresses the firewall refuses for having insisted.
     Blocked,
     /// Let one of them come back.
@@ -162,6 +164,7 @@ impl FromStr for Action {
             ["backups"] => Ok(Self::Backups),
             ["blocked"] => Ok(Self::Blocked),
             ["updates"] => Ok(Self::Updates),
+            ["previews"] => Ok(Self::Previews),
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
             ["variables"] => Ok(Self::Variables),
             words @ ["set" | "unset" | "import", ..] => {
@@ -184,6 +187,7 @@ impl FromStr for Action {
             | ["route", ..]
             | ["open" | "close", ..]
             | ["join" | "leave", ..]
+            | ["previews", _, _]
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit", ..]
             | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
@@ -219,6 +223,7 @@ impl fmt::Display for Action {
             Self::Backups => f.write_str("backups"),
             Self::Blocked => f.write_str("blocked"),
             Self::Updates => f.write_str("updates"),
+            Self::Previews => f.write_str("previews"),
             Self::Unblock(address) => write!(f, "unblock {address}"),
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
@@ -262,6 +267,7 @@ pub struct Executor {
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
+    previews: BTreeMap<String, (PathBuf, String)>,
     allowed: declare::Allowed,
 }
 
@@ -295,6 +301,7 @@ impl Executor {
             variables: None,
             guard: None,
             updates: None,
+            previews: BTreeMap::new(),
             allowed: declare::Allowed::default(),
         };
         valid.then_some(executor).ok_or(Refused)
@@ -525,6 +532,44 @@ impl Executor {
         self
     }
 
+    /// List the previews of an application: `<name>=<directory>=<address>`, where
+    /// `*` stands for the preview.
+    pub fn previewing(mut self, text: &str) -> Result<Self, &'static str> {
+        const SHAPE: &str = "previews are <name>=<directory>=<address with *>";
+        let (name, rest) = text.split_once('=').ok_or(SHAPE)?;
+        let (directory, address) = rest.split_once('=').ok_or(SHAPE)?;
+        if !is_name(name) || !address.contains('*') {
+            return Err(SHAPE);
+        }
+        let shown = (PathBuf::from(directory), address.to_string());
+        self.previews.insert(name.into(), shown);
+        Ok(self)
+    }
+
+    fn previews(&self) -> Result<String, String> {
+        let is_label = |name: &String| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        };
+        let mut lines = Vec::new();
+        for (name, (directory, address)) in &self.previews {
+            let listed =
+                fs::read_dir(directory).map_err(|e| format!("previews unreadable: {e}"))?;
+            let mut shown: Vec<String> = listed
+                .filter_map(Result::ok)
+                .filter(|entry| entry.path().join("current").exists())
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .filter(is_label)
+                .collect();
+            shown.sort();
+            let line = |one: String| format!("{name} {one} {}", address.replace('*', &one));
+            lines.extend(shown.into_iter().map(line));
+        }
+        Ok(lines.join("\n"))
+    }
+
     fn inspect(&self, name: &str) -> Result<String, String> {
         if !self.journals.contains(name) {
             return Err("service not declared".into());
@@ -568,7 +613,9 @@ impl Executor {
         let services: Vec<&str> = self.journals.iter().map(String::as_str).collect();
         let mut changes = vec!["rollback"];
         if self.declarations.is_some() {
-            changes.extend(["create", "update", "remove", "route", "limit", "refuse"]);
+            changes.extend([
+                "create", "update", "remove", "route", "limit", "refuse", "previews",
+            ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
             changes.extend(self.allowed.is_public.then_some("public"));
@@ -598,6 +645,7 @@ impl Executor {
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
             + self.guard.as_ref().map_or("", |_| "\nguard=on")
             + self.updates.as_ref().map_or("", |_| "\nupdates=on")
+            + if self.previews.is_empty() { "" } else { "\npreviews=on" }
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -626,6 +674,7 @@ impl Executor {
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&action.to_string(), directory);
             }
+            Action::Previews => return self.previews(),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
             Action::Declare(change) => return change.write(self.declarations()?, &self.allowed),
@@ -654,6 +703,7 @@ impl Executor {
             | Action::Backups
             | Action::Blocked
             | Action::Updates
+            | Action::Previews
             | Action::Unblock(_)
             | Action::Variable(_)
             | Action::Variables

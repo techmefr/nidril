@@ -136,8 +136,8 @@ impl<'a> Access<'a> {
         let secret = self.open(Some(preview.into()), hours * HOUR, by)?;
         let scheme = if previews.secure { "https" } else { "http" };
         Ok(format!(
-            "{scheme}://{preview}.{}/.nidril/open?token={secret}",
-            previews.host
+            "{scheme}://{}/.nidril/open?token={secret}",
+            previews.address(preview)
         ))
     }
 

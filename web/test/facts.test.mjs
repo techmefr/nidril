@@ -308,3 +308,10 @@ test('a declared container is one service that can be updated', () => {
   assert.deepEqual([wiki.name, wiki.unit, wiki.kind, wiki.declared, wiki.made.image], ['wiki', 'podman-wiki', 'image', true, 'docker.io/me/wiki:2'])
   assert.equal(facts.changes([{ id: 4, agent: 'web-1', action: 'update wiki', state: 'queued', key: 'k' }], [])[0].name, 'wiki')
 })
+
+test('a branch shown beside an application is told with its address, and nothing else is a link', () => {
+  const shown = facts.previews('shop feat-x https://feat-x--shop.example.org\nshop odd javascript:alert(1)\nshop more https://a.example.org/x\nbroken')
+  assert.deepEqual(shown, [{ name: 'shop', branch: 'feat-x', url: 'https://feat-x--shop.example.org' }])
+  assert.deepEqual([...facts.declared('shop node\npreviews=shop').previewed], ['shop'])
+  assert.deepEqual(facts.previews(null), [])
+})

@@ -13,7 +13,7 @@ let
   door = name: "nidril-previewdoor-${name}";
 
   # The branch is the first label of the host, and nothing else.
-  host = app: "~^(?<preview>[a-z0-9-]+)\\.${lib.replaceStrings [ "." ] [ "\\." ] app.previews.domain}$";
+  host = app: "~^(?<preview>[a-z0-9-]+)${lib.replaceStrings [ "." ] [ "\\." ] (app.previews.separator + app.previews.domain)}$";
   target = name: {
     proxyPass = "http://unix:${sockets name}/$preview.sock:";
     proxyWebsockets = true;

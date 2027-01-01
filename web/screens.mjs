@@ -549,11 +549,12 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('system'), table(t('system'), ['agent', 'kernel', 'architecture', 'version', 'state'], hosts)), panel(t('fromConsole'), table(t('fromConsole'), ['agent', 'services', 'lastApply'], all))]
   }
 
+  const PREVIEWED = ['site', 'node']
   const ROUTED = ['site', 'node', 'dockerfile', 'compose', 'image']
   const addressesPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => {
       const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
-      const { items, routes, joined, limits, refused } = facts.declared(read('declared'))
+      const { items, routes, joined, previewed, limits, refused } = facts.declared(read('declared'))
       const { changes } = facts.capabilities(read('capabilities'))
       return items.filter((item) => ROUTED.includes(item.kind)).map((item) => {
         const route = routes.get(item.name) ?? { domain: null, isPublic: false }
@@ -565,10 +566,17 @@ export function screens({ t, element, button, when, soon, act }) {
         const access = box('span', null, reach, ...(isJoined ? [' ', element('span', t('join_signin'), 'badge succeeded')] : []), ...(limits.has(item.name) ? [' ', element('span', t('atMost').replace('{count}', limits.get(item.name)), 'badge')] : []), ...(refused.some((one) => one.name === item.name) ? [' ', element('span', t('refusedCount').replace('{count}', refused.filter((one) => one.name === item.name).length), 'badge')] : []))
         const slow = changes.includes('limit') ? button(t('limit'), () => act.limit({ agent, name: item.name, rate: limits.get(item.name) ?? null })) : ''
         const refuse = changes.includes('refuse') ? button(t('refuse'), () => act.refuse({ agent, name: item.name })) : ''
-        return [element('b', item.name), route.domain ?? t('defaultAddress'), access, agent, box('div', 'actions', edit, sign, slow, refuse)]
+        const isPreviewed = previewed.has(item.name)
+        const branches = PREVIEWED.includes(item.kind) && changes.includes('previews') ? button(t(isPreviewed ? 'previewsOff' : 'previewsOn'), () => act.change({ name: item.name, agent }, `previews ${item.name} ${isPreviewed ? 'off' : 'on'}`, isPreviewed ? 'previewsOff' : 'previewsOn')) : ''
+        return [element('b', item.name), route.domain ?? t('defaultAddress'), access, agent, box('div', 'actions', edit, sign, slow, refuse, branches)]
       })
     })
     return panel(t('addresses'), table(t('addresses'), ['service', 'address', 'access', 'agent', ''], rows, 'noAddress'), null, t('addressesNote'))
+  }
+
+  const previewsPanel = (data) => {
+    const rows = data.agents.flatMap(({ agent }) => facts.previews(data.readings.get(facts.readingKey(agent, 'previews'))?.output).map(({ name, branch, url }) => [outside(branch, url), name, agent]))
+    return panel(t('previews'), table(t('previews'), ['branch', 'service', 'agent'], rows, 'noPreview'), null, t('previewsNote'))
   }
 
   const refusedPanel = (data) => {
@@ -631,6 +639,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('globe', t('address'), String(tiles.length), t('servicesNote')), stat('plug', t('ports'), String(ports.length), t('allMachines')), stat('shield', t('exposedPorts'), String(open), t('firewallNote'))),
       addressesPanel(data),
+      previewsPanel(data),
       refusedPanel(data),
       signinPanel(data),
       certificatesPanel(data),

@@ -910,6 +910,7 @@ fn a_pushed_branch_gets_its_own_preview_and_loses_it_when_deleted() {
         run: Vec::new(),
         check: None,
         secure: false,
+        separator: ".".into(),
     });
     let publisher = Publisher::new(config.clone(), lab.secrets()).unwrap();
     let ask = |branch: &str, after: &str| {
@@ -978,6 +979,7 @@ fn a_branch_of_an_application_runs_beside_it_and_never_touches_it() {
         run: program("branch"),
         check: Some(lab.web),
         secure: false,
+        separator: ".".into(),
     });
     // Nobody answers there: a preview asks its own server.
     config.check = "127.0.0.1:1".parse().unwrap();
@@ -1048,6 +1050,7 @@ fn a_preview_opens_to_a_link_or_a_token_until_it_expires_or_is_revoked() {
         run: Vec::new(),
         check: None,
         secure: true,
+        separator: ".".into(),
     });
     let publisher = Arc::new(Publisher::new(config.clone(), lab.secrets()).unwrap());
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

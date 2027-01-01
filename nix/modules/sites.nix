@@ -20,7 +20,7 @@ let
     previews = {
       root = "${base name}/previews";
       host = site.previews.domain;
-      inherit (site.previews) max;
+      inherit (site.previews) max separator;
       secure = site.previews.certificate != null;
     };
   }));
@@ -55,7 +55,7 @@ let
     // lib.optionalAttrs (!site.acme && site.certificate != null) { forceSSL = true; useACMEHost = site.certificate; };
   # The branch is the first label of the host, and nothing else.
   access = site: import ../preview-access.nix { inherit lib; networks = cfg.privateNetworks; inherit (site) hookPort; };
-  previewHost = site: "~^(?<preview>[a-z0-9-]+)\\.${lib.replaceStrings [ "." ] [ "\\." ] site.previews.domain}$";
+  previewHost = site: "~^(?<preview>[a-z0-9-]+)${lib.replaceStrings [ "." ] [ "\\." ] (site.previews.separator + site.previews.domain)}$";
   loopback = site: [ { addr = "127.0.0.1"; port = site.checkPort; } ];
 
   hosts = name: site: {
@@ -141,6 +141,7 @@ in
           enable = lib.mkEnableOption "a preview of every other branch, private";
           domain = lib.mkOption { type = lib.types.str; default = "preview.${config.domain}"; defaultText = "preview.<domain>"; };
           certificate = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "A wildcard certificate of the preview domain."; };
+          separator = lib.mkOption { type = lib.types.enum [ "." "--" ]; default = "."; description = "Between the branch and the domain. \"--\" adds no level: a certificate of the parent domain is enough."; };
           max = lib.mkOption { type = lib.types.ints.positive; default = 5; };
         };
       };

@@ -11,7 +11,7 @@ pkgs.testers.runNixOSTest {
       hookPort = 8320;
       checkPort = 8321;
       domain = "web.test";
-      previews.enable = true;
+      previews = { enable = true; separator = "--"; domain = "web.test"; };
     };
     environment.systemPackages = [ pkgs.git pkgs.openssl ];
     networking.hosts."127.0.0.1" = [ "web.test" ];
@@ -65,15 +65,15 @@ pkgs.testers.runNixOSTest {
         finish(push("feat/x", draft))
         name = machine.succeed(f"ls {previews}").strip()
         assert name.startswith("feat-x-"), name
-        assert machine.succeed(f"curl -fsS -H 'Host: {name}.preview.web.test' http://127.0.0.1/") == "draft\n"
+        assert machine.succeed(f"curl -fsS -H 'Host: {name}--web.test' http://127.0.0.1/") == "draft\n"
         assert machine.succeed("curl -fsS http://web.test/") == "one\n"
 
     with subtest("someone from outside needs a link, which ends with the branch"):
         machine.succeed("ip address add 203.0.113.7/32 dev lo")
-        outside = f"curl -s -w '%{{http_code}}' --interface 203.0.113.7 -H 'Host: {name}.preview.web.test' "
+        outside = f"curl -s -w '%{{http_code}}' --interface 203.0.113.7 -H 'Host: {name}--web.test' "
         assert machine.succeed(outside + "-o /dev/null http://203.0.113.7/") == "403"
         link = machine.succeed(f"nidril-site web access link {name} 1").strip()
-        assert link.startswith(f"http://{name}.preview.web.test/.nidril/open?token="), link
+        assert link.startswith(f"http://{name}--web.test/.nidril/open?token="), link
         token = link.split("=")[1]
         assert machine.succeed(outside + f"http://203.0.113.7/ -b nidril_preview={token}") == "draft\n200"
         finish(push("feat/x", "0" * 40))

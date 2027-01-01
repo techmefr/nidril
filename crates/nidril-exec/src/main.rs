@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:logs=<socket>|:signin=<report>|:metrics=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:logs=<socket>|:signin=<report>|:metrics=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:preview=<name>=<directory>=<address>|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const BACKUP: &str = ":backup=";
@@ -12,6 +12,7 @@ const METRICS: &str = ":metrics=";
 const VARIABLES: &str = ":variables=";
 const GUARD: &str = ":guard=";
 const UPDATES: &str = ":updates=";
+const PREVIEW: &str = ":preview=";
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (allowed, args) = match args {
@@ -55,6 +56,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (updates, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(UPDATES));
+    let (previews, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(PREVIEW));
     let (opened, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| *d == ":public");
     let (inbox, declarations): (Vec<&String>, Vec<&String>) =
@@ -122,6 +126,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = updates.first().and_then(|d| d.strip_prefix(UPDATES)) {
         executor = executor.watching(PathBuf::from(directory));
+    }
+    for text in previews.iter().filter_map(|d| d.strip_prefix(PREVIEW)) {
+        executor = executor.previewing(text)?;
     }
     if !opened.is_empty() {
         executor = executor.publishing();

@@ -87,6 +87,11 @@ pub enum Change {
         name: String,
         is_joined: bool,
     },
+    /// Run its other branches beside it, or stop doing so.
+    Previews {
+        name: String,
+        is_on: bool,
+    },
     /// Take the newer versions of its image at night, or only when asked.
     Follow {
         name: String,
@@ -287,6 +292,10 @@ impl Change {
                 name: (*name).into(),
                 is_joined: *word == "join",
             }),
+            ["previews", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Previews {
+                name: (*name).into(),
+                is_on: *word == "on",
+            }),
             [word @ ("follow" | "hold"), name] if is_name(name) => Some(Self::Follow {
                 name: (*name).into(),
                 is_followed: *word == "follow",
@@ -386,6 +395,7 @@ impl Change {
             | Self::Join { name, .. }
             | Self::Limit { name, .. }
             | Self::Follow { name, .. }
+            | Self::Previews { name, .. }
             | Self::Visitor { name, .. }
             | Self::Database(name)
             | Self::Update(name)
@@ -439,6 +449,21 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["signin"] = json!(is_joined);
+            }
+            Self::Previews { name, is_on } => {
+                let port = free_port(&apps);
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["kind"] == "node" || app["kind"] == "site")
+                    .ok_or("only a site or a Node application has previews")?;
+                if app["previews"].is_u64() == *is_on {
+                    return Err("this is already so".into());
+                }
+                // An address is read from its end: this name would be read two ways.
+                if *is_on && name.contains("--") {
+                    return Err("a name with \"--\" has no previews".into());
+                }
+                app["previews"] = is_on.then_some(port).into();
             }
             Self::Follow { name, is_followed } => {
                 if *is_followed && !allowed.has_backup {
@@ -605,7 +630,8 @@ impl Change {
 
 fn free_port(apps: &Map<String, Value>) -> u64 {
     apps.values()
-        .filter_map(|app| app["port"].as_u64())
+        .flat_map(|app| [app["port"].as_u64(), app["previews"].as_u64()])
+        .flatten()
         .max()
         .map_or(FIRST_PORT, |port| port + 2)
 }
@@ -658,6 +684,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
     );
     lines.extend(
         apps.iter()
+            .filter(|(_, app)| app["previews"].is_u64())
+            .map(|(name, _)| format!("previews={name}")),
+    );
+    lines.extend(
+        apps.iter()
             .filter(|(_, app)| app["follow"] == true)
             .map(|(name, _)| format!("follow={name}")),
     );
@@ -695,6 +726,9 @@ impl fmt::Display for Change {
             }
             Self::Join { name, is_joined } => {
                 write!(f, "{} {name}", if *is_joined { "join" } else { "leave" })
+            }
+            Self::Previews { name, is_on } => {
+                write!(f, "previews {name} {}", if *is_on { "on" } else { "off" })
             }
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })

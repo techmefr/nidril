@@ -39,6 +39,16 @@ let
     certificate = if isCovered (domainOf name app) then cfg.certificate else null;
   };
   reached = published // images;
+  # Under the domain of the host, whatever the address of the application: one
+  # level, which its certificate covers.
+  previewed = name: app: lib.optionalAttrs (app.previews or null != null) {
+    previews = {
+      enable = true;
+      domain = "${name}.${cfg.domain}";
+      separator = "--";
+      certificate = cfg.certificate;
+    };
+  };
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
   guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ]) reached;
@@ -225,6 +235,11 @@ in
       assertion = lib.isBool (app.signin or false);
       message = "services.nidril.declare: whether ${name} asks for the sign-in is not said plainly.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = app.previews or null == null || (
+        lib.elem app.kind [ "site" "node" ] && !lib.hasInfix "--" name
+        && builtins.isInt app.previews && app.previews > 1023 && app.previews < 65536);
+      message = "services.nidril.declare: the previews of ${name} are not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = (app.limit or null == null || (builtins.isInt app.limit && app.limit > 0 && app.limit <= 100000))
         && lib.all (address: lib.isString address && builtins.match "[0-9a-f.:]+(/[0-9]+)?" address != null) (app.refused or [ ]);
       message = "services.nidril.declare: what the visitors of ${name} may do is not acceptable.";
@@ -257,7 +272,7 @@ in
       checkPort = app.port + 1;
       secretsDirectory = secrets name;
       packages = [ pkgs.nodejs ];
-    } // route name app) (of "site");
+    } // previewed name app // route name app) (of "site");
 
     services.nidril.servers = lib.mapAttrs (name: app: {
       runtime = "node";
@@ -266,6 +281,8 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       environmentFile = "${secrets name}/env";
+    } // lib.optionalAttrs (app.previews or null != null) {
+      previews = (previewed name app).previews // { checkPort = app.previews; };
     } // route name app) (of "node") // lib.mapAttrs (name: app: {
       runtime = "dockerfile";
       inherit (app) repository source branch inner data;
@@ -372,7 +389,11 @@ in
     systemd.tmpfiles.rules = [
       "d ${inbox} 0755 nidril nidril -"
       "d /var/lib/nidril-secrets 0700 root root -"
-    ] ++ lib.optional (images != { }) "d /var/lib/nidril-containers 0700 root root -"
+    ] ++ lib.mapAttrsToList (name: app:
+      # Turned off, nothing is left to come back with the next ones.
+      "R /var/lib/nidril-${if app.kind == "site" then "sites" else "servers"}/${name}/previews - - - -"
+    ) (lib.filterAttrs (_: app: lib.elem app.kind [ "site" "node" ] && app.previews or null == null) published)
+      ++ lib.optional (images != { }) "d /var/lib/nidril-containers 0700 root root -"
       ++ lib.mapAttrsToList (name: _: "d ${data name} 0755 - - -") (lib.filterAttrs (_: app: app.data != null) images);
 
     # The secret a forge signs with, made once, and the variables of a container.

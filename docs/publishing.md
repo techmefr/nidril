@@ -164,6 +164,11 @@ place, and a commit that does not answer leaves the one before it. Domain,
 certificate and trust in the authors are those of a [site](#previews). Not yet
 for `dockerfile` and `compose`.
 
+From the console: Network, then **Turn previews on** for an application of kind
+Node or a site. They answer at `<branch>--<name>.<services.nidril.domain>`, one
+level that the certificate of the host covers, and are listed there. Turning them
+off removes them. In a configuration, `previews.separator = "--";` does the same.
+
 ### Its domain
 
 `domain` is where it answers, `redirectFrom` the other names sent there. With a

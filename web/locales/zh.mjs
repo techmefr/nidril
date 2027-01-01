@@ -601,6 +601,8 @@ export default {
   variableValue: "值",
   hiddenValue: "已隐藏",
   noVariable: "没有变量",
+  previewVariables: "预览的变量",
+  previewVariablesNote: "绝不使用生产环境的变量：预览只会收到此处设置的变量，任何分支都能读取。",
   variableHelp: "只能一行。应用会重启以读取它；它不用于构建 Dockerfile。",
   variableRestart: "如果应用正在运行，将会重启。",
   variableWaits: "需要有人批准：对方能看到名称，看不到值。",

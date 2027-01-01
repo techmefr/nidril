@@ -601,6 +601,8 @@ export default {
   variableValue: "Wert",
   hiddenValue: "Verborgen",
   noVariable: "Keine Variable",
+  previewVariables: "Variablen der Vorschauen",
+  previewVariablesNote: "Nie die der Produktion: Eine Vorschau erhält nur die hier gesetzten Variablen, die jeder Branch lesen kann.",
   variableHelp: "In einer Zeile. Die Anwendung startet neu, um ihn zu übernehmen; beim Bauen eines Dockerfiles wird er nicht benutzt.",
   variableRestart: "Die Anwendung startet neu, falls sie lief.",
   variableWaits: "Jemand muss zustimmen: Der Name ist sichtbar, der Wert nicht.",

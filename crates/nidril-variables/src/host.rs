@@ -26,7 +26,7 @@ const KEPT: Duration = Duration::from_secs(600);
 pub struct App {
     file: PathBuf,
     style: Style,
-    /// Restarted to take the new value.
+    /// Restarted to take the new value. With a `*`, all those that run.
     unit: String,
     /// Reads the variables too, and is left alone while it publishes.
     #[serde(default)]
@@ -177,6 +177,13 @@ impl Host {
         let Some(app) = self.apps.get(name) else {
             return;
         };
+        if app.unit.contains('*') {
+            let words = ["try-restart", "--no-block", &app.unit];
+            if self.systemctl(&words).is_none() {
+                eprintln!("{} were not restarted", app.unit);
+            }
+            return;
+        }
         let state = self.systemctl(&["show", "-p", "ActiveState", "--value", &app.unit]);
         if state.is_some_and(|state| state != "inactive")
             && self

@@ -431,6 +431,7 @@ in
           separator = lib.mkOption { type = lib.types.enum [ "." "--" ]; default = "."; description = "Between the branch and the domain. \"--\" adds no level: a certificate of the parent domain is enough."; };
           checkPort = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "Loopback port the publisher checks the previews on."; };
           environment = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; description = "Public variables of the previews, over those of the application."; };
+          environmentFile = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Secret variables of the previews, which any branch can read. Never those of the application."; };
           max = lib.mkOption { type = lib.types.ints.positive; default = 5; };
           days = lib.mkOption { type = lib.types.ints.positive; default = 30; description = "Without a push for this long, a preview is removed."; };
         };

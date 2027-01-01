@@ -321,7 +321,7 @@ in
       environmentFile = "${secrets name}/env";
       schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; }) (app.schedules or { });
     } // lib.optionalAttrs (app.previews or null != null) {
-      previews = (previewed name app).previews // { checkPort = app.previews; };
+      previews = (previewed name app).previews // { checkPort = app.previews; environmentFile = "${secrets name}/previews.env"; };
     } // lib.optionalAttrs (app.stages or null != null) {
       stages = { enable = true; inherit (app.stages) port steps minutes; };
     } // lib.optionalAttrs (app.pages or null != null) {
@@ -380,7 +380,11 @@ in
         style = if boxed ? ${name} || images ? ${name} then "raw" else "quoted";
         unit = if images ? ${name} then "${container name}.service" else "nidril-app-${name}.service";
         publisher = if composed ? ${name} then "nidril-ship-${name}.service" else null;
-      }) configured;
+      }) configured // lib.mapAttrs' (name: _: lib.nameValuePair "${name}@previews" {
+        file = "${secrets name}/previews.env";
+        style = "quoted";
+        unit = "nidril-preview-${name}@*.service";
+      }) (lib.filterAttrs (_: app: app.previews or null != null) (of "node"));
     };
 
     networking.firewall.allowedTCPPorts = own.openedPorts;

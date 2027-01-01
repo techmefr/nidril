@@ -29,7 +29,7 @@ let
         ConditionPathExists = "${base name}/previews/%i/current";
         StartLimitIntervalSec = 0;
       };
-      # Neither the secrets of the application nor its database.
+      # Neither the secrets of the application nor its database: they have their own.
       environment = {
         PORT = toString app.port;
         HOME = "/tmp";
@@ -40,6 +40,7 @@ let
         DynamicUser = true;
         WorkingDirectory = "-${base name}/previews/%i/current";
         ExecStart = lib.escapeShellArgs app.command;
+        EnvironmentFile = lib.optional (app.previews.environmentFile != null) "-${app.previews.environmentFile}";
         Restart = "on-failure";
         RestartSec = 5;
         PrivateNetwork = true;

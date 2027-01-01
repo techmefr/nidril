@@ -1,4 +1,4 @@
-{ pkgs, module }:
+{ pkgs, module, tool }:
 let
   inherit (pkgs) lib;
   base = {
@@ -7,7 +7,7 @@ let
       enable = true;
       agent.enable = true;
       executor.enable = true;
-      guard.enable = true;
+      guard = { enable = true; inherit tool; };
     };
   };
   refusals = more: lib.filter (lib.hasPrefix "services.nidril.guard")
@@ -18,7 +18,7 @@ assert refusals { } != [ ];
 assert refusals { services.openssh.enable = true; } == [ ];
 assert refusals { services.openssh.enable = true; networking.firewall.enable = false; } != [ ];
 pkgs.testers.runNixOSTest {
-  name = "nidril-guard";
+  name = "nidril-guard-${tool}";
   nodes.machine = {
     imports = [ base ];
     environment.systemPackages = [ pkgs.python3 ];
@@ -58,16 +58,17 @@ pkgs.testers.runNixOSTest {
 
     start_all()
     machine.wait_for_unit("multi-user.target")
-    for unit in ["fail2ban", "nginx", "sshd", "nidril-executor"]:
+    tools = ${if tool == "crowdsec" then ''["crowdsec", "crowdsec-firewall-bouncer"]'' else ''["fail2ban"]''}
+    for unit in [*tools, "nginx", "sshd", "nidril-executor"]:
         machine.wait_for_unit(f"{unit}.service")
     machine.wait_for_open_port(80)
-    machine.wait_until_succeeds("fail2ban-client ping")
+    machine.wait_until_succeeds("systemctl start nidril-guard.service && grep -qx state=up /var/lib/nidril-guard/status", 90)
     for node in [friend, prying, calm]:
         node.wait_until_succeeds("curl -4fsS -m 3 http://machine/", 60)
 
     with subtest("what is watched is told, and nobody is blocked"):
         told = refresh()
-        assert "tool=fail2ban" in told and "state=up" in told and "watch sshd" in told and "watch nidril-web" in told, told
+        assert "tool=${tool}" in told and "state=up" in told and "watch sshd" in told and "watch nidril-web" in told, told
         assert not [line for line in told if line.startswith("blocked")], told
         assert "guard=on" in ask("capabilities")
 
@@ -76,7 +77,7 @@ pkgs.testers.runNixOSTest {
             calm.execute("curl -4s -o /dev/null http://machine/missing.html")
             calm.succeed("curl -4fsS http://machine/wp-login.php")
             calm.execute("curl -4s -o /dev/null 'http://machine/search?q=/.env'")
-        machine.sleep(3)
+        machine.sleep(${if tool == "crowdsec" then "12" else "3"})
         assert answers(calm)
 
     with subtest("looking for weaknesses ends at the firewall, on every port"):
@@ -88,6 +89,7 @@ pkgs.testers.runNixOSTest {
         assert [line[1:3] for line in blocked] == [[address(prying), "nidril-web"]], blocked
         left = int(blocked[0][3]) - int(machine.succeed("date +%s"))
         assert 300 < left <= 1300, left
+        machine.fail("ss -ltn | grep -E '(0.0.0.0|\\*|\\[::\\]):9095'")
 
     with subtest("an IPv6 address is blocked the same way"):
         prying.succeed("curl -6fsS -m 3 http://machine/")
@@ -98,7 +100,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("an address never to block is not blocked"):
         seek(friend, 9)
-        machine.sleep(3)
+        machine.sleep(${if tool == "crowdsec" then "12" else "3"})
         assert address(friend) == "192.168.1.2" and answers(friend)
 
     with subtest("it comes back once asked for, and only an address blocked can"):
@@ -124,7 +126,7 @@ pkgs.testers.runNixOSTest {
         assert [line for line in refresh() if line.startswith(f"blocked {address(prying)} sshd")]
 
     with subtest("a tool that does not answer is said so"):
-        machine.succeed("systemctl stop fail2ban.service fail2ban.socket")
+        machine.succeed("systemctl stop ${if tool == "crowdsec" then "crowdsec-firewall-bouncer.service" else "fail2ban.service fail2ban.socket"}")
         told = refresh()
         assert "state=down" in told, told
         assert "does not answer" in ask(f"unblock {address(prying)}")

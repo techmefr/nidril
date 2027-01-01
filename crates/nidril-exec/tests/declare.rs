@@ -38,6 +38,7 @@ fn only_a_plain_declaration_is_an_action() {
         "use signin pocket-id",
         "use signin authelia",
         "use guard fail2ban",
+        "use guard crowdsec",
         "use logs loki",
         "find nginx connection refused",
         "find nginx GET /a.b",

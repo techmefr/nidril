@@ -33,6 +33,20 @@ let
       '';
       free = ''[ "$(fail2ban-client unban "$1")" != 0 ]'';
     };
+    crowdsec = {
+      unit = "crowdsec";
+      path = [ config.services.crowdsec.package config.systemd.package pkgs.jq ];
+      # Counting without blocking is not blocking.
+      answers = "systemctl is-active --quiet crowdsec-firewall-bouncer.service && cscli lapi status >/dev/null 2>&1";
+      list = ''
+        cscli decisions list --limit 0 -o json | jq -r --argjson now "$(date +%s)" '
+          def seconds: [scan("([0-9.]+)(h|m|s)") | (.[0] | tonumber) * { h: 3600, m: 60, s: 1 }[.[1]]] | add // 0 | floor;
+          [.[]?.decisions[]? | select(.type == "ban" and (.duration | startswith("-") | not)) | { value, rule: (.scenario | sub("^nidril/"; "")), until: ($now + (.duration | seconds)) }]
+          | group_by(.value)[] | max_by(.until) | "blocked \(.value) \(.rule | gsub("[^A-Za-z0-9/_.-]"; "")) \(.until)"
+        '
+      '';
+      free = ''[ "$(cscli decisions list --ip "$1" -o json | jq length)" != 0 ] && cscli decisions delete --ip "$1" >/dev/null 2>&1'';
+    };
   }.${own.tool};
 
   apply = pkgs.writeShellScript "nidril-guard" ''
@@ -145,7 +159,7 @@ in
           ProtectKernelModules = true;
           ProtectControlGroups = true;
           LockPersonality = true;
-          RestrictAddressFamilies = [ "AF_UNIX" ];
+          RestrictAddressFamilies = [ "AF_UNIX" ] ++ lib.optionals (own.tool == "crowdsec") [ "AF_INET" ];
           # Root's own files, and the requests, which belong to another account.
           CapabilityBoundingSet = [ "CAP_DAC_OVERRIDE" ];
         };
@@ -174,6 +188,85 @@ in
         };
       };
       systemd.services.fail2ban.after = lib.optional config.services.nginx.enable "nginx.service" ++ [ "systemd-tmpfiles-setup.service" ];
+    })
+    (lib.mkIf (own.tool == "crowdsec") {
+      services.crowdsec = {
+        enable = true;
+        extraGroups = lib.optional config.services.nginx.enable config.services.nginx.group;
+        settings = {
+          # Nothing is sent to its makers, and no list is received from them.
+          config = {
+            api.server = { enable = true; listen_uri = "127.0.0.1:9095"; online_client.credentials_path = null; };
+            prometheus.enabled = false;
+          };
+          acquisitions = lib.optional config.services.nginx.enable {
+            source = "file";
+            filenames = [ "/var/log/nginx/access.log" ];
+            labels.type = "nidril-web";
+          } ++ lib.optional config.services.openssh.enable {
+            source = "journalctl";
+            journalctl_filter = [ "_SYSTEMD_UNIT=sshd.service" ];
+            labels.type = "sshd";
+          };
+          parsers = {
+            s00Raw = [{
+              name = "nidril/line";
+              filter = "evt.Line.Labels.type in ['nidril-web', 'sshd']";
+              onsuccess = "next_stage";
+              statics = [ { parsed = "message"; expression = "evt.Line.Raw"; } ];
+            }];
+            s01Parse = map (one: {
+              name = "nidril/${one.type}";
+              filter = "evt.Line.Labels.type == '${one.type}'";
+              onsuccess = "next_stage";
+              grok = { inherit (one) pattern; apply_on = "message"; };
+              statics = [ { meta = "source_ip"; expression = "evt.Parsed.source_ip"; } { meta = "nidril"; value = one.type; } ];
+            }) [
+              # The address comes first, before anything the visitor chooses.
+              { type = "nidril-web"; pattern = ''^%{IP:source_ip} - .*"[A-Z]+ [^"? ]*/(?i:${lib.concatStringsSep "|" sought})[^"]*" (?:400|403|404)\s''; }
+              # And here last, after the name that was tried.
+              { type = "sshd"; pattern = ''(?:Failed (?:password|keyboard-interactive/pam|none) for|Invalid user|error: PAM: .* for) .* from %{IP:source_ip}(?: port [0-9]+)?(?: ssh2)?$''; }
+            ];
+            s02Enrich = [{
+              name = "nidril/never";
+              whitelist = {
+                reason = "never blocked on this host";
+                ip = [ "127.0.0.1" "::1" ] ++ lib.filter (one: !lib.hasInfix "/" one) never;
+                cidr = lib.filter (lib.hasInfix "/") never;
+              };
+            }];
+          };
+          scenarios = map (type: {
+            type = "leaky";
+            name = "nidril/${type}";
+            description = "Insists: ${type}";
+            filter = "evt.Meta.nidril == '${type}'";
+            groupby = "evt.Meta.source_ip";
+            capacity = own.tries - 1;
+            leakspeed = "${toString (600 / own.tries)}s";
+            blackhole = "10s";
+            labels = { remediation = true; service = type; };
+          }) watched;
+          profiles = [{
+            name = "nidril";
+            filters = [ "Alert.Remediation == true && Alert.GetScope() == 'Ip'" ];
+            decisions = [{ type = "ban"; duration = "${toString own.minutes}m"; }];
+            duration_expr = "Sprintf('%dm', min(10080, int(${toString own.minutes} * 2 ** min(20, GetDecisionsCount(Alert.GetValue())))))";
+            on_success = "break";
+          }];
+        };
+      };
+      services.crowdsec-firewall-bouncer.enable = true;
+      # What is counted is written here: the list of its makers is not fetched.
+      systemd.services.crowdsec-setup.serviceConfig.ExecStart = lib.mkForce (pkgs.writeShellScript "nidril-crowdsec-setup" ''
+        set -eu
+        export PATH=${lib.makeBinPath [ pkgs.coreutils config.services.crowdsec.package ]}
+        index=${config.services.crowdsec.settings.config.config_paths.index_path}
+        keys=${config.services.crowdsec.settings.config.api.client.credentials_path}
+        [ -s "$index" ] || echo '{}' >"$index"
+        [ -s "$keys" ] || cscli machines add ${lib.escapeShellArg config.services.crowdsec.name} --auto --force --file "$keys"
+      '');
+      systemd.services.crowdsec.after = lib.optional config.services.nginx.enable "nginx.service";
     })
   ]);
 }

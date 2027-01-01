@@ -105,6 +105,152 @@ let
     '') nidril.databases}
   '';
 
+  # One database of the dump, given back by a server made for this: taking it out
+  # of the text would mean trusting what its rows say.
+  extract = pkgs.writeShellScript "nidril-extract-database" ''
+    set -eu
+    export PATH=${lib.makeBinPath [ pkgs.coreutils config.services.postgresql.finalPackage ]}
+    cd /tmp
+    cat > dump.sql
+    initdb -U nidril_drill -D db >/dev/null
+    pg_ctl -D db -o "-k /tmp -c listen_addresses=" -l log -w start >/dev/null
+    trap 'pg_ctl -D db -m immediate stop >/dev/null' EXIT
+    psql -h /tmp -U nidril_drill -d postgres -v ON_ERROR_STOP=1 -q -f dump.sql >/dev/null
+    pg_dump -h /tmp -U nidril_drill -Fc "$1"
+  '';
+
+  # What can be brought back alone, and the service that uses it.
+  databaseOf = builtins.replaceStrings [ "-" ] [ "_" ];
+  served = lib.filterAttrs (_: app: app.database) nidril.servers;
+  alone = lib.subtractLists (map databaseOf (lib.attrNames served)) nidril.databases;
+  targets = lib.genAttrs (lib.unique (lib.attrNames folders ++ lib.optionals hasDatabases (lib.attrNames served ++ alone))) (name: {
+    folder = folders.${name} or "";
+    database = lib.optionalString hasDatabases (if served ? ${name} then databaseOf name else if lib.elem name alone then name else "");
+    unit =
+      if nidril.servers ? ${name} then "nidril-app-${name}.service"
+      else if images ? ${name} then "${config.virtualisation.oci-containers.backend}-${name}.service"
+      else "";
+  });
+
+  # Everything is brought back beside what is in use, then put in its place. What
+  # was there stays until someone says it can go.
+  restore = pkgs.writeShellScriptBin "nidril-restore" ''
+    set -euo pipefail
+    export PATH=${lib.makeBinPath ([ pkgs.coreutils pkgs.util-linux pkgs.jq config.systemd.package ]
+      ++ lib.optional hasDatabases config.services.postgresql.finalPackage)}
+    usage() {
+      echo "usage: nidril-restore copies" >&2
+      echo "       nidril-restore look <copy|latest> [<path>]" >&2
+      echo "       nidril-restore take <copy|latest> <path> <new directory>" >&2
+      echo "       nidril-restore app <name> [<copy>]   then: undo <name> | keep <name>" >&2
+      exit 2
+    }
+    [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
+    umask 077
+    export PGOPTIONS="-c client_min_messages=warning"
+    ${credentials}
+    aside=${work}/aside
+    mkdir -p "$aside"
+    is_copy() { [[ "$1" =~ ^(latest|[0-9a-f]{8,64})$ ]] || { echo "a copy is latest, or what nidril-restore copies shows" >&2; exit 2; }; }
+    about() {
+      case "$1" in ${lib.concatStrings (lib.mapAttrsToList (name: one: ''
+        ${name}) folder=${one.folder}; database=${one.database}; unit=${one.unit} ;;
+      '') targets)}
+      *) echo "nothing of this name is kept on this host: ${lib.concatStringsSep " " (lib.attrNames targets)}" >&2; exit 1 ;; esac
+      [ -n "$unit" ] || [ -n "$database" ] || exit 1
+    }
+    sql() { ( cd /; runuser -u postgres -- psql -d postgres -v ON_ERROR_STOP=1 -Atq "$@" ); }
+    has() { [ -n "$(sql -c "select 1 from pg_database where datname = '$1'")" ]; }
+    drop() { sql -c "drop database if exists \"$1\" with (force)"; }
+    # Nobody may come in between the two: the name is free for an instant only.
+    rename() {
+      sql -c "alter database \"$1\" allow_connections false" -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1'" >/dev/null
+      sql -c "alter database \"$1\" rename to \"$2\"" -c "alter database \"$2\" allow_connections true"
+    }
+    was_on=
+    pause() { [ -n "$unit" ] || return 0; ! systemctl is-active --quiet "$unit" || was_on=1; systemctl stop "$unit"; }
+    resume() {
+      [ -n "$was_on" ] || return 0
+      systemctl start "$unit" || return 1
+      for _ in 1 2 3 4 5; do sleep 1; systemctl is-active --quiet "$unit" || return 1; done
+    }
+    # Puts back what was set aside, wherever the change stopped.
+    back() {
+      if [ -n "$folder" ] && [ -e "$folder.before" ]; then rm -rf "$folder.restored"; [ ! -e "$folder" ] || mv "$folder" "$folder.restored"; mv "$folder.before" "$folder"; rm -rf "$folder.restored"; fi
+      if [ -n "$database" ] && has "''${database}_before"; then drop "$database"; rename "''${database}_before" "$database"; fi
+      [ -z "$database" ] || sql -c "alter database \"$database\" allow_connections true"
+      rm -f "$aside/$1"
+    }
+    exec 9>"$aside/.lock"
+    flock -n 9 || { echo "another restore is under way" >&2; exit 1; }
+
+    case "$#-''${1:-}" in
+      1-copies)
+        ${restic} --no-cache snapshots --json | jq -r '.[] | "\(.short_id) \(.time | sub("\\.[0-9]+"; ""))"' ;;
+      2-look|3-look)
+        is_copy "$2"
+        ${restic} --no-cache ls "$2" ''${3:+"$3"} ;;
+      4-take)
+        is_copy "$2"
+        [[ "$3" = /* ]] || usage
+        [ ! -e "$4" ] || { echo "$4 exists: choose a new directory" >&2; exit 1; }
+        ${restic} --no-cache ${wait} restore "$2" --include "$3" --verify --target "$4"
+        [ -e "$4$3" ] || { rm -rf "$4"; echo "$3 is not in this copy" >&2; exit 1; }
+        echo "$3 is in $4$3; nothing else was touched" ;;
+      2-app|3-app)
+        about "$2"
+        copy=''${3:-latest}
+        is_copy "$copy"
+        [ ! -e "$aside/$2" ] || { echo "$2 was already restored: first say undo or keep" >&2; exit 1; }
+        fresh=$(mktemp -d ${work}/restore.XXXXXX)
+        trap 'rm -rf "$fresh"; [ -z "$folder" ] || rm -rf "$folder.fresh"; [ -z "$database" ] || drop "''${database}_fresh" || true' EXIT
+        # As long as this is not done, nothing has changed.
+        if [ -n "$folder" ]; then
+          rm -rf "$folder.fresh"
+          ${restic} --no-cache ${wait} restore "$copy" --include "$folder" --verify --target "$folder.fresh"
+          [ -d "$folder.fresh$folder" ] || { echo "the data of $2 is not in this copy, nothing changed" >&2; exit 1; }
+        fi
+        ${lib.optionalString hasDatabases ''
+          if [ -n "$database" ]; then
+            ${restic} --no-cache ${wait} dump "$copy" ${staging}/dumps/postgres >"$fresh/all" || { echo "the databases are not in this copy, nothing changed" >&2; exit 1; }
+            systemd-run --wait --collect --quiet --pipe -p DynamicUser=yes -p PrivateNetwork=yes -p PrivateTmp=yes \
+              -p ProtectHome=yes -p ProtectSystem=strict -p NoNewPrivileges=yes -p InaccessiblePaths=-/run/postgresql \
+              ${extract} "$database" <"$fresh/all" >"$fresh/one" || { echo "the database of $2 could not be read, nothing changed" >&2; exit 1; }
+            rm "$fresh/all"
+            drop "''${database}_fresh"
+            sql -c "create database \"''${database}_fresh\" owner \"$database\" template template0"
+            ( cd /; runuser -u postgres -- pg_restore --exit-on-error -d "''${database}_fresh" ) <"$fresh/one" || { echo "the database of $2 could not be loaded, nothing changed" >&2; exit 1; }
+          fi
+        ''}
+        date -Is >"$aside/$2"
+        undone() { back "$2"; resume || true; echo "$1: what was there is back" >&2; exit 1; }
+        pause || undone "$2 did not stop" "$2"
+        if [ -n "$folder" ]; then
+          { [ ! -e "$folder" ] || mv "$folder" "$folder.before"; } && mv "$folder.fresh$folder" "$folder" || undone "the data could not be put in place" "$2"
+        fi
+        if [ -n "$database" ]; then
+          rename "$database" "''${database}_before" && rename "''${database}_fresh" "$database" || undone "the database could not be put in place" "$2"
+        fi
+        resume || { systemctl stop "$unit" || true; undone "$2 does not hold with this copy" "$2"; }
+        echo "$2 is as it was in this copy. What was there is kept: nidril-restore undo $2, or keep $2 to erase it" ;;
+      2-undo)
+        about "$2"
+        [ -e "$aside/$2" ] || { echo "nothing is set aside for $2" >&2; exit 1; }
+        pause
+        back "$2"
+        resume || { echo "$2 has its former data and does not start: read its journal" >&2; exit 1; }
+        echo "$2 is as it was before the restore" ;;
+      2-keep)
+        about "$2"
+        [ -e "$aside/$2" ] || { echo "nothing is set aside for $2" >&2; exit 1; }
+        [ -z "$folder" ] || rm -rf "$folder.before"
+        [ -z "$database" ] || drop "''${database}_before"
+        rm "$aside/$2"
+        echo "$2 keeps what was restored" ;;
+      *) usage ;;
+    esac
+  '';
+
   # The last backup, read back whole: it replaces nothing and leaves nothing.
   trial = pkgs.writeShellScript "nidril-backup-trial" ''
     set -uo pipefail
@@ -242,7 +388,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ status drill pkgs.restic ];
+    environment.systemPackages = [ status drill restore pkgs.restic ];
     systemd.tmpfiles.rules = [
       "d ${work} 0700 root root -"
       "d ${told} 2750 root ${if nidril.executor.enable then "nidril-exec" else "root"} -"

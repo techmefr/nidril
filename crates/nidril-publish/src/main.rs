@@ -1,4 +1,6 @@
-use nidril_publish::{serve, Config, Event, Outcome, Publisher, Secrets};
+use nidril_publish::{
+    serve, Access, Config, Event, Outcome, Publisher, Secrets, LINK_HOURS, TOKEN_DAYS,
+};
 use std::{net::TcpListener, path::Path, sync::Arc};
 
 const USAGE: &str = "usage:
@@ -9,7 +11,19 @@ const USAGE: &str = "usage:
   nidril-publish env <config.json> <secrets-dir> <file.env> [--apply]
   nidril-publish health <config.json> <secrets-dir>
   nidril-publish job <config.json> <secrets-dir> <id>
-  nidril-publish retry <config.json> <secrets-dir> <id>";
+  nidril-publish retry <config.json> <secrets-dir> <id>
+  nidril-publish access <config.json> <secrets-dir> link <preview> [hours]
+  nidril-publish access <config.json> <secrets-dir> token [days]
+  nidril-publish access <config.json> <secrets-dir> list | log | revoke <id>";
+
+/// The account behind sudo, when there is one.
+fn operator() -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+    std::env::var("SUDO_USER")
+        .ok()
+        .filter(|name| !name.is_empty() && name.len() <= 64 && name.chars().all(plain))
+        .unwrap_or_else(|| "operator".into())
+}
 
 fn run() -> Outcome<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -73,6 +87,24 @@ fn run() -> Outcome<()> {
         }
         ["retry", config, secrets, id] => {
             println!("job {}", load(config, secrets)?.retry(id.parse()?)?);
+            Ok(())
+        }
+        ["access", config, _, rest @ ..] => {
+            let config = Config::load(Path::new(config))?;
+            let access = Access::new(&config);
+            let by = operator();
+            match rest {
+                ["link", preview] => println!("{}", access.link(preview, LINK_HOURS, &by)?),
+                ["link", preview, hours] => {
+                    println!("{}", access.link(preview, hours.parse()?, &by)?)
+                }
+                ["token"] => println!("{}", access.token(TOKEN_DAYS, &by)?),
+                ["token", days] => println!("{}", access.token(days.parse()?, &by)?),
+                ["list"] => access.list()?.iter().for_each(|line| println!("{line}")),
+                ["log"] => print!("{}", access.log()?),
+                ["revoke", id] => access.revoke(id.parse()?, &by)?,
+                _ => return Err(USAGE.into()),
+            }
             Ok(())
         }
         _ => Err(USAGE.into()),

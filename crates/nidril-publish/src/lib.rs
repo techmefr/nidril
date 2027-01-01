@@ -2,6 +2,7 @@
 //! ever sees commits of the approved branch, and a release that is not served
 //! as expected is rolled back.
 
+mod access;
 mod artifact;
 mod build;
 mod check;
@@ -12,6 +13,7 @@ mod pipeline;
 mod secrets_import;
 mod server;
 
+pub use access::{Access, LINK_HOURS, TOKEN_DAYS};
 pub use config::{Config, Previews, Probe, Secrets};
 pub use events::{Event, Rejected};
 pub use pipeline::{Publisher, RELEASE_FILE};

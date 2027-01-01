@@ -1,9 +1,10 @@
 //! The queue and what happens to each job. One publication at a time.
 
 use crate::{
+    access::Access,
     artifact, build,
     check::{self, Served},
-    config::{Config, Secrets},
+    config::{Config, Previews, Secrets},
     digest,
     events::Event,
     Outcome,
@@ -199,17 +200,38 @@ impl Publisher {
         // A branch under review may be rewritten: nothing is too old.
         let commit = build::checkout(&publisher.config, &tree, Some(commit), None)?;
         // The keys differ from the live site's, which recovery reads.
-        let report = publisher.release(store, job, &tree, &commit, &commit, "preview_")?;
-        Ok(format!("preview={name}\n{report}"))
+        let report = publisher.release(store, job, &tree, &commit, &commit, "preview_");
+        if report.is_err() && nidril_static::status(&root)?.current.is_none() {
+            // Nothing of it ever worked: its place goes to another branch.
+            self.stop(previews, &name)?;
+            fs::remove_dir_all(&root)?;
+        }
+        Ok(format!("preview={name}\n{}", report?))
     }
 
     /// Take the preview of a deleted branch away.
     fn close(&self, branch: &str) -> Outcome<String> {
         let previews = self.config.previews.as_ref().ok_or("previews are off")?;
         let name = preview_name(branch);
+        Access::new(&self.config).forget(&name)?;
+        self.stop(previews, &name)?;
         match fs::remove_dir_all(previews.root.join(&name)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(format!("preview={name}\nremoved")),
+        }
+    }
+
+    fn stop(&self, previews: &Previews, name: &str) -> Outcome<()> {
+        let words = previews.command("stop", name);
+        let Some((program, words)) = words.split_first() else {
+            return Ok(());
+        };
+        let mut command = Command::new(program);
+        command.args(words).stdin(Stdio::null());
+        let limit = Duration::from_secs(self.config.start_seconds.max(1));
+        match build::bounded(&mut command, limit) {
+            Ok(Some(status)) if status.success() => Ok(()),
+            _ => Err("the preview was not stopped".into()),
         }
     }
 

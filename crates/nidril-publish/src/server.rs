@@ -1,6 +1,7 @@
 //! The two addresses events are sent to. Publications run on their own thread.
 
 use crate::{
+    access::Access,
     events::{Event, Rejected},
     pipeline::Publisher,
     Outcome,
@@ -18,11 +19,16 @@ const MAX_HEAD: u64 = 8 * 1024;
 /// The largest delivery GitHub makes.
 const MAX_BODY: usize = 25 * 1024 * 1024;
 
+#[derive(Default)]
 struct Request {
+    is_read: bool,
     path: String,
     signature: Option<String>,
     gitlab_token: Option<String>,
     authorization: Option<String>,
+    preview: String,
+    cookie: String,
+    token: String,
     body: String,
 }
 
@@ -31,13 +37,15 @@ fn read(stream: &TcpStream) -> io::Result<Request> {
     let mut reader = BufReader::new(stream.take(MAX_HEAD + MAX_BODY as u64));
     let mut line = String::new();
     reader.read_line(&mut line)?;
+    let is_read = line.starts_with("GET ");
     let path = line
-        .strip_prefix("POST ")
+        .strip_prefix(if is_read { "GET " } else { "POST " })
         .and_then(|rest| rest.split(' ').next())
         .ok_or_else(bad)?
         .to_string();
     let (mut length, mut signature, mut authorization) = (0, None, None);
     let (mut bare, mut gitlab_token) = (None, None);
+    let (mut preview, mut cookie, mut token) = Default::default();
     let mut head = 0;
     loop {
         line.clear();
@@ -58,6 +66,9 @@ fn read(stream: &TcpStream) -> io::Result<Request> {
             "x-gitea-signature" | "x-forgejo-signature" => bare = Some(value),
             "x-gitlab-token" => gitlab_token = Some(value),
             "authorization" => authorization = Some(value),
+            "x-nidril-preview" => preview = value,
+            "x-nidril-cookie" => cookie = value,
+            "x-nidril-token" => token = value,
             _ => {}
         }
     }
@@ -67,10 +78,14 @@ fn read(stream: &TcpStream) -> io::Result<Request> {
     let mut body = vec![0; length];
     reader.read_exact(&mut body)?;
     Ok(Request {
+        is_read,
         path,
         signature: signature.or_else(|| bare.map(|hex| format!("sha256={hex}"))),
         gitlab_token,
         authorization,
+        preview,
+        cookie,
+        token,
         body: String::from_utf8(body).map_err(|_| bad())?,
     })
 }
@@ -116,6 +131,26 @@ fn respond(publisher: &Publisher, request: &Request) -> (&'static str, String) {
     }
 }
 
+/// What nginx asks before it shows a preview to someone from outside.
+fn gate(publisher: &Publisher, request: &Request) -> (&'static str, String) {
+    let access = Access::new(&publisher.config);
+    // nginx leaves what followed the address of the link.
+    let path = request.path.split('?').next().unwrap_or_default();
+    match path {
+        "/access/check" if access.allows(&request.preview, &request.cookie, &request.token) => {
+            ("204 No Content", String::new())
+        }
+        "/access/open" => match access.enter(&request.preview, &request.token) {
+            Some(cookie) => (
+                "303 See Other",
+                format!("Location: /\r\nSet-Cookie: {cookie}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"),
+            ),
+            None => ("403 Forbidden", String::new()),
+        },
+        _ => ("403 Forbidden", String::new()),
+    }
+}
+
 /// Who the forge says pushed. Only read once the delivery proved authentic.
 fn initiator(request: &Request) -> String {
     if request.path == "/hooks/content" {
@@ -137,10 +172,16 @@ fn answer(publisher: &Publisher, mut stream: TcpStream) -> io::Result<()> {
     stream.set_read_timeout(Some(TIMEOUT))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
     let request = read(&stream)?;
-    let (status, body) = respond(publisher, &request);
+    let (status, headers, body) = if request.is_read {
+        let (status, headers) = gate(publisher, &request);
+        (status, headers, String::new())
+    } else {
+        let (status, body) = respond(publisher, &request);
+        (status, String::new(), body)
+    };
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
 }

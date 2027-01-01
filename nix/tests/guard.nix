@@ -45,11 +45,12 @@ pkgs.testers.runNixOSTest {
         return node.succeed("ip -4 -o addr show eth1").split()[3].split("/")[0]
 
     def answers(node):
-        return node.execute("curl -fsS -m 3 http://machine/")[0] == 0
+        return node.execute("curl -4fsS -m 3 http://machine/")[0] == 0
 
-    def seek(node, times):
+    # A visitor has an address of each kind, and is known by each apart.
+    def seek(node, times, kind=4):
         for _ in range(times):
-            node.execute("curl -s -m 3 -o /dev/null http://machine/.env")
+            node.execute(f"curl -{kind}s -m 3 -o /dev/null http://machine/.env")
 
     def refresh():
         machine.succeed("systemctl start nidril-guard.service")
@@ -62,7 +63,7 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_open_port(80)
     machine.wait_until_succeeds("fail2ban-client ping")
     for node in [friend, prying, calm]:
-        node.wait_until_succeeds("curl -fsS -m 3 http://machine/")
+        node.wait_until_succeeds("curl -4fsS -m 3 http://machine/", 60)
 
     with subtest("what is watched is told, and nobody is blocked"):
         told = refresh()
@@ -72,21 +73,28 @@ pkgs.testers.runNixOSTest {
 
     with subtest("missing pages and pages this host serves are not held against anyone"):
         for _ in range(8):
-            calm.execute("curl -s -o /dev/null http://machine/missing.html")
-            calm.succeed("curl -fsS http://machine/wp-login.php")
-            calm.execute("curl -s -o /dev/null 'http://machine/search?q=/.env'")
+            calm.execute("curl -4s -o /dev/null http://machine/missing.html")
+            calm.succeed("curl -4fsS http://machine/wp-login.php")
+            calm.execute("curl -4s -o /dev/null 'http://machine/search?q=/.env'")
         machine.sleep(3)
         assert answers(calm)
 
     with subtest("looking for weaknesses ends at the firewall, on every port"):
         seek(prying, 3)
-        prying.wait_until_fails("curl -fsS -m 3 http://machine/")
-        prying.fail("timeout 5 bash -c 'exec 3<>/dev/tcp/machine/22'")
+        prying.wait_until_fails("curl -4fsS -m 3 http://machine/", 60)
+        prying.fail("timeout 5 bash -c 'exec 3<>/dev/tcp/192.168.1.3/22'")
         assert answers(calm) and answers(friend)
         blocked = [line.split() for line in refresh() if line.startswith("blocked")]
         assert [line[1:3] for line in blocked] == [[address(prying), "nidril-web"]], blocked
         left = int(blocked[0][3]) - int(machine.succeed("date +%s"))
         assert 300 < left <= 1300, left
+
+    with subtest("an IPv6 address is blocked the same way"):
+        prying.succeed("curl -6fsS -m 3 http://machine/")
+        seek(prying, 3, 6)
+        prying.wait_until_fails("curl -6fsS -m 3 http://machine/", 60)
+        calm.succeed("curl -6fsS -m 3 http://machine/")
+        assert [line for line in refresh() if line.startswith("blocked 2001:db8:1::4 nidril-web ")]
 
     with subtest("an address never to block is not blocked"):
         seek(friend, 9)
@@ -95,7 +103,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("it comes back once asked for, and only an address blocked can"):
         assert "may come back" in ask(f"unblock {address(prying)}")
-        prying.wait_until_succeeds("curl -fsS -m 3 http://machine/")
+        prying.wait_until_succeeds("curl -4fsS -m 3 http://machine/", 60)
         assert not [line for line in ask("blocked").splitlines() if address(prying) in line]
         assert "not blocked" in ask(f"unblock {address(prying)}")
         for refused in ["unblock all", "unblock 192.168.1.0/24", "unblock --all"]:
@@ -104,15 +112,15 @@ pkgs.testers.runNixOSTest {
     with subtest("a request written by hand is read again"):
         for word in ["stop sshd", "unblock --all", "unblock 1.2.3.4 --all"]:
             machine.succeed(f"echo '{word}' > /var/lib/nidril-guard/inbox/1-1")
-            machine.wait_until_succeeds("grep -q 'not understood' /var/lib/nidril-guard/done/1-1")
+            machine.wait_until_succeeds("grep -q 'not understood' /var/lib/nidril-guard/done/1-1", 60)
             machine.succeed("rm /var/lib/nidril-guard/done/1-1")
         machine.succeed("touch /var/lib/nidril-guard/inbox/strange")
-        machine.wait_until_succeeds("test -z \"$(ls -A /var/lib/nidril-guard/inbox)\"")
+        machine.wait_until_succeeds("test -z \"$(ls -A /var/lib/nidril-guard/inbox)\"", 60)
 
     with subtest("wrong passwords end the same way"):
         for _ in range(4):
-            prying.execute("sshpass -p wrong ssh -o StrictHostKeyChecking=no -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o ConnectTimeout=5 ana@machine true")
-        prying.wait_until_fails("curl -fsS -m 3 http://machine/")
+            prying.execute("sshpass -p wrong ssh -4 -o StrictHostKeyChecking=no -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o ConnectTimeout=5 ana@machine true")
+        prying.wait_until_fails("curl -4fsS -m 3 http://machine/", 60)
         assert [line for line in refresh() if line.startswith(f"blocked {address(prying)} sshd")]
 
     with subtest("a tool that does not answer is said so"):

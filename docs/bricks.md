@@ -110,6 +110,10 @@ The private networks are never blocked. Add to `services.nidril.guard.never` the
 address you work from, and the proxy in front of this host if there is one:
 otherwise everyone behind it would be blocked together.
 
+An address is blocked, not a person: someone who has several, in IPv4 and in IPv6 for
+example, is blocked on each in turn. It slows down those who try everywhere; it does
+not replace strong passwords, keys and updates.
+
 The Network screen lists the blocked addresses, within a minute, and lets one back.
 The same is `blocked`, with the right to read `host`, and `unblock 203.0.113.9`, with
 the right to deploy `guard`. On the host: `fail2ban-client unban 203.0.113.9`.

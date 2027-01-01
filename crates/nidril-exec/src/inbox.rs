@@ -1,5 +1,5 @@
-//! Requests only root can answer. They are left in a directory; a root service,
-//! started by them, reads each one again before doing anything.
+//! Requests another account answers, root most of the time. They are left in a
+//! directory; its service reads each one again before doing anything.
 
 use std::{
     fs, io,

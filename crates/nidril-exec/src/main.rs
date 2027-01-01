@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:logs=<socket>|:signin=<report>|:metrics=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:logs=<socket>|:signin=<report>|:metrics=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const BACKUP: &str = ":backup=";
@@ -14,6 +14,7 @@ const GUARD: &str = ":guard=";
 const UPDATES: &str = ":updates=";
 const DECISIONS: &str = ":decisions=";
 const PREVIEW: &str = ":preview=";
+const STAGES: &str = ":stages=";
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (allowed, args) = match args {
@@ -63,6 +64,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (previews, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(PREVIEW));
+    let (stages, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(STAGES));
     let (opened, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| *d == ":public");
     let (inbox, declarations): (Vec<&String>, Vec<&String>) =
@@ -136,6 +140,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     for text in previews.iter().filter_map(|d| d.strip_prefix(PREVIEW)) {
         executor = executor.previewing(text)?;
+    }
+    for text in stages.iter().filter_map(|d| d.strip_prefix(STAGES)) {
+        executor = executor.staging(text)?;
     }
     if !opened.is_empty() {
         executor = executor.publishing();

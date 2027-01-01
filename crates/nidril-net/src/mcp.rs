@@ -29,6 +29,10 @@ fn tools() -> Value {
           "description": "Flaws put off or accepted on a host, and whether each decision still stands",
           "inputSchema": { "type": "object", "required": ["agent"],
             "properties": { "agent": { "type": "string" } } } },
+        { "name": "stages",
+          "description": "Releases shown to a growing share of the visitors on a host, with the errors and delays of both versions",
+          "inputSchema": { "type": "object", "required": ["agent"],
+            "properties": { "agent": { "type": "string" } } } },
         { "name": "logs",
           "description": "Last journal lines of a declared service on a host",
           "inputSchema": { "type": "object", "required": ["agent", "unit"],
@@ -49,9 +53,9 @@ fn ask(call: &mut Call<'_>, name: &str, body: &Value) -> Result<Value, String> {
     serde_json::from_str(&reply).map_err(|_| "unreadable answer".into())
 }
 
-/// The queued action behind a reading tool: nothing but these six.
+/// The queued action behind a reading tool: nothing but these.
 fn action(tool: &str, arguments: &Value) -> Result<String, String> {
-    if matches!(tool, "ports" | "capabilities" | "decisions") {
+    if matches!(tool, "ports" | "capabilities" | "decisions" | "stages") {
         return Ok(tool.into());
     }
     let unit = arguments["unit"].as_str().ok_or("unit is required")?;
@@ -108,7 +112,7 @@ pub fn mcp_message(line: &str, key: &str, wait: Duration, call: &mut Call<'_>) -
             let done = match params["name"].as_str() {
                 Some(
                     tool @ ("logs" | "inspect" | "ports" | "capabilities" | "vulnerabilities"
-                    | "decisions"),
+                    | "decisions" | "stages"),
                 ) => read(call, tool, &params["arguments"], key, wait),
                 Some(name @ ("agents" | "jobs" | "audit")) => {
                     ask(call, name, &json!({})).map(|answer| answer.to_string())

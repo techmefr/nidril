@@ -19,7 +19,7 @@ let
   declarations = pkgs.writeText "declared.json" (builtins.toJSON {
     apps = {
       blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; };
-      api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; schedules.clean = "daily"; database = false; cache = false; };
+      api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; stages = { port = 8660; steps = [ 20 100 ]; minutes = null; }; schedules.clean = "daily"; database = false; cache = false; };
       shop = { kind = "database"; };
       box = { kind = "dockerfile"; source = "https://forge.invalid/me/box"; repository = "me/box"; branch = "main"; port = 8630; inner = 3000; data = "/data"; };
       stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; };
@@ -200,6 +200,16 @@ pkgs.testers.runNixOSTest {
         text = base64.b64encode(f"{action}\n".encode()).decode()
         machine.succeed(f"echo {text} | base64 -d > /tmp/action && chmod 0644 /tmp/action")
         return machine.succeed("runuser -u nidril-agent -- socat -,ignoreeof UNIX-CONNECT:/run/nidril-executor/socket < /tmp/action")
+
+    with subtest("the releases of a declared application go by steps, and its publisher tells where they are"):
+        machine.wait_until_succeeds("test -s /var/lib/nidril-servers/api/desk/status", timeout=60)
+        told = execute("stages")
+        assert "api state=idle steps=20,100 minutes=none" in told, told
+        assert "stages=on" in execute("capabilities")
+        told = execute(f"abandon api {'a' * 40}")
+        assert told.startswith("failed") and "not being rolled out" in told, told
+        assert "not rolled out by steps" in execute(f"abandon box {'a' * 40}")
+        assert "@nidril-next-api" in started and "+nidril-next-api" not in started, started
 
     with subtest("the branches of a declared application are told, with an address of one level"):
         assert execute("previews").strip() == "ok", execute("previews")

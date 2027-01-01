@@ -35,6 +35,9 @@ fn only_a_plain_declaration_is_an_action() {
         "leave blog",
         "follow wiki",
         "previews shop on",
+        "stages shop 10,50,100 by-hand",
+        "stages shop 5,100 60",
+        "stages shop off",
         "schedule shop clean-up daily",
         "unschedule shop clean-up",
         "previews shop off",
@@ -121,6 +124,18 @@ fn only_a_plain_declaration_is_an_action() {
         "follow wiki now",
         "previews shop",
         "previews shop maybe",
+        "stages shop",
+        "stages shop 10,50 by-hand",
+        "stages shop 100 by-hand",
+        "stages shop 0,100 by-hand",
+        "stages shop 50,10,100 by-hand",
+        "stages shop 010,100 by-hand",
+        "stages shop 10,300 by-hand",
+        "stages shop 10,100 0",
+        "stages shop 10,100 10081",
+        "stages shop 10,100 often",
+        "stages shop 10,100 5 more",
+        "stages ../shop 10,100 5",
         "schedule shop clean",
         "schedule shop clean often",
         "schedule shop clean daily now",
@@ -294,7 +309,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     run(&open, "route blog www.example.org public").unwrap();
     let told = run(&open, "capabilities").unwrap();
     assert!(
-        told.contains("remove,route,limit,refuse,previews,schedule,public\n"),
+        told.contains("remove,route,limit,refuse,previews,schedule,stages,public\n"),
         "{told}"
     );
     let told = run(&open, "declared").unwrap();
@@ -417,8 +432,9 @@ fn a_host_that_did_not_ask_for_it_declares_nothing() {
 fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
-    assert!(told
-        .contains("changes=rollback,create,update,remove,route,limit,refuse,previews,schedule\n"));
+    assert!(told.contains(
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages\n"
+    ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
     assert!(told.contains("changes=rollback\n"));
@@ -492,4 +508,98 @@ fn a_script_of_a_node_application_is_run_at_a_known_pace_until_it_is_not() {
     assert!(run(&host, "schedule shop one-more weekly").is_err());
     run(&host, "unschedule shop clean").unwrap();
     assert!(!run(&host, "declared").unwrap().contains(" clean "));
+}
+
+#[test]
+fn only_a_node_application_shows_its_releases_by_steps() {
+    let (file, host) = lab("stages");
+    run(&host, "create site blog https://forge.test/me/blog main").unwrap();
+    run(&host, "create node shop https://forge.test/me/shop main").unwrap();
+    for refused in [
+        "stages blog 10,100 by-hand",
+        "stages absent 10,100 by-hand",
+        "stages shop off",
+    ] {
+        assert!(run(&host, refused).is_err(), "{refused}");
+    }
+    run(&host, "stages shop 10,50,100 60").unwrap();
+    assert!(run(&host, "stages shop 10,50,100 60").is_err());
+    let declared = run(&host, "declared").unwrap();
+    assert!(
+        declared.contains("\nstages=shop 10,50,100 60"),
+        "{declared}"
+    );
+    let port = || {
+        let text = std::fs::read_to_string(&file).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let apps = &value["apps"];
+        let port = apps["shop"]["stages"]["port"].as_u64().unwrap();
+        assert!(port > apps["shop"]["port"].as_u64().unwrap() + 1);
+        port
+    };
+    let first = port();
+    // Other steps keep the port: what runs there is not moved.
+    run(&host, "stages shop 20,100 by-hand").unwrap();
+    assert_eq!(port(), first);
+    let declared = run(&host, "declared").unwrap();
+    assert!(
+        declared.contains("\nstages=shop 20,100 by-hand"),
+        "{declared}"
+    );
+    run(&host, "previews shop on").unwrap();
+    run(&host, "create node api https://forge.test/me/api main").unwrap();
+    run(&host, "stages shop off").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("stages="));
+}
+
+#[test]
+fn a_rollout_is_followed_and_asked_to_its_publisher_alone() {
+    let (file, host) = lab("desk");
+    let sha = "a".repeat(40);
+    assert!(run(&host, "stages").is_err());
+    assert!(run(&host, &format!("abandon shop {sha}")).is_err());
+    assert!(!run(&host, "capabilities").unwrap().contains("stages=on"));
+
+    let desk = file.with_file_name("desk");
+    for directory in ["drafts", "inbox", "done"] {
+        std::fs::create_dir_all(desk.join(directory)).unwrap();
+    }
+    let host = host
+        .staging(&format!("shop={}", desk.display()))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(run(&host, "capabilities").unwrap().ends_with("stages=on"));
+    assert_eq!(run(&host, "stages").unwrap(), "shop state=unread");
+    std::fs::write(desk.join("status"), "state=idle steps=10,100\nmore\n").unwrap();
+    assert_eq!(
+        run(&host, "stages").unwrap(),
+        "shop state=idle steps=10,100"
+    );
+
+    for bad in [
+        format!("advance shop {sha}"),
+        format!("advance shop {sha} 0"),
+        format!("advance shop {sha} 101"),
+        "advance shop HEAD 10".into(),
+        format!("abandon ../shop {sha}"),
+        format!("abandon shop {sha} now"),
+    ] {
+        assert!(bad.parse::<nidril_exec::Action>().is_err(), "{bad}");
+    }
+    let publisher = desk.clone();
+    let answering = std::thread::spawn(move || loop {
+        let asked = std::fs::read_dir(publisher.join("inbox")).unwrap().next();
+        if let Some(asked) = asked {
+            let asked = asked.unwrap();
+            let text = std::fs::read_to_string(asked.path()).unwrap();
+            let done = publisher.join("done").join(asked.file_name());
+            std::fs::write(publisher.join("answer"), "ok\nasked, job 4\n").unwrap();
+            std::fs::rename(publisher.join("answer"), done).unwrap();
+            return text;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    });
+    let request = format!("advance shop {sha} 10");
+    assert_eq!(run(&host, &request).unwrap(), "asked, job 4");
+    assert_eq!(answering.join().unwrap(), format!("{request}\n"));
+    assert!(run(&host, &format!("advance other {sha} 10")).is_err());
 }

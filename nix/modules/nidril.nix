@@ -2,6 +2,7 @@
 flake: { config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
+  staged = builtins.attrNames (lib.filterAttrs (_: app: app.stages.enable) cfg.servers);
   hardening = {
     NoNewPrivileges = true;
     ProtectSystem = "strict";
@@ -17,7 +18,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./logs.nix ./certificates.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./updates.nix ];
+  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./stages.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./logs.nix ./certificates.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./updates.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -171,6 +172,7 @@ in {
               ++ lib.concatLists (lib.mapAttrsToList (kind: apps: lib.mapAttrsToList (name: app:
                 ":preview=${name}=/var/lib/nidril-${kind}/${name}/previews=http${lib.optionalString (app.previews.certificate != null) "s"}://*${app.previews.separator}${app.previews.domain}"
               ) (lib.filterAttrs (_: app: app.previews.enable) apps)) { inherit (cfg) servers sites; })
+              ++ map (name: ":stages=${name}=/var/lib/nidril-servers/${name}/desk") staged
               ++ lib.optional cfg.backup.enable ":backup=/var/lib/nidril-backup-report"
               ++ lib.optional (cfg.declare.enable && cfg.declare.openablePorts != [ ]) ":open=${lib.concatMapStringsSep "," toString cfg.declare.openablePorts}")}
       '';
@@ -184,7 +186,8 @@ in {
           ++ lib.optional cfg.declare.enable "/var/lib/nidril-declare"
           ++ lib.optional cfg.variables.enable "/var/lib/nidril-variables"
           ++ lib.optional cfg.guard.enable "/var/lib/nidril-guard"
-          ++ lib.optional cfg.vulnerabilities.enable "/var/lib/nidril-decisions";
+          ++ lib.optional cfg.vulnerabilities.enable "/var/lib/nidril-decisions"
+          ++ map (name: "/var/lib/nidril-servers/${name}/desk") staged;
         RestrictAddressFamilies = [ "AF_UNIX" ];
         Restart = "on-failure";
       };

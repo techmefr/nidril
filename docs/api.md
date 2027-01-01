@@ -124,6 +124,9 @@ in, and what is backed up, when, and whether a restore was tried; see
 `vulnerabilities`; see [known vulnerabilities](vulnerabilities.md), also for
 `decisions`, `postpone`, `accept` and `reopen`.
 
+Releases shown by steps: `stages`, `advance` and `abandon`, which takes the right to
+roll back.
+
 ## Services and containers
 
 `start`, `stop` and `restart <unit>` act only on

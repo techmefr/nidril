@@ -170,6 +170,41 @@ Node or a site. They answer at `<branch>--<name>.<services.nidril.domain>`, one
 level that the certificate of the host covers, and are listed there. Turning them
 off removes them. In a configuration, `previews.separator = "--";` does the same.
 
+### Releases by steps
+
+    stages = { enable = true; port = 8302; steps = [ 10 50 100 ]; minutes = 60; };
+
+A new release does not replace the live one at once: it runs beside it, on `port`,
+and receives a growing share of the visitors. A visitor keeps the same version for
+a whole step, by a cookie, `nidril_part`, or else by their address and browser. At
+100, the application restarts on the new release while the copy beside answers:
+nobody sees an interruption.
+
+    nidril-server <name> stage            # where it is, and how both versions do
+    nidril-server <name> stage advance    # go to the next step
+    nidril-server <name> stage abandon    # everyone back, at once
+
+Without `minutes`, each step is asked for. With it, the next step is taken after
+that long, unless the new release no longer answers, or has more errors (5xx) than
+the live one by over one request in a hundred. It then waits for you: nothing is
+given up without being asked. Silence is not a failure: with no visitor, the steps
+go on.
+
+`live` and `next` give the requests, the errors, and the delays in milliseconds
+under which half and 95 % of the answers came, since the last step. nginx writes
+them in a journal of its own, without address nor page.
+
+Giving up builds nothing and does not restart the live release. A newer push takes
+the place of the release under way, and starts again from the first step.
+
+Both versions share the secrets, the database and the cache: a migration must suit
+both, and what the new one wrote stays after it is given up. Scheduled tasks run in
+the live release until the last step. The two copies need twice the memory. Not yet
+for `dockerfile` and `compose`; a static site is replaced at once.
+
+From the console: **Steps** in the Deployments tab of a Node application. Going
+further takes the right to deploy it, giving up the right to roll it back.
+
 ### Its domain
 
 `domain` is where it answers, `redirectFrom` the other names sent there. With a

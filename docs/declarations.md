@@ -18,6 +18,12 @@ job `declared`.
 [beside it](publishing.md#previews-of-its-branches), `previews shop off` removes
 them, and `previews` lists those shown with their address.
 
+`stages shop 10,50,100 60` shows each release of a Node application
+[by steps](publishing.md#releases-by-steps), an hour apart; `by-hand` instead of
+minutes waits to be asked, and `stages shop off` stops. `stages` tells where each
+one is. `advance shop <release> <share>` and `abandon shop <release>` name what was
+seen: a late or repeated request changes nothing.
+
 `schedule shop clean daily` runs `npm run clean` in the live release of a Node
 application, with its variables and its database: every `5min`, `15min`, `30min`,
 `hourly`, `daily`, `weekly` or `monthly`. `unschedule shop clean` stops it. The Tasks

@@ -18,6 +18,8 @@ const REFRESH = 10000
 const SAMPLES_KEPT = 60
 const ASK_EVERY = 1000
 const ASK_TIMES = 60
+// A publisher tells where it is every five seconds.
+const ROLLOUT_DELAY = 7000
 const ASKED_TOGETHER = 6
 const TOAST_TIME = 6000
 const AWAITING = 'awaiting_approval'
@@ -350,6 +352,48 @@ async function changeLimit({ agent, name, rate }) {
   await send(agent, `limit ${name} ${wanted || 'none'}`)
 }
 
+const STEP_PACES = { step_hand: 'by-hand', step_15: '15', step_60: '60', step_360: '360', step_1440: '1440' }
+const USUAL_STEPS = '10, 50, 100'
+
+async function changeStages({ agent, name, plan }) {
+  const paces = [...Object.keys(STEP_PACES), ...(plan ? ['step_off'] : [])]
+  const pace = Object.keys(STEP_PACES).find((one) => STEP_PACES[one] === plan?.pace) ?? 'step_hand'
+  const fields = [{ name: 'shares', value: plan?.steps.replaceAll(',', ', ') ?? USUAL_STEPS }, { name: 'stepPace', options: paces, value: pace }]
+  const values = await ask(`${t('stages')} · ${name}`, t('stages'), fields, t('stagesHelp'))
+  if (!values) return
+  if (values.stepPace === 'step_off') return send(agent, `stages ${name} off`)
+  const steps = facts.stepsOf(values.shares)
+  if (steps === null) return toast('failed', t('refused'), t('badSteps'))
+  await send(agent, `stages ${name} ${steps} ${STEP_PACES[values.stepPace]}`)
+}
+
+// The host answers once it is asked: what it made of it is read a moment later.
+async function orderRollout(agent, action) {
+  toast('running', t('sent'), action)
+  try {
+    const job = await settle(agent, action)
+    if (job?.state === 'succeeded') {
+      await new Promise((resolve) => setTimeout(resolve, ROLLOUT_DELAY))
+      await settle(agent, 'stages')
+      toast('succeeded', t('rolloutAsked'), t('rolloutAskedHelp'))
+    } else if (job?.state === AWAITING) toast('running', t(AWAITING), t('rolloutWaits'))
+    else toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    await load()
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
+async function advanceRollout({ agent, name, release, share, then, held }) {
+  const warning = held ? `\n${t(`held_${held}`)}` : ''
+  const text = `${name} · ${agent}\n${share} % → ${then} %${warning}\n${t('advanceHelp')}`
+  if (await ask(`${t('advance')} · ${name}`, t('advance'), [], text)) await orderRollout(agent, `advance ${name} ${release} ${share}`)
+}
+
+async function abandonRollout({ agent, name, release }) {
+  if (await ask(`${t('abandon')} · ${name}`, t('abandon'), [], `${name} · ${agent}\n${t('abandonHelp')}`)) await orderRollout(agent, `abandon ${name} ${release}`)
+}
+
 async function scheduleTask({ agent, name }) {
   const values = await ask(`${t('schedule')} · ${name}`, t('schedule'), [{ name: 'script' }, { name: 'pace', options: facts.PACES.map((pace) => `pace_${pace}`), value: 'pace_daily' }], t('scheduleHelp'))
   if (!values) return
@@ -563,6 +607,9 @@ const drawn = screens({
     route: changeRoute,
     port: changePort,
     limit: changeLimit,
+    stages: changeStages,
+    advance: advanceRollout,
+    abandon: abandonRollout,
     schedule: scheduleTask,
     refuse: refuseVisitor,
     decide: decideFlaw,

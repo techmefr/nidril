@@ -14,6 +14,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Previews turned on and listed from the console
 - [x] Scheduled tasks of a Node application from the console
 - [x] A preview shown to someone by a link that expires, or to a machine by a token
+- [x] A release shown to a growing share of the visitors, compared with the live one, given up at any time
 - [ ] Sandboxed builds, previews of containers
 
 ## Fleet and control

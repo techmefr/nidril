@@ -28,6 +28,10 @@ const SIGNIN: &str = "signin";
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_REFUSED: usize = 200;
 const MOST_SCHEDULES: usize = 20;
+const MOST_STEPS: usize = 10;
+/// A week.
+const MOST_MINUTES: u32 = 10_080;
+const BY_HAND: &str = "by-hand";
 /// How often a task can be run.
 const PACES: [&str; 7] = [
     "5min", "15min", "30min", "hourly", "daily", "weekly", "monthly",
@@ -40,6 +44,50 @@ pub(crate) struct Allowed {
     pub(crate) ports: Vec<u16>,
     pub(crate) has_signin: bool,
     pub(crate) has_backup: bool,
+}
+
+/// The shares of the visitors a release goes through, and how it does.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Plan {
+    steps: Vec<u8>,
+    /// Without a delay, each step is asked for.
+    minutes: Option<u32>,
+}
+
+impl Plan {
+    fn parse(steps: &str, pace: &str) -> Option<Self> {
+        let shares = steps
+            .split(',')
+            .map(|step| {
+                let share: u8 = step.parse().ok()?;
+                (share.to_string() == step).then_some(share)
+            })
+            .collect::<Option<Vec<u8>>>()?;
+        let is_growing = (2..=MOST_STEPS).contains(&shares.len())
+            && shares[0] > 0
+            && shares.last() == Some(&100)
+            && shares.windows(2).all(|pair| pair[0] < pair[1]);
+        let minutes = match pace {
+            BY_HAND => None,
+            _ => Some(pace.parse().ok().filter(|minutes: &u32| {
+                (1..=MOST_MINUTES).contains(minutes) && minutes.to_string() == pace
+            })?),
+        };
+        is_growing.then_some(Self {
+            steps: shares,
+            minutes,
+        })
+    }
+}
+
+impl fmt::Display for Plan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let steps: Vec<String> = self.steps.iter().map(u8::to_string).collect();
+        let pace = self
+            .minutes
+            .map_or(BY_HAND.into(), |minutes| minutes.to_string());
+        write!(f, "{} {pace}", steps.join(","))
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -102,6 +150,11 @@ pub enum Change {
     Previews {
         name: String,
         is_on: bool,
+    },
+    /// Show its releases to a growing share of the visitors, or to everyone at once.
+    Stages {
+        name: String,
+        plan: Option<Plan>,
     },
     /// Take the newer versions of its image at night, or only when asked.
     Follow {
@@ -332,6 +385,14 @@ impl Change {
                 name: (*name).into(),
                 is_on: *word == "on",
             }),
+            ["stages", name, "off"] if is_name(name) => Some(Self::Stages {
+                name: (*name).into(),
+                plan: None,
+            }),
+            ["stages", name, steps, pace] if is_name(name) => Some(Self::Stages {
+                name: (*name).into(),
+                plan: Some(Plan::parse(steps, pace)?),
+            }),
             [word @ ("follow" | "hold"), name] if is_name(name) => Some(Self::Follow {
                 name: (*name).into(),
                 is_followed: *word == "follow",
@@ -432,6 +493,7 @@ impl Change {
             | Self::Limit { name, .. }
             | Self::Follow { name, .. }
             | Self::Previews { name, .. }
+            | Self::Stages { name, .. }
             | Self::Schedule { name, .. }
             | Self::Visitor { name, .. }
             | Self::Database(name)
@@ -519,6 +581,22 @@ impl Change {
                     return Err("a name with \"--\" has no previews".into());
                 }
                 app["previews"] = is_on.then_some(port).into();
+            }
+            Self::Stages { name, plan } => {
+                let port = free_port(&apps);
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["kind"] == "node")
+                    .ok_or("only a Node application shows its releases by steps")?;
+                let port = app["stages"]["port"].as_u64().unwrap_or(port);
+                let wanted = plan.as_ref().map(
+                    |plan| json!({ "port": port, "steps": plan.steps, "minutes": plan.minutes }),
+                );
+                let wanted = wanted.unwrap_or_default();
+                if app["stages"] == wanted {
+                    return Err("this is already so".into());
+                }
+                app["stages"] = wanted;
             }
             Self::Follow { name, is_followed } => {
                 if *is_followed && !allowed.has_backup {
@@ -685,7 +763,7 @@ impl Change {
 
 fn free_port(apps: &Map<String, Value>) -> u64 {
     apps.values()
-        .flat_map(|app| [app["port"].as_u64(), app["previews"].as_u64()])
+        .flat_map(|app| [&app["port"], &app["previews"], &app["stages"]["port"]].map(Value::as_u64))
         .flatten()
         .max()
         .map_or(FIRST_PORT, |port| port + 2)
@@ -750,6 +828,13 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["previews"].is_u64())
             .map(|(name, _)| format!("previews={name}")),
     );
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let steps = app["stages"]["steps"].as_array()?;
+        let steps: Vec<String> = steps.iter().map(Value::to_string).collect();
+        let pace = app["stages"]["minutes"].as_u64();
+        let pace = pace.map_or(BY_HAND.into(), |minutes| minutes.to_string());
+        Some(format!("stages={name} {} {pace}", steps.join(",")))
+    }));
     lines.extend(
         apps.iter()
             .filter(|(_, app)| app["follow"] == true)
@@ -797,6 +882,10 @@ impl fmt::Display for Change {
             Self::Previews { name, is_on } => {
                 write!(f, "previews {name} {}", if *is_on { "on" } else { "off" })
             }
+            Self::Stages { name, plan } => match plan {
+                Some(plan) => write!(f, "stages {name} {plan}"),
+                None => write!(f, "stages {name} off"),
+            },
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })
             }

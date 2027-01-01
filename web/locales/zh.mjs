@@ -338,6 +338,8 @@ export default {
   join_own: "应用自有账户",
   join_none: "未接入",
   noSignin: "没有统一登录。请从目录安装登录组件，然后测量。",
+  join: "要求登录",
+  leave: "不再要求登录",
   role_logs: "日志",
   role_logsHelp: "由工具比主机更久地保存您服务的日志，以供搜索。",
   toolLogs: "由 Nidril 写入。它没有自己的页面：在此处按您的权限搜索。",

@@ -338,6 +338,8 @@ export default {
   join_own: "Account dell’applicazione",
   join_none: "Non collegata",
   noSignin: "Nessun accesso unico. Installa un modulo di accesso dal catalogo, poi misura.",
+  join: "Richiedi l’accesso",
+  leave: "Non richiedere più l’accesso",
   role_logs: "Registri",
   role_logsHelp: "Uno strumento conserva i registri dei tuoi servizi più a lungo della macchina, per cercarvi.",
   toolLogs: "Riempito da Nidril. Non ha una pagina propria: si cerca qui, con i tuoi permessi.",

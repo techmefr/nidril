@@ -14,6 +14,9 @@ let
   guarded = lib.filterAttrs (name: one: one.signin && name != own.tool) enabled;
   others = lib.filterAttrs (name: one: !one.signin && name != own.tool) enabled;
   created = lib.attrNames cfg.sites ++ lib.attrNames cfg.servers ++ lib.attrNames cfg.containers;
+  # Every address that asks first, and whether something behind it is sent requests.
+  doors = lib.mapAttrs (_: one: { inherit (one) domain; hook = false; isProxied = true; }) guarded // own.joined;
+  isSecure = domain: let host = config.services.nginx.virtualHosts.${domain}; in host.forceSSL || host.onlySSL;
 
   # What the gate must know of a provider, in the same words for each.
   provider = {
@@ -58,7 +61,7 @@ let
 
     wanted=${pkgs.writeText "client.json" (builtins.toJSON {
       name = "Nidril";
-      callbackURLs = lib.mapAttrsToList (_: one: "https://${one.domain}/oauth2/callback") guarded;
+      callbackURLs = lib.mapAttrsToList (_: one: "https://${one.domain}/oauth2/callback") doors;
       logoutCallbackURLs = [ ];
       isPublic = false;
       pkceEnabled = true;
@@ -105,6 +108,17 @@ in
 {
   options.services.nidril = {
     signin = {
+      joined = lib.mkOption {
+        default = { };
+        description = "Other addresses served over TLS by the nginx of this host, which ask for the sign-in first.";
+        type = lib.types.attrsOf (lib.types.submodule {
+          options = {
+            domain = lib.mkOption { type = lib.types.str; };
+            hook = lib.mkOption { type = lib.types.bool; default = false; description = "Leave /hooks/git open: a forge signs what it sends, and cannot sign in."; };
+            isProxied = lib.mkOption { type = lib.types.bool; default = true; description = "Requests are passed on to an application, and not answered from files."; };
+          };
+        });
+      };
       enable = lib.mkEnableOption "one sign-in for the applications of this host";
       tool = lib.mkOption {
         type = lib.types.enum (import ../bricks.nix).signin;
@@ -126,13 +140,24 @@ in
         "address=${address}"
       ] ++ map (name: "${name} signin") (lib.attrNames guarded)
         ++ map (name: "${name} own") (lib.attrNames others)
-        ++ map (name: "${name} none") created));
+        ++ map (name: "${name} ${if own.joined ? ${name} then "signin" else "none"}") created));
     };
   };
 
-  config = lib.mkIf own.enable (lib.mkMerge [
+  config = lib.mkMerge [
     {
+      # Removing the sign-in must not open what it guards.
       assertions = [{
+        assertion = own.enable || own.joined == { };
+        message = "services.nidril.signin: ${lib.concatStringsSep ", " (lib.attrNames own.joined)} asks for a sign-in, and there is none on this host.";
+      }];
+    }
+    (lib.mkIf own.enable (lib.mkMerge [
+    {
+      assertions = lib.mapAttrsToList (name: one: {
+        assertion = isSecure one.domain;
+        message = "services.nidril.signin: ${name} can ask for the sign-in only over TLS; no certificate covers ${one.domain}.";
+      }) own.joined ++ [{
         assertion = lib.all (one: one.certificate != null) ([ app ] ++ lib.attrValues guarded);
         message = "services.nidril.signin needs services.nidril.certificate: passkeys and sessions only work over TLS.";
       }];
@@ -187,13 +212,28 @@ in
         };
       };
 
-      services.nginx.virtualHosts = lib.mapAttrs' (_: one: lib.nameValuePair one.domain {
+      # The session opens every guarded address: no application is ever sent it, or
+      # it could use the session of its visitors elsewhere.
+      services.nginx.commonHttpConfig = ''
+        map $http_cookie $nidril_kept {
+          default $http_cookie;
+          "~^(?<nidril_before>(?:.*;[ ]*)?)__Host-nidril=[^;]*;?[ ]*(?<nidril_after>.*)$" $nidril_before$nidril_after;
+        }
+        # Sent twice, it would be left once: nothing is passed on then.
+        map $nidril_kept $nidril_cookie {
+          default $nidril_kept;
+          "~(?:^|;[ ]*)__Host-nidril=" "";
+        }
+      '';
+      services.nginx.virtualHosts = lib.mapAttrs' (name: one: lib.nameValuePair one.domain {
         extraConfig = ''
           auth_request /oauth2/auth;
           auth_request_set $nidril_signin $upstream_http_set_cookie;
           add_header Set-Cookie $nidril_signin;
           error_page 401 = /oauth2/sign_in;
         '';
+        locations."= /hooks/git" = lib.mkIf one.hook { extraConfig = "auth_request off;"; };
+        locations."/" = lib.mkIf (one.isProxied && own.joined ? ${name}) { extraConfig = "proxy_set_header Cookie $nidril_cookie;"; };
         locations."/oauth2/" = {
           proxyPass = "http://127.0.0.1:4180";
           extraConfig = ''
@@ -210,7 +250,7 @@ in
             proxy_pass_request_body off;
           '';
         };
-      }) guarded;
+      }) doors;
     }
     (lib.mkIf (own.tool == "pocket-id") {
       services.pocket-id = {
@@ -230,5 +270,6 @@ in
       services.nginx.virtualHosts.${app.domain}.locations."/api/signup/setup".return = "403";
       services.nidril.backup.dumps.signin = lib.mkDefault "runuser -u pocket-id -- ${pkgs.sqlite}/bin/sqlite3 ${provider.data}/data/pocket-id.db .dump";
     })
-  ]);
+    ]))
+  ];
 }

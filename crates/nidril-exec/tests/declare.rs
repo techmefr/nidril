@@ -31,6 +31,8 @@ fn only_a_plain_declaration_is_an_action() {
         "open 443",
         "close 443",
         "use probes gatus",
+        "join blog",
+        "leave blog",
         "use probes uptime-kuma",
         "use metrics victoriametrics",
         "use signin pocket-id",
@@ -99,6 +101,9 @@ fn only_a_plain_declaration_is_an_action() {
         "close all",
         "use probes",
         "use probes nginx",
+        "join",
+        "join blog now",
+        "join ../blog",
         "use proxy gatus",
         "use metrics gatus",
         "use signin prometheus",
@@ -282,6 +287,31 @@ fn a_port_is_opened_only_when_listed_and_closed_only_when_opened_from_here() {
     for bad in ["", "80,", "ssh", "0"] {
         assert!(Executor::new([]).unwrap().opening(bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn an_application_asks_for_the_sign_in_only_where_there_is_one_and_never_loses_it_by_surprise() {
+    let (file, none) = lab("join");
+    run(&none, "create site blog https://github.com/me/blog main").unwrap();
+    run(&none, "create database shop").unwrap();
+    assert!(run(&none, "join blog").is_err());
+
+    let host = Executor::new([]).unwrap().declaring(file.clone());
+    let host = host.joined(file.with_file_name("report"));
+    assert!(run(&host, "capabilities").unwrap().contains(",join"));
+    run(&host, "use signin pocket-id").unwrap();
+    assert!(run(&host, "leave blog").is_err());
+    run(&host, "join blog").unwrap();
+    assert!(run(&host, "join blog").is_err());
+    assert!(run(&host, "join shop").is_err());
+    assert!(run(&host, "join absent").is_err());
+    assert!(run(&host, "declared").unwrap().ends_with("\njoin=blog"));
+    run(&host, "route blog www.example.org private").unwrap();
+    assert!(run(&host, "declared").unwrap().ends_with("\njoin=blog"));
+    assert!(run(&host, "remove signin").is_err());
+    assert!(run(&none, "remove signin").is_err());
+    run(&none, "leave blog").unwrap();
+    run(&host, "remove signin").unwrap();
 }
 
 #[test]

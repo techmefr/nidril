@@ -1,6 +1,18 @@
 { pkgs, module }:
 let
   inherit (pkgs) lib;
+  image = pkgs.dockerTools.buildImage {
+    name = "nidril-test";
+    tag = "latest";
+    copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
+  };
+  api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; database = false; cache = false; };
+  web = {
+    kind = "image"; image = "docker.io/me/web:1"; port = 8620; inner = 8080; data = "/data"; asked = 1;
+    digest = "sha256:${lib.concatStrings (lib.genList (_: "a") 64)}";
+  };
+  asks = app: app // { signin = true; };
+  declared = apps: { services.nidril.declare = { enable = true; file = pkgs.writeText "declared.json" (builtins.toJSON { inherit apps; }); }; };
   base = {
     imports = [ module ];
     services.nidril = {
@@ -26,23 +38,35 @@ let
   refusals = more: lib.filter (lib.hasPrefix "services.nidril.signin")
     (map (one: one.message) (lib.filter (one: !one.assertion) (pkgs.nixos { imports = [ base more ]; }).config.assertions));
 in
+# What asks for a sign-in is never left open for want of one, or of a certificate.
+assert lib.any (lib.hasInfix "there is none") (refusals { imports = [ covered (declared { web = asks web; }) ]; services.nidril.signin.enable = lib.mkForce false; });
+assert lib.any (lib.hasInfix "only over TLS") (refusals { imports = [ covered (declared { web = asks web // { domain = "web.elsewhere.test"; public = false; }; }) ]; });
+assert refusals { imports = [ covered (declared { web = asks web; api = asks api // { domain = "other.home.test"; public = false; }; }) ]; } == [ ];
 assert refusals { } != [ ];
 assert refusals covered == [ ];
 pkgs.testers.runNixOSTest {
   name = "nidril-signin";
   nodes.machine = {
-    imports = [ base covered ];
+    imports = [ base covered (declared { web = asks web; api = asks api; }) ];
+    virtualisation.diskSize = 4096;
     virtualisation.memorySize = 2048;
     environment.systemPackages = [ pkgs.python3 pkgs.sqlite ];
-    networking.hosts."127.0.0.1" = [ "signin.home.test" "metrics.home.test" "probes.home.test" "forgejo.home.test" ];
+    networking.hosts."127.0.0.1" = [ "signin.home.test" "metrics.home.test" "probes.home.test" "forgejo.home.test" "web.home.test" "api.home.test" ];
     services.nidril = {
       signin.recheck = "5s";
       apps.forgejo.enable = true;
+      containers.web = {
+        image = lib.mkForce "localhost/nidril-test:latest";
+        imageFile = image;
+        command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/data" ];
+      };
       backup.enable = true;
     };
   };
 
   testScript = ''
+    import hmac
+
     def ask(action):
         code = f"import socket; s = socket.socket(socket.AF_UNIX); s.connect('/run/nidril-executor/socket'); s.sendall(b'{action}\\n'); print(s.makefile().read())"
         return machine.succeed(f'runuser -u nidril-agent -- python3 -c "{code}"').strip()
@@ -91,6 +115,37 @@ pkgs.testers.runNixOSTest {
         kept = [line.split("\t") for line in machine.succeed("grep __Host-nidril /tmp/ana.jar").splitlines()]
         assert sorted(line[0].replace("#HttpOnly_", "") for line in kept) == ["metrics.home.test", "probes.home.test"], kept
 
+    with subtest("an application deployed from the console asks for the sign-in too"):
+        machine.wait_for_unit("podman-web.service")
+        pages = "/var/lib/nidril-containers/web"
+        machine.succeed(f"mkdir -p {pages}/cgi-bin && echo inside > {pages}/index.html")
+        machine.succeed(f"printf '#!/bin/sh\necho\necho \"got:$HTTP_COOKIE\"\n' > {pages}/cgi-bin/cookies && chmod 0755 {pages}/cgi-bin/cookies")
+        assert browse("nobody", "https://web.home.test/")[1].startswith("https://signin.home.test/")
+        code, end = browse("ana", "https://web.home.test/")
+        assert code == "200" and end == "https://web.home.test/", (code, end)
+        machine.succeed("grep -qx inside /tmp/page")
+
+    with subtest("the application receives its own cookies, never the session"):
+        browse("ana", "https://web.home.test/cgi-bin/cookies", "-H 'Cookie: mine=1'")
+        alone = machine.succeed("cat /tmp/page")
+        ticket = next(line.split("\t")[6] for line in machine.succeed("cat /tmp/ana.jar").splitlines() if "web.home.test" in line and line.split("\t")[5] == "__Host-nidril")
+        for sent in [f"__Host-nidril={ticket}", f"mine=1; __Host-nidril={ticket}; other=2"]:
+            got = machine.succeed(f"curl -ks -H 'Cookie: {sent}' https://web.home.test/cgi-bin/cookies")
+            assert got.startswith("got:") and "nidril" not in got and ticket not in got, (got, alone)
+        assert "mine=1" in got and "other=2" in got, got
+        twice = machine.succeed(f"curl -ks -H 'Cookie: __Host-nidril={ticket}; mine=1; __Host-nidril={ticket}' https://web.home.test/cgi-bin/cookies")
+        assert ticket not in twice, twice
+
+    with subtest("the forge still reaches the publisher, which checks its signature"):
+        machine.wait_for_unit("nidril-ship-api.service")
+        secret = machine.succeed("cat /var/lib/nidril-secrets/api/webhook").strip()
+        signature = hmac.new(secret.encode(), b"{}", "sha256").hexdigest()
+        hook = "curl -ks -o /dev/null -w '%{http_code}' --data '{}' https://api.home.test/hooks/git"
+        code = machine.wait_until_succeeds(f"{hook} -H 'X-Hub-Signature-256: sha256={signature}'", 60)
+        assert code == "204", code
+        assert machine.succeed(f"{hook} -H 'X-Hub-Signature-256: sha256={'0' * 64}'") == "401"
+        assert browse("nobody", "https://api.home.test/")[1].startswith("https://signin.home.test/")
+
     with subtest("someone removed is out of everything, sessions included"):
         sign_in("bob")
         assert browse("bob", "https://metrics.home.test/api/v1/query?query=up")[1].startswith("https://metrics.home.test/")
@@ -102,7 +157,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("how each application is joined is told, and who is not"):
         told = ask("signin").splitlines()
-        assert "tool=pocket-id" in told and "prometheus signin" in told and "gatus signin" in told and "forgejo own" in told, told
+        assert "tool=pocket-id" in told and "prometheus signin" in told and "gatus signin" in told and "forgejo own" in told and "web signin" in told and "api signin" in told, told
         assert "signin=on" in ask("capabilities")
 
     with subtest("no key is shown"):

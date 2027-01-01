@@ -61,7 +61,21 @@ made at installation, so that no visitor can take its place; invite it to admini
 the tool itself.
 
 The console tells how each application is joined: by this sign-in, by its own
-accounts, or not at all. Applications deployed from the console are not joined yet.
+accounts, or not at all.
+
+An application deployed from the console asks for it once told to, from the Network
+screen or with
+
+    join shop
+    leave shop
+
+which need the right to deploy it. Its address must be covered by a certificate. The
+webhook of the forge stays open, since it signs what it sends. The previews of a site
+do not ask for the sign-in: they stay on the private networks. The sign-in cannot be
+removed while an application asks for it. A public application needs a sign-in that
+its visitors can reach: `services.nidril.apps.pocket-id.public = true`.
+
+An application never receives the session of its visitors, only its own cookies.
 
 The accounts are in the backups when they are enabled. The keys in
 `/var/lib/nidril-signin` are not, and the accounts cannot be used again without them:

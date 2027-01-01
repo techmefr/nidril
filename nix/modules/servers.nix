@@ -56,8 +56,11 @@ let
   ]
   ++ lib.mapAttrsToList (key: value: "--env=${key}=${value}") app.environment
   ++ lib.optional (app.environmentFile != null) "--env-file=${app.environmentFile}"
+  ++ map (file: "--env-file=${file}") (fromVault name)
   ++ lib.optional (app.data != null) "--volume=${containerData name}:${app.data}:U"
   ++ [ (live name) ];
+  # Read last: what is in the vault prevails.
+  fromVault = name: lib.optional (cfg.vault.enable && cfg.vault.applications ? ${name}) cfg.vault.applications.${name}.file;
   containerData = name: "/var/lib/nidril-containers/${name}";
 
   # The same with several containers, which are run by an account of their own.
@@ -184,7 +187,7 @@ let
       DynamicUser = true;
       WorkingDirectory = "-${base name}/root/current";
       ExecStart = lib.escapeShellArgs app.command;
-      EnvironmentFile = lib.optional (app.environmentFile != null) app.environmentFile;
+      EnvironmentFile = lib.optional (app.environmentFile != null) app.environmentFile ++ fromVault name;
       Restart = "on-failure";
       RestartSec = 2;
       NoNewPrivileges = true;
@@ -214,7 +217,7 @@ let
       WorkingDirectory = "-${base j.name}/root/current";
       # A file: systemd would split a script of several lines and read its "$".
       ExecStart = pkgs.writeShellScript j.unit "set -eu\n${j.schedule.run}";
-      EnvironmentFile = lib.optional (j.app.environmentFile != null) j.app.environmentFile;
+      EnvironmentFile = lib.optional (j.app.environmentFile != null) j.app.environmentFile ++ fromVault j.name;
       TimeoutStartSec = j.schedule.timeoutSeconds;
       NoNewPrivileges = true;
       ProtectSystem = "strict";

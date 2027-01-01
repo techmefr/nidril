@@ -23,6 +23,9 @@ of the host come from it.
 A value sent before stays in the list of jobs, sealed. After a leak of the key of the
 host, change the values.
 
+The file is in clear on the disk, for root. To encrypt a secret and keep its versions,
+see the [vault](bricks.md#vault).
+
 ## Actions
 
     variables

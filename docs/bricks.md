@@ -7,6 +7,7 @@ what is asked of the role stay the same.
 | Role | Tools |
 | --- | --- |
 | `probes`: whether applications answer | `gatus`, `uptime-kuma` |
+| `metrics`: the load of the host over time | `prometheus`, `victoriametrics` |
 
 From the console, the catalogue installs, replaces or removes a brick on a host
 where [creations are enabled](declarations.md). The same is `use probes gatus`,
@@ -33,6 +34,22 @@ not answer, the state is unknown: measure again. The action `probes` reads the s
 `uptime-kuma` has no official way to receive a configuration: it is installed,
 its targets are added by hand, and the console says `unknown` for each
 application rather than guessing.
+
+## Load of the host
+
+    services.nidril.metrics = { enable = true; tool = "prometheus"; };
+
+Processor, memory and the root disk are measured every 30 seconds and kept 30 days
+(`every`, `days`), with nothing to set. The tool is served privately at
+`metrics.<services.nidril.domain>`; it has no accounts, so the private networks are
+its only door. `victoriametrics` also takes and erases measures: only its reading
+pages are passed on.
+
+The console shows each share when it was read, its average and its peak over a day.
+The action `metrics` reads the same. Without an answer, it says so with a dash.
+
+Only the host is measured, not each application. Both tools ask the same exporter,
+so changing one for the other changes neither the measures nor the address.
 
 ## Changing the tool
 

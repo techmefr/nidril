@@ -63,6 +63,8 @@ pub enum Action {
     Explanation(String),
     /// Which applications answer, as the tool in charge last saw them.
     Probes,
+    /// The load of this host, now and over the last day.
+    Metrics,
     /// The certificate served for each address, and its end.
     Certificates,
     /// What the firewall lets in.
@@ -131,6 +133,7 @@ impl FromStr for Action {
             ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
             ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
             ["probes"] => Ok(Self::Probes),
+            ["metrics"] => Ok(Self::Metrics),
             ["certificates"] => Ok(Self::Certificates),
             ["firewall"] => Ok(Self::Firewall),
             ["backups"] => Ok(Self::Backups),
@@ -179,6 +182,7 @@ impl fmt::Display for Action {
             Self::Declare(change) => change.fmt(f),
             Self::Declared => f.write_str("declared"),
             Self::Probes => f.write_str("probes"),
+            Self::Metrics => f.write_str("metrics"),
             Self::Certificates => f.write_str("certificates"),
             Self::Firewall => f.write_str("firewall"),
             Self::Backups => f.write_str("backups"),
@@ -214,6 +218,7 @@ pub struct Executor {
     scans: Option<PathBuf>,
     explanations: Option<PathBuf>,
     probes: Option<PathBuf>,
+    metrics: Option<PathBuf>,
     certificates: Option<PathBuf>,
     firewall: Option<PathBuf>,
     backups: Option<PathBuf>,
@@ -242,6 +247,7 @@ impl Executor {
             scans: None,
             explanations: None,
             probes: None,
+            metrics: None,
             certificates: None,
             firewall: None,
             backups: None,
@@ -285,6 +291,12 @@ impl Executor {
     /// Show what the probes saw, kept in this directory.
     pub fn probed(mut self, results: PathBuf) -> Self {
         self.probes = Some(results);
+        self
+    }
+
+    /// Show the load of this host, kept in this directory.
+    pub fn measured(mut self, results: PathBuf) -> Self {
+        self.metrics = Some(results);
         self
     }
 
@@ -474,6 +486,7 @@ impl Executor {
             })
             .collect::<String>()
             + self.probes.as_ref().map_or("", |_| "\nprobes=on")
+            + self.metrics.as_ref().map_or("", |_| "\nmetrics=on")
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
@@ -487,6 +500,7 @@ impl Executor {
             Action::Vulnerabilities(name) => return Self::report(self.scans.as_deref(), name),
             Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
             Action::Probes => return Self::report(self.probes.as_deref(), STATUS),
+            Action::Metrics => return Self::report(self.metrics.as_deref(), STATUS),
             Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
             Action::Backups => return Self::report(self.backups.as_deref(), STATUS),
@@ -515,6 +529,7 @@ impl Executor {
             | Action::Vulnerabilities(_)
             | Action::Explanation(_)
             | Action::Probes
+            | Action::Metrics
             | Action::Certificates
             | Action::Firewall
             | Action::Backups

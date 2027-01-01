@@ -17,6 +17,7 @@ let
   published = of "site" // served;
   configured = served // images;
   images = of "image";
+  roles = import ../bricks.nix;
   backend = config.virtualisation.oci-containers.backend;
   container = name: "${backend}-${name}";
   data = name: "/var/lib/nidril-containers/${name}";
@@ -213,7 +214,7 @@ in
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
         && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" ]
         && (app.kind != "firewall" || name == "firewall")
-        && (app.kind != "brick" || (name == "probes" && lib.elem app.tool [ "gatus" "uptime-kuma" ]))
+        && (app.kind != "brick" || lib.elem app.tool (roles.${name} or [ ]))
         && (app.kind != "image" || (
           builtins.match imageShape app.image != null
           && builtins.match "sha256:[0-9a-f]{64}" app.digest != null
@@ -306,6 +307,10 @@ in
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
+    services.nidril.metrics = {
+      enable = lib.mkIf (of "brick" ? metrics) true;
+      tool = lib.mkIf (of "brick" ? metrics) (of "brick").metrics.tool;
+    };
     services.nidril.probes = {
       enable = lib.mkIf (of "brick" ? probes) true;
       tool = lib.mkIf (of "brick" ? probes) (of "brick").probes.tool;

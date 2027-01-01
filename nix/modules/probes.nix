@@ -36,7 +36,7 @@ in
   options.services.nidril.probes = {
     enable = lib.mkEnableOption "the tool that notes whether applications answer";
     tool = lib.mkOption {
-      type = lib.types.enum [ "gatus" "uptime-kuma" ];
+      type = lib.types.enum (import ../bricks.nix).probes;
       default = "gatus";
       description = "gatus is configured from the targets. uptime-kuma has no official way to receive them: they are added by hand.";
     };

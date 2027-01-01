@@ -89,7 +89,10 @@ pub enum Change {
 }
 
 /// The roles of a host, and the tools that can hold each.
-const ROLES: [(&str, &[&str]); 1] = [("probes", &["gatus", "uptime-kuma"])];
+const ROLES: [(&str, &[&str]); 2] = [
+    ("probes", &["gatus", "uptime-kuma"]),
+    ("metrics", &["prometheus", "victoriametrics"]),
+];
 
 fn is_brick(role: &str, tool: &str) -> bool {
     ROLES

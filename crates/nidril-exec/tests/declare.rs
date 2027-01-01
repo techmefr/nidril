@@ -32,6 +32,7 @@ fn only_a_plain_declaration_is_an_action() {
         "close 443",
         "use probes gatus",
         "use probes uptime-kuma",
+        "use metrics victoriametrics",
         "remove blog",
         "declared",
     ];
@@ -95,6 +96,8 @@ fn only_a_plain_declaration_is_an_action() {
         "use probes",
         "use probes nginx",
         "use proxy gatus",
+        "use metrics gatus",
+        "use probes prometheus",
         "use probes gatus now",
     ] {
         assert!(text.parse::<Action>().is_err(), "{text}");

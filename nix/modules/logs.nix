@@ -143,7 +143,9 @@ in
             storage.filesystem = { chunks_directory = "/var/lib/loki/chunks"; rules_directory = "/var/lib/loki/rules"; };
           };
           schema_config.configs = [{ from = "2024-01-01"; store = "tsdb"; object_store = "filesystem"; schema = "v13"; index = { prefix = "index_"; period = "24h"; }; }];
-          limits_config = { retention_period = "${toString (own.days * 24)}h"; max_query_length = "0h"; reject_old_samples = false; };
+          limits_config = { retention_period = "${toString (own.days * 24)}h"; max_query_length = "0h"; reject_old_samples = false; split_queries_by_interval = "24h"; };
+          # By the hour, a month is hundreds of questions: too many for a small host.
+          query_range.parallelise_shardable_queries = false;
           compactor = { working_directory = "/var/lib/loki/compactor"; retention_enabled = true; delete_request_store = "filesystem"; };
         };
       };

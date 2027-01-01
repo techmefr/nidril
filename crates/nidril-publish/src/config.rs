@@ -102,6 +102,28 @@ pub struct Previews {
     /// More branches than this are refused.
     #[serde(default = "previews_max")]
     pub max: usize,
+    /// For a server application: run, without a shell, followed by `start` or
+    /// `stop` and the name of the preview.
+    #[serde(default)]
+    pub run: Vec<String>,
+    /// The server answering for the previews, when it is not the same.
+    #[serde(default)]
+    pub check: Option<SocketAddr>,
+    /// Whether they are served over TLS.
+    #[serde(default)]
+    pub secure: bool,
+}
+
+impl Previews {
+    pub(crate) fn command(&self, verb: &str, name: &str) -> Vec<String> {
+        let words = [verb.to_string(), name.to_string()];
+        let is_set = !self.run.is_empty();
+        self.run
+            .iter()
+            .cloned()
+            .chain(words.into_iter().filter(|_| is_set))
+            .collect()
+    }
 }
 
 fn previews_max() -> usize {
@@ -151,22 +173,27 @@ impl Config {
         if !config.restart.is_empty() && config.readiness.is_empty() {
             return Err("a restarted application needs a readiness probe".into());
         }
-        if config.previews.is_some() && !config.restart.is_empty() {
-            return Err("previews are for sites, not applications".into());
+        let is_silent = |previews: &Previews| previews.run.is_empty() || previews.check.is_none();
+        if !config.restart.is_empty() && config.previews.as_ref().is_some_and(is_silent) {
+            return Err("the previews of an application need run and check".into());
         }
         Ok(config)
     }
 
-    /// The same site, from another branch, under its own name. It gets no
-    /// secret, no probe and no watched paths.
+    /// The same, from another branch, under its own name. It gets no secret and no
+    /// watched paths, and a site no probe.
     pub(crate) fn preview(&self, previews: &Previews, branch: &str, name: &str) -> Self {
         Self {
             branch: branch.into(),
             root: previews.root.join(name),
             check_host: format!("{name}.{}", previews.host),
             previews: None,
-            restart: Vec::new(),
-            readiness: Vec::new(),
+            restart: previews.command("start", name),
+            readiness: match previews.run.is_empty() {
+                true => Vec::new(),
+                false => self.readiness.clone(),
+            },
+            check: previews.check.unwrap_or(self.check),
             liveness: Vec::new(),
             paths: Vec::new(),
             secret_environment: BTreeMap::new(),

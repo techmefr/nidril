@@ -1,6 +1,8 @@
 use aws_lc_rs::hmac;
 use nidril_core::job::JobState;
-use nidril_publish::{serve, Config, Event, Previews, Publisher, Rejected, Secrets, RELEASE_FILE};
+use nidril_publish::{
+    serve, Access, Config, Event, Previews, Probe, Publisher, Rejected, Secrets, RELEASE_FILE,
+};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -905,6 +907,9 @@ fn a_pushed_branch_gets_its_own_preview_and_loses_it_when_deleted() {
         root: previews.clone(),
         host: "preview.test".into(),
         max: 1,
+        run: Vec::new(),
+        check: None,
+        secure: false,
     });
     let publisher = Publisher::new(config.clone(), lab.secrets()).unwrap();
     let ask = |branch: &str, after: &str| {
@@ -937,4 +942,222 @@ fn a_pushed_branch_gets_its_own_preview_and_loses_it_when_deleted() {
     let (state, report) = ask("feat/x", &"0".repeat(40));
     assert_eq!(state, JobState::Succeeded, "{report}");
     assert_eq!(fs::read_dir(&previews).unwrap().count(), 0);
+}
+
+#[test]
+fn a_branch_of_an_application_runs_beside_it_and_never_touches_it() {
+    let lab = Lab::new();
+    let previews = lab.dir.join("previews");
+    fs::create_dir(&previews).unwrap();
+    let calls = lab.dir.join("calls");
+    let script = lab.dir.join("unit.sh");
+    let said = format!("echo \"$*\" >>{}", calls.display());
+    fs::write(&script, said).unwrap();
+    let program = |word: &str| vec!["sh".into(), script.display().to_string(), word.into()];
+
+    let mut config = lab.config();
+    config.restart = program("live");
+    config.start_seconds = 1;
+    config.readiness = vec![Probe::Http { path: "/".into() }];
+    let json = lab.dir.join("config.json");
+    let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+    value["restart"] = serde_json::json!(config.restart);
+    value["readiness"] = serde_json::json!([{ "type": "http", "path": "/" }]);
+    value["previews"] = serde_json::json!({ "root": previews, "host": "preview.test" });
+    fs::write(&json, value.to_string()).unwrap();
+    assert!(Config::load(&json).is_err());
+    value["previews"]["run"] = serde_json::json!(program("branch"));
+    value["previews"]["check"] = serde_json::json!(lab.web);
+    fs::write(&json, value.to_string()).unwrap();
+    assert!(Config::load(&json).is_ok());
+
+    config.previews = Some(Previews {
+        root: previews.clone(),
+        host: "preview.test".into(),
+        max: 1,
+        run: program("branch"),
+        check: Some(lab.web),
+        secure: false,
+    });
+    // Nobody answers there: a preview asks its own server.
+    config.check = "127.0.0.1:1".parse().unwrap();
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    let ask = |event: Event| {
+        let (id, _) = publisher.accept(&event).unwrap();
+        publisher.run_next().unwrap();
+        publisher.job(id).unwrap()
+    };
+    let asked = || fs::read_to_string(&calls).unwrap_or_default();
+    let branch = |name: &str, commit: &str| Event::Preview {
+        branch: name.into(),
+        commit: commit.parse().unwrap(),
+    };
+    lab.git(&["checkout", "--quiet", "-b", "broken"]);
+    let broken = lab.commit("exit 1", "broken");
+    lab.git(&["checkout", "--quiet", "-b", "draft"]);
+    let good = lab.commit("mkdir -p dist && cp page dist/index.html", "draft");
+
+    // One that never worked leaves its place.
+    let (state, report) = ask(branch("broken", &broken));
+    assert_eq!(state, JobState::Failed, "{report}");
+    assert_eq!(asked(), "branch stop broken\n");
+    assert_eq!(fs::read_dir(&previews).unwrap().count(), 0);
+
+    let (state, report) = ask(branch("draft", &good));
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert!(asked().ends_with("branch start draft\n"));
+
+    // The next commit does not answer: the one before it is started again.
+    let silent = lab.commit("mkdir -p dist && echo x > dist/other", "silent");
+    *lab.mode.lock().unwrap() = Web::Follows;
+    fs::write(
+        &script,
+        format!(
+            "echo \"$*\" >>{}\n[ \"$(cat {}/draft/current/other 2>/dev/null)\" != x ]",
+            calls.display(),
+            previews.display()
+        ),
+    )
+    .unwrap();
+    let (state, report) = ask(branch("draft", &silent));
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("is back and verified"), "{report}");
+
+    let (state, _) = ask(Event::Closed {
+        branch: "draft".into(),
+        seed: "a".repeat(64),
+    });
+    assert_eq!(state, JobState::Succeeded);
+    assert!(asked().ends_with("branch stop draft\n"));
+    assert_eq!(fs::read_dir(&previews).unwrap().count(), 0);
+    assert!(!asked().contains("live") && !lab.dir.join("root/current").exists());
+}
+
+#[test]
+fn a_preview_opens_to_a_link_or_a_token_until_it_expires_or_is_revoked() {
+    let lab = Lab::new();
+    let previews = lab.dir.join("previews");
+    for name in ["draft", "other"] {
+        fs::create_dir_all(previews.join(name).join("current")).unwrap();
+    }
+    let mut config = lab.config();
+    config.previews = Some(Previews {
+        root: previews.clone(),
+        host: "preview.test".into(),
+        max: 5,
+        run: Vec::new(),
+        check: None,
+        secure: true,
+    });
+    let publisher = Arc::new(Publisher::new(config.clone(), lab.secrets()).unwrap());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let served = publisher.clone();
+    thread::spawn(move || serve(served, listener).unwrap());
+    let get = |path: &str, preview: &str, header: &str| {
+        let mut stream = TcpStream::connect(address).unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.0\r\nX-Nidril-Preview: {preview}\r\n{header}\r\n\r\n"
+        )
+        .unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        reply
+    };
+    let sees = |preview: &str, header: &str| {
+        let reply = get("/access/check", preview, header);
+        assert!(
+            reply.contains(" 204 ") || reply.contains(" 403 "),
+            "{reply}"
+        );
+        reply.contains(" 204 ")
+    };
+    let access = Access::new(&config);
+
+    assert!(access.link("absent", 1, "me").is_err());
+    assert!(access.link("../root", 1, "me").is_err());
+    assert!(access.link("draft", 0, "me").is_err());
+    assert!(access.link("draft", 24 * 31, "me").is_err());
+    assert!(!sees("draft", "X-Nothing: 1"));
+    assert!(!sees(
+        "draft",
+        &format!("X-Nidril-Cookie: {}", "0".repeat(64))
+    ));
+
+    let link = access.link("draft", 1, "me").unwrap();
+    let (start, secret) = link.split_once("?token=").unwrap();
+    assert_eq!(start, "https://draft.preview.test/.nidril/open");
+    let given = format!("X-Nidril-Token: {secret}");
+    assert!(get("/access/open", "other", &given).contains(" 403 "));
+    let entered = get("/access/open?token=x", "draft", &given);
+    assert!(
+        entered.contains(" 303 ") && entered.contains("HttpOnly"),
+        "{entered}"
+    );
+    assert!(entered.contains("; Secure"));
+    let cookie = format!("X-Nidril-Cookie: {secret}");
+    assert!(sees("draft", &cookie));
+    // One preview only, and never as the token of a machine.
+    assert!(!sees("other", &cookie) && !sees("draft", &given));
+
+    let token = access.token(1, "me").unwrap();
+    let machine = format!("X-Nidril-Token: {token}");
+    assert!(sees("draft", &machine) && sees("other", &machine));
+    assert!(!sees("draft", &format!("X-Nidril-Cookie: {token}")));
+
+    // Nothing kept on the disk opens anything.
+    for file in ["access.json", "access.log"] {
+        let kept = fs::read_to_string(lab.dir.join("state").join(file)).unwrap();
+        assert!(!kept.contains(secret) && !kept.contains(&token), "{file}");
+    }
+
+    // Its time has passed.
+    let json = lab.dir.join("state/access.json");
+    let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+    let until = value["open"][0]["until"].clone();
+    value["open"][0]["until"] = 1.into();
+    fs::write(&json, value.to_string()).unwrap();
+    assert!(!sees("draft", &cookie) && access.list().unwrap().len() == 1);
+    value["open"][0]["until"] = until;
+    fs::write(&json, value.to_string()).unwrap();
+    assert!(sees("draft", &cookie));
+
+    access.revoke(2, "you").unwrap();
+    assert!(!sees("draft", &machine) && sees("draft", &cookie));
+    assert!(access.revoke(2, "you").is_err());
+
+    // Gone with its branch, even if another takes the name.
+    let closed = Event::Closed {
+        branch: "draft".into(),
+        seed: "b".repeat(64),
+    };
+    publisher.accept(&closed).unwrap();
+    for _ in 0..100 {
+        if !previews.join("draft").exists() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    fs::create_dir_all(previews.join("draft/current")).unwrap();
+    assert!(!sees("draft", &cookie));
+
+    let log = access.log().unwrap();
+    let told: Vec<&str> = log
+        .lines()
+        .map(|line| line.split_once(' ').unwrap().1)
+        .collect();
+    assert!(told[0].starts_with("opened 1 link preview=draft"), "{log}");
+    assert!(told[0].ends_with("by=me") && told[1].starts_with("used 1 link"));
+    assert!(told[2].starts_with("opened 2 token"));
+    assert!(told[3].starts_with("revoked 2 token") && told[3].ends_with("by=you"));
+    assert!(
+        told[4].ends_with("by=branch-deleted") && told.len() == 5,
+        "{log}"
+    );
+
+    // An unreadable list opens nothing.
+    access.token(1, "me").unwrap();
+    fs::write(&json, "{").unwrap();
+    assert!(!sees("draft", &machine));
 }

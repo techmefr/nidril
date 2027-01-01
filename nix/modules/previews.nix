@@ -1,0 +1,169 @@
+# The other branches of a server application, each run beside it: its own
+# service, which sees no other process and no network but itself.
+# Visitors reach it through a socket that only nginx may open.
+{ config, lib, pkgs, ... }:
+let
+  cfg = config.services.nidril;
+  apps = lib.filterAttrs (_: app: app.previews.enable) cfg.servers;
+
+  base = name: "/var/lib/nidril-servers/${name}";
+  sockets = name: "/run/nidril-previews/${name}";
+  ship = name: "nidril-ship-${name}";
+  unit = name: "nidril-preview-${name}";
+  door = name: "nidril-previewdoor-${name}";
+
+  # The branch is the first label of the host, and nothing else.
+  host = app: "~^(?<preview>[a-z0-9-]+)\\.${lib.replaceStrings [ "." ] [ "\\." ] app.previews.domain}$";
+  target = name: {
+    proxyPass = "http://unix:${sockets name}/$preview.sock:";
+    proxyWebsockets = true;
+  };
+  access = app: import ../preview-access.nix { inherit lib; networks = cfg.privateNetworks; inherit (app) hookPort; };
+
+  services = lib.concatMapAttrs (name: app: {
+    "${unit name}@" = {
+      description = "Preview %i of ${name}";
+      wants = [ "${door name}@%i.socket" ];
+      path = app.packages;
+      unitConfig = {
+        ConditionPathExists = "${base name}/previews/%i/current";
+        StartLimitIntervalSec = 0;
+      };
+      # Neither the secrets of the application nor its database.
+      environment = {
+        PORT = toString app.port;
+        HOME = "/tmp";
+        NIDRIL_PREVIEW = "%i";
+      } // app.environment // app.previews.environment;
+      serviceConfig = {
+        Type = "exec";
+        DynamicUser = true;
+        WorkingDirectory = "-${base name}/previews/%i/current";
+        ExecStart = lib.escapeShellArgs app.command;
+        Restart = "on-failure";
+        RestartSec = 5;
+        PrivateNetwork = true;
+        # The previews of one application share a user: nothing else of theirs is.
+        PrivatePIDs = true;
+        PrivateIPC = true;
+        TemporaryFileSystem = "/dev/shm";
+        # The first process of its own space may not hear that it is asked to end.
+        TimeoutStopSec = 5;
+        # A network of its own does not close the sockets that are files.
+        InaccessiblePaths = [ "-/run/postgresql" "-/run/nidril-previews" "-${base name}/root" ]
+          ++ map (cache: "-/run/redis-${cache}") cfg.caches;
+        NoNewPrivileges = true;
+        CapabilityBoundingSet = "";
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        ProtectProc = "invisible";
+        PrivateTmp = true;
+        PrivateDevices = true;
+        # The live applications come first.
+        CPUWeight = 20;
+        MemoryMax = lib.toUpper app.memory;
+        TasksMax = 512;
+      };
+    };
+    "${door name}@" = {
+      description = "Way into the preview %i of ${name}";
+      bindsTo = [ "${unit name}@%i.service" ];
+      partOf = [ "${unit name}@%i.service" ];
+      after = [ "${unit name}@%i.service" ];
+      unitConfig.JoinsNamespaceOf = "${unit name}@%i.service";
+      serviceConfig = {
+        ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${toString app.port}";
+        DynamicUser = true;
+        PrivateNetwork = true;
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+      };
+    };
+    # After a restart of the host, what was shown is shown again.
+    "nidril-previews-${name}" = {
+      description = "Previews of ${name}";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "systemd-tmpfiles-setup.service" ];
+      serviceConfig.Type = "oneshot";
+      script = ''
+        for preview in ${base name}/previews/*/; do
+          [ -e "$preview/current" ] || continue
+          systemctl start --no-block "${unit name}@$(basename "$preview").service"
+        done
+      '';
+    };
+  }) apps;
+in
+{
+  config = lib.mkIf (apps != { }) {
+    assertions = lib.concatLists (lib.mapAttrsToList (name: app: [
+      { assertion = !(lib.elem app.runtime [ "dockerfile" "compose" ]);
+        message = "services.nidril.servers.${name}: containers have no previews yet."; }
+      { assertion = app.previews.checkPort != null;
+        message = "services.nidril.servers.${name}: previews need checkPort, a free port of the loopback."; }
+    ]) apps);
+
+    systemd.services = services;
+    systemd.sockets = lib.mapAttrs' (name: _: lib.nameValuePair "${door name}@" {
+      description = "Way into the preview %i of ${name}";
+      partOf = [ "${unit name}@%i.service" ];
+      socketConfig = {
+        ListenStream = "${sockets name}/%i.sock";
+        SocketUser = config.services.nginx.user;
+        SocketMode = "0600";
+        RemoveOnStop = true;
+      };
+    }) apps;
+    systemd.tmpfiles.rules = lib.mapAttrsToList (name: _: "d ${base name}/previews 0755 ${ship name} ${ship name} -") apps;
+
+    # Each publisher starts and stops the previews of its own application.
+    security.polkit.extraConfig = lib.concatStrings (lib.mapAttrsToList (name: _: ''
+      polkit.addRule(function(action, subject) {
+        if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "${ship name}"
+            && /^${unit name}@[a-z0-9-]+\.service$/.test(action.lookup("unit"))
+            && ["restart", "stop"].indexOf(action.lookup("verb")) >= 0) {
+          return polkit.Result.YES;
+        }
+      });
+    '') apps);
+
+    services.nginx.commonHttpConfig = ''
+      map $http_cookie $nidril_preview_kept {
+        default $http_cookie;
+        "~^(?<nidril_preview_before>(?:.*;[ ]*)?)nidril_preview=[^;]*;?[ ]*(?<nidril_preview_after>.*)$" $nidril_preview_before$nidril_preview_after;
+      }
+      # Sent twice, it would be left once: nothing is passed on then.
+      map $nidril_preview_kept $nidril_preview_cookie {
+        default $nidril_preview_kept;
+        "~(?:^|;[ ]*)nidril_preview=" "";
+      }
+    '';
+    services.nginx.virtualHosts = lib.concatMapAttrs (name: app: {
+      # Work under review is never public: who is not on a private network needs
+      # a link or a token.
+      "previews-${name}" = {
+        serverName = host app;
+        locations = (access app).locations // {
+          # What opens the preview is not for the preview.
+          "/" = target name // {
+            extraConfig = ''
+              ${(access app).guard}
+              proxy_set_header Cookie $nidril_preview_cookie;
+              proxy_set_header X-Nidril-Access "";
+            '';
+          };
+        };
+      } // lib.optionalAttrs (app.previews.certificate != null) {
+        forceSSL = true;
+        useACMEHost = app.previews.certificate;
+      };
+      # How the publisher asks what a preview really answers.
+      "previews-check-${name}" = {
+        serverName = host app;
+        listen = [ { addr = "127.0.0.1"; port = app.previews.checkPort; } ];
+        locations."/" = target name;
+      };
+    }) apps;
+  };
+}

@@ -21,6 +21,7 @@ let
       root = "${base name}/previews";
       host = site.previews.domain;
       inherit (site.previews) max;
+      secure = site.previews.certificate != null;
     };
   }));
 
@@ -53,6 +54,7 @@ let
     lib.optionalAttrs site.acme { forceSSL = true; enableACME = true; }
     // lib.optionalAttrs (!site.acme && site.certificate != null) { forceSSL = true; useACMEHost = site.certificate; };
   # The branch is the first label of the host, and nothing else.
+  access = site: import ../preview-access.nix { inherit lib; networks = cfg.privateNetworks; inherit (site) hookPort; };
   previewHost = site: "~^(?<preview>[a-z0-9-]+)\\.${lib.replaceStrings [ "." ] [ "\\." ] site.previews.domain}$";
   loopback = site: [ { addr = "127.0.0.1"; port = site.checkPort; } ];
 
@@ -75,11 +77,16 @@ let
   }
   // lib.listToAttrs (map (from: lib.nameValuePair from ({ globalRedirect = site.domain; } // tls site)) site.redirectFrom)
   // lib.optionalAttrs site.previews.enable {
-    # Work under review is never public.
+    # Work under review is never public: who is not on a private network needs a
+    # link or a token.
     "previews-${name}" = {
       serverName = previewHost site;
-      root = "${base name}/previews/$preview/current";
-      extraConfig = private;
+      locations = (access site).locations // {
+        "/" = {
+          root = "${base name}/previews/$preview/current";
+          extraConfig = (access site).guard;
+        };
+      };
     } // lib.optionalAttrs (site.previews.certificate != null) {
       forceSSL = true;
       useACMEHost = site.previews.certificate;
@@ -93,8 +100,8 @@ let
 
   command = pkgs.writeShellScriptBin "nidril-site" ''
     set -eu
-    name=''${1:?usage: nidril-site <name> <publish|history|job|retry> [argument]}
-    verb=''${2:?usage: nidril-site <name> <publish|history|job|retry> [argument]}
+    name=''${1:?usage: nidril-site <name> <publish|history|job|retry|access> [argument]}
+    verb=''${2:?usage: nidril-site <name> <publish|history|job|retry|access> [argument]}
     shift 2
     case "$name" in
     ${lib.concatStrings (lib.mapAttrsToList (name: site: ''

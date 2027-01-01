@@ -48,6 +48,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] One application restored alone from a backup, or one file of it
 - [ ] The same from the console
 - [x] Requests limited and addresses refused, application by application
+- [x] Newer images told, and taken at night after a backup
 - [ ] Groups
 - [x] Journals kept longer and searched, by a tool that can be changed
 - [x] Load of the host over time, by a tool that can be changed

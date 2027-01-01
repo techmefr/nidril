@@ -1,6 +1,7 @@
 //! The queue and what happens to each job. One publication at a time.
 
 use crate::{
+    access::Access,
     artifact, build,
     check::{self, Served},
     config::{Config, Previews, Secrets},
@@ -212,6 +213,7 @@ impl Publisher {
     fn close(&self, branch: &str) -> Outcome<String> {
         let previews = self.config.previews.as_ref().ok_or("previews are off")?;
         let name = preview_name(branch);
+        Access::new(&self.config).forget(&name)?;
         self.stop(previews, &name)?;
         match fs::remove_dir_all(previews.root.join(&name)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),

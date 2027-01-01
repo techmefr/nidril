@@ -94,6 +94,7 @@ let
       root = "${base name}/previews";
       host = app.previews.domain;
       inherit (app.previews) max;
+      secure = app.previews.certificate != null;
       run = [ "${preview name}" ];
       check = "127.0.0.1:${toString app.previews.checkPort}";
     };
@@ -264,8 +265,8 @@ let
 
   command = pkgs.writeShellScriptBin "nidril-server" ''
     set -eu
-    name=''${1:?usage: nidril-server <name> <publish|history|job|retry> [argument]}
-    verb=''${2:?usage: nidril-server <name> <publish|history|job|retry> [argument]}
+    name=''${1:?usage: nidril-server <name> <publish|history|job|retry|access> [argument]}
+    verb=''${2:?usage: nidril-server <name> <publish|history|job|retry|access> [argument]}
     shift 2
     case "$name" in
     ${lib.concatStrings (lib.mapAttrsToList (name: app: ''

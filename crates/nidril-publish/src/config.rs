@@ -109,6 +109,9 @@ pub struct Previews {
     /// The server answering for the previews, when it is not the same.
     #[serde(default)]
     pub check: Option<SocketAddr>,
+    /// Whether they are served over TLS.
+    #[serde(default)]
+    pub secure: bool,
 }
 
 impl Previews {

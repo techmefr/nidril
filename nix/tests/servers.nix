@@ -23,6 +23,8 @@ let
             self.send_response(200)
             self.end_headers()
             self.wfile.write(f"{text} {os.environ.get("GREETING", "")}".encode())
+            if self.path == "/sent":
+                self.wfile.write(f"{self.headers['Cookie']} {self.headers['X-Nidril-Access']}".encode())
             if self.path == "/reach":
                 self.wfile.write(" ".join(reached()).encode())
     http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
@@ -209,6 +211,38 @@ pkgs.testers.runNixOSTest {
         told = branch("third", "page-third")
         assert told.startswith("Failed") and "too many previews" in told, told
         assert sorted(machine.succeed(f"ls {previews}").split()) == ["first", "second"]
+
+    with subtest("a link opens one preview to someone outside, until it is revoked"):
+        def outside(name, more="", path="/"):
+            return machine.succeed(
+                f"curl -s -w ' %{{http_code}}' --interface 203.0.113.7 -H 'Host: {name}.preview.web.test' {more} 'http://203.0.113.7{path}'"
+            )
+        link = machine.succeed("SUDO_USER=ada nidril-server web access link first 1").strip()
+        assert link.startswith("http://first.preview.web.test/.nidril/open?token="), link
+        secret = link.split("=")[1]
+        assert outside("second", path=f"/.nidril/open?token={secret}").endswith(" 403")
+        assert outside("first", "-c /tmp/jar -o /dev/null", f"/.nidril/open?token={secret}").endswith(" 303")
+        machine.succeed(f"grep -q {secret} /tmp/jar")
+        kept = f"-b 'a=1; nidril_preview={secret}; b=2'"
+        assert outside("first", kept) == "page-first  200", outside("first", kept)
+        assert outside("second", kept).endswith(" 403")
+        # The preview never sees what opened it.
+        assert outside("first", kept, "/sent") == "page-first a=1; b=2 None 200", outside("first", kept, "/sent")
+        assert outside("first", path="/.nidril/check").endswith(" 404")
+        machine.succeed("nidril-server web access revoke 1")
+        assert outside("first", kept).endswith(" 403")
+
+    with subtest("a token opens the previews of its project to a machine"):
+        token = machine.succeed("nidril-server web access token 1").strip()
+        sent = f"-H 'X-Nidril-Access: {token}'"
+        assert outside("second", sent, "/sent") == "page-second None None 200", outside("second", sent, "/sent")
+        assert outside("second", "-H 'X-Nidril-Access: wrong'").endswith(" 403")
+        log = machine.succeed("nidril-server web access log")
+        assert "opened 1 link preview=first" in log and "by=ada" in log and "used 1 link" in log and "revoked 1 link" in log, log
+        for value in [secret, token]:
+            assert value not in log
+            machine.fail(f"grep -rqF {value} /var/log /var/lib/nidril-servers")
+            machine.fail(f"journalctl --no-pager | grep -qF {value}")
 
     with subtest("a broken commit leaves the preview that worked"):
         told = branch("first", "broken")

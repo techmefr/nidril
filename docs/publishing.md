@@ -158,8 +158,8 @@ it receives neither `environmentFile`, nor the vault, nor `DATABASE_URL` or
 it what it needs to start without them in `previews.environment`; it can tell by
 `NIDRIL_PREVIEW`, the name of the preview.
 
-A preview is only reachable from the private networks. There are at most
-`previews.max` (5), one more is refused; a branch that never worked takes no
+A preview is only reachable from the private networks, or with an
+[access](#show-a-preview-to-someone). There are at most `previews.max` (5), one more is refused; a branch that never worked takes no
 place, and a commit that does not answer leaves the one before it. Domain,
 certificate and trust in the authors are those of a [site](#previews). Not yet
 for `dockerfile` and `compose`.
@@ -196,9 +196,26 @@ and `retry` work by hand.
 
 With `previews.enable`, each push to another branch of the same repository is
 built and served at `<branch>.preview.<domain>`, and removed when the branch is
-deleted. A preview is only reachable from the private networks, is built without
-any build secret, and there are at most `previews.max` (5). The preview domain
+deleted. A preview is only reachable from the private networks or with an access,
+is built without any build secret, and there are at most `previews.max` (5). The preview domain
 needs a wildcard DNS record, and `previews.certificate` a wildcard certificate.
 The build still runs as the publisher: enable previews only for a repository
 whose branch authors you trust. Forks are never built.
 
+### Show a preview to someone
+
+    nidril-site <name> access link <preview> [hours]
+    nidril-site <name> access token [days]
+    nidril-site <name> access list | log | revoke <id>
+
+`nidril-server` takes the same words for an application. A link opens one preview
+to a person, for 72 hours unless told otherwise (30 days at most), and ends with
+the branch. A token opens every preview of the project to a machine, sent as
+`X-Nidril-Access`, for 90 days (a year at most). Both are shown once: only their
+digest is kept, and the journal of `log` says who opened, used and revoked what,
+never the value. What is revoked or expired is closed at the next request.
+
+Whoever receives the link can pass it on while it lasts. The preview must be
+reachable from outside for it to be of use: Nidril changes neither DNS nor the
+firewall. Without `previews.certificate`, the link and what it opens travel in
+clear.

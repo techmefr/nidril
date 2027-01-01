@@ -18,10 +18,7 @@ let
     proxyPass = "http://unix:${sockets name}/$preview.sock:";
     proxyWebsockets = true;
   };
-  private = ''
-    ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}
-    deny all;
-  '';
+  access = app: import ../preview-access.nix { inherit lib; networks = cfg.privateNetworks; inherit (app) hookPort; };
 
   services = lib.concatMapAttrs (name: app: {
     "${unit name}@" = {
@@ -125,11 +122,32 @@ in
       });
     '') apps);
 
+    services.nginx.commonHttpConfig = ''
+      map $http_cookie $nidril_preview_kept {
+        default $http_cookie;
+        "~^(?<nidril_preview_before>(?:.*;[ ]*)?)nidril_preview=[^;]*;?[ ]*(?<nidril_preview_after>.*)$" $nidril_preview_before$nidril_preview_after;
+      }
+      # Sent twice, it would be left once: nothing is passed on then.
+      map $nidril_preview_kept $nidril_preview_cookie {
+        default $nidril_preview_kept;
+        "~(?:^|;[ ]*)nidril_preview=" "";
+      }
+    '';
     services.nginx.virtualHosts = lib.concatMapAttrs (name: app: {
-      # Work under review is never public.
+      # Work under review is never public: who is not on a private network needs
+      # a link or a token.
       "previews-${name}" = {
         serverName = host app;
-        locations."/" = target name // { extraConfig = private; };
+        locations = (access app).locations // {
+          # What opens the preview is not for the preview.
+          "/" = target name // {
+            extraConfig = ''
+              ${(access app).guard}
+              proxy_set_header Cookie $nidril_preview_cookie;
+              proxy_set_header X-Nidril-Access "";
+            '';
+          };
+        };
       } // lib.optionalAttrs (app.previews.certificate != null) {
         forceSSL = true;
         useACMEHost = app.previews.certificate;

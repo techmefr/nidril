@@ -67,7 +67,17 @@ pkgs.testers.runNixOSTest {
         assert name.startswith("feat-x-"), name
         assert machine.succeed(f"curl -fsS -H 'Host: {name}.preview.web.test' http://127.0.0.1/") == "draft\n"
         assert machine.succeed("curl -fsS http://web.test/") == "one\n"
+
+    with subtest("someone from outside needs a link, which ends with the branch"):
+        machine.succeed("ip address add 203.0.113.7/32 dev lo")
+        outside = f"curl -s -w '%{{http_code}}' --interface 203.0.113.7 -H 'Host: {name}.preview.web.test' "
+        assert machine.succeed(outside + "-o /dev/null http://203.0.113.7/") == "403"
+        link = machine.succeed(f"nidril-site web access link {name} 1").strip()
+        assert link.startswith(f"http://{name}.preview.web.test/.nidril/open?token="), link
+        token = link.split("=")[1]
+        assert machine.succeed(outside + f"http://203.0.113.7/ -b nidril_preview={token}") == "draft\n200"
         finish(push("feat/x", "0" * 40))
+        assert "link" not in machine.succeed("nidril-site web access list")
         assert machine.succeed(f"ls {previews}").strip() == ""
   '';
 }

@@ -10,7 +10,7 @@ aws-lc-rs = "1.20.0"
 nidril-core = { path = "../nidril-core" }
 nidril-static = { path = "../nidril-static" }
 nidril-store = { path = "../nidril-store" }
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

@@ -17,6 +17,10 @@ use std::{
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// How often previews nobody pushes to any more are looked for.
 const EXPIRY: Duration = Duration::from_secs(60);
+/// How often the console is answered.
+const DESK: Duration = Duration::from_millis(300);
+/// How often a rollout is looked at.
+const LOOK: Duration = Duration::from_secs(5);
 const MAX_HEAD: u64 = 8 * 1024;
 /// The largest delivery GitHub makes.
 const MAX_BODY: usize = 25 * 1024 * 1024;
@@ -192,6 +196,7 @@ fn answer(publisher: &Publisher, mut stream: TcpStream) -> io::Result<()> {
 pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
     let worker = publisher.clone();
     let mut looked = None;
+    let mut moved = Instant::now();
     thread::spawn(move || loop {
         // Also settles a job a failed write left open.
         match worker.recover().and_then(|_| worker.run_next()) {
@@ -203,6 +208,12 @@ pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
                         eprintln!("old previews not looked for: {e}");
                     }
                 }
+                if moved.elapsed() > LOOK {
+                    moved = Instant::now();
+                    if let Err(e) = worker.settle().and_then(|()| worker.progress()) {
+                        eprintln!("rollout not looked at: {e}");
+                    }
+                }
                 thread::sleep(Duration::from_secs(1));
             }
             Err(e) => {
@@ -211,6 +222,25 @@ pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
             }
         }
     });
+    if publisher.config.stages.is_some() {
+        let desk = publisher.clone();
+        // On its own: giving up does not wait for a build to end.
+        thread::spawn(move || {
+            let mut told: Option<Instant> = None;
+            loop {
+                if let Err(e) = desk.attend() {
+                    eprintln!("request about the rollout lost: {e}");
+                }
+                if told.is_none_or(|at| at.elapsed() > LOOK) {
+                    told = Some(Instant::now());
+                    if let Err(e) = desk.tell() {
+                        eprintln!("rollout not told: {e}");
+                    }
+                }
+                thread::sleep(DESK);
+            }
+        });
+    }
     for stream in listener.incoming() {
         let result = stream.and_then(|stream| answer(&publisher, stream));
         if let Err(e) = result {

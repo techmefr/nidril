@@ -1216,3 +1216,347 @@ fn a_preview_without_a_push_for_too_long_goes_and_the_others_stay() {
     let open = access.list().unwrap();
     assert!(open.len() == 1 && open[0].contains("preview=new"));
 }
+
+/// An application whose releases are rolled out: the live one and the one beside
+/// each answer by themselves, and what is asked of the system is written down.
+struct Rolled {
+    lab: Lab,
+    stages: PathBuf,
+    log: PathBuf,
+    json: serde_json::Value,
+}
+
+impl Rolled {
+    fn new(minutes: Option<u64>) -> Self {
+        let lab = Lab::new();
+        let stages = lab.dir.join("stages");
+        for directory in ["stages", "desk/inbox", "desk/done"] {
+            fs::create_dir_all(lab.dir.join(directory)).unwrap();
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let beside = listener.local_addr().unwrap();
+        let current = stages.join("next/current");
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let page = fs::read_to_string(current.join("index.html")).unwrap_or_default();
+                let status = if page.contains("broken") || page.is_empty() {
+                    "500 Error"
+                } else {
+                    "200 OK"
+                };
+                let _ = stream.write_all(format!("HTTP/1.0 {status}\r\n\r\n{page}").as_bytes());
+            }
+        });
+        let log = lab.dir.join("stages.log");
+        let calls = lab.dir.join("calls");
+        let call = |word: &str| {
+            let said = format!("echo {word} $1 >> {}", calls.display());
+            serde_json::json!(["sh", "-c", said, "sh"])
+        };
+        lab.config();
+        let text = fs::read(lab.dir.join("config.json")).unwrap();
+        let mut json: serde_json::Value = serde_json::from_slice(&text).unwrap();
+        json["restart"] = call("live");
+        json["start_seconds"] = 1.into();
+        json["readiness"] = serde_json::json!([{ "type": "http", "path": "/" }]);
+        json["stages"] = serde_json::json!({
+            "steps": [10, 50, 100], "minutes": minutes, "root": stages,
+            "run": call("beside"), "check": beside, "log": log, "desk": lab.dir.join("desk"),
+        });
+        Self {
+            lab,
+            stages,
+            log,
+            json,
+        }
+    }
+
+    fn load(&self) -> Result<Config, String> {
+        let path = self.lab.dir.join("config.json");
+        fs::write(&path, self.json.to_string()).unwrap();
+        Config::load(&path).map_err(|e| e.to_string())
+    }
+
+    fn publisher(&self) -> Publisher {
+        Publisher::new(self.load().unwrap(), self.lab.secrets()).unwrap()
+    }
+
+    fn page(&self, page: &str) -> String {
+        self.lab
+            .commit("mkdir -p dist && cp page dist/index.html", page)
+    }
+
+    fn open(&self) -> Vec<String> {
+        let mut flags: Vec<String> = fs::read_dir(self.stages.join("open"))
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        flags.sort();
+        flags
+    }
+
+    fn calls(&self) -> String {
+        fs::read_to_string(self.lab.dir.join("calls")).unwrap_or_default()
+    }
+
+    fn order(&self, event: &Event) -> (JobState, String) {
+        let publisher = self.publisher();
+        let id = publisher.order(event, "someone").unwrap();
+        publisher.run_next().unwrap();
+        publisher.job(id).unwrap()
+    }
+}
+
+fn advance(release: &str, from: u8) -> Event {
+    Event::Advance {
+        release: release.parse().unwrap(),
+        from,
+    }
+}
+
+#[test]
+fn a_release_goes_from_step_to_step_and_takes_the_place_of_the_live_one() {
+    let rolled = Rolled::new(None);
+    let publisher = rolled.publisher();
+    // There is nobody to share the visitors with: the first one is live at once.
+    let one = rolled.page("one");
+    assert_eq!(publish_commit(&publisher, &one).0, JobState::Succeeded);
+    assert_eq!(rolled.lab.live(), "one");
+    assert!(rolled.open().is_empty());
+
+    let two = rolled.page("two");
+    let (state, report) = publish_commit(&publisher, &two);
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert!(
+        report.contains(&format!("staged_release={two}")),
+        "{report}"
+    );
+    assert!(report.ends_with("share=10"), "{report}");
+    assert_eq!(rolled.lab.live(), "one");
+    assert_eq!(rolled.open(), ["10"]);
+    let told = publisher.rollout().unwrap();
+    assert!(told.starts_with("state=open "), "{told}");
+    for part in [
+        format!("release={two}"),
+        format!("previous={one}"),
+        "share=10".into(),
+        "then=50".into(),
+        "held=none".into(),
+    ] {
+        assert!(told.split(' ').any(|word| word == part), "{part}: {told}");
+    }
+
+    // Asked from a page that is no longer true.
+    assert!(publisher.order(&advance(&two, 50), "someone").is_err());
+    assert!(publisher.order(&advance(&one, 10), "someone").is_err());
+
+    assert_eq!(rolled.order(&advance(&two, 10)).0, JobState::Succeeded);
+    assert_eq!(rolled.open(), ["10", "50"]);
+    assert_eq!(rolled.lab.live(), "one");
+    assert!(publisher.order(&advance(&two, 10), "someone").is_err());
+
+    let (state, report) = rolled.order(&advance(&two, 50));
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert!(report.contains(&format!("\ncommit={two}")), "{report}");
+    assert_eq!(rolled.lab.live(), "two");
+    assert!(rolled.open().is_empty());
+    assert_eq!(fs::read_dir(&rolled.stages).unwrap().count(), 0);
+    assert!(publisher.rollout().unwrap().starts_with("state=idle "));
+    assert!(rolled
+        .calls()
+        .ends_with("beside start\nlive\nbeside stop\n"));
+}
+
+#[test]
+fn a_rollout_is_given_up_at_any_time_without_touching_the_live_release() {
+    let rolled = Rolled::new(None);
+    let publisher = rolled.publisher();
+    let one = rolled.page("one");
+    publish_commit(&publisher, &one);
+    let restarts = rolled.calls().matches("live").count();
+    let two = rolled.page("two");
+    publish_commit(&publisher, &two);
+    let builds = || {
+        let state = fs::read_dir(rolled.lab.dir.join("state")).unwrap();
+        state
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                name.to_string_lossy().ends_with(".log")
+            })
+            .count()
+    };
+    let built = builds();
+
+    let give_up = Event::Abandon(two.parse().unwrap());
+    let id = publisher.order(&give_up, "someone").unwrap();
+    // The visitors are back before the job has run.
+    assert!(rolled.open().is_empty());
+    publisher.run_next().unwrap();
+    let (state, report) = publisher.job(id).unwrap();
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert!(
+        report.contains(&format!("everyone is back on {one}")),
+        "{report}"
+    );
+    assert_eq!(rolled.lab.live(), "one");
+    assert_eq!(rolled.calls().matches("live").count(), restarts);
+    assert_eq!(builds(), built);
+    assert!(publisher.order(&give_up, "someone").is_err());
+
+    // The next one starts again from the live release.
+    let three = rolled.page("three");
+    publish_commit(&publisher, &three);
+    assert_eq!(rolled.open(), ["10"]);
+    // A newer one takes its place, and an older one delivered late does not.
+    let four = rolled.page("four");
+    publish_commit(&publisher, &four);
+    assert!(publisher
+        .rollout()
+        .unwrap()
+        .contains(&format!("release={four}")));
+    let late = rolled.lab.git(&["rev-parse", "HEAD~2"]);
+    let _ = publisher
+        .accept(&Event::Git(late.parse().unwrap()))
+        .unwrap();
+    publisher.run_next().unwrap();
+    assert!(publisher
+        .rollout()
+        .unwrap()
+        .contains(&format!("release={four}")));
+}
+
+#[test]
+fn a_release_that_does_not_answer_gets_no_visitor_and_goes_no_further() {
+    let rolled = Rolled::new(None);
+    let publisher = rolled.publisher();
+    publish_commit(&publisher, &rolled.page("one"));
+    let (state, report) = publish_commit(&publisher, &rolled.page("broken"));
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("nobody was sent to it"), "{report}");
+    assert!(rolled.open().is_empty());
+    assert_eq!(rolled.lab.live(), "one");
+
+    let two = rolled.page("two");
+    publish_commit(&publisher, &two);
+    let page = rolled.stages.join("next/current/index.html");
+    fs::write(&page, "broken").unwrap();
+    let (state, report) = rolled.order(&advance(&two, 10));
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("its share stays 10"), "{report}");
+    assert_eq!(rolled.open(), ["10"]);
+    // It can be asked again once it answers.
+    fs::write(&page, "two").unwrap();
+    assert_eq!(rolled.order(&advance(&two, 10)).0, JobState::Succeeded);
+}
+
+#[test]
+fn a_step_is_taken_after_its_delay_unless_the_new_release_fails_more() {
+    let rolled = Rolled::new(Some(1));
+    let publisher = rolled.publisher();
+    publish_commit(&publisher, &rolled.page("one"));
+    publish_commit(&publisher, &rolled.page("two"));
+    let now = std::time::SystemTime::now();
+    let age = |step: &str, seconds: u64| {
+        let flag = fs::File::open(rolled.stages.join("open").join(step)).unwrap();
+        flag.set_modified(now - Duration::from_secs(seconds))
+            .unwrap();
+    };
+    publisher.progress().unwrap();
+    assert_eq!(publisher.run_next().unwrap(), None);
+
+    age("10", 90);
+    let at = now.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    fs::write(
+        &rolled.log,
+        format!("{at}.0 live 200 0.010\n{at}.1 next 500 0.020\n{at}.2 next 200 0.040\n"),
+    )
+    .unwrap();
+    let told = publisher.rollout().unwrap();
+    assert!(
+        told.contains("held=errors live=1,0,10,10 next=2,1,40,40"),
+        "{told}"
+    );
+    publisher.progress().unwrap();
+    assert_eq!(publisher.run_next().unwrap(), None);
+
+    fs::write(&rolled.log, format!("{at}.1 next 200 0.020\n")).unwrap();
+    publisher.progress().unwrap();
+    assert!(publisher.run_next().unwrap().is_some());
+    assert_eq!(rolled.open(), ["10", "50"]);
+    // The delay starts again with each step.
+    publisher.progress().unwrap();
+    assert_eq!(publisher.run_next().unwrap(), None);
+}
+
+#[test]
+fn the_console_asks_through_its_desk_and_only_what_is_known() {
+    let rolled = Rolled::new(None);
+    let publisher = rolled.publisher();
+    publish_commit(&publisher, &rolled.page("one"));
+    let two = rolled.page("two");
+    publish_commit(&publisher, &two);
+    let desk = rolled.lab.dir.join("desk");
+    let ask = |id: &str, text: &str| {
+        fs::write(desk.join("inbox").join(id), text).unwrap();
+        publisher.attend().unwrap();
+        fs::read_to_string(desk.join("done").join(id)).unwrap_or_default()
+    };
+    assert!(ask("1", &format!("advance shop {two} 50")).starts_with("failed\n"));
+    assert!(ask("2", "publish shop").starts_with("failed\n"));
+    std::os::unix::fs::symlink("/etc/hostname", desk.join("inbox/3")).unwrap();
+    publisher.attend().unwrap();
+    assert!(fs::read_to_string(desk.join("done/3"))
+        .unwrap()
+        .starts_with("failed\n"));
+    assert!(ask("4", &format!("abandon shop {two}\n")).starts_with("ok\n"));
+    assert!(rolled.open().is_empty());
+    assert_eq!(fs::read_dir(desk.join("inbox")).unwrap().count(), 0);
+    publisher.run_next().unwrap();
+    publisher.tell().unwrap();
+    assert!(fs::read_to_string(desk.join("status"))
+        .unwrap()
+        .starts_with("state=idle "));
+}
+
+#[test]
+fn what_a_crash_leaves_of_a_rollout_is_removed() {
+    let rolled = Rolled::new(None);
+    let publisher = rolled.publisher();
+    publish_commit(&publisher, &rolled.page("one"));
+    publish_commit(&publisher, &rolled.page("two"));
+    publisher.settle().unwrap();
+    assert_eq!(rolled.open(), ["10"]);
+    // Nobody is sent there any more: a copy is left running for nothing.
+    fs::remove_dir_all(rolled.stages.join("open")).unwrap();
+    publisher.settle().unwrap();
+    assert_eq!(fs::read_dir(&rolled.stages).unwrap().count(), 0);
+    assert_eq!(rolled.lab.live(), "one");
+}
+
+#[test]
+fn steps_that_do_not_grow_up_to_everyone_are_refused() {
+    let mut rolled = Rolled::new(None);
+    assert!(rolled.load().is_ok());
+    for steps in [
+        serde_json::json!([]),
+        serde_json::json!([100]),
+        serde_json::json!([0, 100]),
+        serde_json::json!([10, 50]),
+        serde_json::json!([50, 10, 100]),
+        serde_json::json!([10, 10, 100]),
+    ] {
+        rolled.json["stages"]["steps"] = steps.clone();
+        assert!(rolled.load().is_err(), "{steps}");
+    }
+    rolled.json["stages"]["steps"] = serde_json::json!([10, 100]);
+    rolled.json["stages"]["minutes"] = 0.into();
+    assert!(rolled.load().is_err());
+    rolled.json["stages"]["minutes"] = 5.into();
+    assert!(rolled.load().is_ok());
+    rolled.json["readiness"] = serde_json::json!([{ "type": "tcp", "address": "127.0.0.1:1" }]);
+    assert!(rolled.load().is_err());
+}

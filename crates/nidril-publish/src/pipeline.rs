@@ -140,6 +140,13 @@ impl Publisher {
         if kind == "promote" {
             return self.promotion(store, job, &value.parse()?);
         }
+        if kind == "advance" {
+            let (from, release) = value.split_once(' ').ok_or("unknown job")?;
+            return self.advance(store, job, &release.parse()?, from.parse()?);
+        }
+        if kind == "abandon" {
+            return self.abandon(&value.parse()?);
+        }
         if kind == "expire" {
             let (_, name) = value.split_once(' ').ok_or("unknown job")?;
             return self.take_away(name);
@@ -157,7 +164,10 @@ impl Publisher {
             _ => return Err("unknown job".into()),
         };
         let tree = self.config.state.join("tree");
-        let live = self.live_commit(store)?;
+        let live = match self.staged_commit() {
+            Some(commit) => Some(commit),
+            None => self.live_commit(store)?,
+        };
         let commit = build::checkout(&self.config, &tree, commit.as_ref(), live.as_ref())?;
         if let Some(live) = live.as_ref().filter(|_| kind == "git") {
             if !build::touched(&self.config, &tree, live, &commit) {
@@ -306,6 +316,9 @@ impl Publisher {
             digest(how.as_bytes()),
             job.author,
         );
+        if self.is_staged(release)? {
+            return self.roll_out(store, job, &output, release, &provenance);
+        }
         // Kept before activating: a restart needs to know what was being done.
         store.set_output(job.id, &provenance)?;
         self.activate(&output, release)?;
@@ -326,6 +339,9 @@ impl Publisher {
             from.display(),
             job.author,
         );
+        if self.is_staged(release)? {
+            return self.roll_out(store, job, &artifact, release, &provenance);
+        }
         store.set_output(job.id, &provenance)?;
         self.activate(&artifact, release)?;
         Ok(provenance)
@@ -344,7 +360,7 @@ impl Publisher {
         )
     }
 
-    fn activate(&self, artifact: &std::path::Path, release: &Revision) -> Outcome<()> {
+    pub(crate) fn activate(&self, artifact: &std::path::Path, release: &Revision) -> Outcome<()> {
         let mut policy = Policy::excluding(self.config.exclude.clone())?;
         if !self.config.restart.is_empty() {
             policy = policy.application();
@@ -481,6 +497,7 @@ impl Publisher {
                         }
                     }
                 }
+                _ if self.is_rolled_out(&report) => Observation::Applied,
                 _ => Observation::NotApplied,
             };
             store.reconcile(job.id, observed)?;
@@ -507,7 +524,7 @@ fn preview_name(branch: &str) -> String {
     format!("{plain}-{}", &digest(branch.as_bytes())[..6])
 }
 
-fn field(report: &str, name: &str) -> Option<Revision> {
+pub(crate) fn field(report: &str, name: &str) -> Option<Revision> {
     report
         .lines()
         .find_map(|line| line.strip_prefix(name))

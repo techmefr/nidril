@@ -357,3 +357,41 @@ test('a choice becomes the one action the host knows', () => {
   assert.equal(facts.reasonsFor(true).includes('nofix'), false)
   assert.equal(facts.reasonsFor(false).includes('nofix'), true)
 })
+
+test('steps are numbers that grow up to everyone', () => {
+  assert.equal(facts.stepsOf('10, 50, 100'), '10,50,100')
+  assert.equal(facts.stepsOf('5 % 100 %'), '5,100')
+  for (const bad of ['', '100', '10, 50', '50, 10, 100', '10, 10, 100', '0, 100', '-5, 100', 'ten, 100', '1.5, 100', '10, 100, 200', '1,2,3,4,5,6,7,8,9,10,100']) assert.equal(facts.stepsOf(bad), null, bad)
+})
+
+test('a rollout tells both versions, and is unknown once its publisher is silent', () => {
+  const [release, previous] = ['c'.repeat(40), 'b'.repeat(40)]
+  const open = `shop state=open release=${release} previous=${previous} share=10 then=50 since=900 held=errors live=20,0,12,80 next=3,1,15,90 steps=10,50,100 minutes=60 at=1000`
+  const [shop, wiki, api] = facts.rollouts(`${open}\nwiki state=idle steps=10,100 minutes=none at=1000\napi state=unread`, 1100)
+  assert.deepEqual(shop, {
+    name: 'shop', state: 'open', release, previous, share: 10, then: 50, since: 900, minutes: 60, held: 'errors',
+    live: { requests: 20, errors: 0, median: 12, slowest: 80 },
+    next: { requests: 3, errors: 1, median: 15, slowest: 90 },
+  })
+  assert.equal(wiki.state, 'idle')
+  assert.equal(wiki.minutes, null)
+  assert.equal(api.state, 'unread')
+  assert.equal(facts.rollouts(open, 2000)[0].state, 'unread')
+  assert.equal(facts.rollouts(open.replace(release, 'x'), 1100)[0].state, 'unread')
+  assert.deepEqual(facts.rollouts('', 1100), [])
+})
+
+test('the steps of an application are read where it is declared, and its rollout when the host has one', () => {
+  const { staged, items } = facts.declared('shop node\nstages=shop 10,50,100 by-hand\nstatus=applied')
+  assert.deepEqual([...staged], [['shop', { steps: '10,50,100', pace: 'by-hand' }]])
+  assert.equal(items.length, 1)
+  const asked = facts.measures('web-1', 'applications=\nservices=\nstages=on').map((one) => one.action)
+  assert.deepEqual(asked, ['stages'])
+  assert.ok(!facts.measures('web-1', 'applications=\nservices=').some((one) => one.action === 'stages'))
+})
+
+test('reading the previews or the rollouts of a host is not a change', () => {
+  const job = (id, action) => ({ id, agent: 'web-1', action, state: 'succeeded' })
+  const made = facts.changes([job(1, 'previews'), job(2, 'stages'), job(3, 'previews shop on'), job(4, 'stages shop 10,100 by-hand')], [])
+  assert.deepEqual(made.map((one) => one.id).sort(), [3, 4])
+})

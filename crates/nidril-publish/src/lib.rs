@@ -12,9 +12,10 @@ mod events;
 mod pipeline;
 mod secrets_import;
 mod server;
+mod stages;
 
 pub use access::{Access, LINK_HOURS, TOKEN_DAYS};
-pub use config::{Config, Previews, Probe, Secrets};
+pub use config::{Config, Previews, Probe, Secrets, Stages};
 pub use events::{Event, Rejected};
 pub use pipeline::{Publisher, RELEASE_FILE};
 pub use secrets_import::import_secrets;

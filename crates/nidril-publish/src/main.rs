@@ -12,6 +12,7 @@ const USAGE: &str = "usage:
   nidril-publish health <config.json> <secrets-dir>
   nidril-publish job <config.json> <secrets-dir> <id>
   nidril-publish retry <config.json> <secrets-dir> <id>
+  nidril-publish stage <config.json> <secrets-dir> [advance | abandon]
   nidril-publish access <config.json> <secrets-dir> link <preview> [hours]
   nidril-publish access <config.json> <secrets-dir> token [days]
   nidril-publish access <config.json> <secrets-dir> list | log | revoke <id>";
@@ -87,6 +88,28 @@ fn run() -> Outcome<()> {
         }
         ["retry", config, secrets, id] => {
             println!("job {}", load(config, secrets)?.retry(id.parse()?)?);
+            Ok(())
+        }
+        ["stage", config, secrets, rest @ ..] => {
+            let publisher = load(config, secrets)?;
+            let told = publisher.rollout()?;
+            let value = |key: &str| {
+                let found = told.split(' ').find_map(|word| word.strip_prefix(key));
+                found.ok_or("no release is being rolled out")
+            };
+            let event = match rest {
+                [] => {
+                    println!("{}", told.replace(' ', "\n"));
+                    return Ok(());
+                }
+                ["advance"] => Event::Advance {
+                    release: value("release=")?.parse()?,
+                    from: value("share=")?.parse()?,
+                },
+                ["abandon"] => Event::Abandon(value("release=")?.parse()?),
+                _ => return Err(USAGE.into()),
+            };
+            println!("job {}", publisher.order(&event, &operator())?);
             Ok(())
         }
         ["access", config, _, rest @ ..] => {

@@ -2,8 +2,8 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews']
-const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews', 'stages']
+const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', canDecide: values.decisions === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', canDecide: values.decisions === 'on' }
 }
 
 export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly']
@@ -68,11 +68,12 @@ export function declared(output) {
   const joined = new Set(lines.filter((line) => line.startsWith('join=')).map((line) => line.slice('join='.length)))
   const followed = new Set(lines.filter((line) => line.startsWith('follow=')).map((line) => line.slice('follow='.length)))
   const previewed = new Set(lines.filter((line) => line.startsWith('previews=')).map((line) => line.slice('previews='.length)))
+  const staged = new Map(lines.filter((line) => line.startsWith('stages=')).map((line) => line.slice('stages='.length).split(' ')).filter(([name, steps, pace]) => name && steps && pace).map(([name, steps, pace]) => [name, { steps, pace }]))
   const schedules = lines.filter((line) => line.startsWith('schedule=')).map((line) => line.slice('schedule='.length).split(' ')).filter(([name, script, pace]) => name && script && PACES.includes(pace)).map(([name, script, pace]) => ({ name, script, pace }))
   const limits = new Map(lines.filter((line) => line.startsWith('limit=')).map((line) => line.slice('limit='.length).split(' ')).map(([name, rate]) => [name, quantity(rate)]))
   const refused = lines.filter((line) => line.startsWith('refused=')).map((line) => line.slice('refused='.length).split(' ')).map(([name, address]) => ({ name, address }))
   const isBrick = (item) => item.kind === 'brick'
-  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, schedules, limits, refused, status }
+  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, schedules, limits, refused, status }
 }
 
 export function openPorts(output) {
@@ -197,7 +198,7 @@ export function projects({ agents, rows, tiles }) {
 export function changes(jobs, audit) {
   const dates = new Map(audit.map((entry) => [entry.reference, entry.at]))
   return newestFirst(jobs)
-    .filter((job) => CHANGES.includes(job.action.split(' ')[0]))
+    .filter((job) => CHANGES.includes(job.action.split(' ')[0]) && !READINGS.includes(job.action))
     .map((job) => {
       const words = job.action.split(' ')
       const name = words[0] === 'create' ? words[2] : words[1]
@@ -255,7 +256,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -353,6 +354,51 @@ const PREVIEW_URL = /^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/
 
 export function previews(output) {
   return (output ?? '').split('\n').map((line) => line.split(' ')).filter(([name, branch, url, ...rest]) => name && branch && PREVIEW_URL.test(url ?? '') && !rest.length).map(([name, branch, url]) => ({ name, branch, url }))
+}
+
+const WHOLE = 100
+const MOST_STEPS = 10
+const ROLLOUT_STALE = 300
+const HELD = ['silent', 'errors']
+const REVISION = /^[0-9a-f]{40,64}$/
+
+// Shares as the host takes them, or nothing when they do not grow up to everyone.
+export function stepsOf(text) {
+  const words = text.split(/[\s,;%]+/).filter(Boolean)
+  const shares = words.map(Number)
+  const isGrowing = shares.every((share, index) => Number.isInteger(share) && share > (shares[index - 1] ?? 0))
+  const isWhole = shares.length > 1 && shares.length <= MOST_STEPS && shares.at(-1) === WHOLE
+  return isGrowing && isWhole ? shares.join(',') : null
+}
+
+function side(text) {
+  const [requests, errors, median, slowest] = (text ?? '').split(',').map(quantity)
+  return [requests, errors, median, slowest].includes(null) || slowest === undefined ? null : { requests, errors, median, slowest }
+}
+
+// A rollout its publisher stopped telling about is not shown as if it were known.
+export function rollouts(output, now) {
+  return (output ?? '').split('\n').filter(Boolean).map((line) => {
+    const [name, ...words] = line.split(' ')
+    const values = pairs(words.join('\n'))
+    const at = quantity(values.at)
+    const isRead = at !== null && now - at < ROLLOUT_STALE
+    const share = quantity(values.share)
+    const isOpen = isRead && values.state === 'open' && REVISION.test(values.release ?? '') && share !== null
+    return {
+      name,
+      state: isOpen ? 'open' : isRead && values.state === 'idle' ? 'idle' : 'unread',
+      release: isOpen ? values.release : null,
+      previous: isOpen && REVISION.test(values.previous ?? '') ? values.previous : null,
+      share: isOpen ? share : null,
+      then: isOpen ? quantity(values.then) : null,
+      since: isOpen ? quantity(values.since) : null,
+      minutes: quantity(values.minutes),
+      held: isOpen && HELD.includes(values.held) ? values.held : null,
+      live: isOpen ? side(values.live) : null,
+      next: isOpen ? side(values.next) : null,
+    }
+  })
 }
 
 const ADDRESS = /^[0-9a-f.:]{2,45}$/

@@ -42,9 +42,11 @@ const SENSITIVE: [&str; 6] = [
 mod decisions;
 mod declare;
 mod inbox;
+mod stages;
 mod variables;
 pub use decisions::Decision;
-pub use declare::{Change, Kind};
+pub use declare::{Change, Kind, Plan};
+pub use stages::Step;
 pub use variables::Variable;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -93,6 +95,10 @@ pub enum Action {
     Updates,
     /// The branches shown beside each application, and where.
     Previews,
+    /// How far each release shown by steps has gone, beside the live one.
+    Stages,
+    /// Go further with one of them, or give it up.
+    Step(Step),
     /// The addresses the firewall refuses for having insisted.
     Blocked,
     /// Let one of them come back.
@@ -175,6 +181,10 @@ impl FromStr for Action {
             ["blocked"] => Ok(Self::Blocked),
             ["updates"] => Ok(Self::Updates),
             ["previews"] => Ok(Self::Previews),
+            ["stages"] => Ok(Self::Stages),
+            words @ ["advance" | "abandon", ..] => {
+                Step::parse(words).map(Self::Step).ok_or(Refused)
+            }
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
             ["variables"] => Ok(Self::Variables),
             words @ ["set" | "unset" | "import", ..] => {
@@ -198,6 +208,7 @@ impl FromStr for Action {
             | ["open" | "close", ..]
             | ["join" | "leave", ..]
             | ["previews", _, _]
+            | ["stages", _, _, ..]
             | ["schedule" | "unschedule", ..]
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit", ..]
@@ -237,6 +248,8 @@ impl fmt::Display for Action {
             Self::Blocked => f.write_str("blocked"),
             Self::Updates => f.write_str("updates"),
             Self::Previews => f.write_str("previews"),
+            Self::Stages => f.write_str("stages"),
+            Self::Step(step) => step.fmt(f),
             Self::Unblock(address) => write!(f, "unblock {address}"),
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
             Self::Rollback { application, from } => write!(f, "rollback {application} {from}"),
@@ -282,6 +295,7 @@ pub struct Executor {
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
     previews: BTreeMap<String, (PathBuf, String)>,
+    desks: BTreeMap<String, PathBuf>,
     allowed: declare::Allowed,
 }
 
@@ -317,6 +331,7 @@ impl Executor {
             guard: None,
             updates: None,
             previews: BTreeMap::new(),
+            desks: BTreeMap::new(),
             allowed: declare::Allowed::default(),
         };
         valid.then_some(executor).ok_or(Refused)
@@ -575,6 +590,17 @@ impl Executor {
         Ok(self)
     }
 
+    /// Follow the releases an application shows by steps: `<name>=<directory>`.
+    pub fn staging(mut self, text: &str) -> Result<Self, &'static str> {
+        const SHAPE: &str = "stages are <name>=<directory>";
+        let (name, desk) = text.split_once('=').ok_or(SHAPE)?;
+        if !is_name(name) {
+            return Err(SHAPE);
+        }
+        self.desks.insert(name.into(), desk.into());
+        Ok(self)
+    }
+
     fn previews(&self) -> Result<String, String> {
         let is_label = |name: &String| {
             !name.is_empty()
@@ -649,6 +675,7 @@ impl Executor {
         if self.declarations.is_some() {
             changes.extend([
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
+                "stages",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
@@ -681,6 +708,7 @@ impl Executor {
             + self.guard.as_ref().map_or("", |_| "\nguard=on")
             + self.updates.as_ref().map_or("", |_| "\nupdates=on")
             + if self.previews.is_empty() { "" } else { "\npreviews=on" }
+            + if self.desks.is_empty() { "" } else { "\nstages=on" }
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -718,6 +746,8 @@ impl Executor {
                 return inbox::pass(&action.to_string(), directory);
             }
             Action::Previews => return self.previews(),
+            Action::Stages => return stages::list(&self.desks),
+            Action::Step(step) => return step.pass(&self.desks),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
             Action::Declare(change) => return change.write(self.declarations()?, &self.allowed),
@@ -749,6 +779,8 @@ impl Executor {
             | Action::Blocked
             | Action::Updates
             | Action::Previews
+            | Action::Stages
+            | Action::Step(_)
             | Action::Unblock(_)
             | Action::Variable(_)
             | Action::Variables

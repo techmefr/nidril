@@ -1,0 +1,93 @@
+//! Releases shown to a growing share of the visitors. Their publisher decides and
+//! tells: it is only asked, on the desk it keeps for that.
+
+use crate::{first_lines, inbox, is_name};
+use nidril_core::Revision;
+use std::{collections::BTreeMap, fmt, fs, io::Read, path::PathBuf};
+
+const MAX_LINE: u64 = 1024;
+
+/// What is asked of a release under way. It names what the asker saw, so that a
+/// request repeated or late changes nothing.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Step {
+    /// Go from this share of the visitors to the next one.
+    Advance {
+        application: String,
+        release: Revision,
+        from: u8,
+    },
+    /// Send everyone back to the live release.
+    Abandon {
+        application: String,
+        release: Revision,
+    },
+}
+
+impl Step {
+    pub(crate) fn parse(words: &[&str]) -> Option<Self> {
+        match words {
+            ["advance", name, release, from] if is_name(name) => Some(Self::Advance {
+                application: (*name).into(),
+                release: release.parse().ok()?,
+                from: from
+                    .parse()
+                    .ok()
+                    .filter(|share: &u8| (1..=100).contains(share) && share.to_string() == *from)?,
+            }),
+            ["abandon", name, release] if is_name(name) => Some(Self::Abandon {
+                application: (*name).into(),
+                release: release.parse().ok()?,
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn application(&self) -> &str {
+        match self {
+            Self::Advance { application, .. } | Self::Abandon { application, .. } => application,
+        }
+    }
+
+    pub(crate) fn pass(&self, desks: &BTreeMap<String, PathBuf>) -> Result<String, String> {
+        let desk = desks
+            .get(self.application())
+            .ok_or("this application is not rolled out by steps")?;
+        inbox::pass(&self.to_string(), desk)
+    }
+}
+
+impl fmt::Display for Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Advance {
+                application,
+                release,
+                from,
+            } => write!(f, "advance {application} {release} {from}"),
+            Self::Abandon {
+                application,
+                release,
+            } => write!(f, "abandon {application} {release}"),
+        }
+    }
+}
+
+/// One line for each application, as its publisher last told it.
+pub(crate) fn list(desks: &BTreeMap<String, PathBuf>) -> Result<String, String> {
+    if desks.is_empty() {
+        return Err("this is not enabled on this host".into());
+    }
+    let told = |desk: &PathBuf| {
+        let mut text = String::new();
+        fs::File::open(desk.join("status"))
+            .and_then(|file| file.take(MAX_LINE).read_to_string(&mut text))
+            .ok()?;
+        text.lines().next().map(str::to_string)
+    };
+    let lines: Vec<String> = desks
+        .iter()
+        .map(|(name, desk)| format!("{name} {}", told(desk).unwrap_or("state=unread".into())))
+        .collect();
+    Ok(first_lines(&lines.join("\n")))
+}

@@ -7,7 +7,7 @@ use nidril_core::{
     approval::{approve, Plan},
     job::{JobState, Observation},
 };
-use nidril_exec::{shown, Action};
+use nidril_exec::{shown, Action, Step};
 use nidril_pki::{Authority, Role, Validity};
 use nidril_store::{Decision, Job, Store, StoreError};
 
@@ -119,8 +119,14 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Backups
             | Action::Blocked
             | Action::Updates
-            | Action::Previews,
+            | Action::Previews
+            | Action::Stages,
         ) => Ok((Verb::Read, "host".into())),
+        // Giving a release up is going back; showing it to more people is not.
+        Ok(Action::Step(step @ Step::Abandon { .. })) => {
+            Ok((Verb::Rollback, step.application().into()))
+        }
+        Ok(Action::Step(step)) => Ok((Verb::Deploy, step.application().into())),
         // The same right as choosing the tool that blocks.
         Ok(Action::Unblock(_)) => Ok((Verb::Deploy, "guard".into())),
         Err(_) => Err(ControllerError::UnknownAction),

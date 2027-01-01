@@ -60,6 +60,9 @@ pub struct Config {
     /// Publish every other branch of the repository beside the live site.
     #[serde(default)]
     pub previews: Option<Previews>,
+    /// Show each release to a growing share of the visitors.
+    #[serde(default)]
+    pub stages: Option<Stages>,
     /// The server publishing `root/current`, plain HTTP.
     pub check: SocketAddr,
     /// The `Host` header it expects.
@@ -119,6 +122,36 @@ pub struct Previews {
     /// Whether they are served over TLS.
     #[serde(default)]
     pub secure: bool,
+}
+
+/// How a release of a server application takes the place of the live one.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stages {
+    /// Hundredths of the visitors, growing, up to 100.
+    pub steps: Vec<u8>,
+    /// Go to the next step after this long. Without it, only when asked.
+    #[serde(default)]
+    pub minutes: Option<u64>,
+    /// Where the release under way lives, and who is sent to it.
+    pub root: PathBuf,
+    /// Run, without a shell, followed by `start` or `stop`.
+    pub run: Vec<String>,
+    /// Where the release under way answers.
+    pub check: SocketAddr,
+    /// What the web server writes of each answer: time, version, status, delay.
+    pub log: PathBuf,
+    /// Where the console leaves its requests, and reads the state.
+    pub desk: PathBuf,
+}
+
+impl Stages {
+    fn is_growing(&self) -> bool {
+        self.steps.len() > 1
+            && self.steps[0] > 0
+            && self.steps.last() == Some(&100)
+            && self.steps.windows(2).all(|pair| pair[0] < pair[1])
+    }
 }
 
 impl Previews {
@@ -197,6 +230,19 @@ impl Config {
         if !config.restart.is_empty() && config.previews.as_ref().is_some_and(is_silent) {
             return Err("the previews of an application need run and check".into());
         }
+        if let Some(stages) = &config.stages {
+            if !stages.is_growing() || stages.minutes == Some(0) || stages.run.is_empty() {
+                return Err("stages need growing steps up to 100, a delay and a command".into());
+            }
+            // Anything else would be asked of the live release.
+            let is_asked = |probe: &Probe| matches!(probe, Probe::Http { .. });
+            if config.restart.is_empty() || !config.readiness.iter().all(is_asked) {
+                return Err("stages are for an application with http readiness probes".into());
+            }
+            if config.manual_rollback {
+                return Err("stages put the live release back by themselves".into());
+            }
+        }
         Ok(config)
     }
 
@@ -208,6 +254,7 @@ impl Config {
             root: previews.root.join(name),
             check_host: previews.address(name),
             previews: None,
+            stages: None,
             restart: previews.command("start", name),
             readiness: match previews.run.is_empty() {
                 true => Vec::new(),

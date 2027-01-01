@@ -78,6 +78,16 @@ let
     exec ${config.systemd.package}/bin/systemctl "$verb" "nidril-preview-${name}@$2.service"
   '';
 
+  # "start" or "stop", for the release that runs beside the live one.
+  beside = name: pkgs.writeShellScript "nidril-next-${name}" ''
+    case "$1" in
+    start) verb=restart ;;
+    stop) verb=stop ;;
+    *) exit 1 ;;
+    esac
+    exec ${config.systemd.package}/bin/systemctl "$verb" "nidril-next-${name}.service"
+  '';
+
   settings = name: app: pkgs.writeText "nidril-server-${name}.json" (builtins.toJSON ({
     listen = "127.0.0.1:${toString app.hookPort}";
     inherit (app) repository branch source build directory output;
@@ -97,6 +107,15 @@ let
       secure = app.previews.certificate != null;
       run = [ "${preview name}" ];
       check = "127.0.0.1:${toString app.previews.checkPort}";
+    };
+  } // lib.optionalAttrs app.stages.enable {
+    stages = {
+      inherit (app.stages) steps minutes;
+      root = "${base name}/stages";
+      run = [ "${beside name}" ];
+      check = "127.0.0.1:${toString app.stages.port}";
+      log = "/var/log/nidril-stages/${name}/access.log";
+      desk = "${base name}/desk";
     };
   }));
 
@@ -151,23 +170,24 @@ let
     };
   }) apps;
 
-  services = lib.mapAttrs' (name: app: lib.nameValuePair (service name) {
-    description = "Application ${name}";
+  # The live release, or the one that runs beside it, on another port.
+  running = name: app: { title, root, port }: {
+    description = title;
     wantedBy = [ "multi-user.target" ];
     after = [ "network.target" ] ++ (stores name app).units;
     wants = (stores name app).units;
     path = app.packages;
     # Nothing to run before the first release.
     unitConfig = {
-      ConditionPathExists = "${base name}/root/current";
+      ConditionPathExists = "${root}/current";
       StartLimitIntervalSec = 0;
     };
-    environment = { PORT = toString app.port; HOME = "/tmp"; } // (stores name app).environment // app.environment;
+    environment = { PORT = toString port; HOME = "/tmp"; } // (stores name app).environment // app.environment;
     serviceConfig = if app.runtime == "dockerfile" then {
       Type = "notify";
       NotifyAccess = "all";
       Delegate = true;
-      WorkingDirectory = "-${base name}/root/current";
+      WorkingDirectory = "-${root}/current";
       ExecStartPre = imageLoad name;
       ExecStart = lib.escapeShellArgs (imageRun name app);
       ExecStartPost = "-${imageClean name}";
@@ -180,7 +200,7 @@ let
       Type = "exec";
       User = service name;
       Group = service name;
-      WorkingDirectory = "-${base name}/root/current";
+      WorkingDirectory = "-${root}/current";
       ExecStart = compose.start name app;
       ExecStop = compose.stop name;
       LoadCredential = lib.optional (app.environmentFile != null) "env:${app.environmentFile}";
@@ -204,7 +224,7 @@ let
       TemporaryFileSystem = "/run/systemd:ro";
     } else {
       DynamicUser = true;
-      WorkingDirectory = "-${base name}/root/current";
+      WorkingDirectory = "-${root}/current";
       ExecStart = lib.escapeShellArgs app.command;
       EnvironmentFile = lib.optional (app.environmentFile != null) app.environmentFile ++ fromVault name;
       Restart = "on-failure";
@@ -214,7 +234,17 @@ let
       ProtectHome = true;
       PrivateTmp = true;
     } // (stores name app).access;
-  }) apps;
+  };
+
+  services = lib.mapAttrs' (name: app: lib.nameValuePair (service name) (running name app {
+    title = "Application ${name}";
+    root = "${base name}/root";
+    inherit (app) port;
+  })) apps // lib.mapAttrs' (name: app: lib.nameValuePair "nidril-next-${name}" (running name app {
+    title = "Next release of ${name}";
+    root = "${base name}/stages/next";
+    inherit (app.stages) port;
+  })) (lib.filterAttrs (_: app: app.stages.enable) apps);
 
   # One job per schedule, with the application's release and variables.
   jobs = lib.concatLists (lib.mapAttrsToList (name: app: lib.mapAttrsToList (job: schedule: {
@@ -260,13 +290,14 @@ let
     // lib.optionalAttrs (!app.acme && app.certificate != null) { forceSSL = true; useACMEHost = app.certificate; };
 
   ports = lib.concatMap (app: [ app.port app.hookPort ]
-    ++ lib.optional (app.previews.enable && app.previews.checkPort != null) app.previews.checkPort) (lib.attrValues apps);
+    ++ lib.optional (app.previews.enable && app.previews.checkPort != null) app.previews.checkPort
+    ++ lib.optional (app.stages.enable && app.stages.port != null) app.stages.port) (lib.attrValues apps);
   domains = lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues apps);
 
   command = pkgs.writeShellScriptBin "nidril-server" ''
     set -eu
-    name=''${1:?usage: nidril-server <name> <publish|history|job|retry|access> [argument]}
-    verb=''${2:?usage: nidril-server <name> <publish|history|job|retry|access> [argument]}
+    name=''${1:?usage: nidril-server <name> <publish|history|job|retry|stage|access> [argument]}
+    verb=''${2:?usage: nidril-server <name> <publish|history|job|retry|stage|access> [argument]}
     shift 2
     case "$name" in
     ${lib.concatStrings (lib.mapAttrsToList (name: app: ''
@@ -348,6 +379,12 @@ in
         acme = lib.mkOption { type = lib.types.bool; default = false; description = "Its own certificate, asked to Let's Encrypt. Needs a public domain pointing here, and security.acme."; };
         redirectFrom = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Other names sent to the domain, \"www.\" for one."; };
         public = lib.mkOption { type = lib.types.bool; default = false; description = "Answer anyone, not only the private networks."; };
+        stages = {
+          enable = lib.mkEnableOption "each release shown to a growing share of the visitors before it takes the place of the live one";
+          steps = lib.mkOption { type = lib.types.listOf (lib.types.ints.between 1 100); default = [ 10 50 100 ]; description = "Hundredths of the visitors, growing, up to 100."; };
+          minutes = lib.mkOption { type = lib.types.nullOr lib.types.ints.positive; default = null; description = "Go to the next step after this long, if it does not fail more than the live one. Otherwise, when asked."; };
+          port = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "Loopback port of the release that runs beside the live one."; };
+        };
         previews = {
           enable = lib.mkEnableOption "every other branch run beside the application, private, without its secrets, its database or a network";
           domain = lib.mkOption { type = lib.types.str; default = "preview.${config.domain}"; defaultText = "preview.<domain>"; };
@@ -427,7 +464,7 @@ in
     services.nginx.recommendedProxySettings = true;
     services.nginx.virtualHosts = lib.mapAttrs' (name: app: lib.nameValuePair app.domain ({
       locations."/" = {
-        proxyPass = "http://127.0.0.1:${toString app.port}";
+        proxyPass = "http://127.0.0.1:${if app.stages.enable then "$nidril_port" else toString app.port}";
         proxyWebsockets = true;
         extraConfig = lib.optionalString (!app.public) ''
           ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}

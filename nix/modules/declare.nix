@@ -246,6 +246,13 @@ in
         && builtins.isInt app.previews && app.previews > 1023 && app.previews < 65536);
       message = "services.nidril.declare: the previews of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = app.stages or null == null || (
+        app.kind == "node"
+        && builtins.isInt app.stages.port && app.stages.port > 1023 && app.stages.port < 65536
+        && lib.all (step: builtins.isInt step && step > 0 && step <= 100) app.stages.steps
+        && (app.stages.minutes == null || (builtins.isInt app.stages.minutes && app.stages.minutes > 0)));
+      message = "services.nidril.declare: the steps of ${name} are not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = (app.limit or null == null || (builtins.isInt app.limit && app.limit > 0 && app.limit <= 100000))
         && lib.all (address: lib.isString address && builtins.match "[0-9a-f.:]+(/[0-9]+)?" address != null) (app.refused or [ ]);
       message = "services.nidril.declare: what the visitors of ${name} may do is not acceptable.";
@@ -290,6 +297,8 @@ in
       schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; }) (app.schedules or { });
     } // lib.optionalAttrs (app.previews or null != null) {
       previews = (previewed name app).previews // { checkPort = app.previews; };
+    } // lib.optionalAttrs (app.stages or null != null) {
+      stages = { enable = true; inherit (app.stages) port steps minutes; };
     } // route name app) (of "node") // lib.mapAttrs (name: app: {
       runtime = "dockerfile";
       inherit (app) repository source branch inner data;
@@ -388,7 +397,8 @@ in
     services.nidril.vulnerabilities.exposure = lib.mapAttrs (_: app: lib.mkDefault (if isPublic app then "public" else "private")) images;
 
     # What the console created, it can also read and restart.
-    services.nidril.executor.journals = units;
+    services.nidril.executor.journals = units
+      ++ map (name: "nidril-next-${name}") (builtins.attrNames (lib.filterAttrs (_: app: app.stages or null != null) (of "node")));
     services.nidril.executor.managed = units;
 
     services.nidril.databases = map (builtins.replaceStrings [ "-" ] [ "_" ]) (builtins.attrNames (of "database"));
@@ -400,6 +410,8 @@ in
       # Turned off, nothing is left to come back with the next ones.
       "R /var/lib/nidril-${if app.kind == "site" then "sites" else "servers"}/${name}/previews - - - -"
     ) (lib.filterAttrs (_: app: lib.elem app.kind [ "site" "node" ] && app.previews or null == null) published)
+      ++ lib.mapAttrsToList (name: _: "R /var/lib/nidril-servers/${name}/stages - - - -")
+        (lib.filterAttrs (_: app: app.stages or null == null) (of "node"))
       ++ lib.optional (images != { }) "d /var/lib/nidril-containers 0700 root root -"
       ++ lib.mapAttrsToList (name: _: "d ${data name} 0755 - - -") (lib.filterAttrs (_: app: app.data != null) images);
 

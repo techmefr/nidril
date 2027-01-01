@@ -11,10 +11,12 @@ const GRAPH_HEIGHT = 100
 const SHOWN_IN_CARD = 4
 const SHOWN_RECENT = 5
 const SHORT_REVISION = 7
+const SECONDS_IN_MINUTE = 60
+const WHOLE = 100
 const NEEDS_ATTENTION = ['failed', 'offline']
 
 export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'tasks', 'network', 'data', 'permissions']
-export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions']
+export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions', 'stages']
 const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
   { kind: 'node', letter: 'N', help: 'nodeHelp' },
@@ -377,7 +379,12 @@ export function screens({ t, element, button, when, soon, act }) {
       const history = data.changes.filter((change) => change.agent === row.agent && change.name === row.name)
       const { current, previous } = row.release
       const back = row.application && current && previous ? button(t('rollback'), () => act.change(row, `rollback ${row.name} ${current}`, 'rollback')) : null
-      return [panel(t('history'), changeTable(history), back)]
+      const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+      const plan = facts.declared(read('declared')).staged.get(row.name) ?? null
+      const canStage = row.made?.kind === 'node' && facts.capabilities(read('capabilities')).changes.includes('stages')
+      const settings = canStage ? button(t('stages'), () => act.stages({ agent: row.agent, name: row.name, plan })) : null
+      const isHere = (one) => one.agent === row.agent && one.name === row.name
+      return [...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), panel(t('history'), changeTable(history), back)]
     },
     logs: (row, data) => {
       if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
@@ -461,6 +468,30 @@ export function screens({ t, element, button, when, soon, act }) {
     return [link(`← ${t('services')}`, '#services', 'quiet back'), head, bar, ...serviceBody[active](row, data)]
   }
 
+  const versionRow = (label, revision, side) => {
+    const name = box('span', null, element('b', t(label)), box('small', 'muted block-text', element('code', revision?.slice(0, SHORT_REVISION) ?? '—')))
+    if (!side?.requests) return [name, side ? t('noRequest') : '—', '—', '—']
+    return [name, String(side.requests), element('span', String(side.errors), `badge ${side.errors ? 'failed' : 'succeeded'}`), t('delays').replace('{median}', side.median).replace('{slowest}', side.slowest)]
+  }
+  const sequel = (one) => {
+    if (one.held) return element('span', t(`held_${one.held}`), 'badge failed')
+    if (one.minutes === null || one.since === null) return t('byHand')
+    return `${t('notBefore')} ${when(one.since + one.minutes * SECONDS_IN_MINUTE)}`
+  }
+  const rolloutsPanel = (data, isShown = () => true, extra = null) => {
+    const now = Date.now() / 1000
+    const list = data.agents.flatMap(({ agent }) => facts.rollouts(data.readings.get(facts.readingKey(agent, 'stages'))?.output, now).map((one) => ({ ...one, agent }))).filter(isShown)
+    const shown = list.filter((one) => one.state !== 'idle').map((one) => {
+      const title = element('h3', `${one.name} · ${one.agent}`)
+      if (one.state === 'unread') return box('div', 'prose', title, element('span', t('rolloutUnread'), 'badge unknown'))
+      const share = box('p', null, element('b', `${one.share} %`), ` ${t('visitorShare')} · `, sequel(one))
+      const versions = table(`${t('rollouts')} · ${one.name}`, ['version', 'requests', 'errors', 'answerTime'], [versionRow('liveVersion', one.previous, one.live), versionRow('nextVersion', one.release, one.next)])
+      const go = button(one.then === WHOLE ? t('advanceAll') : t('advanceTo').replace('{share}', one.then), () => act.advance(one), 'primary')
+      return box('div', 'prose', title, share, meter(one.share), versions, box('div', 'actions', go, button(t('abandon'), () => act.abandon(one), 'danger')))
+    })
+    return panel(t('rollouts'), shown.length ? box('div', 'panel-body', ...shown) : nothing('noRollout'), extra, t('rolloutsNote'))
+  }
+
   const deploymentsPage = (data) => {
     const list = data.changes.filter((change) => act.matches([change.name, change.agent, t(change.verb), t(change.state)]))
     const total = (...states) => String(data.changes.filter((change) => states.includes(change.state)).length)
@@ -471,6 +502,7 @@ export function screens({ t, element, button, when, soon, act }) {
         stat('shield', t('awaiting_approval'), total('awaiting_approval'), t('changesNote')),
         stat('warning', t('failed'), total('failed', 'unknown'), t('verify')),
       ),
+      rolloutsPanel(data),
       searchBar(t('search'), list.length),
       box('section', 'panel', changeTable(list)),
     ]

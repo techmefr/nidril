@@ -18,6 +18,10 @@ pub enum Event {
     Closed { branch: String, seed: String },
     /// A preview nobody pushed to for too long goes. `seed` tells tries apart.
     Expired { preview: String, seed: u64 },
+    /// A release goes from this share of the visitors to the next one.
+    Advance { release: Revision, from: u8 },
+    /// A release under way is given up.
+    Abandon(Revision),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -38,6 +42,8 @@ impl Event {
             Self::Preview { branch, commit } => format!("preview {commit} {branch}"),
             Self::Closed { branch, seed } => format!("close {seed} {branch}"),
             Self::Expired { preview, seed } => format!("expire {seed} {preview}"),
+            Self::Advance { release, from } => format!("advance {from} {release}"),
+            Self::Abandon(release) => format!("abandon {release}"),
         }
     }
 

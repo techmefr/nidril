@@ -8,6 +8,7 @@ what is asked of the role stay the same.
 | --- | --- |
 | `probes`: whether applications answer | `gatus`, `uptime-kuma` |
 | `signin`: one sign-in for the tools without accounts | `pocket-id`, `authelia` |
+| `guard`: addresses that insist are blocked | `fail2ban` |
 | `logs`: the journals kept longer, and searched | `victorialogs`, `loki` |
 | `metrics`: the load of the host over time | `prometheus`, `victoriametrics` |
 
@@ -95,6 +96,23 @@ differences:
 - a second factor is not offered: adding one is confirmed by mail.
 
 Accounts do not move from one tool to the other: invite people again after a change.
+
+## Blocking
+
+    services.nidril.guard = { enable = true; tries = 5; minutes = 60; };
+
+An address is refused on every port after five tries in ten minutes: wrong passwords
+on SSH, or pages only someone looking for a weakness asks for (`/.env`, `/.git/`,
+`/wp-login.php`...) when this host does not serve them. It lasts an hour the first
+time and doubles each time, up to a week. Nothing is sent outside the host.
+
+The private networks are never blocked. Add to `services.nidril.guard.never` the
+address you work from, and the proxy in front of this host if there is one:
+otherwise everyone behind it would be blocked together.
+
+The Network screen lists the blocked addresses, within a minute, and lets one back.
+The same is `blocked`, with the right to read `host`, and `unblock 203.0.113.9`, with
+the right to deploy `guard`. On the host: `fail2ban-client unban 203.0.113.9`.
 
 ## Logs
 

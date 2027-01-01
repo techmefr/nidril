@@ -3,6 +3,7 @@
 {
   probes = [ "gatus" "uptime-kuma" ];
   signin = [ "pocket-id" "authelia" ];
+  guard = [ "fail2ban" ];
   logs = [ "victorialogs" "loki" ];
   metrics = [ "prometheus" "victoriametrics" ];
 }

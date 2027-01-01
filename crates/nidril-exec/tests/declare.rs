@@ -43,6 +43,9 @@ fn only_a_plain_declaration_is_an_action() {
         "images shop 640,1200 75",
         "images shop 640 75,90 img.example.test",
         "images shop off",
+        "copies shop 60 /",
+        "copies shop 604800 / /blog /docs/v1.2",
+        "copies shop off",
         "schedule shop clean-up daily",
         "unschedule shop clean-up",
         "previews shop off",
@@ -147,6 +150,21 @@ fn only_a_plain_declaration_is_an_action() {
         "pages shop 10081",
         "pages shop 60 more",
         "pages ../shop 60",
+        "copies shop",
+        "copies shop 60",
+        "copies shop 0 /",
+        "copies shop 060 /",
+        "copies shop 604801 /",
+        "copies shop 60 blog",
+        "copies shop 60 /blog/",
+        "copies shop 60 /blog /blog",
+        "copies shop 60 /a/../b",
+        "copies shop 60 /a;b",
+        "copies shop 60 /a%2fb",
+        "copies shop 60 /hooks/git",
+        "copies shop 60 /oauth2",
+        "copies shop 60 /_nidril/image",
+        "copies ../shop 60 /",
         "images shop",
         "images shop 640",
         "images shop 15 75",
@@ -333,7 +351,9 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     run(&open, "route blog www.example.org public").unwrap();
     let told = run(&open, "capabilities").unwrap();
     assert!(
-        told.contains("remove,route,limit,refuse,previews,schedule,stages,pages,images,public\n"),
+        told.contains(
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,public\n"
+        ),
         "{told}"
     );
     let told = run(&open, "declared").unwrap();
@@ -457,7 +477,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -730,4 +750,60 @@ fn images_are_resized_for_what_is_built_here_within_what_is_said() {
     );
     run(&host, "images shop off").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("images=shop"));
+}
+
+#[test]
+fn copies_of_pages_are_kept_for_an_application_built_here() {
+    let (file, host) = lab("copies");
+    run(&host, "create site blog https://forge.test/me/blog main").unwrap();
+    run(&host, "create node shop https://forge.test/me/shop main").unwrap();
+    for refused in ["copies blog 60 /", "copies absent 60 /", "copies shop off"] {
+        assert!(run(&host, refused).is_err(), "{refused}");
+    }
+    run(&host, "images shop 640 75").unwrap();
+    run(&host, "copies shop 60 / /blog").unwrap();
+    assert!(run(&host, "copies shop 60 / /blog").is_err());
+    let read = || -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap()
+    };
+    let kept = read()["apps"]["shop"].clone();
+    assert!(kept["copies"]["port"].as_u64() > kept["images"]["port"].as_u64());
+    run(&host, "copies shop 300 /").unwrap();
+    assert_eq!(
+        read()["apps"]["shop"]["copies"]["port"],
+        kept["copies"]["port"]
+    );
+    let declared = run(&host, "declared").unwrap();
+    assert!(
+        format!("{declared}\n").contains("\ncopies=shop 300 /\n"),
+        "{declared}"
+    );
+
+    // A page is asked for at the desk of its publisher, where there is one.
+    let desk = file.with_file_name("desk");
+    std::fs::create_dir_all(&desk).unwrap();
+    std::fs::write(
+        desk.join("copies"),
+        "state=good seconds=300 made=2 failing=0 at=5\n",
+    )
+    .unwrap();
+    assert!(run(&host, "copies").is_err() && run(&host, "refresh shop /").is_err());
+    let host = host
+        .copying_pages(&format!("shop={}", desk.display()))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(run(&host, "capabilities").unwrap().ends_with("copies=on"));
+    assert_eq!(
+        run(&host, "copies").unwrap(),
+        "shop state=good seconds=300 made=2 failing=0 at=5"
+    );
+    for bad in [
+        "refresh shop",
+        "refresh shop blog",
+        "refresh ../shop /",
+        "refresh shop / /b",
+    ] {
+        assert!(bad.parse::<nidril_exec::Action>().is_err(), "{bad}");
+    }
+    run(&host, "copies shop off").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("copies=shop"));
 }

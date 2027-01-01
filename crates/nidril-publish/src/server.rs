@@ -2,7 +2,7 @@
 
 use crate::{
     access::Access,
-    events::{Event, Rejected},
+    events::{pages_to_make, Event, Rejected},
     pipeline::Publisher,
     Outcome,
 };
@@ -96,7 +96,24 @@ fn read(stream: &TcpStream) -> io::Result<Request> {
     })
 }
 
+/// Have pages made again. They are, one after the other, once this is answered.
+fn refresh(publisher: &Publisher, request: &Request) -> (&'static str, String) {
+    let authorization = request.authorization.as_deref();
+    let paths = match pages_to_make(&publisher.secrets, authorization, &request.body) {
+        Ok(paths) => paths,
+        Err(Rejected::Forged) => return ("401 Unauthorized", String::new()),
+        Err(Rejected::Ignored) => return ("400 Bad Request", "paths are expected".into()),
+    };
+    match publisher.ask_copies(&paths) {
+        Ok(count) => ("202 Accepted", format!("asked {count}")),
+        Err(e) => ("400 Bad Request", e.to_string()),
+    }
+}
+
 fn respond(publisher: &Publisher, request: &Request) -> (&'static str, String) {
+    if request.path == "/hooks/pages" {
+        return refresh(publisher, request);
+    }
     let event = match request.path.as_str() {
         "/hooks/git" => match request.gitlab_token.as_deref() {
             Some(token) => {
@@ -216,6 +233,9 @@ pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
                     if let Err(e) = worker.tidy_pages() {
                         eprintln!("old release not looked at: {e}");
                     }
+                    if let Err(e) = worker.tidy_copies() {
+                        eprintln!("copies of pages not looked at: {e}");
+                    }
                 }
                 thread::sleep(Duration::from_secs(1));
             }
@@ -241,6 +261,21 @@ pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
                     }
                 }
                 thread::sleep(DESK);
+            }
+        });
+    }
+    if publisher.config.copies.is_some() {
+        let copies = publisher.clone();
+        // On its own: a slow page holds nothing else back.
+        thread::spawn(move || loop {
+            match copies.make_copy() {
+                Ok(Some((_, Ok(())))) => {}
+                Ok(Some((path, Err(e)))) => eprintln!("{path} not made again: {e}"),
+                Ok(None) => thread::sleep(DESK),
+                Err(e) => {
+                    eprintln!("pages to make again not read: {e}");
+                    thread::sleep(LOOK);
+                }
             }
         });
     }

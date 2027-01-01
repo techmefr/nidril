@@ -233,6 +233,36 @@ visitor moves from one to the other.
 Not yet for `dockerfile`, `compose` and static sites. From the console: **Open
 pages** in the Deployments tab of a Node application.
 
+### Cached pages
+
+    copies = { enable = true; port = 8305; seconds = 600; paths = [ "/" "/blog" ]; };
+
+An application with `copies` is no longer asked for the same page by each visitor:
+nginx answers with a copy. `/blog` stands for that page and those beneath it, `/`
+for the home page alone. Once a copy is older than `seconds`, whoever asks still gets
+it at once, and the page is made again behind them. If the application fails, or is
+stopped, the old page stays. A hundred requests for a page with no copy ask the
+application once.
+
+Only declare pages that are the same for everyone. Nothing of a visitor is passed on
+for them: no cookie, no language, no other header. A page answered with `Cache-Control:
+private`, `no-store` or `no-cache`, or with a cookie, is never kept. What is not a page,
+such as a form being sent, goes to the application as it came.
+
+Copies belong to a release: publishing another one leaves them all behind.
+
+To show a change sooner, have a page made again, with the token in
+`secretsDirectory/refresh`, made once by Nidril. A Node application finds it in
+`NIDRIL_REFRESH_TOKEN`:
+
+    curl -H "Authorization: Bearer $NIDRIL_REFRESH_TOKEN" \
+      -d '{"paths":["/blog/hello"]}' https://app.example.org/hooks/pages
+
+It is answered 202, and the pages, 50 at most, are made one after the other. This
+token does nothing else. `nidril-server app copies` says which page could not be made
+again in the last hour; `nidril-server app copies /blog/hello` asks from the host. The
+header `X-Nidril-Cache` tells how each answer was found.
+
 ### Images resized on request
 
     images = { enable = true; port = 8304; widths = [ 640 1200 ]; qualities = [ 75 ]; };

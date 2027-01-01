@@ -2,8 +2,8 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages']
-const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'images', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies']
+const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', canDecide: values.decisions === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
 }
 
 export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly']
@@ -71,11 +71,12 @@ export function declared(output) {
   const staged = new Map(lines.filter((line) => line.startsWith('stages=')).map((line) => line.slice('stages='.length).split(' ')).filter(([name, steps, pace]) => name && steps && pace).map(([name, steps, pace]) => [name, { steps, pace }]))
   const kept = new Map(lines.filter((line) => line.startsWith('pages=')).map((line) => line.slice('pages='.length).split(' ')).filter(([name, minutes]) => name && quantity(minutes)))
   const resized = new Map(lines.filter((line) => line.startsWith('images=')).map((line) => line.slice('images='.length).split(' ')).filter(([name, widths, qualities]) => name && widths && qualities).map(([name, widths, qualities, ...origins]) => [name, { widths, qualities, origins }]))
+  const copied = new Map(lines.filter((line) => line.startsWith('copies=')).map((line) => line.slice('copies='.length).split(' ')).filter(([name, seconds, page]) => name && quantity(seconds) && page).map(([name, seconds, ...paths]) => [name, { seconds, paths }]))
   const schedules = lines.filter((line) => line.startsWith('schedule=')).map((line) => line.slice('schedule='.length).split(' ')).filter(([name, script, pace]) => name && script && PACES.includes(pace)).map(([name, script, pace]) => ({ name, script, pace }))
   const limits = new Map(lines.filter((line) => line.startsWith('limit=')).map((line) => line.slice('limit='.length).split(' ')).map(([name, rate]) => [name, quantity(rate)]))
   const refused = lines.filter((line) => line.startsWith('refused=')).map((line) => line.slice('refused='.length).split(' ')).map(([name, address]) => ({ name, address }))
   const isBrick = (item) => item.kind === 'brick'
-  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, schedules, limits, refused, status }
+  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, copied, schedules, limits, refused, status }
 }
 
 export function openPorts(output) {
@@ -258,7 +259,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : []), ...(can.hasCopies ? ['copies'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -438,6 +439,37 @@ export function imageSizes(widths, qualities, origins) {
   const words = [numbersOf(widths, WIDTHS), numbersOf(qualities, QUALITIES)]
   const areHosts = hosts.length <= MOST_ORIGINS && hosts.every((one) => HOST.test(one))
   return words.includes(null) || !areHosts ? null : [...words, ...hosts].join(' ')
+}
+
+const MOST_PAGES = 20
+const LONGEST_PAGE = 200
+const PAGE = /^\/$|^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._~-]+)+$/
+const OF_THE_HOST = /^\/(?:_nidril|hooks|oauth2)(?:\/|$)/
+
+// The pages whose copies are kept, as the host takes them, or nothing.
+export function pagePaths(text) {
+  const paths = [...new Set(text.split(/[\s,;]+/).filter(Boolean).map((one) => one.replace(/(?<=.)\/$/, '')))]
+  const isRight = paths.length > 0 && paths.length <= MOST_PAGES && paths.every((one) => one.length <= LONGEST_PAGE && PAGE.test(one) && !OF_THE_HOST.test(one))
+  return isRight ? paths.join(' ') : null
+}
+
+const ASKED_PAGE = /^\/[!-"$-~]{0,899}$/
+export const isAskedPage = (text, paths) => ASKED_PAGE.test(text) && paths.some((path) => {
+  const page = text.split('?')[0]
+  return page === path || (path !== '/' && page.startsWith(`${path}/`))
+})
+
+// How the copies of each application are doing. What was told long ago says nothing.
+export function pageCopies(output, now) {
+  return (output ?? '').split('\n').filter(Boolean).map((line) => {
+    const [name, ...words] = line.split(' ')
+    const values = pairs(words.join('\n'))
+    const at = quantity(values.at)
+    const isFresh = at !== null && now - at < ROLLOUT_STALE
+    const state = isFresh && ['good', 'failing'].includes(values.state) ? values.state : 'unread'
+    const failed = state === 'failing' ? { page: values.page ?? null, status: values.status ?? null, since: quantity(values.since), count: quantity(values.failing) } : null
+    return { name, state, made: isFresh ? quantity(values.made) : null, failed }
+  })
 }
 
 const ADDRESS = /^[0-9a-f.:]{2,45}$/

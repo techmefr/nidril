@@ -22,6 +22,8 @@ pub enum Step {
         application: String,
         release: Revision,
     },
+    /// Have a page made again, whose copies are kept.
+    Refresh { application: String, path: String },
     /// Send the pages of an old release to the live one.
     Drop {
         application: String,
@@ -48,6 +50,10 @@ impl Step {
                 application: (*name).into(),
                 release: release.parse().ok()?,
             }),
+            ["refresh", name, path] if is_name(name) && is_address(path) => Some(Self::Refresh {
+                application: (*name).into(),
+                path: (*path).into(),
+            }),
             _ => None,
         }
     }
@@ -56,7 +62,8 @@ impl Step {
         match self {
             Self::Advance { application, .. }
             | Self::Abandon { application, .. }
-            | Self::Drop { application, .. } => application,
+            | Self::Drop { application, .. }
+            | Self::Refresh { application, .. } => application,
         }
     }
 
@@ -84,8 +91,15 @@ impl fmt::Display for Step {
                 application,
                 release,
             } => write!(f, "drop {application} {release}"),
+            Self::Refresh { application, path } => write!(f, "refresh {application} {path}"),
         }
     }
+}
+
+/// Its publisher then says whether copies of it are kept.
+fn is_address(path: &str) -> bool {
+    const LONGEST: usize = 900;
+    path.starts_with('/') && path.len() <= LONGEST && path.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// One line for each application, as its publisher last told it.

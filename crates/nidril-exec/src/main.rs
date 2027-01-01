@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:logs=<socket>|:signin=<report>|:metrics=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:logs=<socket>|:signin=<report>|:metrics=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const BACKUP: &str = ":backup=";
@@ -16,6 +16,7 @@ const DECISIONS: &str = ":decisions=";
 const PREVIEW: &str = ":preview=";
 const STAGES: &str = ":stages=";
 const PAGES: &str = ":pages=";
+const COPIES: &str = ":copies=";
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (allowed, args) = match args {
@@ -70,6 +71,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         .partition(|d| d.starts_with(STAGES));
     let (pages, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with(PAGES));
+    let (copies, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(COPIES));
     let (opened, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| *d == ":public");
     let (inbox, declarations): (Vec<&String>, Vec<&String>) =
@@ -149,6 +153,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     for text in pages.iter().filter_map(|d| d.strip_prefix(PAGES)) {
         executor = executor.keeping_pages(text)?;
+    }
+    for text in copies.iter().filter_map(|d| d.strip_prefix(COPIES)) {
+        executor = executor.copying_pages(text)?;
     }
     if !opened.is_empty() {
         executor = executor.publishing();

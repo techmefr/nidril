@@ -29,6 +29,11 @@ pages](publishing.md#pages-already-open), for 60 minutes, and `pages shop off` s
 `pages` tells which one is kept, and `drop shop <release>` sends its pages to the
 live one.
 
+`copies shop 600 / /blog` lets nginx answer with [copies of these
+pages](publishing.md#cached-pages), made again after that many seconds. `copies` tells
+how they are doing, `refresh shop /blog/hello` has one made again at once, and `copies
+shop off` stops.
+
 `images shop 640,1200 75 images.example.com` lets a site, or an application built
 here, have [its images resized](publishing.md#images-resized-on-request): the widths,
 the qualities, then the other hosts accepted, if any. `images shop off` stops.

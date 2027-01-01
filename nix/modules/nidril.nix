@@ -2,6 +2,7 @@
 flake: { config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
+  copied = builtins.attrNames (lib.filterAttrs (_: app: app.copies.enable) cfg.servers);
   keeping = builtins.attrNames (lib.filterAttrs (_: app: app.pages.enable) cfg.servers);
   staged = builtins.attrNames (lib.filterAttrs (_: app: app.stages.enable) cfg.servers);
   hardening = {
@@ -19,7 +20,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./stages.nix ./pages.nix ./images.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./logs.nix ./certificates.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./updates.nix ];
+  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./stages.nix ./pages.nix ./images.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./logs.nix ./certificates.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./updates.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -175,6 +176,7 @@ in {
               ) (lib.filterAttrs (_: app: app.previews.enable) apps)) { inherit (cfg) servers sites; })
               ++ map (name: ":stages=${name}=/var/lib/nidril-servers/${name}/desk") staged
               ++ map (name: ":pages=${name}=/var/lib/nidril-servers/${name}/desk") keeping
+              ++ map (name: ":copies=${name}=/var/lib/nidril-servers/${name}/desk") copied
               ++ lib.optional cfg.backup.enable ":backup=/var/lib/nidril-backup-report"
               ++ lib.optional (cfg.declare.enable && cfg.declare.openablePorts != [ ]) ":open=${lib.concatMapStringsSep "," toString cfg.declare.openablePorts}")}
       '';

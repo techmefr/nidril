@@ -422,3 +422,19 @@ test('only whole widths, qualities and names of sites are sent', () => {
   assert.deepEqual(resized.get('blog').origins, [])
   assert.equal(items.length, 1)
 })
+
+test('copies of pages are asked for and told as the host sees them', () => {
+  assert.equal(facts.pagePaths('/, /blog/ /blog;/docs/v1.2'), '/ /blog /docs/v1.2')
+  for (const wrong of ['', 'blog', '/a/../b', '/a//b', '/a;b c', '/a%2fb', '/hooks', '/oauth2/x', '/_nidril/image', Array.from({ length: 21 }, (_, at) => `/${at}`).join(' ')]) assert.equal(facts.pagePaths(wrong), null, wrong)
+  for (const right of ['/', '/blog', '/blog/a?b=1']) assert.ok(facts.isAskedPage(right, ['/', '/blog']), right)
+  for (const wrong of ['/blogger', '/other', 'blog', '/blog/a b', '/blog#a']) assert.ok(!facts.isAskedPage(wrong, ['/', '/blog']), wrong)
+  const line = 'shop state=failing seconds=600 made=84 failing=1 at=1000 page=/blog/a status=502 since=900'
+  const [shop, api] = facts.pageCopies(`${line}\napi state=unread`, 1100)
+  assert.deepEqual(shop, { name: 'shop', state: 'failing', made: 84, failed: { page: '/blog/a', status: '502', since: 900, count: 1 } })
+  assert.deepEqual(api, { name: 'api', state: 'unread', made: null, failed: null })
+  assert.equal(facts.pageCopies(line, 5000)[0].state, 'unread')
+  const { copied, items } = facts.declared('shop node\ncopies=shop 600 / /blog\nstatus=applied')
+  assert.deepEqual(copied.get('shop'), { seconds: '600', paths: ['/', '/blog'] })
+  assert.equal(items.length, 1)
+  assert.deepEqual(facts.measures('web-1', 'applications=\nservices=\ncopies=on').map((one) => one.action), ['copies'])
+})

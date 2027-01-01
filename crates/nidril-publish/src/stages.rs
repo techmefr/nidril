@@ -475,7 +475,9 @@ impl Publisher {
 
     pub(crate) fn desk(&self) -> Option<&PathBuf> {
         let stages = self.config.stages.as_ref().map(|stages| &stages.desk);
-        stages.or(self.config.pages.as_ref().map(|pages| &pages.desk))
+        let pages = self.config.pages.as_ref().map(|pages| &pages.desk);
+        let copies = self.config.copies.as_ref().map(|copies| &copies.desk);
+        stages.or(pages).or(copies)
     }
 
     /// Answer what the console asks, and say where the rollout is.
@@ -517,6 +519,10 @@ impl Publisher {
             ["drop", _, release] => {
                 self.drop_pages(&release.parse()?)?;
                 return Ok("its pages go to the live release".into());
+            }
+            ["refresh", _, path] => {
+                self.ask_copies(&[path.to_string()])?;
+                return Ok("asked".into());
             }
             _ => return Err("not a request".into()),
         };
@@ -564,6 +570,7 @@ impl Publisher {
             put(&desk.join("status"), &format!("{}\n", self.rollout()?))?;
         }
         self.tell_pages()?;
+        self.tell_copies()?;
         for entry in fs::read_dir(desk.join("done"))? {
             let entry = entry?;
             let age = entry.metadata()?.modified()?.elapsed();

@@ -14,6 +14,7 @@ const USAGE: &str = "usage:
   nidril-publish retry <config.json> <secrets-dir> <id>
   nidril-publish stage <config.json> <secrets-dir> [advance | abandon]
   nidril-publish pages <config.json> <secrets-dir> [drop]
+  nidril-publish copies <config.json> <secrets-dir> [<path>...]
   nidril-publish access <config.json> <secrets-dir> link <preview> [hours]
   nidril-publish access <config.json> <secrets-dir> token [days]
   nidril-publish access <config.json> <secrets-dir> list | log | revoke <id>";
@@ -128,6 +129,16 @@ fn run() -> Outcome<()> {
                 }
                 _ => return Err(USAGE.into()),
             }
+            Ok(())
+        }
+        ["copies", config, secrets, paths @ ..] => {
+            let publisher = load(config, secrets)?;
+            if paths.is_empty() {
+                println!("{}", publisher.told_copies()?.replace(' ', "\n"));
+                return Ok(());
+            }
+            let paths: Vec<String> = paths.iter().map(|path| path.to_string()).collect();
+            println!("asked {}", publisher.ask_copies(&paths)?);
             Ok(())
         }
         ["access", config, _, rest @ ..] => {

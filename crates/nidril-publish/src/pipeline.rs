@@ -207,6 +207,7 @@ impl Publisher {
             secrets: Secrets {
                 webhook: self.secrets.webhook.clone(),
                 cms: self.secrets.cms.clone(),
+                refresh: None,
                 build: Default::default(),
             },
         };
@@ -351,6 +352,7 @@ impl Publisher {
     fn seal(&self, artifact: &std::path::Path) -> Outcome<String> {
         let mut secrets = vec![self.secrets.webhook.as_slice()];
         secrets.extend(self.secrets.cms.as_deref());
+        secrets.extend(self.secrets.refresh.as_deref());
         secrets.extend(self.secrets.build.values().map(String::as_bytes));
         artifact::seal(
             artifact,
@@ -361,7 +363,12 @@ impl Publisher {
     }
 
     pub(crate) fn activate(&self, artifact: &std::path::Path, release: &Revision) -> Outcome<()> {
-        self.take_over(release, || self.replace(artifact, release))
+        let done = self.take_over(release, || self.replace(artifact, release));
+        // Whatever became of it, pages may have been made by this release.
+        if let Err(e) = self.renew_copies() {
+            eprintln!("copies of pages not left behind yet: {e}");
+        }
+        done
     }
 
     fn replace(&self, artifact: &std::path::Path, release: &Revision) -> Outcome<()> {

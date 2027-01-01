@@ -7,6 +7,7 @@ mod artifact;
 mod build;
 mod check;
 mod config;
+mod copies;
 pub mod detect;
 mod events;
 mod pages;
@@ -16,7 +17,7 @@ mod server;
 mod stages;
 
 pub use access::{Access, LINK_HOURS, TOKEN_DAYS};
-pub use config::{Config, Pages, Previews, Probe, Secrets, Stages};
+pub use config::{Config, Copies, Pages, Previews, Probe, Secrets, Stages};
 pub use events::{Event, Rejected};
 pub use pipeline::{Publisher, RELEASE_FILE};
 pub use secrets_import::import_secrets;

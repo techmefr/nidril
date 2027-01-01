@@ -25,6 +25,9 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const JOURNAL_LINES: &str = "100";
 /// What fits in a reply, with room for its first word.
 const JOURNAL_BYTES: usize = 3500;
+/// What is read of the kept journals, before masking.
+const MAX_FOUND: u64 = 256 * 1024;
+const MAX_WORDS: usize = 6;
 /// What follows one of these on a journal line is not shown.
 const SENSITIVE: [&str; 6] = [
     "password",
@@ -55,6 +58,11 @@ pub enum Action {
     },
     /// The last lines of the journal of one declared service.
     Logs(String),
+    /// The lines of a service that hold these words, in the journals kept longer.
+    Find {
+        name: String,
+        words: String,
+    },
     /// State and resource use of one declared service.
     Inspect(String),
     /// Known vulnerabilities of one application, as last written by the scan.
@@ -131,6 +139,10 @@ impl FromStr for Action {
         match words.as_slice() {
             ["status", name] if is_name(name) => Ok(Self::Status((*name).into())),
             ["logs", name] if is_name(name) => Ok(Self::Logs((*name).into())),
+            ["find", name, words @ ..] if is_name(name) && is_search(words) => Ok(Self::Find {
+                name: (*name).into(),
+                words: words.join(" "),
+            }),
             ["inspect", name] if is_name(name) => Ok(Self::Inspect((*name).into())),
             ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
             ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
@@ -175,6 +187,7 @@ impl fmt::Display for Action {
         match self {
             Self::Status(name) => write!(f, "status {name}"),
             Self::Logs(name) => write!(f, "logs {name}"),
+            Self::Find { name, words } => write!(f, "find {name} {words}"),
             Self::Inspect(name) => write!(f, "inspect {name}"),
             Self::Vulnerabilities(name) => write!(f, "vulnerabilities {name}"),
             Self::Explanation(name) => write!(f, "explanation {name}"),
@@ -222,6 +235,7 @@ pub struct Executor {
     scans: Option<PathBuf>,
     explanations: Option<PathBuf>,
     probes: Option<PathBuf>,
+    kept: Option<PathBuf>,
     signin: Option<PathBuf>,
     metrics: Option<PathBuf>,
     certificates: Option<PathBuf>,
@@ -252,6 +266,7 @@ impl Executor {
             scans: None,
             explanations: None,
             probes: None,
+            kept: None,
             signin: None,
             metrics: None,
             certificates: None,
@@ -297,6 +312,12 @@ impl Executor {
     /// Show what the probes saw, kept in this directory.
     pub fn probed(mut self, results: PathBuf) -> Self {
         self.probes = Some(results);
+        self
+    }
+
+    /// Search the journals kept behind this socket.
+    pub fn keeping(mut self, socket: PathBuf) -> Self {
+        self.kept = Some(socket);
         self
     }
 
@@ -403,6 +424,38 @@ impl Executor {
         Ok(newest(&String::from_utf8_lossy(&read.stdout)))
     }
 
+    /// A word is looked for again once secrets are masked: otherwise guessing would
+    /// tell what is hidden.
+    fn find(&self, name: &str, words: &str) -> Result<String, String> {
+        let socket = self
+            .kept
+            .as_ref()
+            .ok_or("this is not enabled on this host")?;
+        if !self.journals.contains(name) {
+            return Err("journal not declared".into());
+        }
+        let ask = || -> io::Result<String> {
+            let mut stream = UnixStream::connect(socket)?;
+            stream.set_read_timeout(Some(TIMEOUT))?;
+            stream.set_write_timeout(Some(TIMEOUT))?;
+            stream.write_all(format!("{name} {words}\n").as_bytes())?;
+            let mut told = Vec::new();
+            stream.take(MAX_FOUND).read_to_end(&mut told)?;
+            Ok(String::from_utf8_lossy(&told).into_owned())
+        };
+        let told = ask().map_err(|e| format!("kept journals unreadable: {e}"))?;
+        let Some(lines) = told.strip_prefix("ok\n") else {
+            return Err("kept journals unreadable".into());
+        };
+        let wanted = words.to_ascii_lowercase();
+        let shown: Vec<String> = lines
+            .lines()
+            .map(masked)
+            .filter(|line| line.to_ascii_lowercase().contains(&wanted))
+            .collect();
+        Ok(newest(&shown.join("\n")))
+    }
+
     /// Allow starting, stopping and restarting these services, and no other.
     pub fn managing<I: IntoIterator<Item = String>>(mut self, names: I) -> Result<Self, Refused> {
         self.managed = names.into_iter().collect();
@@ -498,6 +551,7 @@ impl Executor {
             })
             .collect::<String>()
             + self.probes.as_ref().map_or("", |_| "\nprobes=on")
+            + self.kept.as_ref().map_or("", |_| "\nfind=on")
             + self.signin.as_ref().map_or("", |_| "\nsignin=on")
             + self.metrics.as_ref().map_or("", |_| "\nmetrics=on")
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
@@ -509,6 +563,7 @@ impl Executor {
     pub fn execute(&self, action: &Action) -> Result<String, String> {
         let name = match action {
             Action::Logs(name) => return self.journal(name),
+            Action::Find { name, words } => return self.find(name, words),
             Action::Inspect(name) => return self.inspect(name),
             Action::Vulnerabilities(name) => return Self::report(self.scans.as_deref(), name),
             Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
@@ -539,6 +594,7 @@ impl Executor {
             Action::Status(_) => nidril_static::status(root),
             Action::Rollback { from, .. } => nidril_static::rollback_from(root, from),
             Action::Logs(_)
+            | Action::Find { .. }
             | Action::Inspect(_)
             | Action::Vulnerabilities(_)
             | Action::Explanation(_)
@@ -642,6 +698,17 @@ fn first_lines(text: &str) -> String {
         kept.push('\n');
     }
     kept.trim_end().into()
+}
+
+/// Plain words, which mean nothing to the tools that look for them.
+fn is_search(words: &[&str]) -> bool {
+    let is_word = |word: &&str| {
+        (1..=64).contains(&word.len())
+            && word
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._:/@=-".contains(&b))
+    };
+    (1..=MAX_WORDS).contains(&words.len()) && words.iter().all(is_word)
 }
 
 /// The port of a listening socket, and whether it is bound to every address.

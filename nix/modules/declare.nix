@@ -311,6 +311,10 @@ in
       enable = lib.mkIf (of "brick" ? signin) true;
       tool = lib.mkIf (of "brick" ? signin) (of "brick").signin.tool;
     };
+    services.nidril.logs = {
+      enable = lib.mkIf (of "brick" ? logs) true;
+      tool = lib.mkIf (of "brick" ? logs) (of "brick").logs.tool;
+    };
     services.nidril.metrics = {
       enable = lib.mkIf (of "brick" ? metrics) true;
       tool = lib.mkIf (of "brick" ? metrics) (of "brick").metrics.tool;

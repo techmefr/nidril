@@ -8,6 +8,7 @@ what is asked of the role stay the same.
 | --- | --- |
 | `probes`: whether applications answer | `gatus`, `uptime-kuma` |
 | `signin`: one sign-in for the tools without accounts | `pocket-id` |
+| `logs`: the journals kept longer, and searched | `victorialogs`, `loki` |
 | `metrics`: the load of the host over time | `prometheus`, `victoriametrics` |
 
 From the console, the catalogue installs, replaces or removes a brick on a host
@@ -67,6 +68,29 @@ The accounts are in the backups when they are enabled. The keys in
 add that folder to `services.nidril.backup.paths` if the repository suits you.
 
 If the sign-in is down, what it guards stays closed.
+
+## Logs
+
+    services.nidril.logs = { enable = true; tool = "victorialogs"; days = 30; };
+
+The journals of the services the console may read (`services.nidril.executor.journals`,
+and what was created from the console) are kept `days` days, even once the host has
+dropped them. The same collector, Vector, fills either tool.
+
+The tool has no address: neither VictoriaLogs nor Loki has accounts, and their page
+would show every line to whoever reaches it. They are searched from the Logs screen,
+or with
+
+    find nginx connection refused
+
+which needs the right to read `logs`, like the journals themselves. One to six plain
+words, in this order, whatever the case; the most recent lines that fit in 3500
+bytes. What looks like a secret is masked before the words are looked for, so that
+guessing a hidden value tells nothing: a word that comes after one on its line is
+not found either.
+
+On the host itself, the lines are kept as they were written, secrets included: an
+administrator of the host reads them, as in the journal. They are not in the backups.
 
 ## Load of the host
 

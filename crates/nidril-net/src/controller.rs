@@ -115,7 +115,8 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Certificates
             | Action::Firewall
             | Action::Backups
-            | Action::Blocked,
+            | Action::Blocked
+            | Action::Updates,
         ) => Ok((Verb::Read, "host".into())),
         // The same right as choosing the tool that blocks.
         Ok(Action::Unblock(_)) => Ok((Verb::Deploy, "guard".into())),

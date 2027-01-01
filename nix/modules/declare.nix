@@ -219,6 +219,9 @@ in
         && lib.isBool app.public);
       message = "services.nidril.declare: the address of ${name} is not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = lib.isBool (app.follow or false);
+      message = "services.nidril.declare: whether ${name} follows its image is not said plainly.";
+    }) images ++ lib.mapAttrsToList (name: app: {
       assertion = lib.isBool (app.signin or false);
       message = "services.nidril.declare: whether ${name} asks for the sign-in is not said plainly.";
     }) reached ++ lib.mapAttrsToList (name: app: {

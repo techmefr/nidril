@@ -149,6 +149,23 @@ the tag points to and pins that digest: a restart never changes the version, and
 without a server error, or the previous system comes back. Data written meanwhile
 is not undone.
 
+Every six hours, the host looks whether the tag of each image now points to another
+version, and the Services screen tells it. Looking installs nothing. Then, for each:
+
+    follow wiki     take it at night
+    hold wiki       only when asked with update, as at first
+
+`follow` needs the [backups](recovery.md). At 03:30 or so, a backup is made first: if
+it fails, nothing is changed. A version that does not hold is taken back and not tried
+again; the next one is. Data that the refused version has already changed is not
+undone: `nidril-restore app wiki` brings back the copy made just before.
+
+The tag decides how far this goes: `:2` may bring 2.9, `:2.1.4` brings nothing, and
+`:latest` may bring a new major version. Nothing is known of what a version contains.
+Look at once with `start nidril-updates`; change the hours with
+`services.nidril.updates`.
+
+
 Its [variables](variables.md) are set from the console. The data folder is in the [backups](recovery.md)
 when they are enabled. An image can come from the
 [registry of the host](bricks.md#registry). For another private one, give

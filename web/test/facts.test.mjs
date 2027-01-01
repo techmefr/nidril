@@ -216,6 +216,13 @@ test('what a visitor may do is told, and is not taken for an application', () =>
   assert.deepEqual(['203.0.113.9', '203.0.113.0/24', '2001:db8::/32', 'all', '1.2.3.4 5.6.7.8', ''].map(facts.isVisitor), [true, true, true, false, false, false])
 })
 
+test('a newer image is told, and one that could not be read is not said to be current', () => {
+  const items = facts.updates('at=1\nwiki newer 1700\nnight wiki backup 1800\nshop current -\nmail unknown -\nodd perhaps 1')
+  assert.deepEqual(items, [{ name: 'wiki', state: 'newer', since: 1700, night: { end: 'backup', at: 1800 } }, { name: 'shop', state: 'current', since: null, night: null }, { name: 'mail', state: 'unknown', since: null, night: null }])
+  assert.deepEqual(facts.updates(null), [])
+  assert.deepEqual([...facts.declared('wiki image\nfollow=wiki').followed], ['wiki'])
+})
+
 test('an application is never said to be protected by guess', () => {
   const { tool, address, items } = facts.signin('tool=pocket-id\naddress=https://signin.example.org\ngatus signin\nforgejo own\nshop none\nodd maybe')
   assert.deepEqual([tool, address], ['pocket-id', 'https://signin.example.org'])

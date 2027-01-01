@@ -30,6 +30,7 @@ export const ROLES = [
   { role: 'signin', tools: [{ name: 'pocket-id', note: 'toolSignin' }, { name: 'authelia', note: 'toolAuthelia' }] },
   { role: 'guard', tools: [{ name: 'fail2ban', note: 'toolGuard' }, { name: 'crowdsec', note: 'toolGuard' }] },
   { role: 'registry', tools: [{ name: 'distribution', note: 'toolRegistry' }] },
+  { role: 'vault', tools: [{ name: 'openbao', note: 'toolVault' }] },
   { role: 'logs', tools: [{ name: 'victorialogs', note: 'toolLogs' }, { name: 'loki', note: 'toolLogs' }] },
   { role: 'metrics', tools: [{ name: 'prometheus', note: 'toolMeasures' }, { name: 'victoriametrics', note: 'toolMeasures' }] },
 ]

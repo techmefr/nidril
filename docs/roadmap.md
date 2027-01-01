@@ -43,6 +43,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A second tool for blocking
 - [x] A registry for the images of one's own applications
 - [ ] Rights by project in the registry, and a second tool
+- [x] A vault for the secrets of applications, filled on the host
+- [ ] The vault from the console, for Compose files, and a second tool
 - [ ] Groups
 - [x] Journals kept longer and searched, by a tool that can be changed
 - [x] Load of the host over time, by a tool that can be changed

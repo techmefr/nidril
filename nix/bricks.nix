@@ -5,6 +5,7 @@
   signin = [ "pocket-id" "authelia" ];
   guard = [ "fail2ban" "crowdsec" ];
   registry = [ "distribution" ];
+  vault = [ "openbao" ];
   logs = [ "victorialogs" "loki" ];
   metrics = [ "prometheus" "victoriametrics" ];
 }

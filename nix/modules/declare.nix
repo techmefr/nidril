@@ -276,7 +276,7 @@ in
     services.nidril.containers = lib.mapAttrs (name: app: {
       image = "${builtins.head (builtins.match "(.*):[^:]*" app.image)}@${app.digest}";
       ports = [ "127.0.0.1:${toString app.port}:${toString app.inner}" ];
-      environmentFiles = [ "${secrets name}/env" ];
+      environmentFiles = [ "${secrets name}/env" ] ++ lib.optional cfg.vault.enable cfg.vault.applications.${name}.file;
       volumes = lib.optional (app.data != null)
         "${data name}:${app.data}${lib.optionalString (backend == "podman") ":U"}";
     }) images;
@@ -316,6 +316,12 @@ in
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
+    services.nidril.vault = {
+      enable = lib.mkIf (of "brick" ? vault) true;
+      tool = lib.mkIf (of "brick" ? vault) (of "brick").vault.tool;
+      # A Compose file names the variables it takes, and its publisher reads them too.
+      applications = lib.mapAttrs (name: _: { inherit (cfg.variables.applications.${name}) style unit; }) (of "node" // boxed // images);
+    };
     services.nidril.registry = {
       enable = lib.mkIf (of "brick" ? registry) true;
       tool = lib.mkIf (of "brick" ? registry) (of "brick").registry.tool;

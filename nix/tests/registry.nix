@@ -24,7 +24,7 @@ pkgs.testers.runNixOSTest {
     virtualisation.memorySize = 2048;
     networking.firewall.allowedTCPPorts = [ 443 ];
     # No authority answers there: a temporary certificate is served.
-    virtualisation.containers.registries.insecure = [ "registry.home.test" ];
+    virtualisation.containers.registries.settings.registry = [{ location = "registry.home.test"; insecure = true; }];
     environment.systemPackages = [ pkgs.skopeo ];
     services.nidril = {
       certificate = "home.test";

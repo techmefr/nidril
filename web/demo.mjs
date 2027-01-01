@@ -42,6 +42,7 @@ const DATA = {
     { id: 21, agent: 'web-1', action: 'backups', key: 'u', state: 'succeeded' },
     { id: 20, agent: 'web-1', action: 'firewall', key: 't', state: 'succeeded' },
     { id: 19, agent: 'web-1', action: 'certificates', key: 's', state: 'succeeded' },
+    { id: 25, agent: 'web-1', action: 'find nidril-app-shop refused', key: 'y', state: 'succeeded' },
     { id: 24, agent: 'web-1', action: 'signin', key: 'x', state: 'succeeded' },
     { id: 23, agent: 'web-1', action: 'metrics', key: 'w', state: 'succeeded' },
     { id: 18, agent: 'web-1', action: 'probes', key: 'r', state: 'succeeded' },
@@ -75,8 +76,8 @@ const DATA = {
 
 const OUTPUTS = {
   7: 'applications=\nservices=nginx\nreads=status,logs,inspect,ports\nchanges=rollback\nmanaged=',
-  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\nprobes=on\nsignin=on\nmetrics=on\ncertificates=on\nfirewall=on\nbackups=on\nvariables=on',
-  9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nmetrics brick prometheus\nsignin brick pocket-id\nroute=shop shop.example.org public\nstatus=applied',
+  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\nprobes=on\nfind=on\nsignin=on\nmetrics=on\ncertificates=on\nfirewall=on\nbackups=on\nvariables=on',
+  9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nmetrics brick prometheus\nlogs brick victorialogs\nsignin brick pocket-id\nroute=shop shop.example.org public\nstatus=applied',
   10: '22 one address\n80 all addresses\n443 all addresses\n5432 one address',
   11: `current=${'a'.repeat(40)} previous=${'b'.repeat(40)}`,
   12: 'ActiveState=active\nNRestarts=0\nMemoryCurrent=18874368',
@@ -85,6 +86,7 @@ const OUTPUTS = {
   21: 'at=1767225600\nlast=1767225600\nfailed=-\nnext=1767312000\nstorage=ok\nplace=here\nsize=734003200\ncopies=11\ntrial=ok 1767225600 48\ndatabase notes\nfiles wiki\ncontroller nidril',
   20: 'enabled=yes\nopenable=80,443,8443\ntcp 22 host\ntcp 80 console\ntcp 443 console\nudp 51820 host\ntcp 9100 host wg0',
   19: 'at=1767225600\nshop.example.org valid 4102444800\nold.example.org untrusted 4102444800',
+  25: '2026-12-02T08:14:03Z connection refused by 127.0.0.1:5432\n2026-12-19T21:40:55Z connection refused by 127.0.0.1:5432',
   24: 'tool=pocket-id\naddress=https://signin.example.org\ngatus signin\nprometheus signin\nshop none\nwiki none',
   23: `tool=prometheus\nat=${NOW}\ncpu 12 9 71\nmemory 54 51 63\ndisk 37 36 37`,
   18: `tool=gatus\nat=${NOW}\nshop up 42 100 60\nwiki down 0 35 60`,

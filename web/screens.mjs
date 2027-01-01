@@ -28,6 +28,7 @@ const MODELS = [
 export const ROLES = [
   { role: 'probes', tools: [{ name: 'gatus', note: 'toolAutomatic' }, { name: 'uptime-kuma', note: 'toolManual' }] },
   { role: 'signin', tools: [{ name: 'pocket-id', note: 'toolSignin' }] },
+  { role: 'logs', tools: [{ name: 'victorialogs', note: 'toolLogs' }, { name: 'loki', note: 'toolLogs' }] },
   { role: 'metrics', tools: [{ name: 'prometheus', note: 'toolMeasures' }, { name: 'victoriametrics', note: 'toolMeasures' }] },
 ]
 const JOIN_BADGES = { signin: 'succeeded', own: '', none: 'unknown' }
@@ -717,6 +718,24 @@ export function screens({ t, element, button, when, soon, act }) {
     ]
   }
 
+  const keptPanel = (data, row) => {
+    const can = facts.capabilities(data.readings.get(facts.readingKey(row.agent, 'capabilities'))?.output)
+    if (!can.canFind) return []
+    const action = facts.searchAction(row.unit, act.query())
+    const reading = action ? data.readings.get(facts.readingKey(row.agent, action)) : null
+    const shown = () => {
+      if (!action) return nothing('keptWords')
+      if (!reading) return nothing('keptAsk')
+      if (!reading.output) return nothing('keptNone')
+      const log = element('pre', reading.output, 'terminal')
+      log.tabIndex = 0
+      return log
+    }
+    const look = button(t('findKept'), () => act.read(row.agent, action), 'primary')
+    look.disabled = !action
+    return [panel(t('keptLogs'), box('div', 'panel-body', shown()), look, t('keptNote'))]
+  }
+
   const logsPage = (data, [agent, name]) => {
     const readable = data.rows.filter((row) => row.readable)
     if (!readable.length) return [nothing('neverMeasured')]
@@ -725,7 +744,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const options = readable.map((one) => [`${one.agent}/${one.name}`, `${one.name} · ${one.agent}`])
     const lines = (reading?.output ?? '').split('\n').filter((line) => line && act.matches([line])).length
     const filter = choice(t('service'), options, `${row.agent}/${row.name}`, (value) => act.go(`logs/${value}`))
-    return [searchBar(t('search'), lines, filter, button(t('read'), () => act.read(row.agent, `logs ${row.unit}`), 'primary')), box('section', 'panel', journal(reading?.output), element('p', t('logsMasked'), 'muted note'))]
+    return [searchBar(t('search'), lines, filter, button(t('read'), () => act.read(row.agent, `logs ${row.unit}`), 'primary')), box('section', 'panel', journal(reading?.output), element('p', t('logsMasked'), 'muted note')), ...keptPanel(data, row)]
   }
 
   const mcpPage = () => {

@@ -186,6 +186,13 @@ test('an old probe, or one without a date, is not taken for the present', () => 
   assert.equal(facts.probes('at=1000\nshop up 12 100 60', 9999).at, 1000)
 })
 
+test('only plain words are looked for in the kept journals', () => {
+  assert.equal(facts.searchAction('nginx', '  connection   refused '), 'find nginx connection refused')
+  assert.equal(facts.searchAction('nginx', 'GET /a.b'), 'find nginx GET /a.b')
+  for (const text of ['', '  ', null, 'a"}', 'a|b', 'é', 'a b c d e f g', 'x'.repeat(65)]) assert.equal(facts.searchAction('nginx', text), null, text)
+  assert.equal(facts.capabilities('find=on').canFind, true)
+})
+
 test('an application is never said to be protected by guess', () => {
   const { tool, address, items } = facts.signin('tool=pocket-id\naddress=https://signin.example.org\ngatus signin\nforgejo own\nshop none\nodd maybe')
   assert.deepEqual([tool, address], ['pocket-id', 'https://signin.example.org'])

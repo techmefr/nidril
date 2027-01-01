@@ -2,10 +2,11 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:signin=<report>|:metrics=<report>|:variables=<directory>|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:logs=<socket>|:signin=<report>|:metrics=<report>|:variables=<directory>|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const BACKUP: &str = ":backup=";
+const LOGS: &str = ":logs=";
 const SIGNIN: &str = ":signin=";
 const METRICS: &str = ":metrics=";
 const VARIABLES: &str = ":variables=";
@@ -36,6 +37,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (backups, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(BACKUP));
+    let (kept, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with(LOGS));
     let (signin, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(SIGNIN));
@@ -94,6 +97,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = backups.first().and_then(|d| d.strip_prefix(BACKUP)) {
         executor = executor.saved(PathBuf::from(directory));
+    }
+    if let Some(socket) = kept.first().and_then(|d| d.strip_prefix(LOGS)) {
+        executor = executor.keeping(PathBuf::from(socket));
     }
     if let Some(directory) = signin.first().and_then(|d| d.strip_prefix(SIGNIN)) {
         executor = executor.joined(PathBuf::from(directory));

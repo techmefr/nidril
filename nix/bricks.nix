@@ -3,5 +3,6 @@
 {
   probes = [ "gatus" "uptime-kuma" ];
   signin = [ "pocket-id" ];
+  logs = [ "victorialogs" "loki" ];
   metrics = [ "prometheus" "victoriametrics" ];
 }

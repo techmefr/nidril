@@ -71,6 +71,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      logs = import ./nix/tests/logs.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       metrics = import ./nix/tests/metrics.nix {
         inherit pkgs;
         module = self.nixosModules.default;

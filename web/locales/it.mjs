@@ -333,6 +333,7 @@ export default {
   role_signin: "Accesso",
   role_signinHelp: "Un solo accesso, con passkey, davanti agli strumenti senza account.",
   toolSignin: "Richiede un certificato. Sulla macchina, «nidril-signin invite nome» dà il link di una persona.",
+  toolAuthelia: "Password al posto delle passkey. Stesso comando di invito, stesso certificato.",
   signinNote: "Un’applicazione «non collegata» non chiede questo accesso: la protegge solo il suo indirizzo.",
   join_signin: "Accesso richiesto",
   join_own: "Account dell’applicazione",

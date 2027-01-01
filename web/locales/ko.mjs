@@ -333,6 +333,7 @@ export default {
   role_signin: "로그인",
   role_signinHelp: "계정이 없는 도구 앞에 패스키로 한 번만 로그인합니다.",
   toolSignin: "인증서가 필요합니다. 서버에서 “nidril-signin invite 이름”을 실행하면 해당 사용자의 링크가 나옵니다.",
+  toolAuthelia: "패스키 대신 비밀번호를 사용합니다. 초대 명령과 인증서는 같습니다.",
   signinNote: "“연결되지 않은” 애플리케이션은 이 로그인을 요구하지 않습니다. 주소만이 보호합니다.",
   join_signin: "로그인 필요",
   join_own: "애플리케이션 자체 계정",

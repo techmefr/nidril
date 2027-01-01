@@ -16,6 +16,7 @@ let
       only = [ "/vmui/" ] ++ lib.concatMap (at: map (path: "${at}/api/v1/${path}") [ "query" "query_range" "series" "labels" "label/" "status/" ]) [ "" "/prometheus" ];
     };
     pocket-id = { package = pkgs.pocket-id; port = 1411; about = "One sign-in, with passkeys"; };
+    authelia = { package = pkgs.authelia; port = 9091; about = "One sign-in, with passwords"; };
     forgejo = { package = pkgs.forgejo; port = 3000; about = "Git forge"; };
     ntfy = { package = pkgs.ntfy-sh; port = 2586; about = "Push notifications to phones"; };
   };

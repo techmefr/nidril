@@ -333,6 +333,7 @@ export default {
   role_signin: "サインイン",
   role_signinHelp: "アカウントを持たないツールの前に、パスキーによる一度のサインインを置きます。",
   toolSignin: "証明書が必要です。マシン上で「nidril-signin invite 名前」を実行すると、その人のリンクが得られます。",
+  toolAuthelia: "パスキーの代わりにパスワードを使います。招待コマンドと証明書は同じです。",
   signinNote: "「未接続」のアプリはこのサインインを求めません。守るのはアドレスだけです。",
   join_signin: "サインイン必須",
   join_own: "アプリ独自のアカウント",

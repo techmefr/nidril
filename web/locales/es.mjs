@@ -333,6 +333,7 @@ export default {
   role_signin: "Inicio de sesión",
   role_signinHelp: "Un único inicio de sesión, con clave de acceso, ante las herramientas sin cuentas.",
   toolSignin: "Requiere un certificado. En la máquina, «nidril-signin invite nombre» da el enlace de una persona.",
+  toolAuthelia: "Contraseñas en lugar de claves de acceso. Mismo comando de invitación, mismo certificado.",
   signinNote: "Una aplicación «no conectada» no pide este inicio de sesión: solo la protege su dirección.",
   join_signin: "Inicio de sesión exigido",
   join_own: "Cuentas de la aplicación",

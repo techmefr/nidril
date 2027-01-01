@@ -125,7 +125,7 @@ in, and what is backed up, when, and whether a restore was tried; see
 `decisions`, `postpone`, `accept` and `reopen`.
 
 Releases shown by steps: `stages`, `advance` and `abandon`, which takes the right to
-roll back.
+roll back. Releases kept for their open pages: `pages` and `drop`.
 
 ## Services and containers
 

@@ -18,3 +18,16 @@ test('every word a screen shows is written, in every language', async () => {
     assert.deepEqual(wanted.filter((key) => !(key in words)), [], language)
   }
 })
+
+test('no word takes the place of another', async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8')
+  const twice = (text) => {
+    const keys = [...text.matchAll(/^\s+([A-Za-z_0-9]+): ["']/gm)].map(([, key]) => key)
+    return keys.filter((key, index) => keys.indexOf(key) !== index)
+  }
+  const both = await read('../i18n.mjs')
+  const halves = both.split(/^ {2}en: \{$/m)
+  assert.equal(halves.length, 2)
+  for (const half of halves) assert.deepEqual(twice(half), [])
+  for (const language of LOCALES) assert.deepEqual(twice(await read(`../locales/${language}.mjs`)), [], language)
+})

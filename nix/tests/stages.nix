@@ -118,7 +118,7 @@ pkgs.testers.runNixOSTest {
         assert f"web state=open release={two} previous={one} share=10 then=50" in execute("stages"), execute("stages")
         # The journal others read is still whole, and this one names nobody.
         assert int(machine.succeed("grep -c visitor- /var/log/nginx/access.log")) >= 300
-        machine.fail("grep -qE 'visitor|127.0.0.1' /var/log/nidril-stages/web/access.log")
+        machine.fail("grep -qF -e visitor -e 127.0.0.1 /var/log/nidril-stages/web/access.log")
         machine.fail("runuser -u nidril-agent -- cat /var/log/nidril-stages/web/access.log")
 
     with subtest("its publisher touches the copy and not the live one"):

@@ -16,7 +16,7 @@ const WHOLE = 100
 const NEEDS_ATTENTION = ['failed', 'offline']
 
 export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'tasks', 'network', 'data', 'permissions']
-export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions', 'stages']
+export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions', 'stages', 'pages']
 const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
   { kind: 'node', letter: 'N', help: 'nodeHelp' },
@@ -384,7 +384,11 @@ export function screens({ t, element, button, when, soon, act }) {
       const canStage = row.made?.kind === 'node' && facts.capabilities(read('capabilities')).changes.includes('stages')
       const settings = canStage ? button(t('stages'), () => act.stages({ agent: row.agent, name: row.name, plan })) : null
       const isHere = (one) => one.agent === row.agent && one.name === row.name
-      return [...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), panel(t('history'), changeTable(history), back)]
+      const minutes = facts.declared(read('declared')).kept.get(row.name) ?? null
+      const canKeep = row.made?.kind === 'node' && facts.capabilities(read('capabilities')).changes.includes('pages')
+      const keeping = canKeep ? button(t('configure'), () => act.pages({ agent: row.agent, name: row.name, minutes })) : null
+      const isKept = facts.keptPages(read('pages'), Date.now() / 1000).some((one) => one.name === row.name)
+      return [...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },
     logs: (row, data) => {
       if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
@@ -440,7 +444,7 @@ export function screens({ t, element, button, when, soon, act }) {
     ])
 
   const changeTable = (list) =>
-    table(t('history'), ['service', 'action', 'agent', 'state', 'date', ''], list.map((change) => [
+    table(t('changesMade'), ['service', 'action', 'agent', 'state', 'date', ''], list.map((change) => [
       element('b', change.name),
       t(change.verb),
       change.agent,
@@ -490,6 +494,17 @@ export function screens({ t, element, button, when, soon, act }) {
       return box('div', 'prose', title, share, meter(one.share), versions, box('div', 'actions', go, button(t('abandon'), () => act.abandon(one), 'danger')))
     })
     return panel(t('rollouts'), shown.length ? box('div', 'panel-body', ...shown) : nothing('noRollout'), extra, t('rolloutsNote'))
+  }
+
+  const openPagesPanel = (data, isShown, extra) => {
+    const now = Date.now() / 1000
+    const list = data.agents.flatMap(({ agent }) => facts.keptPages(data.readings.get(facts.readingKey(agent, 'pages'))?.output, now).map((one) => ({ ...one, agent }))).filter(isShown)
+    const rows = list.filter((one) => one.state !== 'idle').map((one) => {
+      if (one.state === 'unread') return [one.name, element('span', t('rolloutUnread'), 'badge unknown'), '—', '']
+      const health = element('span', t(one.isGood ? 'answering' : 'held_silent'), `badge ${one.isGood ? 'succeeded' : 'failed'}`)
+      return [element('code', one.release.slice(0, SHORT_REVISION)), health, when(one.until), button(t('drop'), () => act.drop(one), 'danger')]
+    })
+    return panel(t('openPages'), table(t('openPages'), ['previousVersion', 'state', 'keptUntil', ''], rows, 'noKeptPage'), extra, t('openPagesNote'))
   }
 
   const deploymentsPage = (data) => {
@@ -846,7 +861,7 @@ export function screens({ t, element, button, when, soon, act }) {
     }
     const look = button(t('findKept'), () => act.read(row.agent, action), 'primary')
     look.disabled = !action
-    return [panel(t('keptLogs'), box('div', 'panel-body', shown()), look, t('keptNote'))]
+    return [panel(t('keptLogs'), box('div', 'panel-body', shown()), look, t('keptLogsNote'))]
   }
 
   const logsPage = (data, [agent, name]) => {

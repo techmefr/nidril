@@ -24,6 +24,11 @@ minutes waits to be asked, and `stages shop off` stops. `stages` tells where eac
 one is. `advance shop <release> <share>` and `abandon shop <release>` name what was
 seen: a late or repeated request changes nothing.
 
+`pages shop 60` keeps the release that is replaced [for its open
+pages](publishing.md#pages-already-open), for 60 minutes, and `pages shop off` stops.
+`pages` tells which one is kept, and `drop shop <release>` sends its pages to the
+live one.
+
 `schedule shop clean daily` runs `npm run clean` in the live release of a Node
 application, with its variables and its database: every `5min`, `15min`, `30min`,
 `hourly`, `daily`, `weekly` or `monthly`. `unschedule shop clean` stops it. The Tasks

@@ -361,6 +361,10 @@ impl Publisher {
     }
 
     pub(crate) fn activate(&self, artifact: &std::path::Path, release: &Revision) -> Outcome<()> {
+        self.take_over(release, || self.replace(artifact, release))
+    }
+
+    fn replace(&self, artifact: &std::path::Path, release: &Revision) -> Outcome<()> {
         let mut policy = Policy::excluding(self.config.exclude.clone())?;
         if !self.config.restart.is_empty() {
             policy = policy.application();

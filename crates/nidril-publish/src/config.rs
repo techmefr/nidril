@@ -63,6 +63,10 @@ pub struct Config {
     /// Show each release to a growing share of the visitors.
     #[serde(default)]
     pub stages: Option<Stages>,
+    /// Keep each page open on the release that served it. Without it, everything
+    /// is asked of the live one.
+    #[serde(default)]
+    pub pages: Option<Pages>,
     /// The server publishing `root/current`, plain HTTP.
     pub check: SocketAddr,
     /// The `Host` header it expects.
@@ -141,6 +145,21 @@ pub struct Stages {
     pub check: SocketAddr,
     /// What the web server writes of each answer: time, version, status, delay.
     pub log: PathBuf,
+    /// Where the console leaves its requests, and reads the state.
+    pub desk: PathBuf,
+}
+
+/// How long the pages of a replaced release go on with it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pages {
+    pub minutes: u64,
+    /// Where the old release lives, and whose pages are sent to it.
+    pub root: PathBuf,
+    /// Run, without a shell, followed by `start` or `stop`.
+    pub run: Vec<String>,
+    /// Where the old release answers.
+    pub check: SocketAddr,
     /// Where the console leaves its requests, and reads the state.
     pub desk: PathBuf,
 }
@@ -243,6 +262,19 @@ impl Config {
                 return Err("stages put the live release back by themselves".into());
             }
         }
+        if let Some(pages) = &config.pages {
+            if pages.minutes == 0 || pages.run.is_empty() {
+                return Err("open pages need a delay and a command".into());
+            }
+            // Anything else would be asked of the live release.
+            let is_asked = |probe: &Probe| matches!(probe, Probe::Http { .. });
+            if config.restart.is_empty() || !config.readiness.iter().all(is_asked) {
+                return Err("pages are for an application with http readiness probes".into());
+            }
+            if config.manual_rollback {
+                return Err("a release that does not answer would be kept".into());
+            }
+        }
         Ok(config)
     }
 
@@ -255,6 +287,7 @@ impl Config {
             check_host: previews.address(name),
             previews: None,
             stages: None,
+            pages: None,
             restart: previews.command("start", name),
             readiness: match previews.run.is_empty() {
                 true => Vec::new(),

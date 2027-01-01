@@ -181,6 +181,7 @@ impl FromStr for Action {
             | ["route", ..]
             | ["open" | "close", ..]
             | ["join" | "leave", ..]
+            | ["limit" | "refuse" | "admit", ..]
             | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
@@ -552,7 +553,7 @@ impl Executor {
         let services: Vec<&str> = self.journals.iter().map(String::as_str).collect();
         let mut changes = vec!["rollback"];
         if self.declarations.is_some() {
-            changes.extend(["create", "update", "remove", "route"]);
+            changes.extend(["create", "update", "remove", "route", "limit", "refuse"]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.is_public.then_some("public"));
             changes.extend((!self.allowed.ports.is_empty()).then_some("open"));

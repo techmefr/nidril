@@ -207,6 +207,15 @@ test('a blocked address is told with its end, and a silent tool is not taken for
   assert.equal(facts.blocked(null).tool, null)
 })
 
+test('what a visitor may do is told, and is not taken for an application', () => {
+  const { items, limits, refused } = facts.declared('blog site\nlimit=blog 60\nrefused=blog 203.0.113.9\nrefused=blog 2001:db8::/32')
+  assert.deepEqual(items.map((item) => item.name), ['blog'])
+  assert.equal(limits.get('blog'), 60)
+  assert.deepEqual(refused, [{ name: 'blog', address: '203.0.113.9' }, { name: 'blog', address: '2001:db8::/32' }])
+  assert.deepEqual(['60', '0', '007', '100001', 'x', ''].map(facts.isRate), [true, false, false, false, false, false])
+  assert.deepEqual(['203.0.113.9', '203.0.113.0/24', '2001:db8::/32', 'all', '1.2.3.4 5.6.7.8', ''].map(facts.isVisitor), [true, true, true, false, false, false])
+})
+
 test('an application is never said to be protected by guess', () => {
   const { tool, address, items } = facts.signin('tool=pocket-id\naddress=https://signin.example.org\ngatus signin\nforgejo own\nshop none\nodd maybe')
   assert.deepEqual([tool, address], ['pocket-id', 'https://signin.example.org'])

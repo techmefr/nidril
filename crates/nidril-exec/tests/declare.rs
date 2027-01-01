@@ -33,6 +33,11 @@ fn only_a_plain_declaration_is_an_action() {
         "use probes gatus",
         "join blog",
         "leave blog",
+        "limit blog 60",
+        "limit blog none",
+        "refuse blog 203.0.113.9",
+        "refuse blog 203.0.113.0/24",
+        "admit blog 2001:db8::/32",
         "use probes uptime-kuma",
         "use metrics victoriametrics",
         "use signin pocket-id",
@@ -106,6 +111,21 @@ fn only_a_plain_declaration_is_an_action() {
         "close all",
         "use probes",
         "use probes nginx",
+        "limit blog",
+        "limit blog 0",
+        "limit blog 060",
+        "limit blog 100001",
+        "limit blog -1",
+        "refuse blog",
+        "refuse blog all",
+        "refuse blog 0.0.0.0/0",
+        "refuse blog 203.0.113.9/24",
+        "refuse blog 203.0.113.0/32",
+        "refuse blog 203.0.113.0/024",
+        "refuse blog 2001:DB8::1",
+        "refuse blog ::ffff:203.0.113.9",
+        "refuse blog 203.0.113.9;",
+        "refuse blog 203.0.113.9 203.0.113.10",
         "join",
         "join blog now",
         "join ../blog",
@@ -256,7 +276,10 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let open = Executor::new([]).unwrap().declaring(file).publishing();
     run(&open, "route blog www.example.org public").unwrap();
     let told = run(&open, "capabilities").unwrap();
-    assert!(told.contains("remove,route,public\n"), "{told}");
+    assert!(
+        told.contains("remove,route,limit,refuse,public\n"),
+        "{told}"
+    );
     let told = run(&open, "declared").unwrap();
     assert!(told.contains("route=blog www.example.org public"), "{told}");
 }
@@ -320,6 +343,34 @@ fn an_application_asks_for_the_sign_in_only_where_there_is_one_and_never_loses_i
 }
 
 #[test]
+fn what_a_visitor_may_do_is_kept_and_told_for_each_application() {
+    let (file, host) = lab("limit");
+    run(&host, "create site blog https://github.com/me/blog main").unwrap();
+    run(&host, "create database shop").unwrap();
+    assert!(run(&host, "limit shop 10").is_err());
+    assert!(run(&host, "refuse absent 203.0.113.9").is_err());
+    assert!(run(&host, "limit blog none").is_err());
+
+    run(&host, "limit blog 60").unwrap();
+    assert!(run(&host, "limit blog 60").is_err());
+    run(&host, "refuse blog 203.0.113.9").unwrap();
+    run(&host, "refuse blog 2001:db8::/32").unwrap();
+    assert!(run(&host, "refuse blog 203.0.113.9").is_err());
+    run(&host, "route blog www.example.org private").unwrap();
+    assert!(run(&host, "declared")
+        .unwrap()
+        .ends_with("\nlimit=blog 60\nrefused=blog 203.0.113.9\nrefused=blog 2001:db8::/32"));
+
+    run(&host, "admit blog 203.0.113.9").unwrap();
+    assert!(run(&host, "admit blog 203.0.113.9").is_err());
+    run(&host, "limit blog none").unwrap();
+    assert!(run(&host, "declared")
+        .unwrap()
+        .ends_with("private\nrefused=blog 2001:db8::/32"));
+    assert!(!fs::read_to_string(file).unwrap().contains("203.0.113.9"));
+}
+
+#[test]
 fn a_host_that_did_not_ask_for_it_declares_nothing() {
     let executor = Executor::new([]).unwrap();
     assert!(run(&executor, "create database shop").is_err());
@@ -329,7 +380,7 @@ fn a_host_that_did_not_ask_for_it_declares_nothing() {
 fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
-    assert!(told.contains("changes=rollback,create,update,remove,route\n"));
+    assert!(told.contains("changes=rollback,create,update,remove,route,limit,refuse\n"));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
     assert!(told.contains("changes=rollback\n"));

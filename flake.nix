@@ -93,6 +93,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      traffic = import ./nix/tests/traffic.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       logs = import ./nix/tests/logs.nix {
         inherit pkgs;
         module = self.nixosModules.default;

@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables', 'blocked']
-const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock']
+const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'limit', 'refuse', 'admit', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -44,7 +44,7 @@ export function declared(output) {
   const lines = (output ?? '').split('\n').filter(Boolean)
   const status = lines.find((line) => line.startsWith('status='))?.slice('status='.length) ?? null
   const items = lines
-    .filter((line) => !line.startsWith('status=') && !line.startsWith('route=') && !line.startsWith('join='))
+    .filter((line) => !/^[a-z]+=/.test(line))
     .map((line) => line.split(' '))
     .map(([name, kind, tool]) => ({ name, kind, tool }))
   const routes = new Map(
@@ -54,8 +54,10 @@ export function declared(output) {
       .map(([name, domain, reach]) => [name, { domain, isPublic: reach === 'public' }]),
   )
   const joined = new Set(lines.filter((line) => line.startsWith('join=')).map((line) => line.slice('join='.length)))
+  const limits = new Map(lines.filter((line) => line.startsWith('limit=')).map((line) => line.slice('limit='.length).split(' ')).map(([name, rate]) => [name, quantity(rate)]))
+  const refused = lines.filter((line) => line.startsWith('refused=')).map((line) => line.slice('refused='.length).split(' ')).map(([name, address]) => ({ name, address }))
   const isBrick = (item) => item.kind === 'brick'
-  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, status }
+  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, limits, refused, status }
 }
 
 export function openPorts(output) {
@@ -303,6 +305,11 @@ export function searchAction(unit, text) {
   const words = (text ?? '').trim().split(/\s+/)
   return words.length <= MOST_WORDS && words.every((word) => WORD.test(word)) ? `find ${unit} ${words.join(' ')}` : null
 }
+
+const MOST_REQUESTS = 100000
+export const isRate = (text) => /^[1-9][0-9]{0,5}$/.test(text) && Number(text) <= MOST_REQUESTS
+// Only the shape: the host reads the address itself, and says no if it is not one.
+export const isVisitor = (text) => /^[0-9a-f.:]{2,45}(\/[1-9][0-9]{0,2})?$/.test(text)
 
 const JOINS = ['signin', 'own', 'none']
 

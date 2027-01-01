@@ -277,6 +277,8 @@ async function measureHost(agent) {
   const wanted = [{ agent, action: 'ports' }, ...facts.measures(agent, answer.output)]
   if (changes.includes('create')) wanted.push({ agent, action: 'declared' })
   await settleAll(wanted)
+  // Read last, so that what was decided is judged on the reports just read.
+  if (facts.capabilities(answer.output).canDecide) await settle(agent, 'decisions')
 }
 
 async function measure() {
@@ -361,6 +363,35 @@ async function refuseVisitor({ agent, name }) {
   const address = values.visitor.trim().toLowerCase()
   if (!facts.isVisitor(address)) return toast('failed', t('refused'), t('badVisitor'))
   await send(agent, `refuse ${name} ${address}`)
+}
+
+async function changeDecision(agent, action) {
+  toast('running', t('sent'), action)
+  try {
+    const job = await settle(agent, action)
+    if (job?.state === 'succeeded') {
+      await settle(agent, 'decisions')
+      toast('succeeded', t('flawDecided'), t('flawDecidedHelp'))
+    } else if (job?.state === AWAITING) toast('running', t(AWAITING), t('flawWaits'))
+    else toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    await load()
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
+async function decideFlaw({ agent, name, id, fixed }) {
+  const fields = [
+    { name: 'decision', options: facts.choices },
+    { name: 'reason', options: facts.reasonsFor(fixed !== null).map((reason) => `reason_${reason}`) },
+  ]
+  const values = await ask(`${t('decide')} · ${id}`, t('decide'), fields, `${name} · ${agent}\n${t('decideHelp')}`)
+  if (!values) return
+  await changeDecision(agent, facts.decisionAction({ application: name, flaw: id, choice: values.decision, reason: values.reason.slice('reason_'.length) }))
+}
+
+async function reopenFlaw({ agent, name, id }) {
+  if (await ask(`${t('reopenFlaw')} · ${id}`, t('reopenFlaw'), [], `${name} · ${agent}\n${t('reopenHelp')}`)) await changeDecision(agent, `reopen ${name} ${id}`)
 }
 
 async function changeVariable(host, action, done) {
@@ -534,6 +565,8 @@ const drawn = screens({
     limit: changeLimit,
     schedule: scheduleTask,
     refuse: refuseVisitor,
+    decide: decideFlaw,
+    reopen: reopenFlaw,
     setVariable,
     importVariables,
     unsetVariable,

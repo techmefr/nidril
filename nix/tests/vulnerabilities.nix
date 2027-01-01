@@ -107,6 +107,25 @@ pkgs.testers.runNixOSTest {
         assert ask("start nidril-scan") == "ok\nstart nidril-scan: asked"
         machine.wait_until_succeeds(f"test -s {REPORTS}/shop", timeout=60)
 
+    with subtest("a flaw is put off, and comes back when more people can reach it"):
+        ended()
+        assert "decisions=on" in ask("capabilities")
+        assert "accepted until" in ask("accept stack CVE-2021-44906 protected")
+        assert ask("accept shop CVE-1999-0001 planned").startswith("failed")
+        assert ask("accept shop CVE-2021-44906 nofix").startswith("failed")
+        assert ask("decisions").endswith(" held"), ask("decisions")
+        machine.succeed(f"sed -i s/exposure=private/exposure=public/ {REPORTS}/stack")
+        assert ask("decisions").endswith(" exposed"), ask("decisions")
+        scan()
+        ended()
+        machine.succeed("systemctl restart nidril-executor.service")
+        machine.wait_until_succeeds("test -S /run/nidril-executor/socket", timeout=30)
+        assert ask("decisions").endswith(" held"), ask("decisions")
+        assert "open again" in ask("reopen stack CVE-2021-44906")
+        assert ask("decisions") == "ok"
+        for user in ["nobody", "nidril-scan", "nidril-agent"]:
+            machine.fail(f"runuser -u {user} -- ls /var/lib/nidril-decisions")
+
     with subtest("a scan that fails is said, and keeps the last report"):
         ended()
         before = machine.succeed(f"cat {REPORTS}/shop")

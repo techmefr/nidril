@@ -2,8 +2,8 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews']
-const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews']
+const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', canDecide: values.decisions === 'on' }
 }
 
 export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly']
@@ -484,22 +484,56 @@ export function explanation(output) {
   }
 }
 
+const CHOICES = { choice_7: 7, choice_30: 30, choice_90: 90, choice_year: null }
+const REASONS = ['planned', 'nofix', 'protected', 'unused', 'mistaken']
+const KINDS = ['postponed', 'accepted']
+const BACK = ['ended', 'exploited', 'exposed', 'fixable']
+
+export const choices = Object.keys(CHOICES)
+export const reasonsFor = (isFixed) => REASONS.filter((reason) => reason !== 'nofix' || !isFixed)
+
+export function decisionAction({ application, flaw, choice, reason }) {
+  const days = CHOICES[choice]
+  return days === null ? `accept ${application} ${flaw} ${reason}` : `postpone ${application} ${flaw} ${days} ${reason}`
+}
+
+export function decisions(output, now) {
+  return (output ?? '')
+    .split('\n')
+    .map((line) => line.split(' '))
+    .filter((words) => words.length === 6 && KINDS.includes(words[2]) && REASONS.includes(words[3]) && quantity(words[4]) !== null)
+    .map(([name, id, kind, reason, end, said]) => {
+      const until = quantity(end)
+      const state = said === 'held' && until <= now ? 'ended' : said
+      return { name, id, kind, reason, until, isHeld: state === 'held', back: BACK.includes(state) ? state : null }
+    })
+}
+
 const place = (list, value) => (list.includes(value) ? list.indexOf(value) : list.length)
 
-export function weaknesses(agents, readings) {
+// A decision read before the last report does not know what it says: it hides nothing.
+export function weaknesses(agents, readings, now = Date.now() / 1000) {
   const reports = agents.flatMap(({ agent }) =>
     capabilities(readings.get(readingKey(agent, 'capabilities'))?.output).scanned.flatMap((name) => {
       const reading = readings.get(readingKey(agent, `vulnerabilities ${name}`))
-      return reading ? [{ agent, name, ...report(reading.output) }] : []
+      return reading ? [{ agent, name, readBy: reading.id, ...report(reading.output) }] : []
     }),
   )
-  const items = reports.flatMap(({ agent, name, exposure, items: found }) => found.map((item) => ({ ...item, agent, name, exposure, urgency: urgency(item, exposure) })))
+  const decided = agents.flatMap(({ agent }) => {
+    const reading = readings.get(readingKey(agent, 'decisions'))
+    const isCurrent = (one) => reports.some((seen) => seen.agent === agent && seen.name === one.name && reading.id > seen.readBy)
+    return reading ? decisions(reading.output, now).filter(isCurrent).map((one) => ({ ...one, agent })) : []
+  })
+  const decisionOf = (agent, name, id) => decided.find((one) => one.agent === agent && one.name === name && one.id === id) ?? null
+  const items = reports
+    .flatMap(({ agent, name, exposure, items: found }) => found.map((item) => ({ ...item, agent, name, exposure, urgency: urgency(item, exposure), decision: decisionOf(agent, name, item.id) })))
+    .filter((item) => !item.decision?.isHeld)
   const order = (a, b) =>
     place(URGENCIES, a.urgency) - place(URGENCIES, b.urgency) ||
     Number(b.isExploited) - Number(a.isExploited) ||
     place(SEVERITIES, a.severity) - place(SEVERITIES, b.severity) ||
     Number(b.score ?? 0) - Number(a.score ?? 0)
-  return { reports, items: items.sort(order) }
+  return { reports, items: items.sort(order), aside: decided.filter((one) => one.isHeld) }
 }
 
 const DOMAIN = /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?!\d+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/

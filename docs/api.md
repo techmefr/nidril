@@ -121,7 +121,8 @@ in, and what is backed up, when, and whether a restore was tried; see
 `variables`, `set` and `unset` are described in [variables](variables.md).
 
 `vulnerabilities <application>` needs the right to read the resource
-`vulnerabilities`; see [known vulnerabilities](vulnerabilities.md).
+`vulnerabilities`; see [known vulnerabilities](vulnerabilities.md), also for
+`decisions`, `postpone`, `accept` and `reopen`.
 
 ## Services and containers
 

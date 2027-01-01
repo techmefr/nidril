@@ -38,7 +38,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [ ] DNS records, restore of one application
 - [x] Known vulnerabilities of applications and images, ordered by exposure
 - [x] Flaws explained by a local model or a provider
-- [ ] Vulnerabilities of the system, accepted flaws
+- [x] A flaw put off or accepted, and told again when what was known changes
+- [ ] Vulnerabilities of the system
 - [x] Availability of applications, by a tool that can be changed
 - [x] One sign-in with passkeys before the tools without accounts
 - [x] The same before deployed applications

@@ -325,3 +325,35 @@ test('a task that never ran is not said to have succeeded', () => {
   assert.deepEqual(facts.declared('shop node\nschedule=shop clean daily\nschedule=shop odd often').schedules, [{ name: 'shop', script: 'clean', pace: 'daily' }])
   assert.equal(facts.isScript('clean-up') && !facts.isScript('Clean') && !facts.isScript('a b') && !facts.isScript('--x'), true)
 })
+
+const readingsWith = (decided, id = 9, exposure = 'public') =>
+  new Map([
+    ['web-1 capabilities', { id: 1, output: 'scanned=shop\ndecisions=on' }],
+    ['web-1 vulnerabilities shop', { id: 5, output: REPORT(exposure, CRITICAL) }],
+    ['web-1 decisions', { id, output: decided }],
+  ])
+const FLAW = CRITICAL.split(' ')[0]
+
+test('a flaw set aside leaves the list until its date, and comes back with the reason', () => {
+  const read = (line, id) => facts.weaknesses([{ agent: 'web-1' }], readingsWith(line, id), 100)
+  const held = read(`shop ${FLAW} accepted unused 200 held`)
+  assert.deepEqual([held.items.length, held.aside.map((one) => [one.agent, one.id, one.kind])], [0, [['web-1', FLAW, 'accepted']]])
+  for (const [line, back] of [[`shop ${FLAW} postponed planned 90 held`, 'ended'], [`shop ${FLAW} accepted protected 200 exposed`, 'exposed'], [`shop ${FLAW} accepted nofix 200 fixable`, 'fixable']]) {
+    const { items, aside } = read(line)
+    assert.deepEqual([items.length, items[0].decision.back, aside.length], [1, back, 0])
+  }
+})
+
+test('a decision that is older than the report, damaged or about something else hides nothing', () => {
+  const read = (line, id) => facts.weaknesses([{ agent: 'web-1' }], readingsWith(line, id), 100).items.length
+  assert.equal(read(`shop ${FLAW} accepted unused 200 held`, 4), 1)
+  for (const line of ['', `wiki ${FLAW} accepted unused 200 held`, `shop ${FLAW} accepted unused x held`, `shop ${FLAW} accepted whatever 200 held`, `shop ${FLAW} accepted unused 200 strange`, `shop ${FLAW} accepted unused 200`])
+    assert.equal(read(line), 1, line)
+})
+
+test('a choice becomes the one action the host knows', () => {
+  const given = { application: 'shop', flaw: FLAW, reason: 'planned' }
+  assert.deepEqual(facts.choices.map((choice) => facts.decisionAction({ ...given, choice })), [`postpone shop ${FLAW} 7 planned`, `postpone shop ${FLAW} 30 planned`, `postpone shop ${FLAW} 90 planned`, `accept shop ${FLAW} planned`])
+  assert.equal(facts.reasonsFor(true).includes('nofix'), false)
+  assert.equal(facts.reasonsFor(false).includes('nofix'), true)
+})

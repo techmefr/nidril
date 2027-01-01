@@ -19,7 +19,7 @@ let
   declarations = pkgs.writeText "declared.json" (builtins.toJSON {
     apps = {
       blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; };
-      api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; stages = { port = 8660; steps = [ 20 100 ]; minutes = null; }; pages = { port = 8670; minutes = 30; }; images = { port = 8680; widths = [ 640 ]; qualities = [ 75 ]; origins = [ ]; }; schedules.clean = "daily"; database = false; cache = false; };
+      api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; stages = { port = 8660; steps = [ 20 100 ]; minutes = null; }; pages = { port = 8670; minutes = 30; }; images = { port = 8680; widths = [ 640 ]; qualities = [ 75 ]; origins = [ ]; }; copies = { port = 8681; seconds = 60; paths = [ "/" ]; }; schedules.clean = "daily"; database = false; cache = false; };
       shop = { kind = "database"; };
       box = { kind = "dockerfile"; source = "https://forge.invalid/me/box"; repository = "me/box"; branch = "main"; port = 8630; inner = 3000; data = "/data"; };
       stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; };
@@ -214,6 +214,7 @@ pkgs.testers.runNixOSTest {
         assert "not enabled for it" in execute(f"abandon box {'a' * 40}")
         machine.wait_for_unit("nidril-images-api.service")
         machine.wait_for_open_port(8680)
+        machine.succeed("test -s /var/lib/nidril-secrets/api/refresh")
         assert "@nidril-next-api" in started and "+nidril-next-api" not in started, started
 
     with subtest("the branches of a declared application are told, with an address of one level"):

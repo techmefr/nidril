@@ -67,6 +67,9 @@ pub struct Config {
     /// is asked of the live one.
     #[serde(default)]
     pub pages: Option<Pages>,
+    /// Let the web server answer with copies of these pages.
+    #[serde(default)]
+    pub copies: Option<Copies>,
     /// The server publishing `root/current`, plain HTTP.
     pub check: SocketAddr,
     /// The `Host` header it expects.
@@ -160,6 +163,24 @@ pub struct Pages {
     pub run: Vec<String>,
     /// Where the old release answers.
     pub check: SocketAddr,
+    /// Where the console leaves its requests, and reads the state.
+    pub desk: PathBuf,
+}
+
+/// The pages whose copies are kept, and how they are made again.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Copies {
+    /// A copy older than this is made again, behind whoever asks for it.
+    pub seconds: u64,
+    /// Each stands for the page and those beneath it; `/` for the home page alone.
+    pub paths: Vec<String>,
+    /// Where the web server finds which copies are in use.
+    pub root: PathBuf,
+    /// The web server, where asking for a page has it made again.
+    pub check: SocketAddr,
+    /// What the web server writes of each page it has made: time, status, path.
+    pub log: PathBuf,
     /// Where the console leaves its requests, and reads the state.
     pub desk: PathBuf,
 }
@@ -262,6 +283,9 @@ impl Config {
                 return Err("stages put the live release back by themselves".into());
             }
         }
+        if !config.are_copies_right() {
+            return Err("copies of pages need a delay and paths".into());
+        }
         if let Some(pages) = &config.pages {
             if pages.minutes == 0 || pages.run.is_empty() {
                 return Err("open pages need a delay and a command".into());
@@ -288,6 +312,7 @@ impl Config {
             previews: None,
             stages: None,
             pages: None,
+            copies: None,
             restart: previews.command("start", name),
             readiness: match previews.run.is_empty() {
                 true => Vec::new(),
@@ -308,6 +333,8 @@ impl Config {
 pub struct Secrets {
     pub webhook: Vec<u8>,
     pub cms: Option<Vec<u8>>,
+    /// Has pages made again, and nothing else.
+    pub refresh: Option<Vec<u8>>,
     /// Handed to the build under these variable names.
     pub build: BTreeMap<String, String>,
 }
@@ -326,6 +353,7 @@ impl Secrets {
         Ok(Self {
             webhook: read("webhook")?.ok_or("no webhook secret")?,
             cms: read("cms")?,
+            refresh: read("refresh")?,
             build: BTreeMap::new(),
         })
     }

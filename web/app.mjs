@@ -4,7 +4,7 @@ import { messages, RIGHT_TO_LEFT } from './i18n.mjs'
 import * as facts from './facts.mjs'
 import { deployments } from './model.mjs'
 import { found, opens, step } from './palette.mjs'
-import { screens } from './screens.mjs'
+import { COPY_DELAYS, screens } from './screens.mjs'
 import { readDotenv } from './dotenv.mjs'
 import { isValue, isVariable, seal } from './seal.mjs'
 import * as views from './views.mjs'
@@ -423,6 +423,28 @@ async function changeImages({ agent, name, sizes }) {
   await send(agent, `images ${name} ${wanted}`)
 }
 
+async function changeCopies({ agent, name, copies }) {
+  const delays = Object.keys(COPY_DELAYS)
+  const fields = [
+    { name: 'copyDelay', options: [...delays, ...(copies ? ['copy_off'] : [])], value: delays.find((one) => COPY_DELAYS[one] === copies?.seconds) ?? 'copy_600' },
+    { name: 'copyPages', value: copies?.paths.join(', ') ?? '/' },
+  ]
+  const values = await ask(`${t('cachedPages')} · ${name}`, t('configure'), fields, t('copiesHelp'))
+  if (!values) return
+  if (values.copyDelay === 'copy_off') return send(agent, `copies ${name} off`)
+  const paths = facts.pagePaths(values.copyPages)
+  if (paths === null) return toast('failed', t('refused'), t('badPages'))
+  await send(agent, `copies ${name} ${COPY_DELAYS[values.copyDelay]} ${paths}`)
+}
+
+async function refreshPage({ agent, name, paths }) {
+  const values = await ask(`${t('refreshPage')} · ${name}`, t('refreshPage'), [{ name: 'pagePath', value: paths[0] }], t('refreshHelp'))
+  if (!values) return
+  const page = values.pagePath.trim()
+  if (!facts.isAskedPage(page, paths)) return toast('failed', t('refused'), t('badPage'))
+  await orderRollout(agent, `refresh ${name} ${page}`, 'copies')
+}
+
 async function dropRelease({ agent, name, release }) {
   if (await ask(`${t('drop')} · ${name}`, t('drop'), [], `${name} · ${agent}\n${t('dropHelp')}`)) await orderRollout(agent, `drop ${name} ${release}`, 'pages')
 }
@@ -646,6 +668,8 @@ const drawn = screens({
     pages: changePages,
     drop: dropRelease,
     images: changeImages,
+    copies: changeCopies,
+    refresh: refreshPage,
     schedule: scheduleTask,
     refuse: refuseVisitor,
     decide: decideFlaw,

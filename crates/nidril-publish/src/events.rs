@@ -130,6 +130,25 @@ impl Event {
     }
 }
 
+/// The pages a call wants made again. Its token does that, and nothing else.
+pub(crate) fn pages_to_make(
+    secrets: &Secrets,
+    authorization: Option<&str>,
+    body: &str,
+) -> Result<Vec<String>, Rejected> {
+    #[derive(serde::Deserialize)]
+    struct Call {
+        paths: Vec<String>,
+    }
+    let expected = secrets.refresh.as_ref().ok_or(Rejected::Forged)?;
+    let given = authorization
+        .and_then(|a| a.strip_prefix("Bearer "))
+        .ok_or(Rejected::Forged)?;
+    same_secret(expected, given.as_bytes())?;
+    let call: Call = serde_json::from_str(body).map_err(|_| Rejected::Ignored)?;
+    Ok(call.paths)
+}
+
 /// A branch name that is safe in a command line and in a report.
 fn plain(branch: &str) -> bool {
     !branch.is_empty()

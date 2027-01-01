@@ -29,6 +29,9 @@ const MOST_REQUESTS: u32 = 100_000;
 const MOST_REFUSED: usize = 200;
 const MOST_SCHEDULES: usize = 20;
 const MOST_STEPS: usize = 10;
+/// A week: the web server forgets what nobody asked for since.
+const MOST_KEPT: u32 = 604_800;
+const MOST_PAGES: usize = 20;
 const MOST_WIDTHS: usize = 16;
 const MOST_QUALITIES: usize = 5;
 const MOST_ORIGINS: usize = 8;
@@ -79,6 +82,43 @@ impl Plan {
             minutes,
         })
     }
+}
+
+/// Pages that are the same for everyone, and how long a copy of them is good.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Kept {
+    seconds: u32,
+    paths: Vec<String>,
+}
+
+impl Kept {
+    fn parse(seconds: &str, paths: &[&str]) -> Option<Self> {
+        let number: u32 = seconds.parse().ok()?;
+        let is_delay = (1..=MOST_KEPT).contains(&number) && number.to_string() == seconds;
+        let is_plain = (0..paths.len()).all(|at| !paths[..at].contains(&paths[at]));
+        let are_pages = (1..=MOST_PAGES).contains(&paths.len()) && is_plain;
+        let is_right = is_delay && are_pages && paths.iter().all(|path| is_page(path));
+        is_right.then(|| Self {
+            seconds: number,
+            paths: paths.iter().map(|path| path.to_string()).collect(),
+        })
+    }
+}
+
+/// An address of the application itself: these others belong to the host.
+fn is_page(path: &str) -> bool {
+    const RESERVED: [&str; 3] = ["_nidril", "hooks", "oauth2"];
+    let is_part = |part: &str| {
+        !["", ".", ".."].contains(&part)
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
+    };
+    let Some(rest) = path.strip_prefix('/').filter(|_| path.len() <= 200) else {
+        return false;
+    };
+    let first = rest.split('/').next().unwrap_or_default();
+    path == "/" || (!RESERVED.contains(&first) && rest.split('/').all(is_part))
 }
 
 /// The images an application lets be made: nothing else is.
@@ -211,6 +251,11 @@ pub enum Change {
     Pages {
         name: String,
         minutes: Option<u32>,
+    },
+    /// Let the web server answer with copies of these pages.
+    Copies {
+        name: String,
+        kept: Option<Kept>,
     },
     /// Let its images be resized on request, within what is said here.
     Images {
@@ -462,6 +507,14 @@ impl Change {
                 name: (*name).into(),
                 minutes: Some(minutes_of(minutes)?),
             }),
+            ["copies", name, "off"] if is_name(name) => Some(Self::Copies {
+                name: (*name).into(),
+                kept: None,
+            }),
+            ["copies", name, seconds, paths @ ..] if is_name(name) => Some(Self::Copies {
+                name: (*name).into(),
+                kept: Some(Kept::parse(seconds, paths)?),
+            }),
             ["images", name, "off"] if is_name(name) => Some(Self::Images {
                 name: (*name).into(),
                 sizes: None,
@@ -575,6 +628,7 @@ impl Change {
             | Self::Stages { name, .. }
             | Self::Pages { name, .. }
             | Self::Images { name, .. }
+            | Self::Copies { name, .. }
             | Self::Schedule { name, .. }
             | Self::Visitor { name, .. }
             | Self::Database(name)
@@ -692,6 +746,27 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["pages"] = wanted;
+            }
+            Self::Copies { name, kept } => {
+                const KINDS: [&str; 3] = ["node", "dockerfile", "compose"];
+                let port = free_port(&apps);
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| {
+                        app["kind"]
+                            .as_str()
+                            .is_some_and(|kind| KINDS.contains(&kind))
+                    })
+                    .ok_or("only an application built from a repository has copies of its pages")?;
+                let port = app["copies"]["port"].as_u64().unwrap_or(port);
+                let wanted = kept.as_ref().map(
+                    |kept| json!({ "port": port, "seconds": kept.seconds, "paths": kept.paths }),
+                );
+                let wanted = wanted.unwrap_or_default();
+                if app["copies"] == wanted {
+                    return Err("this is already so".into());
+                }
+                app["copies"] = wanted;
             }
             Self::Images { name, sizes } => {
                 const KINDS: [&str; 4] = ["site", "node", "dockerfile", "compose"];
@@ -891,6 +966,7 @@ fn free_port(apps: &Map<String, Value>) -> u64 {
                 &app["stages"]["port"],
                 &app["pages"]["port"],
                 &app["images"]["port"],
+                &app["copies"]["port"],
             ]
             .map(Value::as_u64)
         })
@@ -970,6 +1046,15 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         Some(format!("pages={name} {minutes}"))
     }));
     lines.extend(apps.iter().filter_map(|(name, app)| {
+        let paths: Vec<&str> = app["copies"]["paths"]
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let seconds = app["copies"]["seconds"].as_u64()?;
+        Some(format!("copies={name} {seconds} {}", paths.join(" ")))
+    }));
+    lines.extend(apps.iter().filter_map(|(name, app)| {
         let listed = |key: &str, between: &str| {
             let all = app["images"][key].as_array()?;
             let words: Vec<String> = all
@@ -1039,6 +1124,10 @@ impl fmt::Display for Change {
             Self::Pages { name, minutes } => match minutes {
                 Some(minutes) => write!(f, "pages {name} {minutes}"),
                 None => write!(f, "pages {name} off"),
+            },
+            Self::Copies { name, kept } => match kept {
+                Some(kept) => write!(f, "copies {name} {} {}", kept.seconds, kept.paths.join(" ")),
+                None => write!(f, "copies {name} off"),
             },
             Self::Images { name, sizes } => match sizes {
                 Some(sizes) => write!(f, "images {name} {sizes}"),

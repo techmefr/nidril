@@ -5,7 +5,7 @@ let
   cfg = config.services.nidril;
   apps = lib.filterAttrs (_: app: app.pages.enable) cfg.servers;
   # The console leaves its requests to a publisher there, and reads its state.
-  asked = lib.filterAttrs (_: app: app.pages.enable || app.stages.enable) cfg.servers;
+  asked = lib.filterAttrs (_: app: app.pages.enable || app.stages.enable || app.copies.enable) cfg.servers;
 
   base = name: "/var/lib/nidril-servers/${name}";
   ship = name: "nidril-ship-${name}";

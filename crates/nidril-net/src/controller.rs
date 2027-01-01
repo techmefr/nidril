@@ -121,7 +121,8 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Updates
             | Action::Previews
             | Action::Stages
-            | Action::Pages,
+            | Action::Pages
+            | Action::Copies,
         ) => Ok((Verb::Read, "host".into())),
         // Giving a release up is going back; showing it to more people is not.
         Ok(Action::Step(step @ Step::Abandon { .. })) => {

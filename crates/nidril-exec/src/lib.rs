@@ -97,6 +97,8 @@ pub enum Action {
     Previews,
     /// How far each release shown by steps has gone, beside the live one.
     Stages,
+    /// How the copies of its pages are doing, for each application.
+    Copies,
     /// Which old release each application keeps for the pages it served.
     Pages,
     /// Go further with one of them, or give it up.
@@ -185,7 +187,8 @@ impl FromStr for Action {
             ["previews"] => Ok(Self::Previews),
             ["stages"] => Ok(Self::Stages),
             ["pages"] => Ok(Self::Pages),
-            words @ ["advance" | "abandon" | "drop", ..] => {
+            ["copies"] => Ok(Self::Copies),
+            words @ ["advance" | "abandon" | "drop" | "refresh", ..] => {
                 Step::parse(words).map(Self::Step).ok_or(Refused)
             }
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
@@ -214,6 +217,7 @@ impl FromStr for Action {
             | ["stages", _, _, ..]
             | ["pages", _, _]
             | ["images", ..]
+            | ["copies", _, _, ..]
             | ["schedule" | "unschedule", ..]
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit", ..]
@@ -255,6 +259,7 @@ impl fmt::Display for Action {
             Self::Previews => f.write_str("previews"),
             Self::Stages => f.write_str("stages"),
             Self::Pages => f.write_str("pages"),
+            Self::Copies => f.write_str("copies"),
             Self::Step(step) => step.fmt(f),
             Self::Unblock(address) => write!(f, "unblock {address}"),
             Self::Service { verb, name } => write!(f, "{} {name}", verb.word()),
@@ -304,6 +309,7 @@ pub struct Executor {
     desks: BTreeMap<String, PathBuf>,
     /// The same, for the old releases kept beside.
     pages: BTreeMap<String, PathBuf>,
+    copies: BTreeMap<String, PathBuf>,
     allowed: declare::Allowed,
 }
 
@@ -341,6 +347,7 @@ impl Executor {
             previews: BTreeMap::new(),
             desks: BTreeMap::new(),
             pages: BTreeMap::new(),
+            copies: BTreeMap::new(),
             allowed: declare::Allowed::default(),
         };
         valid.then_some(executor).ok_or(Refused)
@@ -621,6 +628,17 @@ impl Executor {
         Ok(self)
     }
 
+    /// Follow the copies of the pages of an application: `<name>=<directory>`.
+    pub fn copying_pages(mut self, text: &str) -> Result<Self, &'static str> {
+        const SHAPE: &str = "copies are <name>=<directory>";
+        let (name, desk) = text.split_once('=').ok_or(SHAPE)?;
+        if !is_name(name) {
+            return Err(SHAPE);
+        }
+        self.copies.insert(name.into(), desk.into());
+        Ok(self)
+    }
+
     fn previews(&self) -> Result<String, String> {
         let is_label = |name: &String| {
             !name.is_empty()
@@ -695,7 +713,7 @@ impl Executor {
         if self.declarations.is_some() {
             changes.extend([
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
-                "stages", "pages", "images",
+                "stages", "pages", "images", "copies",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
@@ -730,6 +748,7 @@ impl Executor {
             + if self.previews.is_empty() { "" } else { "\npreviews=on" }
             + if self.desks.is_empty() { "" } else { "\nstages=on" }
             + if self.pages.is_empty() { "" } else { "\npages=on" }
+            + if self.copies.is_empty() { "" } else { "\ncopies=on" }
     }
 
     pub fn execute(&self, action: &Action) -> Result<String, String> {
@@ -769,6 +788,8 @@ impl Executor {
             Action::Previews => return self.previews(),
             Action::Stages => return stages::list(&self.desks, "status"),
             Action::Pages => return stages::list(&self.pages, "pages"),
+            Action::Copies => return stages::list(&self.copies, "copies"),
+            Action::Step(step @ Step::Refresh { .. }) => return step.pass(&self.copies),
             Action::Step(step @ Step::Drop { .. }) => return step.pass(&self.pages),
             Action::Step(step) => return step.pass(&self.desks),
             Action::Ports => return self.ports(),
@@ -804,6 +825,7 @@ impl Executor {
             | Action::Previews
             | Action::Stages
             | Action::Pages
+            | Action::Copies
             | Action::Step(_)
             | Action::Unblock(_)
             | Action::Variable(_)

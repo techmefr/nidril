@@ -86,6 +86,7 @@ in
         # A second journal would take the place of the first, which others read.
         access_log /var/log/nginx/access.log;
         access_log ${logs name}/access.log nidril_stages if=$nidril_staged;
+        ${cfg.requests.journal}
       '';
       # What the forge sends goes to the publisher, whichever release is shown.
       locations."= /hooks/git".extraConfig = "access_log /var/log/nginx/access.log;";

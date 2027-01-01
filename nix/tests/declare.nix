@@ -229,6 +229,12 @@ pkgs.testers.runNixOSTest {
         assert "empty" not in execute("previews")
         machine.wait_until_succeeds("curl -fsS -H 'Host: feat-x--api.localhost' http://127.0.0.1/ | grep -qx feat-x", timeout=60)
 
+    with subtest("the requests of each declared application are counted"):
+        machine.succeed("curl -s -o /dev/null -H 'Host: api.localhost' http://127.0.0.1/", "systemctl start nidril-requests.service")
+        told = execute("requests")
+        counts = [line.split(" ") for line in told.splitlines() if line.startswith("day api ")]
+        assert len(counts) == 1 and int(counts[0][2]) >= 1, told
+
     with subtest("a script is scheduled, run at once, and its end is told"):
         machine.succeed("systemctl list-timers --all | grep -q nidril-job-api-clean")
         never = execute("inspect nidril-job-api-clean")

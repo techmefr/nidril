@@ -6,9 +6,10 @@ let
   work = "/var/lib/nidril-alerts";
   host = config.networking.hostName;
   backup = config.services.nidril.backup.enable;
+  isCounted = config.services.nidril.requests.applications != { };
 
   check = pkgs.writeShellScript "nidril-alerts-check" ''
-    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.curl pkgs.openssl config.systemd.package ]}:$PATH
+    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.curl pkgs.openssl config.systemd.package ]}:$PATH
     mkdir -p ${work}/open
     now=$(mktemp -d)
     trap 'rm -rf "$now"' EXIT
@@ -27,6 +28,13 @@ let
       openssl x509 -noout -checkend ${toString (cfg.certificateDays * 86400)} -in "$file" >/dev/null 2>&1 \
         || problem "certificate $file" "certificate $file expires within ${toString cfg.certificateDays} days or cannot be read"
     done
+    ${lib.optionalString (isCounted && cfg.errorPercent != null) ''
+      # Too few requests say nothing: one failure in two is not an outage.
+      while read -r name share; do
+        problem "errors $name" "$name fails to answer $share % of its requests"
+      done < <(awk '$1 == "recent" && $3 >= ${toString cfg.errorRequests} && 100 * $4 >= ${toString cfg.errorPercent} * $3 { print $2, int(100 * $4 / $3) }' \
+        /var/lib/nidril-requests/status 2>/dev/null)
+    ''}
     ${lib.optionalString backup ''
       /run/current-system/sw/bin/nidril-backup-status >/dev/null 2>&1 || problem backup "the backup failed or is overdue"
     ''}
@@ -77,6 +85,8 @@ in
     disks = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ "/" ]; };
     diskPercent = lib.mkOption { type = lib.types.ints.between 1 100; default = 90; };
     certificates = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; example = [ "/var/lib/acme/example.org/cert.pem" ]; };
+    errorPercent = lib.mkOption { type = lib.types.nullOr (lib.types.ints.between 1 100); default = 5; description = "Share of answers in 5xx over the last ten minutes, for an application whose requests are counted."; };
+    errorRequests = lib.mkOption { type = lib.types.ints.positive; default = 20; description = "Below this many requests in ten minutes, the share is not looked at."; };
     certificateDays = lib.mkOption { type = lib.types.ints.positive; default = 14; };
   };
 

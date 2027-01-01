@@ -8,6 +8,7 @@ const PERCENT = 100
 const LED_ROWS = 20
 const GRAPH_WIDTH = 300
 const GRAPH_HEIGHT = 100
+const ERROR_SHARE = 5
 const SHOWN_IN_CARD = 4
 const SHOWN_RECENT = 5
 const SHORT_REVISION = 7
@@ -89,6 +90,7 @@ export function screens({ t, element, button, when, soon, act }) {
   const count = (key, n) => t(key).replace('{n}', String(n))
   const shown = (value) => value ?? '—'
   const percent = (value) => (value === null ? '—' : `${value} %`)
+  const number = (value) => value.toLocaleString(act.language())
   const size = (bytes) => {
     if (bytes === null) return '—'
     return bytes >= GIB ? `${(bytes / GIB).toFixed(1)} GiB` : `${Math.round(bytes / MIB)} MiB`
@@ -152,12 +154,21 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const graph = (title, note, series, latest) => {
-    const head = box('div', 'series-head', box('div', null, element('h3', title), element('p', note, 'muted')), element('p', percent(latest), 'number'))
+    return plotted(title, note, series, percent(latest), ['100%', '50%', '0%'])
+  }
+  // Counts have no end of their own: the highest hour is the top.
+  const counted = (title, note, values, total) => {
+    const most = Math.max(...values, 2)
+    return plotted(title, note, values.map((value) => (value / most) * PERCENT), number(total), [number(most), '', '0'], 'day')
+  }
+  const plotted = (title, note, series, latest, marks, span) => {
+    const head = box('div', 'series-head', box('div', null, element('h3', title), element('p', note, 'muted')), element('p', latest, 'number'))
     const known = series.filter((value) => value !== null)
     const plot = act.look('graph') === 'curve' ? curve(known) : leds(series)
+    if (span) plot.classList.add(span)
     plot.setAttribute('role', 'img')
-    plot.setAttribute('aria-label', `${title} ${percent(latest)}`)
-    const axis = box('div', 'axis', ...['100%', '50%', '0%'].map((mark) => element('span', mark)))
+    plot.setAttribute('aria-label', `${title} ${latest}`)
+    const axis = box('div', 'axis', ...marks.map((mark) => element('span', mark)))
     axis.setAttribute('aria-hidden', 'true')
     return box('div', 'series', head, box('div', 'plot', axis, plot))
   }
@@ -373,6 +384,7 @@ export function screens({ t, element, button, when, soon, act }) {
           stat('refresh', t('restarts'), String(shown(row.restarts)), t('usageNote')),
           stat('upload', t('version'), row.release.current?.slice(0, SHORT_REVISION) ?? '—', t('live')),
         ),
+        ...trafficOf(data, row),
         box('div', 'split even', panel(t('configuration'), configuration(row)), recent(history, serviceHref(row, 'deployments'))),
       ]
     },
@@ -614,6 +626,28 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('role_metrics'), table(t('role_metrics'), ['name', 'atReading', 'dayAverage', 'dayMost', 'seen', 'tool'], rows, 'noMetrics'), link(t('bricks'), '#catalogue', 'quiet'), t('role_metricsHelp'))
   }
 
+  const isFailing = (item) => item.share !== null && item.share >= ERROR_SHARE
+  const failures = (item) => element('span', item.share ? `${number(item.failed)} · ${item.share} %` : '0', isFailing(item) ? 'badge failed' : null)
+  const duration = (item) => (item.late === null ? '—' : `${number(item.late)} ms`)
+  const requestsOf = (data, agent) => facts.requests(data.readings.get(facts.readingKey(agent, 'requests'))?.output)
+
+  const trafficPanel = (data) => {
+    const rows = data.agents.flatMap(({ agent }) => {
+      const { at, items } = requestsOf(data, agent)
+      return items.map((item) => [link(item.name, serviceHref({ agent, name: item.name })), number(item.total), failures(item), number(item.refused), duration(item), size(item.bytes), at === null ? '—' : when(at), agent])
+    })
+    return panel(t('visits'), table(t('visits'), ['service', 'requests', 'errors', 'refusedAnswers', 'lateAnswers', 'sentBytes', 'seen', 'agent'], rows, 'noVisits'), null, t('visitsNote'))
+  }
+
+  const trafficOf = (data, row) => {
+    const { items } = requestsOf(data, row.agent)
+    const item = items.find((one) => one.name === row.name)
+    if (!item) return []
+    const details = pairs([[t('errors'), failures(item)], [t('refusedAnswers'), number(item.refused)], [t('lateAnswers'), duration(item)], [t('sentBytes'), size(item.bytes)]])
+    const graphs = item.hours && item.errors ? [box('div', 'series-pair', counted(t('requests'), t('perHour'), item.hours, item.total), counted(t('errors'), t('perHour'), item.errors, item.failed))] : []
+    return [panel(t('visits'), box('div', null, ...graphs, details), graphs.length ? graphChoice() : null, t('visitsNote'))]
+  }
+
   const cataloguePage = (data) => {
     const models = MODELS.filter((model) => act.matches([t(model.kind), t(model.help)]))
     const cards = models.map((model) => {
@@ -844,6 +878,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('chart', t('load'), percent(last.load), t('allMachines')), stat('data', t('memory'), percent(last.memory), t('allMachines')), stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length), stat('warning', t('levelBad'), String(down.length), t('board'))),
       probesPanel(data),
+      trafficPanel(data),
       metricsPanel(data),
       resources(data),
       everything(data),

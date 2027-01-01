@@ -85,6 +85,8 @@ pub enum Action {
     Signin,
     /// The load of this host, now and over the last day.
     Metrics,
+    /// What visitors asked of each application over the last day.
+    Requests,
     /// The certificate served for each address, and its end.
     Certificates,
     /// What the firewall lets in.
@@ -179,6 +181,7 @@ impl FromStr for Action {
             ["probes"] => Ok(Self::Probes),
             ["signin"] => Ok(Self::Signin),
             ["metrics"] => Ok(Self::Metrics),
+            ["requests"] => Ok(Self::Requests),
             ["certificates"] => Ok(Self::Certificates),
             ["firewall"] => Ok(Self::Firewall),
             ["backups"] => Ok(Self::Backups),
@@ -251,6 +254,7 @@ impl fmt::Display for Action {
             Self::Probes => f.write_str("probes"),
             Self::Signin => f.write_str("signin"),
             Self::Metrics => f.write_str("metrics"),
+            Self::Requests => f.write_str("requests"),
             Self::Certificates => f.write_str("certificates"),
             Self::Firewall => f.write_str("firewall"),
             Self::Backups => f.write_str("backups"),
@@ -299,6 +303,7 @@ pub struct Executor {
     kept: Option<PathBuf>,
     signin: Option<PathBuf>,
     metrics: Option<PathBuf>,
+    requests: Option<PathBuf>,
     certificates: Option<PathBuf>,
     firewall: Option<PathBuf>,
     backups: Option<PathBuf>,
@@ -338,6 +343,7 @@ impl Executor {
             kept: None,
             signin: None,
             metrics: None,
+            requests: None,
             certificates: None,
             firewall: None,
             backups: None,
@@ -424,6 +430,12 @@ impl Executor {
     /// Show the load of this host, kept in this directory.
     pub fn measured(mut self, results: PathBuf) -> Self {
         self.metrics = Some(results);
+        self
+    }
+
+    /// Show what visitors ask of the applications, kept in this directory.
+    pub fn visited(mut self, results: PathBuf) -> Self {
+        self.requests = Some(results);
         self
     }
 
@@ -739,6 +751,7 @@ impl Executor {
             + self.kept.as_ref().map_or("", |_| "\nfind=on")
             + self.signin.as_ref().map_or("", |_| "\nsignin=on")
             + self.metrics.as_ref().map_or("", |_| "\nmetrics=on")
+            + self.requests.as_ref().map_or("", |_| "\nrequests=on")
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
@@ -769,6 +782,7 @@ impl Executor {
             Action::Probes => return Self::report(self.probes.as_deref(), STATUS),
             Action::Signin => return Self::report(self.signin.as_deref(), STATUS),
             Action::Metrics => return Self::report(self.metrics.as_deref(), STATUS),
+            Action::Requests => return Self::report(self.requests.as_deref(), STATUS),
             Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
             Action::Backups => return Self::report(self.backups.as_deref(), STATUS),
@@ -817,6 +831,7 @@ impl Executor {
             | Action::Probes
             | Action::Signin
             | Action::Metrics
+            | Action::Requests
             | Action::Certificates
             | Action::Firewall
             | Action::Backups

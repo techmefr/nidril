@@ -378,6 +378,10 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!(measured.execute(&"metrics".parse().unwrap()).is_ok());
     assert!(run("metrics").is_err());
 
+    let visited = Executor::new([]).unwrap().visited(dir.clone());
+    assert!(visited.execute(&"requests".parse().unwrap()).is_ok());
+    assert!(run("requests").is_err());
+
     let saved = Executor::new([]).unwrap().saved(dir.clone());
     assert!(saved.execute(&"backups".parse().unwrap()).is_ok());
     assert!(run("backups").is_err());

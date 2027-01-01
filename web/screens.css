@@ -679,6 +679,14 @@ tbody tr:hover {
   height: calc(var(--lit) * var(--row));
   background-color: var(--surface);
 }
+.led-plot.day {
+  --column: max(var(--row), round(down, (100% - 2.6rem) / 24, var(--row)));
+  flex: none;
+  width: calc(24 * var(--column));
+}
+.led-plot.day i {
+  width: calc(100% / 24);
+}
 .curve-plot {
   border-bottom: 1px solid var(--line);
   background: repeating-linear-gradient(to bottom, var(--soft) 0 1px, transparent 1px 50%);

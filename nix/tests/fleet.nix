@@ -12,7 +12,7 @@ let
         body = urllib.request.urlopen("http://127.0.0.1:7480/" + name, timeout=10).read()
         if not name.endswith((".html", ".mjs", ".css")):
             continue
-        for found in re.findall(r"""(?:src|href)="([^"#]+)"|url\(['"]?([^'")]+)|(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"]+)['"]""", body.decode()):
+        for found in re.findall(r"""(?:src|href)="([^"#]+)"|url\(['"]?([^'")]+)|(?<!['"])(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"]+)['"]""", body.decode()):
             ref = next(filter(None, found))
             assert not re.match(r"(?:[a-z]+:)?//", ref), (name, ref)
             todo.append(posixpath.normpath(posixpath.join(posixpath.dirname(name), ref)))

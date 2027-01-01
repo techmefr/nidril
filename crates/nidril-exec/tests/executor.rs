@@ -232,6 +232,55 @@ fn only_a_declared_journal_is_read_and_secrets_in_it_are_masked() {
 }
 
 #[test]
+fn kept_journals_are_searched_and_guessing_tells_nothing_of_a_secret() {
+    let dir = std::env::temp_dir().join(format!("nidril-find-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let socket = dir.join("socket");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let served = std::thread::spawn(move || {
+        let mut asked = Vec::new();
+        for answer in [
+            "ok\n1 connection Refused\n2 token=canary-9f2a refused\n",
+            "ok\n2 token=canary-9f2a refused\n",
+            "ok\n",
+            "",
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            std::io::BufRead::read_line(
+                &mut std::io::BufReader::new(stream.try_clone().unwrap()),
+                &mut line,
+            )
+            .unwrap();
+            std::io::Write::write_all(&mut stream, answer.as_bytes()).unwrap();
+            asked.push(line);
+        }
+        asked
+    });
+    let executor = Executor::new([])
+        .unwrap()
+        .journals(["nginx".to_string()])
+        .unwrap()
+        .keeping(socket);
+    let run = |text: &str| executor.execute(&text.parse().unwrap());
+
+    assert_eq!(run("find nginx refused").unwrap(), "1 connection Refused");
+    assert_eq!(run("find nginx canary-9f2a").unwrap(), "");
+    assert_eq!(run("find nginx nothing").unwrap(), "");
+    assert!(run("find nginx broken").is_err());
+    assert!(run("find sshd refused").is_err());
+    assert!(run("capabilities").unwrap().contains("\nfind=on"));
+    assert!(Executor::new([])
+        .unwrap()
+        .journals(["nginx".to_string()])
+        .unwrap()
+        .execute(&"find nginx refused".parse().unwrap())
+        .is_err());
+    assert_eq!(served.join().unwrap()[0], "nginx refused\n");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn services_and_ports_are_described_without_their_environment() {
     let dir = std::env::temp_dir().join(format!("nidril-inspect-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();

@@ -34,6 +34,9 @@ fn only_a_plain_declaration_is_an_action() {
         "use probes uptime-kuma",
         "use metrics victoriametrics",
         "use signin pocket-id",
+        "use logs loki",
+        "find nginx connection refused",
+        "find nginx GET /a.b",
         "remove blog",
         "declared",
     ];
@@ -99,6 +102,12 @@ fn only_a_plain_declaration_is_an_action() {
         "use proxy gatus",
         "use metrics gatus",
         "use signin prometheus",
+        "find nginx",
+        "find ../etc x",
+        "find nginx a\"}",
+        "find nginx a|b",
+        "find nginx a*",
+        "find nginx a b c d e f g",
         "use probes prometheus",
         "use probes gatus now",
     ] {

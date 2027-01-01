@@ -97,6 +97,9 @@ same as tools. Nothing here changes a host.
 `probes`, with the same right, tells which applications answer; see
 [bricks](bricks.md).
 
+`find <unit> <words>` looks for words in the journals kept longer, with the right to
+read the resource `logs`; see [bricks](bricks.md#logs).
+
 `signin`, with the same right, tells which applications ask for the single sign-in,
 have accounts of their own, or are not joined.
 

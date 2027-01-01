@@ -2,7 +2,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'vulnerabilities', 'explanation', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'probes', 'signin', 'metrics', 'certificates', 'firewall', 'backups', 'variables']
 const CHANGES = ['create', 'update', 'use', 'route', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCertified: values.certificates === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on' }
 }
 
 export function declared(output) {
@@ -292,6 +292,15 @@ export function probes(output, now) {
     .filter((words) => words.length === 5)
     .map(([name, state, latency, share, count]) => ({ name, state: isFresh && (state === 'up' || state === 'down') ? state : 'unknown', latency: quantity(latency), share: quantity(share), count: quantity(count) }))
   return { tool: facts.tool ?? null, at, items }
+}
+
+const WORD = /^[A-Za-z0-9._:/@=-]{1,64}$/
+const MOST_WORDS = 6
+
+// What may be looked for in the kept journals, or nothing.
+export function searchAction(unit, text) {
+  const words = (text ?? '').trim().split(/\s+/)
+  return words.length <= MOST_WORDS && words.every((word) => WORD.test(word)) ? `find ${unit} ${words.join(' ')}` : null
 }
 
 const JOINS = ['signin', 'own', 'none']

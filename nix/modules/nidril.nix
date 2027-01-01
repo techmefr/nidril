@@ -17,7 +17,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./certificates.nix ./firewall.nix ./variables.nix ];
+  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./signin.nix ./logs.nix ./certificates.nix ./firewall.nix ./variables.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -160,6 +160,7 @@ in {
               ++ lib.optional cfg.explanations.enable "?/var/lib/nidril-explain/answers"
               ++ lib.optional cfg.probes.enable "^/var/lib/nidril-probes"
               ++ lib.optional cfg.signin.enable ":signin=${cfg.signinReport}"
+              ++ lib.optional cfg.logs.enable ":logs=/run/nidril-logs.socket"
               ++ lib.optional cfg.metrics.enable ":metrics=/var/lib/nidril-metrics"
               ++ lib.optional cfg.certificates.enable "~/var/lib/nidril-certificates"
               ++ [ "&${cfg.firewallReport}" ]

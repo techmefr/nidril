@@ -211,7 +211,7 @@ pkgs.testers.runNixOSTest {
         assert "not kept" in execute(f"drop api {'a' * 40}")
         told = execute(f"abandon api {'a' * 40}")
         assert told.startswith("failed") and "not being rolled out" in told, told
-        assert "not rolled out by steps" in execute(f"abandon box {'a' * 40}")
+        assert "not enabled for it" in execute(f"abandon box {'a' * 40}")
         assert "@nidril-next-api" in started and "+nidril-next-api" not in started, started
 
     with subtest("the branches of a declared application are told, with an address of one level"):

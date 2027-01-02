@@ -588,6 +588,8 @@ export default {
   unschedule: "予定をやめる",
   noTask: "予定されたタスクはありません。",
   tasksNote: "各タスクは package.json のスクリプトで、公開中のバージョンの中で、その変数とデータベースを使って実行されます。",
+  imageTasksNote: "各タスクはイメージがラベルで宣言したコマンドで、公開中のバージョンの変数とデータを使い、別のコンテナで実行されます。",
+  imageTaskHelp: "イメージが Dockerfile で宣言したタスクの名前です: LABEL nidril.task.名前=\"コマンド\"。宣言されていないタスクは拒否され、ほかのものは実行できません。",
   scheduleHelp: "package.json のスクリプト名です（「npm run 名前」の名前）。存在しないスクリプトは失敗し、ここに表示されます。",
   badScript: "スクリプト名は小文字、数字、ハイフンのみです。",
   pace_5min: "5分ごと",

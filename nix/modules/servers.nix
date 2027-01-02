@@ -50,17 +50,40 @@ let
     done
   '';
   imageRun = name: app: [
-    podman "run" "--detach" "--rm" "--replace" "--name=${service name}" "--log-driver=passthrough"
-    "--cgroups=split" "--sdnotify=conmon" "--pull=never"
+    podman "run" "--detach" "--rm" "--replace" "--name=${service name}"
+    "--sdnotify=conmon"
     "--publish=127.0.0.1:${toString app.port}:${toString app.inner}"
+  ] ++ imageSettings name app "U" ++ [ (live name) ];
+  # What the application and its tasks have in common. Only the application
+  # settles whose its data is.
+  imageSettings = name: app: owned: [
+    "--log-driver=passthrough" "--cgroups=split" "--pull=never"
     "--env=PORT=${toString app.inner}"
     "--memory=${app.memory}" "--pids-limit=512"
   ]
   ++ lib.mapAttrsToList (key: value: "--env=${key}=${value}") app.environment
   ++ lib.optional (app.environmentFile != null) "--env-file=${app.environmentFile}"
   ++ map (file: "--env-file=${file}") (fromVault name)
-  ++ lib.optional (app.data != null) "--volume=${containerData name}:${app.data}:U"
-  ++ [ (live name) ];
+  ++ lib.optional (app.data != null) "--volume=${containerData name}:${app.data}${lib.optionalString (owned != "") ":${owned}"}";
+  # A task of an image is a command that the image itself declares, under a
+  # label: nothing else can be run there.
+  imageTask = unit: name: app: { run, isComing }: pkgs.writeShellScript unit ''
+    set -eu
+    image=${if isComing then "localhost/nidril/${name}:coming" else live name}
+    ${lib.optionalString isComing ''
+      ${podman} tag "$(${podman} pull --quiet oci-archive:image.tar)" "$image"
+      # The archive brings the name it was built under as well.
+      trap '${podman} rmi --ignore "$image" localhost/nidril/${name}:next >/dev/null' EXIT
+    ''}
+    declared=$(${podman} image inspect --format '{{index .Config.Labels "nidril.task.${run}"}}' "$image")
+    read -r -a words <<<"$declared"
+    if [ "''${#words[@]}" = 0 ]; then
+      echo "this image declares no task ${run}: it takes LABEL nidril.task.${run}=\"<command>\" in its Dockerfile" >&2
+      exit 1
+    fi
+    ${podman} run --rm --replace --name=${unit} ${lib.escapeShellArgs (imageSettings name app "")} \
+      --entrypoint="''${words[0]}" "$image" "''${words[@]:1}"
+  '';
   # Read last, in this order: what is in the vault of the host prevails.
   keepers = name: lib.optional ((cfg.outside.${name}.store or null) != null) { id = "outside"; inherit (cfg.outside.${name}) file; }
     ++ lib.optional (cfg.vault.enable && cfg.vault.applications ? ${name}) { id = "vault"; inherit (cfg.vault.applications.${name}) file; };
@@ -381,7 +404,7 @@ let
   }) app.schedules) apps);
 
   # A script run with what the application has, from the release it is given.
-  task = unit: app: name: { title, root, run, timeoutSeconds }: {
+  task = unit: app: name: { title, root, run, timeoutSeconds, isComing ? false }@given: if boxed ? ${name} then boxedTask unit app name given else {
     description = title;
     after = (stores name app).units;
     wants = (stores name app).units;
@@ -402,6 +425,20 @@ let
     } // (stores name app).access;
   };
 
+  boxedTask = unit: app: name: { title, root, run, timeoutSeconds, isComing ? false }: {
+    description = title;
+    serviceConfig = {
+      Type = "oneshot";
+      Delegate = true;
+      WorkingDirectory = "-${root}/current";
+      ExecStart = imageTask unit name app { inherit run isComing; };
+      # Nothing of it stays, even cut short.
+      ExecStopPost = "${podman} rm --force --ignore --time=0 ${unit}";
+      TimeoutStartSec = timeoutSeconds;
+      TimeoutStopSec = 15;
+    };
+  };
+
   jobServices = lib.listToAttrs (map (j: lib.nameValuePair j.unit (task j.unit j.app j.name {
     title = "Scheduled task ${j.title}";
     root = "${base j.name}/root";
@@ -414,10 +451,16 @@ let
     title = "Task before the releases of ${name}";
     root = "${base name}/before";
     inherit (app.before) run timeoutSeconds;
+    isComing = true;
   }) {
     startLimitIntervalSec = 0;
-    # Read by the publisher, which adds it to the journal of the publication.
-    serviceConfig = { StandardOutput = "truncate:${base name}/told/before"; StandardError = "inherit"; };
+    # Read by the publisher, which adds it to the journal of the publication. Emptied once:
+    # "truncate:" would do it again for each command, the last one included.
+    serviceConfig = {
+      ExecStartPre = "+${pkgs.coreutils}/bin/truncate --size=0 ${base name}/told/before";
+      StandardOutput = "append:${base name}/told/before";
+      StandardError = "inherit";
+    };
   })) preparing;
 
   # "15min" is an interval; anything else is a systemd calendar, "daily" for one.
@@ -558,7 +601,7 @@ in
             options = {
               every = lib.mkOption { type = lib.types.str; example = "daily"; description = "hourly, daily, weekly, 15min, a systemd calendar, or never: it then only runs when asked."; };
               suspended = lib.mkOption { type = lib.types.bool; default = false; description = "Lets its times pass. It can still be asked for."; };
-              run = lib.mkOption { type = lib.types.str; example = "npm run clean"; };
+              run = lib.mkOption { type = lib.types.str; example = "npm run clean"; description = "For a Dockerfile, the name of a task its image declares: LABEL nidril.task.<name>."; };
               timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 3600; };
             };
           });
@@ -612,9 +655,18 @@ in
       message = "services.nidril.servers.${name}: ${app.attached} is not a database it can be given.";
     }) attached
     ++ lib.mapAttrsToList (name: app: {
-      assertion = !(app.database || app.cache || app.schedules != { });
-      message = "services.nidril.servers.${name}: containers have no database, cache or schedule of their own yet.";
+      assertion = !(app.database || app.cache);
+      message = "services.nidril.servers.${name}: containers have no database or cache of their own yet.";
     }) building
+    ++ lib.mapAttrsToList (name: app: {
+      assertion = app.schedules == { } && app.before.run == null;
+      message = "services.nidril.servers.${name}: a Compose file has no task of its own yet.";
+    }) composed
+    ++ lib.mapAttrsToList (name: app: {
+      assertion = lib.all (run: builtins.match "[a-z][a-z0-9-]*" run != null)
+        (lib.mapAttrsToList (_: one: one.run) app.schedules ++ lib.optional (app.before.run != null) app.before.run);
+      message = "services.nidril.servers.${name}: a task of an image is the name of one of its nidril.task labels.";
+    }) boxed
     ++ lib.mapAttrsToList (name: app: {
       assertion = app.sleep.port != null && !(building ? ${name});
       message = "services.nidril.servers.${name}: to sleep, it needs a port of its own and not to be a container.";

@@ -588,6 +588,8 @@ export default {
   unschedule: "Dejar de programar",
   noTask: "Ninguna tarea programada.",
   tasksNote: "Cada tarea es un script del package.json, ejecutado en la versión en línea con sus variables y su base de datos.",
+  imageTasksNote: "Cada tarea es un comando que la imagen declara con una etiqueta, ejecutado aparte en la versión en línea, con sus variables y sus datos.",
+  imageTaskHelp: "El nombre de una tarea que la imagen declara en su Dockerfile: LABEL nidril.task.nombre=\"comando\". Una tarea no declarada se rechaza, y no se puede ejecutar nada más.",
   scheduleHelp: "El nombre de un script del package.json, como en «npm run nombre». Un script ausente falla, y el fallo se muestra aquí.",
   badScript: "Un nombre de script: letras minúsculas, cifras y guiones.",
   pace_5min: "Cada 5 minutos",

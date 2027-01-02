@@ -410,6 +410,7 @@ test('a task that never ran is not said to have succeeded', () => {
   assert.equal(facts.lastRun('ActiveState=activating\nResult=success').state, 'running')
   assert.equal(facts.lastRun(undefined).state, 'unmeasured')
   assert.deepEqual(facts.declared('shop node\nschedule=shop clean daily\nschedule=shop odd often').schedules, [{ name: 'shop', script: 'clean', pace: 'daily', isSuspended: false }])
+  assert.deepEqual(['node', 'dockerfile', 'compose', 'image', undefined].map(facts.hasTasks), [true, true, false, false, false])
   assert.equal(facts.isScript('clean-up') && !facts.isScript('Clean') && !facts.isScript('a b') && !facts.isScript('--x'), true)
 })
 

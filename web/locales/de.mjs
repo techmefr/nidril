@@ -588,6 +588,8 @@ export default {
   unschedule: "Nicht mehr planen",
   noTask: "Keine geplante Aufgabe.",
   tasksNote: "Jede Aufgabe ist ein Skript der package.json und läuft in der aktuellen Version mit ihren Variablen und ihrer Datenbank.",
+  imageTasksNote: "Jede Aufgabe ist ein Befehl, den das Image mit einem Label angibt. Er läuft getrennt, mit den Variablen und Daten der aktiven Version.",
+  imageTaskHelp: "Der Name einer Aufgabe, die das Image im Dockerfile angibt: LABEL nidril.task.name=\"befehl\". Eine nicht angegebene Aufgabe wird abgelehnt, und nichts anderes kann gestartet werden.",
   scheduleHelp: "Der Name eines Skripts der package.json, wie in „npm run name“. Ein fehlendes Skript schlägt fehl, was hier angezeigt wird.",
   badScript: "Ein Skriptname: Kleinbuchstaben, Ziffern und Bindestriche.",
   pace_5min: "Alle 5 Minuten",

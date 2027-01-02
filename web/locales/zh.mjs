@@ -588,6 +588,8 @@ export default {
   unschedule: "取消计划",
   noTask: "没有计划任务。",
   tasksNote: "每个任务都是 package.json 中的一个脚本，在线上版本中使用其变量和数据库运行。",
+  imageTasksNote: "每个任务都是镜像用标签声明的命令，在单独的容器中运行，使用线上版本的变量和数据。",
+  imageTaskHelp: "镜像在 Dockerfile 中声明的任务名称：LABEL nidril.task.名称=\"命令\"。未声明的任务会被拒绝，也无法运行其他内容。",
   scheduleHelp: "package.json 中脚本的名称，如“npm run 名称”。不存在的脚本会失败，并显示在这里。",
   badScript: "脚本名称：小写字母、数字和连字符。",
   pace_5min: "每5分钟",

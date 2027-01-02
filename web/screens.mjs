@@ -448,13 +448,14 @@ export function screens({ t, element, button, when, soon, act }) {
         const paced = box('div', null, box('div', null, t(`pace_${pace}`)), isSuspended ? element('span', t('suspendedTask'), 'badge') : '')
         return [element('b', script), paced, last, box('div', 'actions', run, logs, suspend, stop)]
       })
-      const add = changes.includes('schedule') ? button(t('schedule'), () => act.schedule({ agent: row.agent, name: row.name })) : null
+      const isImage = row.made?.kind === 'dockerfile'
+      const add = changes.includes('schedule') ? button(t('schedule'), () => act.schedule({ agent: row.agent, name: row.name, isImage })) : null
       const script = facts.declared(read('declared')).before.get(row.name) ?? null
-      const canPrepare = row.made?.kind === 'node' && changes.includes('before')
-      const choose = canPrepare ? button(t(script ? 'configure' : 'before'), () => act.before({ agent: row.agent, name: row.name, script })) : ''
+      const canPrepare = facts.hasTasks(row.made?.kind) && changes.includes('before')
+      const choose = canPrepare ? button(t(script ? 'configure' : 'before'), () => act.before({ agent: row.agent, name: row.name, script, isImage })) : ''
       const forget = canPrepare && script ? button(t('unschedule'), () => act.change(row, `before ${row.name} none`, 'unschedule'), 'danger') : ''
-      const first = canPrepare || script ? [panel(t('beforeTitle'), script ? box('p', 'panel-body', element('code', `npm run ${script}`)) : nothing('noBefore'), box('div', 'actions', choose, forget), t('beforeNote'))] : []
-      return [...first, panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t('tasksNote'))]
+      const first = canPrepare || script ? [panel(t('beforeTitle'), script ? box('p', 'panel-body', element('code', isImage ? `nidril.task.${script}` : `npm run ${script}`)) : nothing('noBefore'), box('div', 'actions', choose, forget), t('beforeNote'))] : []
+      return [...first, panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t(isImage ? 'imageTasksNote' : 'tasksNote'))]
     },
     network: (row) => [panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row, data) => [

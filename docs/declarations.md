@@ -45,6 +45,9 @@ application, with its variables and its database: every `5min`, `15min`, `30min`
 `suspend shop clean` lets its times pass until `resume shop clean`, and `never` in place of
 a pace makes a task that only runs when asked, such as a one-off command. The Tasks
 tab of the application shows how each ended, its journal, and runs one at once.
+For a Dockerfile, `clean` is a command that the image declares with
+`LABEL nidril.task.clean="<command>"`, see [publishing](publishing.md); one it does not
+declare is refused.
 
 `before shop migrate` runs `npm run migrate` from each release of a Node application
 before it is served, see [publishing](publishing.md#before-a-release). `before shop none`
@@ -242,8 +245,8 @@ no memory limit, and reaches the network. Its [variables](variables.md) are for 
 running container, not for the build.
 
 Outside the console, the same is `runtime = "dockerfile"` in
-`services.nidril.servers.<name>`, with `inner`, `data` and `memory`. A database,
-a cache or scheduled tasks are not available there yet.
+`services.nidril.servers.<name>`, with `inner`, `data` and `memory`. A database
+or a cache are not available there yet.
 
 ## A Compose file
 

@@ -44,6 +44,9 @@ export function capabilities(output) {
 }
 
 export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly', 'never']
+// Scripts of package.json, or commands that an image declares under a label.
+export const hasTasks = (kind) => kind === 'node' || kind === 'dockerfile'
+
 export const isScript = (text) => /^[a-z][a-z0-9-]{0,39}$/.test(text)
 
 // How a task ended the last time. One that never ran has no end, and no success.

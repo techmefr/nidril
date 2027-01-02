@@ -7,7 +7,8 @@ let
     cat > $out/Dockerfile <<'EOF'
     FROM scratch
     COPY busybox /bin/busybox
-    COPY page start /
+    COPY page start count migrate /
+    LABEL nidril.task.count="/bin/busybox sh /count" nidril.task.stuck="/bin/busybox sleep 600" nidril.task.migrate="/bin/busybox sh /migrate"
     RUN ["/bin/busybox", "sh", "-c", "/bin/busybox mkdir -p /www /data && /bin/busybox cp /page /www/index.html && /bin/busybox id -u > /www/builder"]
     CMD ["/bin/busybox", "sh", "/start"]
     EOF
@@ -21,6 +22,17 @@ let
     $b id > /www/id
     $b ip link > /www/links
     exec $b httpd -f -p "$PORT" -h /www
+    EOF
+    cat > $out/count <<'EOF'
+    b=/bin/busybox
+    $b echo "$GREETING, $($b wc -l < /data/seen) lines seen by $($b cat /page)"
+    $b echo counted >> /data/counted
+    EOF
+    cat > $out/migrate <<'EOF'
+    b=/bin/busybox
+    $b echo "ready for $($b cat /page)"
+    [ "$($b cat /page)" != unready ] || exit 3
+    $b echo "$($b cat /page)" >> /data/migrated
     EOF
   '';
 in
@@ -42,6 +54,12 @@ pkgs.testers.runNixOSTest {
       environmentFile = "/var/lib/web-secrets/env";
       startSeconds = 30;
       domain = "web.test";
+      before = { run = "migrate"; timeoutSeconds = 60; };
+      schedules = {
+        count = { every = "never"; run = "count"; };
+        stuck = { every = "never"; run = "stuck"; timeoutSeconds = 5; };
+        other = { every = "never"; run = "other"; };
+      };
       previews = { enable = true; checkPort = 8302; max = 2; environmentFile = "/var/lib/web-secrets/previews.env"; };
     };
     environment.systemPackages = [ pkgs.git pkgs.openssl ];
@@ -111,6 +129,32 @@ pkgs.testers.runNixOSTest {
         publish(commit("four"), "Succeeded")
         assert len(images()) == 2, images()
         machine.succeed("podman rm hold && systemctl restart nidril-app-web")
+        only_one_image()
+
+    data = "/var/lib/nidril-containers/web"
+
+    with subtest("a declared task runs apart, with the variables and the data, and leaves nothing"):
+        machine.succeed("systemctl start nidril-job-web-count.service")
+        machine.succeed("journalctl -u nidril-job-web-count.service | grep -E 'salut, [0-9]+ lines seen by four'")
+        machine.succeed(f"grep -qx counted {data}/counted")
+        machine.succeed("curl -fsS http://web.test/ | grep -q four")
+        machine.fail("podman container exists nidril-job-web-count")
+
+    with subtest("a task the image does not declare is refused, and one without end is cut"):
+        machine.fail("systemctl start nidril-job-web-other.service")
+        machine.succeed("journalctl -u nidril-job-web-other.service | grep -q 'declares no task other'")
+        machine.fail("systemctl start nidril-job-web-stuck.service")
+        machine.fail("podman container exists nidril-job-web-stuck")
+        machine.succeed("curl -fsS http://web.test/ | grep -q four")
+
+    with subtest("the task before a release runs from the one to come, and can hold it back"):
+        assert machine.succeed(f"cat {data}/migrated").split()[-1] == "four"
+        assert "nothing was replaced" in publish(commit("unready"), "Failed")
+        machine.succeed("grep -rq 'ready for unready' /var/lib/nidril-servers/web/state/*.log")
+        machine.succeed("curl -fsS http://web.test/ | grep -q four")
+        assert machine.succeed(f"cat {data}/migrated").split()[-1] == "four"
+        only_one_image()
+        publish(commit("four"), "Succeeded")
         only_one_image()
 
     with subtest("it can be stopped and started again"):

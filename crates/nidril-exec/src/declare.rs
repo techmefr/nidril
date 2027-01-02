@@ -92,6 +92,7 @@ const OWN_HEADERS: [&str; 12] = [
     "upgrade",
 ];
 const MOST_REFUSED: usize = 200;
+const TASKED: [&str; 2] = ["node", "dockerfile"];
 const PREVIEWED: [&str; 4] = ["site", "node", "dockerfile", "compose"];
 const MOST_SCHEDULES: usize = 20;
 const MOST_STEPS: usize = 10;
@@ -1422,8 +1423,8 @@ impl Change {
             Self::Schedule { name, script, pace } => {
                 let app = apps
                     .get_mut(name)
-                    .filter(|app| app["kind"] == "node")
-                    .ok_or("only a Node application has scheduled tasks")?;
+                    .filter(|app| TASKED.iter().any(|kind| app["kind"] == *kind))
+                    .ok_or("only a Node application or a Dockerfile has scheduled tasks")?;
                 let mut tasks = app["schedules"].as_object().cloned().unwrap_or_default();
                 let was = match pace {
                     Some(pace) => tasks.insert(script.clone(), json!(pace)),
@@ -1610,8 +1611,10 @@ impl Change {
             Self::Before { name, script } => {
                 let app = apps
                     .get_mut(name)
-                    .filter(|app| app["kind"] == "node")
-                    .ok_or("only a Node application has a task before its releases")?;
+                    .filter(|app| TASKED.iter().any(|kind| app["kind"] == *kind))
+                    .ok_or(
+                        "only a Node application or a Dockerfile has a task before its releases",
+                    )?;
                 if app["before"].as_str() == script.as_deref() {
                     return Err("this is already so".into());
                 }

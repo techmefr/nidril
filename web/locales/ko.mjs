@@ -588,6 +588,8 @@ export default {
   unschedule: "예약 취소",
   noTask: "예약된 작업이 없습니다.",
   tasksNote: "각 작업은 package.json의 스크립트이며, 현재 버전에서 해당 변수와 데이터베이스로 실행됩니다.",
+  imageTasksNote: "각 작업은 이미지가 레이블로 선언한 명령이며, 현재 버전의 변수와 데이터로 별도의 컨테이너에서 실행됩니다.",
+  imageTaskHelp: "이미지가 Dockerfile에서 선언한 작업의 이름입니다: LABEL nidril.task.이름=\"명령\". 선언되지 않은 작업은 거부되며, 다른 것은 실행할 수 없습니다.",
   scheduleHelp: "package.json의 스크립트 이름입니다(“npm run 이름”). 없는 스크립트는 실패하며 여기에 표시됩니다.",
   badScript: "스크립트 이름: 소문자, 숫자, 하이픈만 가능합니다.",
   pace_5min: "5분마다",

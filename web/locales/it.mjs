@@ -588,6 +588,8 @@ export default {
   unschedule: "Non pianificare più",
   noTask: "Nessuna attività pianificata.",
   tasksNote: "Ogni attività è uno script del package.json, eseguito nella versione online con le sue variabili e il suo database.",
+  imageTasksNote: "Ogni attività è un comando che l'immagine dichiara con un'etichetta, eseguito a parte nella versione online, con le sue variabili e i suoi dati.",
+  imageTaskHelp: "Il nome di un'attività che l'immagine dichiara nel Dockerfile: LABEL nidril.task.nome=\"comando\". Un'attività non dichiarata è rifiutata, e nient'altro può essere eseguito.",
   scheduleHelp: "Il nome di uno script del package.json, come in «npm run nome». Uno script assente fallisce, e il fallimento è mostrato qui.",
   badScript: "Un nome di script: lettere minuscole, cifre e trattini.",
   pace_5min: "Ogni 5 minuti",

@@ -676,15 +676,15 @@ async function dropRelease({ agent, name, release }) {
   if (await ask(`${t('drop')} · ${name}`, t('drop'), [], `${name} · ${agent}\n${t('dropHelp')}`)) await orderRollout(agent, `drop ${name} ${release}`, 'pages')
 }
 
-async function chooseBefore({ agent, name, script }) {
-  const values = await ask(`${t('before')} · ${name}`, t('before'), [{ name: 'script', value: script ?? 'migrate' }], t('beforeHelp'))
+async function chooseBefore({ agent, name, script, isImage }) {
+  const values = await ask(`${t('before')} · ${name}`, t('before'), [{ name: 'script', value: script ?? 'migrate' }], t(isImage ? 'imageTaskHelp' : 'beforeHelp'))
   if (!values) return
   if (!facts.isScript(values.script)) return toast('failed', t('refused'), t('badScript'))
   await send(agent, `before ${name} ${values.script}`)
 }
 
-async function scheduleTask({ agent, name }) {
-  const values = await ask(`${t('schedule')} · ${name}`, t('schedule'), [{ name: 'script' }, { name: 'pace', options: facts.PACES.map((pace) => `pace_${pace}`), value: 'pace_daily' }], t('scheduleHelp'))
+async function scheduleTask({ agent, name, isImage }) {
+  const values = await ask(`${t('schedule')} · ${name}`, t('schedule'), [{ name: 'script' }, { name: 'pace', options: facts.PACES.map((pace) => `pace_${pace}`), value: 'pace_daily' }], t(isImage ? 'imageTaskHelp' : 'scheduleHelp'))
   if (!values) return
   if (!facts.isScript(values.script)) return toast('failed', t('refused'), t('badScript'))
   await send(agent, `schedule ${name} ${values.script} ${values.pace.slice('pace_'.length)}`)

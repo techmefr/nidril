@@ -1488,3 +1488,29 @@ fn a_portal_takes_a_sign_in_and_shows_links() {
     let text = "create link books https://books.example.org for editors,writers";
     assert_eq!(text.parse::<Action>().unwrap().to_string(), text);
 }
+
+#[test]
+fn an_image_built_here_has_tasks_too_and_a_compose_file_has_none() {
+    let (file, host) = lab("image-tasks");
+    run(
+        &host,
+        "create dockerfile shop https://github.com/me/shop main 80",
+    )
+    .unwrap();
+    run(
+        &host,
+        "create compose stack https://github.com/me/stack main web 80",
+    )
+    .unwrap();
+    run(&host, "schedule shop clean never").unwrap();
+    run(&host, "before shop migrate").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("\nschedule=shop clean never"), "{told}");
+    assert!(told.contains("\nbefore=shop migrate"), "{told}");
+    // The name of a task, never a command.
+    assert!("schedule shop /bin/sh daily".parse::<Action>().is_err());
+    assert!("before shop rm -rf".parse::<Action>().is_err());
+    assert!(run(&host, "schedule stack clean daily").is_err());
+    assert!(run(&host, "before stack migrate").is_err());
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}

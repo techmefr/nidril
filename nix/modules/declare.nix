@@ -38,7 +38,7 @@ let
   };
   units = map (name: "nidril-app-${name}") (builtins.attrNames served)
     ++ map container (builtins.attrNames images)
-    ++ lib.concatLists (lib.mapAttrsToList (name: app: map (script: "nidril-job-${name}-${script}") (builtins.attrNames (app.schedules or { }))) (of "node"));
+    ++ lib.concatLists (lib.mapAttrsToList (name: app: map (script: "nidril-job-${name}-${script}") (builtins.attrNames (app.schedules or { }))) (lib.filterAttrs (_: app: lib.elem app.kind tasked) served));
 
   sourceOf = name: app: if app.source == "push" then "/var/lib/nidril-push/${name}.git" else app.source;
 
@@ -62,6 +62,8 @@ let
   sent = lib.concatLists (lib.mapAttrsToList (name: app: map (from: { inherit name app from; }) (app.redirects or [ ])) reached);
   # Under the domain of the host, whatever the address of the application: one
   # level, which its certificate covers.
+  # Those with tasks of their own: scripts of package.json, labels of an image.
+  tasked = [ "node" "dockerfile" ];
   shownByBranch = [ "site" "node" "dockerfile" "compose" ];
   previewed = name: app: lib.optionalAttrs (app.previews or null != null) {
     previews = {
@@ -291,10 +293,10 @@ in
       message = "services.nidril.declare: the groups ${name} opens to are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.before or null == null
-        || (app.kind == "node" && lib.isString app.before && builtins.match "[a-z][a-z0-9-]{0,39}" app.before != null);
+        || (lib.elem app.kind tasked && lib.isString app.before && builtins.match "[a-z][a-z0-9-]{0,39}" app.before != null);
       message = "services.nidril.declare: the task before the releases of ${name} is not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
-      assertion = app.schedules or { } == { } || (app.kind == "node"
+      assertion = app.schedules or { } == { } || (lib.elem app.kind tasked
         && lib.all (script: builtins.match "[a-z][a-z0-9-]{0,39}" script != null) (builtins.attrNames app.schedules)
         && lib.all (every: lib.elem every [ "5min" "15min" "30min" "hourly" "daily" "weekly" "monthly" "never" ]) (lib.attrValues app.schedules)
         && lib.all (script: app.schedules ? ${script}) (app.suspended or [ ]));
@@ -434,6 +436,8 @@ in
       statuses.enable = true;
       hooks = app.hooks or { };
       environmentFile = variablesOf name app;
+      schedules = lib.mapAttrs (task: every: { inherit every; run = task; suspended = lib.elem task (app.suspended or [ ]); }) (app.schedules or { });
+      before.run = app.before or null;
     } // { directory = (recipeOf app).folder or ""; } // built app // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
       source = sourceOf name app;

@@ -240,6 +240,27 @@ past the last two thousand, and nothing else is held back.
 On the host itself, the lines are kept as they were written, secrets included: an
 administrator of the host reads them, as in the journal. They are not in the backups.
 
+## Traces
+
+Node applications are told where to send what OpenTelemetry measures of them, by
+`OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME`: an application that carries a library for
+it has nothing else to set. They speak to the host only, on port 4318 of the loopback. Give
+the address of a collector from the Observability page, and its token if it wants one: the
+host sends it there, with its own load when it [measures it](#load-of-the-host). The applications
+never learn the address nor the token.
+
+The token is sent as `Authorization: Bearer`. A service that wants a header of its own, as
+Honeycomb and Grafana Cloud do, needs a collector of yours in between.
+
+Attributes whose name speaks of a secret are removed before they leave, and so are full
+addresses, which hold their parameters. What an application writes in the name of a span, or
+in the message of an error, goes as it is.
+
+Any program of the host may send there: the name of the service is what it says of itself.
+Nothing is kept here, and containers do not reach this port. While the collector does not
+answer, a minute is kept in memory, then lost; nothing else is held back.
+`services.nidril.traces.enable = false` removes it.
+
 ## Load of the host
 
     services.nidril.metrics = { enable = true; tool = "prometheus"; };

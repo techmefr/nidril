@@ -178,7 +178,12 @@ let
 
   stores = name: app: {
     environment =
-      lib.optionalAttrs (isMaria app) {
+      lib.optionalAttrs (cfg.traces.enable && app.runtime == "node") {
+        OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:${toString cfg.traces.port}";
+        OTEL_EXPORTER_OTLP_PROTOCOL = "http/protobuf";
+        OTEL_SERVICE_NAME = name;
+      }
+      // lib.optionalAttrs (isMaria app) {
         DATABASE_URL = "mysql://${role name}@localhost/${app.attached}?socketPath=/run/mysqld/mysqld.sock";
         MYSQL_UNIX_PORT = "/run/mysqld/mysqld.sock";
       }

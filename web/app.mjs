@@ -687,9 +687,9 @@ async function setChannel({ agent, key, application, name }) {
   }
 }
 
-async function setDrain({ agent, key, application }) {
+async function setDrain({ agent, key, application }, words) {
   const fields = [{ name: 'collectorAddress', type: 'password' }, { name: 'collectorToken', type: 'password', optional: true }]
-  const values = await ask(`${t('logDrain')} · ${agent}`, t('saveVariable'), fields, t('logDrainHelp'))
+  const values = await ask(`${t(words)} · ${agent}`, t('saveVariable'), fields, t(`${words}Help`))
   if (!values) return
   const given = { TOKEN: values.collectorToken.trim(), URL: values.collectorAddress.trim() }
   if (!WEBHOOK.test(given.URL) || !COLLECTOR_TOKEN.test(given.TOKEN)) return toast('failed', t('refused'), t('badCollector'))
@@ -697,7 +697,7 @@ async function setDrain({ agent, key, application }) {
   for (const [name, value] of Object.entries(given).filter(([, value]) => value)) {
     const sealed = await seal(key, application, name, value).catch(() => null)
     if (!sealed) return toast('failed', t('refused'), t('notSealed'))
-    if (!(await changeVariable(agent, `set ${application} ${name} ${sealed}`, 'channelSaved', 'logDrainSaved'))) return
+    if (!(await changeVariable(agent, `set ${application} ${name} ${sealed}`, 'channelSaved', `${words}Saved`))) return
   }
 }
 

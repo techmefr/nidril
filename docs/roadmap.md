@@ -14,6 +14,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Previews turned on and listed from the console
 - [x] Scheduled tasks of a Node application from the console
 - [x] State and address of each commit and preview shown by the forge
+- [x] Variables shared by several applications, by groups given one by one
 - [x] A preview shown to someone by a link that expires, or to a machine by a token
 - [x] A release shown to a growing share of the visitors, compared with the live one, given up at any time
 - [x] Pages already open kept on their release, and no interruption between two releases of a Node application

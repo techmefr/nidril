@@ -67,6 +67,10 @@ pub struct Config {
     /// Where the latest publications and their journals are written.
     #[serde(default)]
     pub builds: Option<PathBuf>,
+    /// Who may ask for a publication by a secret address: a name, and the SHA-256 of
+    /// what it carries.
+    #[serde(default)]
+    pub hooks: BTreeMap<String, String>,
     /// Where the console leaves its requests about publications.
     #[serde(default)]
     pub desk: Option<PathBuf>,
@@ -348,6 +352,7 @@ impl Config {
             copies: None,
             statuses: None,
             builds: None,
+            hooks: BTreeMap::new(),
             desk: None,
             before: None,
             restart: previews.command("start", name),

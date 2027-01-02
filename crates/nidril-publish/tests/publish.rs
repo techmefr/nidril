@@ -507,6 +507,41 @@ fn a_content_call_replayed_over_the_network_makes_no_second_job() {
 }
 
 #[test]
+fn a_secret_address_publishes_under_its_name_and_no_other_does() {
+    let lab = Lab::new();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut config = lab.config();
+    // The digest of "a-secret".
+    let known = "b4d87524393b45e7793e23f192e6a85a10bae6fb2679e996a7acb8ca60b4c88d";
+    config.hooks.insert("cms".into(), known.into());
+    let publisher = Arc::new(Publisher::new(config, lab.secrets()).unwrap());
+    let server = publisher.clone();
+    thread::spawn(move || serve(server, listener).unwrap());
+    let send = |path: &str| {
+        let mut stream = TcpStream::connect(address).unwrap();
+        write!(stream, "POST {path} HTTP/1.1\r\nContent-Length: 0\r\n\r\n").unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        reply
+    };
+    for wrong in [
+        "/hooks/git?deploy=",
+        "/hooks/git?deploy=another",
+        "/hooks/git?deploy=a-secret&x",
+        &format!("/hooks/git?deploy={known}"),
+    ] {
+        assert!(send(wrong).starts_with("HTTP/1.1 401"), "{wrong}");
+    }
+    assert!(send("/other/hooks/git?deploy=a-secret").starts_with("HTTP/1.1 404"));
+    let reply = send("/hooks/git?deploy=a-secret");
+    assert!(
+        reply.starts_with("HTTP/1.1 202") && reply.ends_with("job 1"),
+        "{reply}"
+    );
+}
+
+#[test]
 fn old_releases_are_removed_but_never_the_live_one_or_the_one_before() {
     let lab = Lab::new();
     let mut commits = vec![lab.git(&["rev-parse", "HEAD"])];

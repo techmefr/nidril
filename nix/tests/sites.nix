@@ -32,6 +32,7 @@ pkgs.testers.runNixOSTest {
       build = [ "sh" "build.sh" ];
       timeoutSeconds = 30;
       secretsDirectory = "/var/lib/web-secrets";
+      hooks.cms = "b4d87524393b45e7793e23f192e6a85a10bae6fb2679e996a7acb8ca60b4c88d";
       hookPort = 8320;
       checkPort = 8321;
       domain = "web.test";
@@ -72,6 +73,7 @@ pkgs.testers.runNixOSTest {
         if not told.startswith("Succeeded"):
             print(machine.execute("tail -n 40 /var/lib/nidril-sites/web/state/job-*.log; journalctl --no-pager -u nidril-site-web | tail -40")[1])
         assert told.startswith("Succeeded"), told
+        return told
 
     def push(branch, after):
         body = json.dumps({"ref": f"refs/heads/{branch}", "after": after, "repository": {"full_name": "me/web"}})
@@ -99,6 +101,13 @@ pkgs.testers.runNixOSTest {
         assert name.startswith("feat-x-"), name
         assert machine.succeed(f"curl -fsS -H 'Host: {name}--web.test' http://127.0.0.1/") == "draft\n"
         assert machine.succeed("curl -fsS http://web.test/") == "one\n"
+
+    with subtest("a secret address publishes the last commit, and only that one does"):
+        call = lambda secret: machine.succeed(f"curl -s -w ' %{{http_code}}' -X POST 'http://web.test/hooks/git?deploy={secret}'")
+        assert call("another").endswith(" 401")
+        said = call("a-secret")
+        assert said.endswith(" 202"), said
+        assert "initiator=hook:cms" in finish(said.split()[1]), said
 
     with subtest("a build sees neither the host, its loopback nor its processes, and reaches the outside"):
         world.wait_for_open_port(80)

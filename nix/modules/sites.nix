@@ -17,6 +17,7 @@ let
     root = "${base name}/root";
     state = "${base name}/state";
     builds = "${base name}/builds";
+    inherit (site) hooks;
     desk = "${base name}/desk";
     isolate = lib.optional cfg.isolateBuilds "${isolate}";
     check = "127.0.0.1:${toString site.checkPort}";
@@ -145,6 +146,11 @@ in
         output = lib.mkOption { type = lib.types.str; default = "dist"; };
         packages = lib.mkOption { type = lib.types.listOf lib.types.package; default = [ ]; description = "Tools to build it."; };
         environment = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; description = "Public variables of the build."; };
+        hooks = lib.mkOption {
+          type = lib.types.attrsOf (lib.types.strMatching "[0-9a-f]{64}");
+          default = { };
+          description = "Secret addresses that publish it, by name: the SHA-256 of what follows /hooks/git?deploy=.";
+        };
         secretsDirectory = lib.mkOption { type = lib.types.str; description = "Holds the webhook secret."; };
         timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 900; };
         hookPort = lib.mkOption { type = lib.types.port; description = "Where the publisher receives the forge."; };

@@ -340,6 +340,7 @@ in
         && (lib.elem app.kind [ "database" "image" "brick" "firewall" "group" ] || (
           (builtins.match "https://[A-Za-z0-9._/-]+" app.source != null || (app.source == "push" && cfg.push.enable))
           && lib.all (key: lib.isString key && builtins.match "[a-z0-9@.-]+ [A-Za-z0-9+/]+=*" key != null) (builtins.attrValues (app.keys or { }))
+          && lib.all (digest: lib.isString digest && builtins.match "[0-9a-f]{64}" digest != null) (builtins.attrValues (app.hooks or { }))
           && builtins.match "[A-Za-z0-9._/-]+" app.repository != null
           && builtins.match "[A-Za-z0-9._][A-Za-z0-9._/-]*" app.branch != null));
       message = "services.nidril.declare: the declaration of ${name} is not acceptable.";
@@ -352,6 +353,7 @@ in
       checkPort = app.port + 1;
       secretsDirectory = secrets name;
       statuses.enable = true;
+      hooks = app.hooks or { };
       packages = [ pkgs.nodejs ];
     } // previewed name app // resized app // route name app) (of "site");
 
@@ -363,6 +365,7 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       statuses.enable = true;
+      hooks = app.hooks or { };
       environmentFile = variablesOf name app;
       schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; }) (app.schedules or { });
       before.run = if app.before or null == null then null else "npm run ${app.before}";
@@ -382,6 +385,7 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       statuses.enable = true;
+      hooks = app.hooks or { };
       environmentFile = variablesOf name app;
     } // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
@@ -391,6 +395,7 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       statuses.enable = true;
+      hooks = app.hooks or { };
       environmentFile = variablesOf name app;
     } // branched name app // resized app // copied app // route name app) composed;
 

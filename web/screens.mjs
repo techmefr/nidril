@@ -412,7 +412,7 @@ export function screens({ t, element, button, when, soon, act }) {
       const target = { agent: row.agent, name: row.name }
       const freezing = freezesOf(data).some(isHere) ? null : box('div', 'actions', button(t('publishNow'), () => act.publish(target), 'primary'), button(t('freeze'), () => act.freeze(target)))
       const published = isBuilt ? [...freezesPanel(data, isHere), buildsPanel(data, buildsOf(data).filter(isHere), freezing), ...buildJournal(data, isHere)] : []
-      return [...pushPanel(data, row), ...published, ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
+      return [...pushPanel(data, row), ...published, ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },
     logs: (row, data) => {
       if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
@@ -777,6 +777,19 @@ export function screens({ t, element, button, when, soon, act }) {
     const ways = pairs([[t('pushCommit'), element('code', `git push ${address} ${branch}`)], [t('pushFolder'), element('code', `nidril-deploy ${address} ${branch}`)]])
     const allow = canChange ? button(t('allowKey'), () => act.allowKey({ agent: row.agent, name: row.name })) : null
     return [panel(t('pushed'), ways, null, t('pushedNote')), panel(t('pushKeys'), table(t('pushKeys'), ['keyLabel', 'kind', ''], rows, 'noKey'), allow, t('pushKeysNote'))]
+  }
+
+  // Who may publish by calling an address. It was shown once, and is not known here.
+  const hooksPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { hooks, routes } = facts.declared(read('declared'))
+    const own = hooks.filter((one) => one.name === row.name)
+    const canChange = Boolean(row.made?.source) && facts.capabilities(read('capabilities')).changes.includes('hook')
+    if (!canChange && !own.length) return []
+    const host = routes.get(row.name)?.domain ?? (row.url ? new URL(row.url).hostname : null)
+    const add = canChange && host ? button(t('addHook'), () => act.addHook({ agent: row.agent, name: row.name, host })) : null
+    const rows = own.map(({ label }) => [element('b', label), canChange ? box('div', 'actions', button(t('unhook'), () => act.change(row, `unhook ${row.name} ${label}`, 'unhook'), 'danger')) : ''])
+    return [panel(t('hooks'), table(t('hooks'), ['hookLabel', 'commands'], rows, 'noHook'), add, t(canChange && !host ? 'hookNeedsAddress' : 'hooksNote'))]
   }
 
   // A database made apart, as its application sees it, or its applications.

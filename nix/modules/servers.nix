@@ -111,6 +111,7 @@ let
     restart = [ "${config.systemd.package}/bin/systemctl" "restart" "${service name}.service" ];
     readiness = [ { type = "http"; path = app.healthPath; } ];
     builds = "${base name}/builds";
+    inherit (app) hooks;
     desk = "${base name}/desk";
   } // lib.optionalAttrs (preparing ? ${name}) {
     before = {
@@ -489,6 +490,11 @@ in
         healthPath = lib.mkOption { type = lib.types.str; default = "/"; };
         environment = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; description = "Public variables only."; };
         environmentFile = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Secret variables, a file kept on the host."; };
+        hooks = lib.mkOption {
+          type = lib.types.attrsOf (lib.types.strMatching "[0-9a-f]{64}");
+          default = { };
+          description = "Secret addresses that publish it, by name: the SHA-256 of what follows /hooks/git?deploy=.";
+        };
         secretsDirectory = lib.mkOption { type = lib.types.str; description = "Holds the webhook secret."; };
         timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 900; };
         startSeconds = lib.mkOption { type = lib.types.ints.positive; default = 60; };

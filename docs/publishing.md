@@ -8,6 +8,7 @@ publishes one release at a time, and rolls back if the server does not serve it.
 | Address | Accepted when |
 | --- | --- |
 | `POST /hooks/git` | GitHub, Gitea or Forgejo push signed with the `webhook` secret, or GitLab push carrying it as its token, on the configured repository and branch |
+| `POST /hooks/git?deploy=<secret>` | whoever has one of the addresses of `hooks`, to publish the last commit |
 | `POST /hooks/content` | `Authorization: Bearer` equal to the `cms` secret |
 
 `secrets-dir` holds the files `webhook` and, optionally, `cms`, 16 characters or

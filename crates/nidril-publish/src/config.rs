@@ -43,6 +43,10 @@ pub struct Config {
     /// Empty: found from the lock file.
     #[serde(default)]
     pub build: Vec<String>,
+    /// Runs the build apart from the rest of the host: followed by the checkout, then
+    /// by the build. Empty: as this account.
+    #[serde(default)]
+    pub isolate: Vec<String>,
     /// Where the site lives in the repository; the build runs there.
     #[serde(default)]
     pub directory: PathBuf,

@@ -107,7 +107,7 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"nidril-server web job {number} | head -1 | grep -E 'Succeeded|Failed'", timeout=120)
         told = machine.succeed(f"nidril-server web job {number}")
         if not told.startswith(expected):
-            print(machine.execute("ls -laR /var/lib/nidril-servers | head -60; journalctl --no-pager -u nidril-ship-web -u nidril-app-web -u systemd-tmpfiles-setup | tail -40")[1])
+            print(machine.execute("tail -n 40 /var/lib/nidril-servers/web/state/job-*.log; journalctl --no-pager -u nidril-ship-web -u nidril-app-web -u systemd-tmpfiles-setup | tail -40")[1])
         assert told.startswith(expected), told
         return told
 

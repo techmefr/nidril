@@ -1,18 +1,45 @@
 { pkgs, module }:
+let
+  # What a build that means harm would try, one answer a line.
+  nosy = pkgs.writeText "nosy.sh" ''
+    mkdir -p dist
+    try() { if "$@" >/dev/null 2>&1; then echo "yes $name"; else echo "no $name"; fi; }
+    reach() { bash -c "exec 3<>/dev/tcp/$1/$2"; }
+    {
+      name=secret try ls /run/credentials
+      name=releases try ls /var/lib/nidril-sites/web/root
+      name=journals try ls /var/lib/nidril-sites/web/builds
+      name=shadow try ls /etc/shadow
+      name=sockets try ls /run
+      name=write try touch /var/lib/nidril-sites/web/left
+      name=loopback try reach 127.0.0.1 80
+      name=publisher try reach 127.0.0.1 8320
+      name=gateway try reach "$(cat gateway)" 80
+      name=world try reach registry.test 80
+      name=tmp try touch /tmp/mine
+      echo "processes $(ls /proc | grep -c '^[0-9]')"
+    } > dist/index.html
+  '';
+in
 pkgs.testers.runNixOSTest {
   name = "nidril-sites";
   nodes.machine = {
     imports = [ module ];
+    services.nidril.buildMemory = "300M";
     services.nidril.sites.web = {
       repository = "me/web";
       source = "/var/lib/web-source";
       build = [ "sh" "build.sh" ];
+      timeoutSeconds = 30;
       secretsDirectory = "/var/lib/web-secrets";
       hookPort = 8320;
       checkPort = 8321;
       domain = "web.test";
       previews = { enable = true; separator = "--"; domain = "web.test"; };
     };
+    # As on many hosts, the resolver listens on the loopback.
+    services.dnsmasq = { enable = true; settings = { bind-interfaces = true; listen-address = "127.0.0.1"; address = "/registry.test/192.168.1.2"; }; };
+    networking.nameservers = pkgs.lib.mkForce [ "127.0.0.1" ];
     environment.systemPackages = [ pkgs.git pkgs.openssl ];
     networking.hosts."127.0.0.1" = [ "web.test" ];
     systemd.tmpfiles.rules = [
@@ -20,6 +47,11 @@ pkgs.testers.runNixOSTest {
       "f /var/lib/web-secrets/webhook 0600 root root - a-webhook-secret-for-the-test"
       "d /var/lib/web-source 0755 nidril-site-web nidril-site-web -"
     ];
+  };
+
+  nodes.world = {
+    services.nginx = { enable = true; virtualHosts.registry.locations."/".return = "200 package"; };
+    networking.firewall.allowedTCPPorts = [ 80 ];
   };
 
   testScript = ''
@@ -38,7 +70,7 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"nidril-site web job {number} | head -1 | grep -E 'Succeeded|Failed'", timeout=120)
         told = machine.succeed(f"nidril-site web job {number}")
         if not told.startswith("Succeeded"):
-            print(machine.execute("journalctl --no-pager -u nidril-site-web | tail -40")[1])
+            print(machine.execute("tail -n 40 /var/lib/nidril-sites/web/state/job-*.log; journalctl --no-pager -u nidril-site-web | tail -40")[1])
         assert told.startswith("Succeeded"), told
 
     def push(branch, after):
@@ -67,6 +99,42 @@ pkgs.testers.runNixOSTest {
         assert name.startswith("feat-x-"), name
         assert machine.succeed(f"curl -fsS -H 'Host: {name}--web.test' http://127.0.0.1/") == "draft\n"
         assert machine.succeed("curl -fsS http://web.test/") == "one\n"
+
+    with subtest("a build sees neither the host, its loopback nor its processes, and reaches the outside"):
+        world.wait_for_open_port(80)
+        machine.wait_for_unit("dnsmasq.service")
+        machine.succeed("curl -fsS -m 10 http://registry.test/")
+        machine.succeed(git + "checkout -q -b nosy")
+        machine.succeed("cp /var/lib/web-source/build.sh /tmp/build.sh && cp ${nosy} /var/lib/web-source/build.sh")
+        machine.succeed("ip -4 route show default | cut -d' ' -f3 > /var/lib/web-source/gateway")
+        finish(push("nosy", commit("nosy")))
+        nosy = machine.succeed(f"ls -d {previews}/nosy*").strip()
+        told = machine.succeed(f"cat {nosy}/current/index.html").splitlines()
+        allowed = [line for line in told if line.startswith("yes")]
+        assert allowed == ["yes world", "yes tmp"], told
+        assert int(told[-1].split()[1]) < 12, told
+        finish(push("nosy", "0" * 40))
+
+    with subtest("a build that runs out of time leaves nothing behind"):
+        machine.succeed(git + "checkout -q -b endless")
+        machine.succeed("echo 'sleep 7531 & sleep 7532' > /var/lib/web-source/build.sh")
+        number = push("endless", commit("endless"))
+        machine.wait_until_succeeds("pgrep -f '[s]leep 7532'", timeout=60)
+        machine.wait_until_succeeds(f"nidril-site web job {number} | head -1 | grep Failed", timeout=60)
+        machine.wait_until_fails("pgrep -f '[s]leep 753'", timeout=10)
+        machine.wait_until_fails("pgrep -f '[p]asta --quiet'", timeout=30)
+        push("endless", "0" * 40)
+        machine.succeed(git + "checkout -q feat/x && cp /tmp/build.sh /var/lib/web-source/build.sh")
+
+    with subtest("a build that takes too much memory is stopped, and the publisher is not"):
+        publisher = machine.succeed("systemctl show -p MainPID --value nidril-site-web").strip()
+        machine.succeed(git + "checkout -q -b greedy")
+        machine.succeed("echo 'tail -c 600M /dev/zero > /dev/null' > /var/lib/web-source/build.sh")
+        number = push("greedy", commit("greedy"))
+        machine.wait_until_succeeds(f"nidril-site web job {number} | head -1 | grep Failed", timeout=60)
+        assert machine.succeed("systemctl show -p MainPID --value nidril-site-web").strip() == publisher
+        push("greedy", "0" * 40)
+        machine.succeed(git + "checkout -q feat/x && cp /tmp/build.sh /var/lib/web-source/build.sh")
 
     with subtest("someone from outside needs a link, which ends with the branch"):
         machine.succeed("ip address add 203.0.113.7/32 dev lo")

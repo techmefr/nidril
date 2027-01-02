@@ -61,12 +61,26 @@ With `"manual": true`, events are authenticated then ignored; publish with
 Every publication records the repository, the commit, a digest of the build
 configuration, the artifact digest and who asked.
 
-## What is not isolated
+## Isolation of the builds
 
-The build runs as the publisher's own account, with a bare environment and a
-time limit. It can read that account's files, including the secrets and the
-served releases. Publish only branches whose authors you trust, dependencies
-included, until the build is sandboxed.
+On NixOS, the build of a site or of a Node application runs apart
+(`services.nidril.isolateBuilds`, on by default). It sees its checkout, the Nix store and
+an empty `/tmp`: neither the webhook secret, the served releases nor the other processes.
+It reaches the outside, to fetch its dependencies, and not the loopback of the host, where
+databases and other applications listen. It needs user namespaces.
+
+It still reaches what the host reaches, a private network included. It receives the
+build variables it was given, and what it makes is published: a branch whose author you
+do not trust can show what it likes at its preview. `services.nidril.buildMemory` is the
+most memory it may take, 4G by default, and what is served goes before it for the
+processor and the disk.
+
+An image is built by Podman without root, in containers of its own.
+
+Without NixOS, the build runs as the publisher's own account, with a bare environment and
+a time limit. It can read that account's files, including the secrets and the served
+releases: publish only branches whose authors you trust, dependencies included. `isolate`
+in the configuration names a program of yours, given the checkout then the build command.
 
 ## Freezing what goes live
 

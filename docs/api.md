@@ -66,6 +66,23 @@ States: `requested`, `planned`, `awaiting_approval`, `queued`, `running`,
 `health` carries `"api": 1`. The number changes only when an existing client
 would break.
 
+`nidril-fleet client` prints a Python client made from the description, one method for each
+call. It needs no package, and holds neither address nor key: it is given the folder of an
+operator.
+
+    nidril-fleet client > nidril.py
+
+    from nidril import Nidril, Refused
+
+    fleet = Nidril("/home/ana/operator", "fleet.example.org:7443")
+    job = fleet.submit("web-1", "nightly-2027-01-02", "status shop")["id"]
+    print(fleet.job(job)["state"])
+
+Another language has its client from `schema`, which is plain OpenAPI.
+The controller is called `nidril-controller` in its certificate, wherever it is. A controller
+made before this client has to be restarted once: its certificate is then renewed under its
+own name, without which OpenSSL refuses it.
+
 ## Approval
 
 Nothing waits by default. On the controller's computer,

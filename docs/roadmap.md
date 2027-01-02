@@ -60,6 +60,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A host given to another controller, with nothing deployed again
 - [x] An assistant chosen from the console or none, and nothing left once it is removed
 - [x] Direct encrypted lines between hosts, where a service is lent to one application
+- [x] A client made from the description of the API, without a key in it
 - [x] Certificates of a former installation served until they near their end
 - [x] The address and public keys of a backend given to its front, without a copy
 - [x] Variables given to the build: the public ones, and all those of a static site

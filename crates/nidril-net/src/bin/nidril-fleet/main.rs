@@ -5,6 +5,7 @@
 mod access;
 mod agent;
 mod audit;
+mod client;
 mod controller;
 mod files;
 mod identity;
@@ -34,6 +35,7 @@ const USAGE: &str = "usage:
   nidril-fleet operator-revoke <controller-dir> <principal>
   nidril-fleet operators-ending <controller-dir> <days>
   nidril-fleet api <operator-dir> <controller-address> <call> [<json>]
+  nidril-fleet client
   nidril-fleet console <operator-dir> <controller-address> [<port>]
   nidril-fleet mcp <operator-dir> <controller-address> [act]
   nidril-fleet publish <operator-dir> <controller-address> <label>
@@ -107,6 +109,7 @@ fn run(args: &[&str]) -> Outcome {
         ["mcp", dir, address, "act"] => operator::mcp(dir.as_ref(), address, true),
         ["api", dir, address, call] => operator::call(dir.as_ref(), address, call, "{}"),
         ["api", dir, address, call, body] => operator::call(dir.as_ref(), address, call, body),
+        ["client"] => client::print(),
         ["publish", dir, address, label] => operator::publish(dir.as_ref(), address, label),
         ["console", dir, address] => operator::console(dir.as_ref(), address, 7480),
         ["console", dir, address, port] => operator::console(dir.as_ref(), address, port.parse()?),

@@ -119,6 +119,26 @@ pkgs.testers.runNixOSTest {
         f"""{api} job '{{"id":{number}}}' | grep -q '"state":"succeeded"'""", timeout=60
     )
     host.fail(f"""{api} submit '{{"agent":"host","key":"n2","action":"rollback blog {a}"}}'""")
+    # The same again with a client made from the description, which holds no key.
+    host.succeed("install -d -o nobody /tmp/made && nidril-fleet client > /tmp/made/nidril.py")
+    script = [
+        "import nidril",
+        "made = nidril.Nidril('/tmp/ana', '127.0.0.1:7443')",
+        "assert made.me() == {'principal': 'ana'}",
+        "assert [one['agent'] for one in made.agents()] == ['host']",
+        "number = made.submit('host', 'made', 'status blog')['id']",
+        "assert made.job(number)['action'] == 'status blog'",
+        "try:",
+        f"    made.submit('host', 'refused', 'rollback blog {a}')",
+        "except nidril.Refused as refused:",
+        "    print(refused.status, refused.error)",
+    ]
+    for line in script:
+        host.succeed(f'echo "{line}" >>/tmp/made/use.py')
+    said = host.succeed("cd /tmp/made && runuser -u nobody -- ${pkgs.python3}/bin/python3 use.py").strip()
+    assert said.startswith("403"), said
+    host.fail("cd /tmp/made && runuser -u nobody -- ${pkgs.python3}/bin/python3 -c \"import nidril; nidril.Nidril('/tmp/made', '127.0.0.1:7443')\"")
+
     # No route out: what is local still works, the pages included.
     # Otherwise a late lease brings the route back.
     host.succeed("systemctl stop dhcpcd.service")

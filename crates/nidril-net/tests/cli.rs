@@ -293,3 +293,23 @@ fn a_host_moves_to_another_controller_and_the_former_one_cannot_act() {
     assert!(done);
     assert_eq!(state, "Queued");
 }
+
+#[test]
+fn the_client_has_every_call_of_the_description_and_no_key() {
+    let api: Value = serde_json::from_str(include_str!("../openapi.json")).unwrap();
+    let made = Command::new(env!("CARGO_BIN_EXE_nidril-fleet"))
+        .arg("client")
+        .output()
+        .unwrap();
+    assert!(made.status.success());
+    let text = String::from_utf8(made.stdout).unwrap();
+    let calls = api["paths"].as_object().unwrap();
+    for path in calls.keys() {
+        let name = path.strip_prefix("/api/").unwrap();
+        assert!(text.contains(&format!("    def {name}(self")), "{name}");
+    }
+    assert_eq!(text.matches("    def ").count(), calls.len() + 4);
+    assert!(text.contains("def submit(self, agent, key, action):"));
+    assert!(text.contains("before=None"));
+    assert!(!text.contains('@') && !text.contains("BEGIN"));
+}

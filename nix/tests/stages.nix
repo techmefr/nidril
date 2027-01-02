@@ -178,7 +178,7 @@ pkgs.testers.runNixOSTest {
         """
         machine.succeed(f"cat > /var/lib/site/build.sh <<'END'\n{script}\nEND")
         number = machine.succeed(f"nidril-server web publish {commit('broken')}").split()[-1]
-        machine.wait_until_succeeds(f"grep -q '^step build .* - running' /var/lib/nidril-servers/web/builds/log-{number}", timeout=60)
+        machine.wait_until_succeeds(f"grep -qE '^step install [0-9]+ [0-9]+ succeeded' /var/lib/nidril-servers/web/builds/log-{number}", timeout=60)
         head, lines = watch(number, 0)
         assert "state=running" in head and "step=install " in head, head
         # Half of it is written: the line waits for its end.

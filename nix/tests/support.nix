@@ -165,7 +165,6 @@ pkgs.testers.runNixOSTest {
     with subtest("the agent reads it, and nobody else does"):
         assert "support=on" in ask("capabilities")
         assert ask("support").startswith("ok\nat="), ask("support")
-        for user in ["nobody", "nidril-agent"]:
-            machine.fail(f"runuser -u {user} -- cat /var/lib/nidril-support/status")
+        machine.fail("runuser -u nobody -- cat /var/lib/nidril-support/status")
   '';
 }

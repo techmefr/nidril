@@ -1227,6 +1227,90 @@ async function linkHost(gateways, hidden) {
   await load()
 }
 
+// One after the other, and no further than the first that fails.
+async function inOrder(steps) {
+  try {
+    for (const [agent, action] of steps) {
+      const job = await settle(agent, action)
+      if (job?.state !== 'succeeded') {
+        toast('failed', `${agent} · ${t(job?.state ?? 'unconfirmed')}`, job?.output ?? t('noOutput'))
+        return false
+      }
+    }
+    toast('succeeded', t('sent'), t('sentHelp'))
+    return true
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+    return false
+  } finally {
+    await load()
+  }
+}
+
+// Each is told of the other. One that is visited through a gateway cannot be called.
+async function joinHosts(hosts) {
+  const agents = hosts.map(({ agent }) => agent)
+  const values = await ask(t('meshJoin'), t('meshJoin'), [{ name: 'meshFirst', options: agents, isRaw: true, value: agents[0] }, { name: 'meshSecond', options: agents, isRaw: true, value: agents[1] }], t('meshJoinHelp'))
+  if (!values) return
+  const both = [values.meshFirst, values.meshSecond].map((name) => hosts.find(({ agent }) => agent === name))
+  if (both[0] === both[1]) return toast('failed', t('refused'), t('meshSame'))
+  if (!both.every(({ agent }) => facts.isName(agent))) return toast('failed', t('refused'), t('badName'))
+  if (both.every(({ isHidden }) => isHidden)) return toast('failed', t('refused'), t('meshHidden'))
+  const taken = hosts.flatMap(({ address, peers }) => [address, ...peers.map((peer) => peer.address)]).filter(Boolean)
+  const placed = []
+  for (const host of both) {
+    const address = host.address ?? facts.freeMeshAddress(taken)
+    if (!address) return toast('failed', t('refused'), t('meshFull'))
+    taken.push(address)
+    placed.push({ ...host, address, isNew: !host.address })
+  }
+  const told = ({ agent, key, address, endpoint, isHidden }) => `peer ${agent} ${key} ${address} ${isHidden ? '-' : endpoint}`
+  await inOrder([
+    ...placed.filter(({ isNew }) => isNew).map(({ agent, address }) => [agent, `create mesh ${address}`]),
+    [placed[0].agent, told(placed[1])],
+    [placed[1].agent, told(placed[0])],
+  ])
+}
+
+async function partHosts(one, other) {
+  if (await ask(`${one} ↔ ${other}`, t('meshCut'), [], t('meshCutHelp'))) await inOrder([[one, `part ${other}`], [other, `part ${one}`]])
+}
+
+// The port is asked of the host that serves: it alone knows it.
+async function offerService(offers, takers) {
+  const shown = ({ agent, name }) => `${agent} · ${name}`
+  const values = await ask(t('meshOffer'), t('meshOffer'), [
+    { name: 'meshService', options: offers.map(shown), isRaw: true, value: shown(offers[0]) },
+    { name: 'meshTaker', options: takers.map(shown), isRaw: true, value: shown(takers.find(({ agent }) => offers[0].hosts.includes(agent))) },
+    { name: 'variableName', value: 'SERVICE_URL' },
+  ], t('meshOfferHelp'))
+  if (!values) return
+  const offer = offers.find((one) => shown(one) === values.meshService)
+  const taker = takers.find((one) => shown(one) === values.meshTaker)
+  if (!offer.hosts.includes(taker.agent)) return toast('failed', t('refused'), t('meshUnlinked'))
+  if (!isVariable(values.variableName)) return toast('failed', t('refused'), t('badVariable'))
+  const servedOn = async () => {
+    const { mesh } = facts.declared((await settle(offer.agent, 'declared'))?.output)
+    const served = mesh.served.find(({ name }) => name === offer.name)
+    return served ? { port: served.port, isGiven: served.hosts.includes(taker.agent) } : null
+  }
+  try {
+    const before = await servedOn()
+    if (!before?.isGiven && !(await inOrder([[offer.agent, `serve ${offer.name} ${taker.agent}`]]))) return
+    const served = before?.isGiven ? before : await servedOn()
+    if (!served) return toast('failed', t('refused'), t('noOutput'))
+    await inOrder([[taker.agent, `reach ${taker.name} ${values.variableName} ${offer.name} ${offer.agent} ${served.port}`]])
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
+// What nobody uses any more on a host is no longer lent to it.
+async function stopUse(agent, { name, variable, service, host }, isStillUsed) {
+  if (!(await ask(`${service} · ${host}`, t('meshStop'), [], t('meshStopHelp')))) return
+  await inOrder([[agent, `unreach ${name} ${variable}`], ...(isStillUsed ? [] : [[host, `unserve ${service} ${agent}`]])])
+}
+
 async function publishThrough(gateways) {
   const among = gateways.flatMap(({ agent, devices }) => devices.map(({ name }) => `${agent} → ${name}`))
   const values = await ask(t('tunnelPublish'), t('tunnelPublish'), [{ name: 'name' }, { name: 'address' }, { name: 'tunnelBy', options: among, isRaw: true, value: among[0] }, { name: 'tunnelHow', options: ['https', 'http'], isRaw: true, value: 'https' }], t('tunnelPublishHelp'))
@@ -1562,6 +1646,10 @@ const drawn = screens({
     adopt,
     newDevice,
     linkHost,
+    joinHosts,
+    partHosts,
+    offerService,
+    stopUse,
     publishThrough,
     announce,
     takeGroup,

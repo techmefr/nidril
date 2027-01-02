@@ -134,6 +134,13 @@ const DEVICE: &str = "device";
 const NETWORK: &str = "network";
 const RELAY: &str = "relay";
 const UPLINK: &str = "uplink";
+/// The lines between hosts: what is lent to another one, and what is used there.
+const MESH: &str = "mesh";
+const MESH_RANGE: [u8; 2] = [10, 91];
+/// What another host calls: the port of the application, this much higher.
+const SERVED_ABOVE: u64 = 20_000;
+const MOST_REACHED: usize = 12;
+const NO_MESH: &str = "this host is not linked to others: give it an address first";
 /// The host is the first of its private network, and the last number is for all.
 const DEVICES: std::ops::RangeInclusive<u64> = 2..=254;
 const PORTAL: &str = "portal";
@@ -497,6 +504,30 @@ pub enum Change {
         owner: String,
         names: Vec<(String, String)>,
     },
+    /// The address of this host among those linked together.
+    Mesh(Ipv4Addr),
+    /// Another host, which this one calls and answers directly.
+    Peer {
+        host: String,
+        key: String,
+        address: Ipv4Addr,
+        endpoint: Option<String>,
+    },
+    /// Forget another host, with what it was lent and what was used there.
+    Part(String),
+    /// Let another host use an application, or no longer.
+    Serve {
+        name: String,
+        host: String,
+        is_served: bool,
+    },
+    /// Give an application, in a variable, the address of one that another host
+    /// lends. It alone may call there.
+    Reach {
+        name: String,
+        variable: String,
+        place: Option<(String, String, u32)>,
+    },
     /// What bears the same label is published together.
     Label {
         name: String,
@@ -756,6 +787,21 @@ fn is_called(text: &str) -> bool {
         None => is_machine(place),
     };
     text.len() <= MOST_ADDRESS && is_reached && (path.is_empty() || path == "/" || is_path(path))
+}
+
+/// The first and the last number of a range are for no host.
+fn in_mesh(address: &Ipv4Addr) -> bool {
+    let [first, second, _, last] = address.octets();
+    [first, second] == MESH_RANGE && (1..=254).contains(&last)
+}
+
+fn is_peer(apps: &Map<String, Value>, host: &str) -> bool {
+    apps.get(MESH)
+        .is_some_and(|mesh| mesh["peers"][host].is_object())
+}
+
+pub(crate) fn not_linked(host: &str) -> String {
+    format!("{host} is not linked to this host: nothing to cut")
 }
 
 /// Thirty-two bytes in base64, in the one way they are written.
@@ -1230,6 +1276,47 @@ impl Change {
                 label: (*label).into(),
                 digest: None,
             }),
+            ["create", MESH, address] => address.parse().ok().filter(in_mesh).map(Self::Mesh),
+            ["peer", host, key, address, endpoint]
+                if is_name(host)
+                    && is_tunnel_key(key)
+                    && (*endpoint == "-" || is_endpoint(endpoint)) =>
+            {
+                Some(Self::Peer {
+                    host: (*host).into(),
+                    key: (*key).into(),
+                    address: address.parse().ok().filter(in_mesh)?,
+                    endpoint: (*endpoint != "-").then(|| (*endpoint).into()),
+                })
+            }
+            ["part", host] if is_name(host) => Some(Self::Part((*host).into())),
+            [verb @ ("serve" | "unserve"), name, host] if is_name(name) && is_name(host) => {
+                Some(Self::Serve {
+                    name: (*name).into(),
+                    host: (*host).into(),
+                    is_served: *verb == "serve",
+                })
+            }
+            ["reach", name, variable, service, host, port]
+                if is_name(name) && is_variable(variable) && is_name(service) && is_name(host) =>
+            {
+                Some(Self::Reach {
+                    name: (*name).into(),
+                    variable: (*variable).into(),
+                    place: Some((
+                        (*service).into(),
+                        (*host).into(),
+                        number_in(port, 1024..=65535)?,
+                    )),
+                })
+            }
+            ["unreach", name, variable] if is_name(name) && is_variable(variable) => {
+                Some(Self::Reach {
+                    name: (*name).into(),
+                    variable: (*variable).into(),
+                    place: None,
+                })
+            }
             ["borrow", name, owner, names] if is_name(name) && is_name(owner) && name != owner => {
                 Some(Self::Borrow {
                     name: (*name).into(),
@@ -1610,6 +1697,8 @@ impl Change {
             | Self::Label { name, .. }
             | Self::Protect { name, .. }
             | Self::Borrow { name, .. }
+            | Self::Serve { name, .. }
+            | Self::Reach { name, .. }
             | Self::Recipe { name, .. }
             | Self::Header { name, .. }
             | Self::Maintain { name, .. }
@@ -1639,6 +1728,7 @@ impl Change {
             | Self::Remove(name) => name,
             Self::Port { .. } => FIREWALL,
             Self::Warn { .. } => ALERTS,
+            Self::Mesh(_) | Self::Peer { .. } | Self::Part(_) => MESH,
         }
     }
 
@@ -1712,6 +1802,11 @@ impl Change {
     /// Write the change into the declarations file, atomically.
     pub(crate) fn write(&self, file: &Path, allowed: &Allowed) -> Result<String, String> {
         let mut apps = read(file)?;
+        if let Self::Part(host) = self {
+            if !is_peer(&apps, host) {
+                return Ok(not_linked(host));
+            }
+        }
         self.apply(&mut apps, allowed)?;
         if let Some(reason) = unfit(&apps) {
             return Err(reason.into());
@@ -1734,6 +1829,107 @@ impl Change {
                     change.apply(apps, allowed)?;
                 }
             }
+            Self::Peer {
+                host,
+                key,
+                address,
+                endpoint,
+            } => {
+                let mesh = apps
+                    .get_mut(MESH)
+                    .filter(|app| app["kind"] == MESH)
+                    .ok_or(NO_MESH)?;
+                let address = address.to_string();
+                let mut peers = mesh["peers"].as_object().cloned().unwrap_or_default();
+                peers.remove(host);
+                let is_taken = |peer: &Value| peer["address"] == address || peer["key"] == *key;
+                if mesh["address"] == address || peers.values().any(is_taken) {
+                    return Err("another host already has this address or this key".into());
+                }
+                peers.insert(
+                    host.clone(),
+                    json!({ "key": key, "address": address, "endpoint": endpoint }),
+                );
+                mesh["peers"] = peers.into();
+            }
+            Self::Part(host) => {
+                if let Some(peers) = apps
+                    .get_mut(MESH)
+                    .and_then(|mesh| mesh["peers"].as_object_mut())
+                {
+                    peers.remove(host);
+                }
+                for app in apps.values_mut() {
+                    if let Some(hosts) = app.get_mut("serves").and_then(Value::as_array_mut) {
+                        hosts.retain(|one| one != host);
+                    }
+                    if let Some(places) = app.get_mut("reaches").and_then(Value::as_object_mut) {
+                        places.retain(|_, place| place["host"] != *host);
+                    }
+                }
+            }
+            Self::Serve {
+                name,
+                host,
+                is_served,
+            } => {
+                if *is_served && !is_peer(apps, host) {
+                    return Err("this host is not linked to that one".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| {
+                        let kind = app["kind"].as_str();
+                        kind.is_some_and(|kind| kind != "site" && CONFIGURED.contains(&kind))
+                    })
+                    .ok_or("no application under this name answers by itself")?;
+                let mut hosts = app["serves"].as_array().cloned().unwrap_or_default();
+                let before = hosts.len();
+                hosts.retain(|one| one != host);
+                if (hosts.len() < before) == *is_served {
+                    return Err("this is already so".into());
+                }
+                hosts.extend(is_served.then(|| json!(host)));
+                app["serves"] = hosts.into();
+            }
+            Self::Reach {
+                name,
+                variable,
+                place,
+            } => {
+                if let Some((_, host, _)) = place {
+                    if !is_peer(apps, host) {
+                        return Err("this host is not linked to that one".into());
+                    }
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| {
+                        let kind = app["kind"].as_str();
+                        kind.is_some_and(|kind| kind != "site" && CONFIGURED.contains(&kind))
+                    })
+                    .ok_or("no application under this name runs here")?;
+                let mut places = app["reaches"].as_object().cloned().unwrap_or_default();
+                let before = places.remove(variable);
+                if let Some((service, host, port)) = place {
+                    let given = app["borrowed"].as_object();
+                    let mut given = given.into_iter().flat_map(Map::values);
+                    if given.any(|names| names[variable].is_string()) {
+                        return Err("another application already gives this name".into());
+                    }
+                    if places.len() == MOST_REACHED {
+                        return Err("this application already calls too many others".into());
+                    }
+                    places.insert(
+                        variable.clone(),
+                        json!({ "service": service, "host": host, "port": port }),
+                    );
+                }
+                if before.as_ref() == places.get(variable) {
+                    return Err("this is already so".into());
+                }
+                app["reaches"] = places.into();
+            }
             Self::Borrow { name, owner, names } => {
                 let takes = |app: &Value| {
                     let kind = app["kind"].as_str();
@@ -1748,6 +1944,9 @@ impl Change {
                     .ok_or("no application under this name takes variables")?;
                 if app["kind"] == "site" && names.iter().any(|(_, to)| !is_public(to)) {
                     return Err("a static site is only given names that say they are public".into());
+                }
+                if names.iter().any(|(_, to)| app["reaches"][to].is_object()) {
+                    return Err("another application already gives this name".into());
                 }
                 let mut owners = app["borrowed"].as_object().cloned().unwrap_or_default();
                 let before = owners.remove(owner);
@@ -1788,6 +1987,10 @@ impl Change {
                 }
                 if apps.values().any(|app| app["device"] == name.as_str()) {
                     return Err("public addresses are still served by this device".into());
+                }
+                let peers = apps.get(name).and_then(|app| app["peers"].as_object());
+                if peers.is_some_and(|peers| !peers.is_empty()) {
+                    return Err("other hosts are still linked to this one".into());
                 }
                 if name == NETWORK && apps.values().any(|app| app["kind"] == DEVICE) {
                     return Err("devices still come in by this network".into());
@@ -2645,6 +2848,10 @@ impl Change {
                 let uplink = json!({ "kind": UPLINK, "endpoint": endpoint, "key": key, "address": address.to_string() });
                 apps.insert(name.clone(), uplink);
             }
+            Self::Mesh(address) => {
+                let mesh = json!({ "kind": MESH, "address": address.to_string() });
+                apps.insert(MESH.into(), mesh);
+            }
             Self::Device { name, key } => {
                 if !allowed.has_network {
                     return Err("there is no private network on this host".into());
@@ -2896,6 +3103,31 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter_map(|(name, app)| {
                 let kind = app["kind"].as_str()?;
                 Some(format!("{kind}={name} {}", app["address"].as_str()?))
+            }),
+    );
+    if let Some(mesh) = apps.get(MESH).filter(|app| app["kind"] == MESH) {
+        lines.extend(mesh["address"].as_str().map(|one| format!("meshed={one}")));
+        let peers = mesh["peers"].as_object().into_iter().flatten();
+        lines.extend(
+            peers.filter_map(|(host, one)| {
+                Some(format!("peer={host} {}", one["address"].as_str()?))
+            }),
+        );
+    }
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let hosts = app["serves"].as_array().filter(|hosts| !hosts.is_empty())?;
+        let hosts: Vec<&str> = hosts.iter().filter_map(Value::as_str).collect();
+        let port = app["port"].as_u64()? + SERVED_ABOVE;
+        Some(format!("served={name} {port} {}", hosts.join(",")))
+    }));
+    lines.extend(
+        apps.iter()
+            .filter_map(|(name, app)| Some((name, app["reaches"].as_object()?)))
+            .flat_map(|(name, places)| places.iter().map(move |one| (name, one)))
+            .filter_map(|(name, (variable, one))| {
+                let (service, host) = (one["service"].as_str()?, one["host"].as_str()?);
+                let port = one["port"].as_u64()?;
+                Some(format!("reached={name} {variable} {service} {host} {port}"))
             }),
     );
     lines.extend(
@@ -3324,6 +3556,35 @@ impl fmt::Display for Change {
             } => match digest {
                 Some(digest) => write!(f, "hook {name} {label} {digest}"),
                 None => write!(f, "unhook {name} {label}"),
+            },
+            Self::Mesh(address) => write!(f, "create {MESH} {address}"),
+            Self::Peer {
+                host,
+                key,
+                address,
+                endpoint,
+            } => {
+                let endpoint = endpoint.as_deref().unwrap_or("-");
+                write!(f, "peer {host} {key} {address} {endpoint}")
+            }
+            Self::Part(host) => write!(f, "part {host}"),
+            Self::Serve {
+                name,
+                host,
+                is_served,
+            } => {
+                let verb = if *is_served { "serve" } else { "unserve" };
+                write!(f, "{verb} {name} {host}")
+            }
+            Self::Reach {
+                name,
+                variable,
+                place,
+            } => match place {
+                Some((service, host, port)) => {
+                    write!(f, "reach {name} {variable} {service} {host} {port}")
+                }
+                None => write!(f, "unreach {name} {variable}"),
             },
             Self::Borrow { name, owner, names } if names.is_empty() => {
                 write!(f, "unborrow {name} {owner}")

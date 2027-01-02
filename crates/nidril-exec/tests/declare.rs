@@ -496,7 +496,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach,public\n"
         ),
         "{told}"
     );
@@ -633,7 +633,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -2138,4 +2138,86 @@ fn a_front_is_given_the_public_keys_of_a_backend_and_no_other() {
     assert!(run(&host, "unborrow front base").is_err());
     run(&host, "unborrow shop base").unwrap();
     run(&host, "remove base").unwrap();
+}
+
+#[test]
+fn a_service_is_served_to_one_host_and_used_by_one_application() {
+    const KEY: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
+    const OTHER_KEY: &str = "TrMvSoP4jYQlY6RIzBgbssQqY3vxI2Pi+y71lOWWXX0=";
+    let (_, host) = lab("mesh");
+    for line in [
+        "create node shop https://github.com/me/shop main",
+        "create compose base https://github.com/me/base main kong 8000",
+        "create site front https://github.com/me/front main",
+        "create database data",
+    ] {
+        run(&host, line).unwrap();
+    }
+    let peer = format!("peer far {KEY} 10.91.0.2 far.example.org:51821");
+    assert!(run(&host, &peer).is_err(), "no address of its own yet");
+    assert!(run(&host, "part far").unwrap().contains("nothing to cut"));
+    run(&host, "create mesh 10.91.0.1").unwrap();
+    assert!(run(&host, "create mesh 10.91.0.9").is_err(), "only one");
+    assert!(run(&host, "serve shop far").is_err(), "not linked yet");
+    run(&host, &peer).unwrap();
+    for taken in [
+        format!("peer third {OTHER_KEY} 10.91.0.2 -"),
+        format!("peer third {OTHER_KEY} 10.91.0.1 -"),
+        format!("peer third {KEY} 10.91.0.3 -"),
+    ] {
+        assert!(run(&host, &taken).is_err(), "{taken}");
+    }
+    run(&host, &format!("peer third {OTHER_KEY} 10.91.0.3 -")).unwrap();
+
+    run(&host, "serve shop far").unwrap();
+    assert!(run(&host, "serve shop far").is_err(), "already so");
+    assert!(run(&host, "unserve shop third").is_err(), "never lent");
+    assert!(run(&host, "serve front far").is_err(), "only files");
+    assert!(run(&host, "serve data far").is_err());
+    run(&host, "reach base STOCK_URL stock far 28602").unwrap();
+    assert!(run(&host, "reach base STOCK_URL stock nowhere 28602").is_err());
+    assert!(run(&host, "reach front STOCK_URL stock far 28602").is_err());
+    assert!(run(&host, "borrow base shop address=STOCK_URL").is_err());
+    run(&host, "borrow base shop address=SHOP_URL").unwrap();
+    assert!(run(&host, "reach base SHOP_URL stock far 28602").is_err());
+
+    let told = run(&host, "declared").unwrap();
+    for line in [
+        "meshed=10.91.0.1",
+        "peer=far 10.91.0.2",
+        "served=shop 28600 far",
+        "reached=base STOCK_URL stock far 28602",
+    ] {
+        assert!(told.lines().any(|one| one == line), "{line} in {told}");
+    }
+    assert!(run(&host, "remove mesh").is_err(), "still linked");
+    run(&host, "part far").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        !told.contains("far") && told.contains("peer=third"),
+        "{told}"
+    );
+    assert!(!told.contains("served=") && !told.contains("reached="));
+    run(&host, "part third").unwrap();
+    run(&host, "remove mesh").unwrap();
+}
+
+#[test]
+fn a_host_that_declares_nothing_has_no_line_to_cut() {
+    let host = Executor::new([]).unwrap();
+    assert!(run(&host, "part far").unwrap().contains("nothing to cut"));
+    assert!(run(&host, "create mesh 10.91.0.1").is_err());
+    for bad in [
+        "create mesh 10.90.0.1",
+        "create mesh 10.91.0.255",
+        "create mesh 10.91.0.0",
+        "peer far short 10.91.0.2 -",
+        "peer far xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg= 10.91.0.2 far;id:1",
+        "reach base URL stock far 80",
+        "reach base 9URL stock far 28600",
+        "part",
+        "part Far",
+    ] {
+        assert!(bad.parse::<Action>().is_err(), "{bad}");
+    }
 }

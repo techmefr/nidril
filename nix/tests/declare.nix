@@ -21,8 +21,9 @@ let
       blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; borrowed.stack = { VITE_API = "address"; VITE_KEY = "ANON_KEY"; }; recipe = { folder = "apps/blog"; result = ".output/public"; script = "build:blog"; node = "22"; watch = "apps/blog,packages"; }; hooks.cms = "b4d87524393b45e7793e23f192e6a85a10bae6fb2679e996a7acb8ca60b4c88d"; database = false; cache = false; };
       api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; stages = { port = 8660; steps = [ 20 100 ]; minutes = null; }; pages = { port = 8670; minutes = 30; }; images = { port = 8680; widths = [ 640 ]; qualities = [ 75 ]; origins = [ ]; }; attached = "shop"; copies = { port = 8681; seconds = 60; paths = [ "/" ]; }; schedules = { clean = "daily"; import = "never"; sweep = "hourly"; }; suspended = [ "sweep" ]; groups = [ "company" "staging" ]; database = false; cache = false; };
       shop = { kind = "database"; };
-      box = { kind = "dockerfile"; source = "https://forge.invalid/me/box"; repository = "me/box"; branch = "main"; port = 8630; inner = 3000; data = "/data"; previews = 8690; };
-      stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; previews = 8700; groups = [ "company" ]; };
+      box = { kind = "dockerfile"; source = "https://forge.invalid/me/box"; repository = "me/box"; branch = "main"; port = 8630; inner = 3000; data = "/data"; previews = 8690; serves = [ "far" ]; reaches.STOCK_URL = { service = "stock"; host = "far"; port = 28602; }; };
+      stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; previews = 8700; groups = [ "company" ]; reaches.STOCK_URL = { service = "stock"; host = "far"; port = 28602; }; };
+      mesh = { kind = "mesh"; address = "10.91.0.1"; peers.far = { key = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg="; address = "10.91.0.2"; endpoint = null; }; };
       company = { kind = "group"; };
       staging = { kind = "group"; };
       mail = { kind = "unit"; unit = "outsider"; };
@@ -120,6 +121,16 @@ pkgs.testers.runNixOSTest {
         run = machine.succeed("systemctl cat nidril-app-box.service")
         assert "127.0.0.1:8630:3000" in run and "/var/lib/nidril-containers/box:/data" in run, run
         assert "@podman-web" in started and "+podman-web" in started, started
+
+    with subtest("what another host lends is given by its address, to the one that asked"):
+        machine.wait_for_unit("wireguard-nidril2.service")
+        machine.wait_until_succeeds("grep -q 'STOCK_URL=.*http://stock.far.internal:28602' /var/lib/nidril-secrets/box/together.env", timeout=60)
+        machine.wait_until_succeeds("grep -q 'STOCK_URL=.*http://stock.far.internal:28602' /var/lib/nidril-secrets/stack/together.env", timeout=60)
+        machine.succeed("grep -q '10.91.0.2.* stock.far.internal' /etc/hosts")
+        assert "--ip=10.88." in run, run
+        machine.succeed("systemctl cat nidril-app-stack.service | grep -qx NFTSet=cgroup:inet:nidril_mesh:app_stack")
+        machine.fail("systemctl cat nidril-app-api.service | grep -q NFTSet")
+        machine.wait_for_unit("nidril-served-box.socket")
 
     with subtest("a service that is not of Nidril is followed, and nothing acts on it"):
         def asked_of_host(action):

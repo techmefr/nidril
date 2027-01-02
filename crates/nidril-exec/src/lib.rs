@@ -175,6 +175,8 @@ pub enum Action {
     Signals,
     /// The devices of the private network, and when each last came.
     Devices,
+    /// The key of this host, and the lines to the others.
+    Mesh,
     /// The key of this host, and the line to its gateway.
     Uplink,
     /// How a NAS of the house says it is.
@@ -384,6 +386,7 @@ impl FromStr for Action {
             ["signals"] => Ok(Self::Signals),
             ["devices"] => Ok(Self::Devices),
             ["uplink"] => Ok(Self::Uplink),
+            ["mesh"] => Ok(Self::Mesh),
             ["nas", name] if is_name(name) => Ok(Self::Nas((*name).into())),
             ["domains"] => Ok(Self::Domains),
             ["found"] => Ok(Self::Found),
@@ -457,7 +460,8 @@ impl FromStr for Action {
             | ["limit" | "refuse" | "admit" | "maintain" | "before" | "proxy" | "header"
             | "unheader" | "key" | "unkey" | "sleep" | "attach" | "detach" | "hook"
             | "unhook" | "recipe" | "label" | "protect" | "unprotect" | "borrow"
-            | "unborrow" | "forward" | "unforward", ..]
+            | "unborrow" | "peer" | "part" | "serve" | "unserve" | "reach" | "unreach"
+            | "forward" | "unforward", ..]
             | ["measure" | "audience", _, _]
             | ["remove" | "together", ..]) => {
                 Change::parse(words).map(Self::Declare).ok_or(Refused)
@@ -520,6 +524,7 @@ impl fmt::Display for Action {
             Self::Signals => f.write_str("signals"),
             Self::Devices => f.write_str("devices"),
             Self::Uplink => f.write_str("uplink"),
+            Self::Mesh => f.write_str("mesh"),
             Self::Nas(name) => write!(f, "nas {name}"),
             Self::Domains => f.write_str("domains"),
             Self::Found => f.write_str("found"),
@@ -608,6 +613,7 @@ pub struct Executor {
     signals: Option<PathBuf>,
     network: Option<PathBuf>,
     uplink: Option<PathBuf>,
+    mesh: Option<PathBuf>,
     nas: Option<PathBuf>,
     domains: Option<PathBuf>,
     found: Option<PathBuf>,
@@ -673,6 +679,7 @@ impl Executor {
             signals: None,
             network: None,
             uplink: None,
+            mesh: None,
             nas: None,
             domains: None,
             found: None,
@@ -893,6 +900,13 @@ impl Executor {
     #[must_use]
     pub fn with_nas(mut self, directory: PathBuf) -> Self {
         self.nas = Some(directory);
+        self
+    }
+
+    /// Show the lines to the other hosts, kept in this directory.
+    #[must_use]
+    pub fn with_mesh(mut self, directory: PathBuf) -> Self {
+        self.mesh = Some(directory);
         self
     }
 
@@ -1311,7 +1325,7 @@ impl Executor {
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
                 "before", "proxy", "sleep", "attach", "hook", "recipe", "suspend", "audience",
                 "announce", "forward", "label", "warn", "mount", "cache", "scrape", "rule",
-                "indicate", "protect", "borrow",
+                "indicate", "protect", "borrow", "reach",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
@@ -1385,6 +1399,7 @@ impl Executor {
             + self.signals.as_ref().map_or("", |_| "\nsignals=on")
             + self.network.as_ref().map_or("", |_| "\ndevices=on")
             + self.uplink.as_ref().map_or("", |_| "\nuplink=on")
+            + self.mesh.as_ref().map_or("", |_| "\nmesh=on")
             + &self.nas.as_deref().map_or_else(String::new, |directory| {
                 format!("\nnas={}", Self::reported(Some(directory)).join(","))
             })
@@ -1455,6 +1470,7 @@ impl Executor {
             Action::Signals => return Self::report(self.signals.as_deref(), STATUS),
             Action::Devices => return Self::report(self.network.as_deref(), STATUS),
             Action::Uplink => return Self::report(self.uplink.as_deref(), STATUS),
+            Action::Mesh => return Self::report(self.mesh.as_deref(), STATUS),
             Action::Nas(name) => return Self::report(self.nas.as_deref(), name),
             Action::Domains => return Self::report(self.domains.as_deref(), STATUS),
             Action::Found => return Self::report(self.found.as_deref(), STATUS),
@@ -1566,6 +1582,10 @@ impl Executor {
             Action::Step(step) => return step.pass(&self.desks),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
+            // Said to every host when one is revoked, whatever it declares.
+            Action::Declare(Change::Part(host)) if self.declarations.is_none() => {
+                return Ok(declare::not_linked(host));
+            }
             Action::Declare(change) => return change.write(self.declarations()?, &self.allowed),
             Action::Declared => return declare::list(self.declarations()?),
             Action::Units => return self.units(),
@@ -1603,6 +1623,7 @@ impl Executor {
             | Action::Signals
             | Action::Devices
             | Action::Uplink
+            | Action::Mesh
             | Action::Nas(_)
             | Action::Domains
             | Action::Found

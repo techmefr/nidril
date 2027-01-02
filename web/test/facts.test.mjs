@@ -1024,3 +1024,18 @@ test('what runs without Nidril is told with what can be taken over', () => {
   assert.deepEqual(['Wiki', 'wiki', 'nineteen-letters-xy'].map(facts.freeName), ['wiki', 'wiki-2', 'nineteen-letters-2'])
   assert.ok(facts.capabilities('found=on').hasFound && !facts.capabilities('').hasFound)
 })
+
+test('hosts linked together say their lines, what they lend and what they use', () => {
+  const read = facts.mesh('key=abc\nendpoint=near.example:51821\naddress=10.91.0.1\npeer far 10.91.0.2 1000\npeer third 10.91.0.3 0')
+  assert.equal(read.endpoint, 'near.example:51821')
+  assert.deepEqual([...read.peers], [['far', 1000], ['third', null]])
+  const { items, mesh } = facts.declared('shop node\nmesh mesh\nmeshed=10.91.0.1\npeer=far 10.91.0.2\nserved=shop 28600 far,third\nreached=shop STOCK_URL stock far 28602')
+  assert.deepEqual(items.map(({ name }) => name), ['shop'])
+  assert.deepEqual(mesh, {
+    address: '10.91.0.1',
+    peers: [{ name: 'far', address: '10.91.0.2' }],
+    served: [{ name: 'shop', port: 28600, hosts: ['far', 'third'] }],
+    reached: [{ name: 'shop', variable: 'STOCK_URL', service: 'stock', host: 'far', port: 28602 }],
+  })
+  assert.equal(facts.freeMeshAddress(['10.91.0.1', '10.91.0.3']), '10.91.0.2')
+})

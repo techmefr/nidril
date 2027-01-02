@@ -227,6 +227,16 @@ impl Store {
     }
 
     /// Enrolled agents that have never called.
+    pub fn enrolled_agents(&self) -> Result<Vec<String>, StoreError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT DISTINCT agent FROM enrolments ORDER BY agent")?;
+        let agents = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(agents)
+    }
+
     pub fn never_seen(&self) -> Result<Vec<String>, StoreError> {
         let mut statement = self.connection.prepare(
             "SELECT DISTINCT agent FROM enrolments

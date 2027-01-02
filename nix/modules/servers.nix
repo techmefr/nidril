@@ -3,6 +3,7 @@
 { config, lib, pkgs, ... }:
 let
   inherit (import ../certificate.nix) overTls;
+  mesh = import ../mesh.nix { inherit lib; };
   cfg = config.services.nidril;
   apps = cfg.servers;
 
@@ -50,11 +51,14 @@ let
       ${podman} rmi "$tag" >/dev/null || echo "$tag is still in use, it stays until the next start"
     done
   '';
+  # What it uses on another host: it is known there by its unit, or its address.
+  calls = name: cfg.mesh.enable && lib.any (one: one.application == name) cfg.mesh.reaches;
+  known = name: lib.optionalAttrs (calls name) { NFTSet = "cgroup:inet:nidril_mesh:${mesh.setOf name}"; };
   imageRun = name: app: [
     podman "run" "--detach" "--rm" "--replace" "--name=${service name}"
     "--sdnotify=conmon"
     "--publish=127.0.0.1:${toString app.port}:${toString app.inner}"
-  ] ++ imageSettings name app "U" ++ [ (live name) ];
+  ] ++ lib.optional (calls name) "--ip=${mesh.addressOf app.port}" ++ imageSettings name app "U" ++ [ (live name) ];
   # What the application and its tasks have in common. Only the application
   # settles whose its data is.
   imageSettings = name: app: owned: [
@@ -328,7 +332,7 @@ let
       # Podman would hand its helpers to a systemd of the user, which has none:
       # unseen, everything stays in this service.
       TemporaryFileSystem = "/run/systemd:ro";
-    } else {
+    } // known name else {
       DynamicUser = true;
       WorkingDirectory = "-${root}/current";
       ExecStart = lib.escapeShellArgs app.command;
@@ -341,7 +345,7 @@ let
       ProtectSystem = "strict";
       ProtectHome = true;
       PrivateTmp = true;
-    } // (stores name app).access;
+    } // known name // (stores name app).access;
   };
 
   services = lib.mapAttrs' (name: app: lib.nameValuePair (service name) (running name app {
@@ -425,7 +429,7 @@ let
       ProtectSystem = "strict";
       ProtectHome = true;
       PrivateTmp = true;
-    } // (stores name app).access;
+    } // known name // (stores name app).access;
   };
 
   boxedTask = unit: app: name: { title, root, run, timeoutSeconds, isComing ? false }: {

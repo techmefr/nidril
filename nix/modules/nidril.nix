@@ -55,7 +55,7 @@ let
     '';
   };
 in {
-  imports = [ ./found.nix ./beside.nix ./takeover.nix ./proposals.nix ./nas.nix ./uplink.nix ./ondemand.nix ./network.nix ./indicators.nix ./authority.nix ./shares.nix ./signals.nix ./portal.nix ./silences.nix ./alerts.nix ./signatures.nix ./events.nix ./files.nix ./mail.nix ./scripts.nix ./upgrade.nix ./disks.nix ./space.nix ./accounts.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
+  imports = [ ./mesh.nix ./found.nix ./beside.nix ./takeover.nix ./proposals.nix ./nas.nix ./uplink.nix ./ondemand.nix ./network.nix ./indicators.nix ./authority.nix ./shares.nix ./signals.nix ./portal.nix ./silences.nix ./alerts.nix ./signatures.nix ./events.nix ./files.nix ./mail.nix ./scripts.nix ./upgrade.nix ./disks.nix ./space.nix ./accounts.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -231,6 +231,7 @@ in {
               ++ [ ":signals=/var/lib/nidril-signals" ]
               ++ lib.optional cfg.found.enable ":${if cfg.found.takes then "takes" else "found"}=/var/lib/nidril-found"
               ++ lib.optional (cfg.onDemand.application != null) ":domains=/var/lib/nidril-ondemand/told"
+              ++ lib.optional (cfg.declare.enable || cfg.mesh.enable) ":mesh=/var/lib/nidril-mesh"
               ++ lib.optional (cfg.declare.enable || cfg.uplink.enable) ":uplink=/var/lib/nidril-uplink"
               ++ lib.optional (cfg.nas != { }) ":nas=/var/lib/nidril-nas"
               ++ lib.optional cfg.network.enable ":network=/var/lib/nidril-network"

@@ -9,7 +9,7 @@ use std::{
 
 const USAGE: &str =
     "usage: nidril-executor recipe <name> <source> <branch> < nidril.json
-       nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:vouch|:disks=<directory>|:nas=<directory>|:proposals=<directory>|:space=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:silences=<directory>|:signals=<directory>|:network=<directory>|:domains=<directory>|:found=<directory>|:takes=<directory>|:uplink=<directory>|:welcome|:rules=<socket>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:shares=<name>,<name>...|:open=<port>,<port>...";
+       nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:vouch|:disks=<directory>|:nas=<directory>|:proposals=<directory>|:space=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:silences=<directory>|:signals=<directory>|:network=<directory>|:domains=<directory>|:found=<directory>|:takes=<directory>|:uplink=<directory>|:mesh=<directory>|:welcome|:rules=<socket>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:shares=<name>,<name>...|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const SHARES: &str = ":shares=";
@@ -30,6 +30,7 @@ const DOMAINS: &str = ":domains=";
 const FOUND: &str = ":found=";
 const TAKES: &str = ":takes=";
 const UPLINK: &str = ":uplink=";
+const MESH: &str = ":mesh=";
 const NAS: &str = ":nas=";
 const RULES: &str = ":rules=";
 const LOGS: &str = ":logs=";
@@ -140,6 +141,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (uplink, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(UPLINK));
+    let (mesh, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with(MESH));
     let (found, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(FOUND) || d.starts_with(TAKES));
@@ -258,6 +261,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = nas.first().and_then(|d| d.strip_prefix(NAS)) {
         executor = executor.with_nas(PathBuf::from(directory));
+    }
+    if let Some(directory) = mesh.first().and_then(|d| d.strip_prefix(MESH)) {
+        executor = executor.with_mesh(PathBuf::from(directory));
     }
     if let Some(directory) = uplink.first().and_then(|d| d.strip_prefix(UPLINK)) {
         executor = executor.with_uplink(PathBuf::from(directory));

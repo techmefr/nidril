@@ -204,6 +204,41 @@ Without the console, devices are written by hand, each with a number of its own 
 
     services.nidril.network.devices.phone = { key = "..."; number = 2; };
 
+## Direct lines between hosts
+
+Two hosts call each other over a WireGuard line of their own. What goes by is encrypted from
+one to the other, and passes through neither the controller nor a public address: it goes on
+when the controller is away. The Network screen does it all:
+
+1. "Link two hosts" gives each the public key and the address of the other. Nothing can be
+   reached yet.
+2. "Give access to a service" lends one application of a host to one application of another.
+   That one finds it under `<service>.<host>.internal`, and its whole address in a variable.
+
+Nothing else goes through: not another application of the same host, not a container, not
+root. A host that is linked but was lent nothing finds every port closed.
+
+The same by hand, on the host `near` then on `far`, `mesh` giving the key of each:
+
+    create mesh 10.91.0.1
+    peer far <public key of far> 10.91.0.2 far.example.org:51821
+    reach shop STOCK_URL stock far 28600
+
+    create mesh 10.91.0.2
+    peer near <public key of near> 10.91.0.1 near.example.org:51821
+    serve stock near
+
+`declared` tells the port of what is lent: the one of the application plus 20000. A host
+behind a home router has `-` in place of its address, and the other one cannot be in the same
+case. The UDP port 51821 is opened on both.
+
+`part far` cuts the line, with what was lent and used through it. When a host is revoked, the
+controller asks it of all the others, and no approval is waited for. A host that is away does
+it when it comes back.
+
+Node.js applications, Compose files, Dockerfiles and images can be lent and can call. The
+scheduled tasks of an image cannot call, nor can previews. Images are run by Podman.
+
 ## Tunnel
 
 A host behind a home router is visited without any port opened there. It calls a gateway, a

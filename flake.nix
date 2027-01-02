@@ -134,6 +134,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      mesh = import ./nix/tests/mesh.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       network = import ./nix/tests/network.nix {
         inherit pkgs;
         module = self.nixosModules.default;

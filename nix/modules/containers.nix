@@ -3,6 +3,8 @@
 { config, lib, ... }:
 let
   cfg = config.services.nidril.containers;
+  inherit (config.services.nidril) mesh;
+  calls = name: lib.findFirst (one: one.application == name && one.container != null) null (lib.optionals mesh.enable mesh.reaches);
   backend = config.virtualisation.oci-containers.backend;
   option = flag: value: lib.optional (value != null) "--${flag}=${toString value}";
   public = port: !(lib.hasPrefix "127.0.0.1:" port);
@@ -54,6 +56,7 @@ in
         ++ option "pids-limit" c.pids
         ++ option "shm-size" c.shm
         ++ option "health-cmd" c.healthCommand
+        ++ lib.optional (calls name != null) "--ip=${(calls name).container}"
         ++ map (limit: "--ulimit=${limit}") c.ulimits
         ++ map (device: "--device=${device}") c.devices;
     }) cfg;

@@ -1425,6 +1425,32 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('tunnel'), table(t('tunnel'), ['name', 'kind', 'tunnelBy', 'state', ''], [...lines, ...relays], 'tunnelNone'), tools, t('tunnelNote'))]
   }
 
+  // Hosts that call each other directly, and what each lends to the others.
+  const meshPanel = (data) => {
+    const now = Date.now() / 1000
+    const hosts = data.agents.map(({ agent }) => {
+      const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+      const { items, mesh } = facts.declared(read('declared'))
+      return { agent, can: facts.capabilities(read('capabilities')), ...facts.mesh(read('mesh')), ...mesh, seen: facts.mesh(read('mesh')).peers, items, isHidden: facts.uplink(read('uplink')).gateway !== null }
+    }).filter(({ can, key }) => key && can.changes.includes('reach'))
+    if (hosts.length < 2 && !hosts.some(({ address }) => address)) return []
+    const pairsOf = hosts.flatMap((host) => host.peers.filter(({ name }) => !(hosts.some((one) => one.agent === name && one.peers.some((peer) => peer.name === host.agent)) && name < host.agent)).map(({ name }) => ({ host, name })))
+    const lines = pairsOf.map(({ host, name }) => {
+      const isUp = facts.isLineUp(host.seen.get(name) ?? null, now)
+      return [element('b', `${host.agent} ↔ ${name}`), t('meshLine'), '', element('span', t(isUp ? 'tunnelUp' : 'tunnelDown'), `badge ${isUp ? 'succeeded' : 'failed'}`), button(t('meshCut'), () => act.partHosts(host.agent, name), 'danger')]
+    })
+    const uses = hosts.flatMap((host) => host.reached.map((one) => {
+      const isServed = hosts.find(({ agent }) => agent === one.host)?.served.some(({ name, hosts: given }) => name === one.service && given.includes(host.agent)) ?? true
+      const remains = host.reached.some((other) => other !== one && other.host === one.host && other.service === one.service)
+      return [element('b', `${host.agent} · ${one.name}`), t('meshUse'), box('div', '', element('div', `${one.service}.${one.host}.internal:${one.port}`), element('small', one.variable)),
+        element('span', t(isServed ? 'meshOpen' : 'meshShut'), `badge ${isServed ? 'succeeded' : 'failed'}`), button(t('meshStop'), () => act.stopUse(host.agent, one, remains), 'quiet')]
+    }))
+    const serving = hosts.flatMap((host) => host.items.filter(({ kind }) => ['node', 'dockerfile', 'compose', 'image'].includes(kind)).map(({ name }) => ({ agent: host.agent, name, hosts: host.peers.map((peer) => peer.name) })))
+    const offers = serving.filter((one) => serving.some((taker) => one.hosts.includes(taker.agent)))
+    const tools = box('div', 'actions', hosts.length > 1 ? button(t('meshJoin'), () => act.joinHosts(hosts)) : null, offers.length ? button(t('meshOffer'), () => act.offerService(offers, serving)) : null)
+    return [panel(t('mesh'), table(t('mesh'), ['name', 'kind', 'address', 'state', ''], [...lines, ...uses], 'meshNone'), tools, t('meshNote'))]
+  }
+
   // The proxy that was there before, on a host that is being taken over.
   const otherProxyPanel = (data) => {
     const hosts = data.agents.map(({ agent }) => ({ agent, other: facts.otherProxy(data.readings.get(facts.readingKey(agent, 'ports'))?.output) })).filter(({ other }) => other)
@@ -1456,6 +1482,7 @@ export function screens({ t, element, button, when, soon, act }) {
       firewallPanel(data),
       devicesPanel(data),
       ...tunnelPanel(data),
+      ...meshPanel(data),
       guardPanel(data),
       panel(t('ports'), table(t('ports'), ['agent', 'port', 'reach'], portRows, 'neverMeasured'), null, t('firewallNote')),
       panel(t('links'), table(t('links'), ['address', 'service', 'project', 'protocol'], routes, 'noServices')),

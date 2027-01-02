@@ -173,6 +173,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Signals
             | Action::Devices
             | Action::Uplink
+            | Action::Mesh
             | Action::Nas(_)
             | Action::Domains
             | Action::Found
@@ -241,11 +242,17 @@ fn digest_of(job: &Job, place: &Place) -> String {
 }
 
 /// An approval holds for the plan it was given for. A change queued before its
-/// environment was protected has none.
+/// environment was protected has none. Cutting the line to a host that was
+/// revoked takes none: nobody has to agree for an access to end.
 fn stale(store: &Store, job: &Job) -> Result<bool, ControllerError> {
     let place = store.place_of(&job.target)?;
     if let Some(approved) = store.approved(job.id)? {
         return Ok(place.map(|place| digest_of(job, &place)) != Some(approved));
+    }
+    if let Some(host) = job.action.strip_prefix("part ") {
+        if !store.enrolled_agents()?.iter().any(|one| one == host) {
+            return Ok(false);
+        }
     }
     let (verb, _) = need(&job.action)?;
     Ok(match place {
@@ -420,8 +427,25 @@ impl Controller {
         Ok(())
     }
 
+    /// The other hosts are told to cut their line to it. That waits for
+    /// nobody's agreement: it only takes an access away.
     pub fn revoke(&self, agent: &str) -> Result<(), ControllerError> {
-        self.state().store.revoke(agent)?;
+        let mut state = self.state();
+        let enrolled = state.store.enrolled_agents()?;
+        state.store.revoke(agent)?;
+        let cut = format!("part {agent}");
+        if !enrolled.iter().any(|one| one == agent) || cut.parse::<Action>().is_err() {
+            return Ok(());
+        }
+        let at = now();
+        for other in enrolled.iter().filter(|one| *one != agent) {
+            let key = format!("{cut} on {other} at {at}");
+            let job = state.store.submit_by(other, &key, &cut, "local")?.job;
+            if job.state == JobState::Requested {
+                state.store.advance(job.id, JobState::Planned)?;
+                state.store.advance(job.id, JobState::Queued)?;
+            }
+        }
         Ok(())
     }
 
@@ -1134,6 +1158,11 @@ mod tests {
             (Verb::Deploy, "host".to_string())
         );
         assert_eq!(need("uplink").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("mesh").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("serve shop far").unwrap(),
+            (Verb::Deploy, "shop".to_string())
+        );
         assert_eq!(need("nas attic").unwrap(), (Verb::Read, "host".to_string()));
         let asked = "https://forge.example/me/shop main";
         assert_eq!(
@@ -1192,6 +1221,43 @@ mod tests {
         controller.revoke("lab").unwrap();
         assert!(controller.take(&peer).unwrap().is_none());
         assert_eq!(controller.job_state(id).unwrap(), JobState::Queued);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn the_others_cut_their_line_to_a_revoked_host_without_waiting_for_an_agreement() {
+        let path = std::env::temp_dir().join(format!("nidril-cut-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let controller = Controller::new(Store::open(&path).unwrap());
+        let certificates = [1, 2, 3].map(|n| CertificateDer::from(vec![n]));
+        for (certificate, name) in certificates.iter().zip(["lost", "near", "far"]) {
+            controller.enrol(certificate, name).unwrap();
+        }
+        let place = Place {
+            organisation: "home".into(),
+            project: "site".into(),
+            environment: "production".into(),
+        };
+        controller.place("near", place).unwrap();
+        let early = controller
+            .submit_action("near", "early", "part far")
+            .unwrap();
+        controller.protect("home", "production", true).unwrap();
+        controller.revoke("nobody").unwrap();
+        assert!(controller
+            .take(&fingerprint(&certificates[1]))
+            .unwrap()
+            .is_none());
+        controller.revoke("lost").unwrap();
+        for certificate in &certificates[1..] {
+            let job = controller.take(&fingerprint(certificate)).unwrap().unwrap();
+            assert_eq!(job.action, "part lost");
+        }
+        assert_eq!(controller.job_state(early).unwrap(), JobState::Failed);
+        assert!(controller
+            .take(&fingerprint(&certificates[0]))
+            .unwrap()
+            .is_none());
         std::fs::remove_file(&path).unwrap();
     }
 }

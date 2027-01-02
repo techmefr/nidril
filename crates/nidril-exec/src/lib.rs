@@ -44,6 +44,7 @@ mod databases;
 mod decisions;
 mod declare;
 mod dns;
+mod figures;
 mod inbox;
 mod rules;
 mod script;
@@ -370,7 +371,7 @@ impl FromStr for Action {
             | ["redirect" | "unredirect", _, _]
             | ["open" | "close" | "warn" | "mount" | "unmount" | "vouch" | "cache"
             | "uncache" | "purge" | "connect" | "disconnect" | "scrape" | "unscrape"
-            | "rule" | "unrule", ..]
+            | "rule" | "unrule" | "indicate" | "unindicate", ..]
             | ["join" | "leave", ..]
             | ["share" | "unshare" | "announce" | "withdraw", ..]
             | ["previews", _, _]
@@ -1128,6 +1129,7 @@ impl Executor {
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
                 "before", "proxy", "sleep", "attach", "hook", "recipe", "suspend", "audience",
                 "announce", "forward", "label", "warn", "mount", "cache", "scrape", "rule",
+                "indicate",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));

@@ -157,6 +157,18 @@ sign-in and are open to their groups, the links meant for them, and nothing else
 person may not open is taken out by the host before the page is sent. A tool of the host is
 shown only to the groups it names.
 
+A tile can show up to four figures the application tells about itself in JSON:
+
+    indicate books loans /api/stats data.loans Authorization STATS_KEY
+    unindicate books loans
+
+The host asks the path every minute and follows the dots to the figure, a number in the way
+being the place in a list. The last two words, when it takes a key, are the header and the
+variable of the application that holds it: the key is read there by the host, and no browser
+is ever given it. `Authorization` gets `Bearer` before a key of one word. What cannot be
+read is a dash, and the journal of `nidril-indicators` says which. An application that
+sleeps cannot have any, since asking would wake it.
+
 The state is the one the [availability](#availability) brick saw, and the one of a link when
 the same address is watched. The star keeps a tile first, in that browser only. An
 application that does not ask for the sign-in is not shown: add a link to it.

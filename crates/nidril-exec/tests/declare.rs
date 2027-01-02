@@ -496,7 +496,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,public\n"
         ),
         "{told}"
     );
@@ -633,7 +633,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1876,5 +1876,47 @@ fn an_alert_looks_at_the_measures_of_an_application() {
     let asked = format!("foresee wiki {failing}");
     assert_eq!(asked.parse::<Action>().unwrap().to_string(), asked);
     assert!(run(&host, &asked).is_err(), "nothing keeps measures here");
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_tile_shows_figures_its_application_tells() {
+    let (file, host) = lab("figures");
+    let host = host.joined(file.with_file_name("report"));
+    run(&host, "use signin pocket-id").unwrap();
+    run(&host, "create node shop https://forge.example/me/shop main").unwrap();
+    let sold = "indicate shop sold /api/stats data.0.sold X-Key STATS_KEY";
+    assert!(run(&host, sold).is_err(), "it has no tile");
+    run(&host, "join shop").unwrap();
+    run(&host, sold).unwrap();
+    assert!(run(&host, sold).is_err());
+    assert!(run(&host, "sleep shop 15").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("indicator=shop sold /api/stats data.0.sold X-Key STATS_KEY"),
+        "{told}"
+    );
+    for n in 1..4 {
+        run(&host, &format!("indicate shop n{n} /api/stats n{n}")).unwrap();
+    }
+    assert!(run(&host, "indicate shop more /api/stats n").is_err());
+    assert!(run(&host, "unindicate shop other").is_err());
+    for label in ["sold", "n1", "n2", "n3"] {
+        run(&host, &format!("unindicate shop {label}")).unwrap();
+    }
+    assert!(!run(&host, "declared").unwrap().contains("indicator="));
+    run(&host, "sleep shop 15").unwrap();
+    assert!(run(&host, "indicate shop sold /api/stats n").is_err());
+    for wrong in [
+        "indicate shop sold stats n",
+        "indicate shop sold /stats a..b",
+        "indicate shop sold /stats a X-Key",
+        "indicate shop sold /stats a Host KEY",
+        "indicate shop sold /stats a X-Key K-E",
+        "indicate shop sold /stats a|b",
+        "indicate shop Sold /stats a",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

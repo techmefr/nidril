@@ -1,7 +1,12 @@
 //! Applications asked for from the console. Only a fixed shape is written down;
 //! the system configuration reads it and checks it again.
 
-use crate::{rules::is_rule, stages::is_reason};
+use crate::{
+    figures::{is_field, is_plain_header, Figure},
+    rules::is_rule,
+    stages::is_reason,
+    variables::is_variable,
+};
 use serde_json::{json, Map, Value};
 use std::{
     collections::BTreeSet,
@@ -44,6 +49,7 @@ const MOST_HEADERS: usize = 30;
 const MOST_MOVED: usize = 200;
 /// Paths kept by one application, and for how long at most: thirty days.
 const MOST_RULES: usize = 10;
+const MOST_INDICATORS: usize = 4;
 const MOST_CACHED: usize = 20;
 const MOST_CACHED_SECONDS: u32 = 30 * 24 * 3600;
 /// Everything under a path, and not this path alone.
@@ -492,6 +498,12 @@ pub enum Change {
     Audience {
         name: String,
         is_followed: bool,
+    },
+    /// Show a figure an application tells on its tile of the portal, or no longer.
+    Indicate {
+        name: String,
+        label: String,
+        figure: Option<Figure>,
     },
     /// Tell when what an application measures goes beyond a bound, or no longer.
     Rule {
@@ -1268,6 +1280,30 @@ impl Change {
                     path: Some((*path).into()),
                 })
             }
+            ["indicate", name, label, path, field, key @ ..]
+                if is_name(name) && is_name(label) && is_path(path) && is_field(field) =>
+            {
+                let key = match key {
+                    [] => None,
+                    [header, variable] if is_plain_header(header) && is_variable(variable) => {
+                        Some(((*header).into(), (*variable).into()))
+                    }
+                    _ => return None,
+                };
+                let (path, field) = ((*path).into(), (*field).into());
+                Some(Self::Indicate {
+                    name: (*name).into(),
+                    label: (*label).into(),
+                    figure: Some(Figure { path, field, key }),
+                })
+            }
+            ["unindicate", name, label] if is_name(name) && is_name(label) => {
+                Some(Self::Indicate {
+                    name: (*name).into(),
+                    label: (*label).into(),
+                    figure: None,
+                })
+            }
             ["rule", name, label, words @ ..]
                 if is_name(name) && is_name(label) && is_rule(words) =>
             {
@@ -1432,6 +1468,7 @@ impl Change {
             | Self::Connect { name, .. }
             | Self::Scrape { name, .. }
             | Self::Rule { name, .. }
+            | Self::Indicate { name, .. }
             | Self::Forward { name, .. }
             | Self::Before { name, .. }
             | Self::Proxy { name, .. }
@@ -1837,6 +1874,10 @@ impl Change {
                     .get_mut(name)
                     .filter(|app| app["kind"] == "node")
                     .ok_or("only a Node application sleeps without visitors")?;
+                let is_asked = app["indicators"].as_object().is_some_and(|i| !i.is_empty());
+                if minutes.is_some() && is_asked {
+                    return Err("its tile shows figures, which would wake it each time".into());
+                }
                 if minutes.is_some() && app["scraped"].is_string() {
                     return Err("its measures are collected, which would wake it each time".into());
                 }
@@ -2056,6 +2097,35 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["audience"] = json!(is_followed);
+            }
+            Self::Indicate {
+                name,
+                label,
+                figure,
+            } => {
+                let app = reached(&mut apps, name)?;
+                if figure.is_some() && app["kind"] == "site" {
+                    return Err("a static site tells nothing of itself".into());
+                }
+                if figure.is_some() && app["sleep"].is_object() {
+                    return Err("this application sleeps, and would be woken each time".into());
+                }
+                if figure.is_some() && app["signin"] != true {
+                    return Err("without the sign-in, this application has no tile".into());
+                }
+                let mut held = app["indicators"].as_object().cloned().unwrap_or_default();
+                let wanted = figure.as_ref().map(Figure::kept);
+                if held.get(label) == wanted.as_ref() {
+                    return Err("this is already so".into());
+                }
+                match wanted {
+                    Some(wanted) => held.insert(label.clone(), wanted),
+                    None => held.remove(label),
+                };
+                if held.len() > MOST_INDICATORS {
+                    return Err("a tile shows four figures at most".into());
+                }
+                app["indicators"] = Value::Object(held);
             }
             Self::Rule { name, label, rule } => {
                 let app = reached(&mut apps, name)?;
@@ -2493,6 +2563,13 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             Some(format!("scraped={name} {}", app["scraped"].as_str()?))
         }));
     lines.extend(apps.iter().flat_map(|(name, app)| {
+        let shown = app["indicators"].as_object().cloned().unwrap_or_default();
+        let told = move |(label, one): (String, Value)| {
+            Some(format!("indicator={name} {label} {}", Figure::read(&one)?))
+        };
+        shown.into_iter().filter_map(told).collect::<Vec<_>>()
+    }));
+    lines.extend(apps.iter().flat_map(|(name, app)| {
         let rules = app["rules"].as_object().cloned().unwrap_or_default();
         let told = move |(label, rule): (String, Value)| {
             Some(format!("rule={name} {label} {}", rule.as_str()?))
@@ -2894,6 +2971,14 @@ impl fmt::Display for Change {
             } => match seconds {
                 Some(delay) => write!(f, "cache {name} {path} {delay}"),
                 None => write!(f, "uncache {name} {path}"),
+            },
+            Self::Indicate {
+                name,
+                label,
+                figure,
+            } => match figure {
+                Some(figure) => write!(f, "indicate {name} {label} {figure}"),
+                None => write!(f, "unindicate {name} {label}"),
             },
             Self::Rule { name, label, rule } => match rule {
                 Some(rule) => write!(f, "rule {name} {label} {rule}"),

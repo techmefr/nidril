@@ -399,6 +399,8 @@ in
         && lib.all (owner: lib.elem ((declared.${owner} or { }).kind or null) [ "dockerfile" "image" ] && builtins.match "(/[A-Za-z0-9._-]+)+" app.mounted.${owner} != null) (builtins.attrNames (app.mounted or { }))
         && lib.all (folder: builtins.match "(/[A-Za-z0-9._-]+)+" folder != null) (builtins.attrValues (app.shares or { }))
         && (app.scraped or null == null || app.kind != "site" && app.sleep or null == null && builtins.match "(/[A-Za-z0-9._~%-]+)+" app.scraped != null)
+        && (app.indicators or { } == { } || app.kind != "site" && app.sleep or null == null)
+        && lib.all (label: builtins.match "[a-z0-9-]{1,63}" label != null) (builtins.attrNames (app.indicators or { }))
         && lib.all (rule: builtins.match (import ../rules.nix) rule != null) (builtins.attrValues (app.rules or { }))
         && lib.all (label: builtins.match "[a-z0-9-]{1,63}" label != null) (builtins.attrNames (app.rules or { }))
         && (app.shares or { } == { } || lib.elem app.kind [ "dockerfile" "image" ])
@@ -551,6 +553,12 @@ in
     services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; authority = if app.vouched or false == true then own.clientAuthority else null; hidden = lib.optional (app.scraped or null != null) app.scraped; cached = app.cached or { }; turn = "${app.digest or "-"} ${toString (app.purged or 0)}"; headers = app.headers or { }; moved = app.moved or { }; private = !isPublic app; }) guarded;
     services.nidril.statusPages = lib.mapAttrs (name: page: route name page // { applications = page.shown or [ ]; }) statuses;
     services.nidril.portals = lib.mapAttrs route portals;
+    services.nidril.indicators = lib.mapAttrs (name: app: {
+      inherit (app) port;
+      environmentFile = variablesOf name app;
+      style = if boxed ? ${name} || images ? ${name} then "raw" else "quoted";
+      shown = app.indicators;
+    }) (lib.filterAttrs (_: app: app.indicators or { } != { }) joined);
     services.nidril.signals.expected = lib.mapAttrs (_: one: { inherit (one) every digest; }) signals;
     services.nidril.links = lib.mapAttrs (_: one: { inherit (one) address; groups = one.among or [ ]; }) links;
     services.nidril.push.applications = lib.mapAttrs (_: app: { keys = app.keys or { }; }) (lib.filterAttrs (_: app: app.source == "push") published);

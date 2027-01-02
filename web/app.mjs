@@ -478,6 +478,16 @@ async function ruleMeasure({ agent, name }) {
   if (await ask(title, t('ruleTurnOn'), [], told.join('\n'))) await send(agent, `rule ${name} ${values.name} ${rule}`)
 }
 
+async function showFigure({ agent, name }) {
+  const fields = [{ name: 'figureLabel' }, { name: 'figurePath', value: '/api/stats' }, { name: 'figureField' }, { name: 'figureHeader', optional: true }, { name: 'figureVariable', optional: true }]
+  const values = await ask(`${t('figureNew')} · ${name}`, t('figureNew'), fields, t('figureHelp'))
+  if (!values) return
+  if (!facts.isName(values.figureLabel)) return toast('failed', t('refused'), t('badName'))
+  const figure = facts.figureText({ path: values.figurePath.trim(), field: values.figureField.trim(), header: values.figureHeader.trim(), variable: values.figureVariable.trim() })
+  if (!figure) return toast('failed', t('refused'), t('badFigure'))
+  await send(agent, `indicate ${name} ${values.figureLabel} ${figure}`)
+}
+
 async function connectShare({ agent, name, shares }) {
   const values = await ask(`${t('netShares')} · ${name}`, t('connectShare'), [{ name: 'shareName', options: shares, value: shares[0], isRaw: true }, { name: 'mountFolder', value: `/${shares[0]}` }], t('sharesHelp'))
   if (!values) return
@@ -1258,7 +1268,7 @@ const drawn = screens({
     linkForge,
     recipe: changeRecipe,
     header: addHeader,
-    movePath, cachePath, connectShare, scrape, ruleMeasure,
+    movePath, cachePath, connectShare, scrape, ruleMeasure, showFigure,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,

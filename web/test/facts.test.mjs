@@ -885,3 +885,12 @@ test('an alert on a measure is written, read back and tried', () => {
   assert.deepEqual(facts.foreseen('from=60\npoints=6\nfired=3\nminutes=4\nlast=-\nleast=1\nmost=9.1\nnow=-'), { from: 60, points: 6, fired: 3, minutes: 4, last: null, least: 1, most: 9.1, now: null })
   assert.equal(facts.foreseen('kept measures unreadable'), null)
 })
+
+test('a figure of a tile is written and read back, its key by name only', () => {
+  const figure = { path: '/api/stats', field: 'data.0.sold', header: 'X-Key', variable: 'STATS_KEY' }
+  assert.equal(facts.figureText(figure), '/api/stats data.0.sold X-Key STATS_KEY')
+  assert.equal(facts.figureText({ ...figure, header: '', variable: '' }), '/api/stats data.0.sold')
+  for (const wrong of [{ path: 'a' }, { field: 'a..b' }, { header: '' }, { header: 'Host' }, { variable: 'A-B' }]) assert.equal(facts.figureText({ ...figure, ...wrong }), null)
+  const { indicated } = facts.declared('shop node\nindicator=shop sold /api/stats data.0.sold X-Key STATS_KEY\nindicator=shop left /api/stats left\nindicator=shop odd /a b c')
+  assert.deepEqual(indicated, [{ name: 'shop', label: 'sold', ...figure }, { name: 'shop', label: 'left', path: '/api/stats', field: 'left', header: null, variable: null }])
+})

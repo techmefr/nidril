@@ -17,6 +17,7 @@ let
     address = "https://${one.domain}/";
     inherit (one) groups;
     probe = watched (if targets ? ${name} then name else null);
+    indicators = lib.attrNames (cfg.indicators.${name} or { shown = { }; }).shown;
     is_link = false;
   }) (lib.filterAttrs (name: _: !own ? ${name}) cfg.signin.joined);
   tools = lib.mapAttrs (name: one: {
@@ -27,6 +28,7 @@ let
   }) (lib.filterAttrs (_: one: one.enable && one.signin && one.groups != [ ]) cfg.apps);
   links = lib.mapAttrs (_: one: { inherit (one) address groups; probe = watched (calls one.address); is_link = true; }) cfg.links;
   tiles = pkgs.writeText "nidril-portal.json" (builtins.toJSON (tools // joined // links));
+  isTold = lib.any (one: one.shown != { }) (lib.attrValues cfg.indicators);
   languages = [ "fr" "de" "es" "it" "pt" "ja" "ko" "zh" "ar" ];
 in
 {
@@ -114,15 +116,16 @@ in
     systemd.services.nidril-portal = {
       description = "Write the portal";
       wantedBy = [ "multi-user.target" ];
-      after = [ "nidril-probes.service" ];
+      after = [ "nidril-probes.service" "nidril-indicators.service" ];
       startLimitIntervalSec = 0;
       serviceConfig = {
         Type = "oneshot";
         User = "nidril-portal";
         Group = "nidril-portal";
         UMask = "0027";
-        LoadCredential = lib.mkIf cfg.probes.enable "probes:/var/lib/nidril-probes/status";
-        ExecStart = "${cfg.package}/bin/nidril-requests portal \${CREDENTIALS_DIRECTORY}/probes ${tiles} ${public}";
+        LoadCredential = lib.optional cfg.probes.enable "probes:/var/lib/nidril-probes/status"
+          ++ lib.optional isTold "indicators:/var/lib/nidril-indicators/status";
+        ExecStart = "${cfg.package}/bin/nidril-requests portal \${CREDENTIALS_DIRECTORY}/probes \${CREDENTIALS_DIRECTORY}/indicators ${tiles} ${public}";
         NoNewPrivileges = true;
         CapabilityBoundingSet = "";
         ProtectSystem = "strict";

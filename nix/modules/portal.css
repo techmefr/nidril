@@ -23,3 +23,5 @@ button[aria-pressed="true"] { color: var(--late); }
 a:focus-visible, button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .none { margin: 0; color: var(--muted); }
 ul:has(li) + .none, section:not(:has(li)) { display: none; }
+.figures { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 0.625rem; color: var(--muted); font-size: 0.875rem; }
+.figures strong { color: var(--text); font-variant-numeric: tabular-nums; }

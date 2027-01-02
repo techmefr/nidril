@@ -17,6 +17,9 @@ pub struct Tile {
     /// What calls it, when something does.
     pub probe: Option<String>,
     pub is_link: bool,
+    /// What it tells of itself, by the names it is shown under.
+    #[serde(default)]
+    pub indicators: Vec<String>,
 }
 
 pub type Tiles = BTreeMap<String, Tile>;
@@ -123,7 +126,51 @@ fn kept_for(groups: &[String], tile: &str) -> io::Result<String> {
     ))
 }
 
-fn tile(name: &str, one: &Tile, state: Option<bool>, words: &Words, own: &Own) -> String {
+type Figures<'a> = BTreeMap<(&'a str, &'a str), &'a str>;
+
+/// What was told of each application, unless it was too long ago.
+fn figures(told: &str, now: u64) -> Figures<'_> {
+    let at = told.lines().find_map(|line| line.strip_prefix("at="));
+    let at: u64 = at.and_then(|at| at.parse().ok()).unwrap_or(0);
+    if now.saturating_sub(at) > FRESH {
+        return Figures::new();
+    }
+    let figure = |line| -> Option<_> {
+        let mut words = str::splitn(line, 3, ' ');
+        let of = (words.next()?, words.next()?);
+        Some((of, words.next().filter(|value| !value.is_empty())?))
+    };
+    told.lines().filter_map(figure).collect()
+}
+
+/// One nobody could read is a dash, never a zero nor the last one known.
+fn shown(name: &str, one: &Tile, figures: &Figures<'_>) -> String {
+    if one.indicators.is_empty() {
+        return String::new();
+    }
+    let all = one.indicators.iter().map(|label| {
+        let value = figures.get(&(name, label.as_str())).unwrap_or(&"—");
+        let label = escape(&label.replace('-', " "));
+        format!(
+            "<span>{label} <strong><bdi>{}</bdi></strong></span>",
+            escape(value)
+        )
+    });
+    format!(
+        r#"<span class="figures">{}</span>"#,
+        all.collect::<String>()
+    )
+}
+
+fn tile(
+    name: &str,
+    one: &Tile,
+    state: Option<bool>,
+    figures: &Figures<'_>,
+    words: &Words,
+    own: &Own,
+) -> String {
+    let figures = shown(name, one, figures);
     let state = match (&one.probe, state) {
         (None, _) => String::new(),
         (_, Some(true)) => format!(r#"<span class="state up">{}</span>"#, words.up),
@@ -133,13 +180,14 @@ fn tile(name: &str, one: &Tile, state: Option<bool>, words: &Words, own: &Own) -
     let name = escape(name);
     let first = name.chars().next().unwrap_or(' ').to_uppercase();
     format!(
-        r#"<li data-tile="{name}"><a href="{}" rel="noreferrer"><span class="icon" aria-hidden="true">{first}</span><b><bdi>{name}</bdi></b>{state}</a><button type="button" hidden aria-pressed="false" aria-label="{}: {name}">★</button></li>"#,
+        r#"<li data-tile="{name}"><a href="{}" rel="noreferrer"><span class="icon" aria-hidden="true">{first}</span><b><bdi>{name}</bdi></b>{state}{figures}</a><button type="button" hidden aria-pressed="false" aria-label="{}: {name}">★</button></li>"#,
         escape(&one.address),
         own.pin
     )
 }
 
-pub fn page(tiles: &Tiles, said: &str, now: u64, words: &Words) -> io::Result<String> {
+pub fn page(tiles: &Tiles, said: &str, told: &str, now: u64, words: &Words) -> io::Result<String> {
+    let figures = figures(told, now);
     let own = own(words.code);
     let (at, states) = seen(said);
     let is_fresh = now.saturating_sub(at) <= FRESH;
@@ -158,7 +206,7 @@ pub fn page(tiles: &Tiles, said: &str, now: u64, words: &Words) -> io::Result<St
         let _ = writeln!(
             list,
             "{}",
-            kept_for(&one.groups, &tile(name, one, state, words, &own))?
+            kept_for(&one.groups, &tile(name, one, state, &figures, words, &own))?
         );
     }
     Ok(format!(
@@ -196,10 +244,16 @@ pub fn page(tiles: &Tiles, said: &str, now: u64, words: &Words) -> io::Result<St
 }
 
 /// Write the page in every language.
-pub fn publish(tiles: &Tiles, said: &str, now: u64, directory: &Path) -> io::Result<()> {
+pub fn publish(
+    tiles: &Tiles,
+    said: &str,
+    told: &str,
+    now: u64,
+    directory: &Path,
+) -> io::Result<()> {
     fs::create_dir_all(directory)?;
     for words in &LANGUAGES {
-        let text = page(tiles, said, now, words)?;
+        let text = page(tiles, said, told, now, words)?;
         replace(
             &directory.join(format!("{}.html", words.code)),
             text.as_bytes(),

@@ -12,6 +12,18 @@ let
     digest = "sha256:${lib.concatStrings (lib.genList (_: "a") 64)}";
   };
   desk = api // { repository = "me/desk"; source = "https://forge.invalid/me/desk"; port = 8630; copies = { port = 8682; seconds = 600; paths = [ "/blog" ]; }; among = [ "editors" "writers" ]; };
+  stats = pkgs.writeText "stats.py" ''
+    import json
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            sent = self.headers.get("Authorization", "")
+            self.send_response(200 if sent == "Bearer s3cret-key" else 401)
+            self.end_headers()
+            self.wfile.write(json.dumps({"data": [{"count": 4217}], "sent": sent}).encode())
+        def log_message(self, *words): pass
+    HTTPServer(("127.0.0.1", 8630), Handler).serve_forever()
+  '';
   asks = app: app // { signin = true; };
   declared = apps: { services.nidril.declare = { enable = true; file = pkgs.writeText "declared.json" (builtins.toJSON { inherit apps; }); }; };
   base = {
@@ -63,7 +75,11 @@ assert refusals covered == [ ];
 pkgs.testers.runNixOSTest {
   name = "nidril-signin";
   nodes.machine = {
-    imports = [ base covered (declared { web = asks web; api = asks api; desk = asks desk; home = { kind = "portal"; signin = true; }; wiki = { kind = "link"; address = "https://wiki.test/a"; among = [ "writers" ]; }; manual = { kind = "link"; address = "https://manual.test"; among = [ ]; }; manualseen = { kind = "watch"; address = "https://manual.test/"; }; }) ];
+    imports = [ base covered (declared { web = asks web; api = asks api; desk = asks desk // { indicators = {
+      books = { path = "/stats"; field = "data.0.count"; header = "Authorization"; variable = "STATS_KEY"; };
+      leaked = { path = "/stats"; field = "sent"; header = "Authorization"; variable = "STATS_KEY"; };
+      refused = { path = "/stats"; field = "data.0.count"; header = null; variable = null; };
+    }; }; home = { kind = "portal"; signin = true; }; wiki = { kind = "link"; address = "https://wiki.test/a"; among = [ "writers" ]; }; manual = { kind = "link"; address = "https://manual.test"; among = [ ]; }; manualseen = { kind = "watch"; address = "https://manual.test/"; }; }) ];
     virtualisation.diskSize = 4096;
     virtualisation.memorySize = 2048;
     environment.systemPackages = [ pkgs.python3 pkgs.sqlite ];
@@ -233,6 +249,17 @@ pkgs.testers.runNixOSTest {
             assert browse("ana", home + other)[0] == "404", other
         for file in ["portal.css", "portal.js"]:
             machine.succeed(f"curl -fks {home}{file} | grep -q .")
+
+    with subtest("a tile shows what its application tells, and never the key that asks for it"):
+        machine.succeed("echo 'STATS_KEY=\"s3cret-key\"' >> /var/lib/nidril-secrets/desk/env; systemctl stop stand-in-desk.service; systemd-run --unit=stats ${pkgs.python3}/bin/python3 ${stats}")
+        machine.wait_for_open_port(8630)
+        machine.succeed("systemctl start nidril-indicators.service nidril-portal.service", "nidril-signin group joe writers", "sleep 7")
+        joe = tiles("joe")
+        assert "books <strong><bdi>4217</bdi>" in joe and "leaked <strong><bdi>—</bdi>" in joe and "refused <strong><bdi>—</bdi>" in joe, joe
+        assert "s3cret" not in joe and "4217" not in tiles("ana")
+        machine.fail("grep -r s3cret /var/lib/nidril-indicators /var/lib/nidril-portal")
+        machine.fail("journalctl -o cat | grep s3cret")
+        machine.succeed("nidril-signin ungroup joe writers", "sleep 7", "systemctl stop stats.service")
 
     with subtest("someone removed is out of everything, sessions included"):
         sign_in("bob")

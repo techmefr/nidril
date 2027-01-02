@@ -397,7 +397,7 @@ export function screens({ t, element, button, when, soon, act }) {
         ),
         ...trafficOf(data, row),
         ...audienceOf(data, row), ...speedOf(data, row),
-        ...loadOf(data, row), ...publishedPanel(data, row),
+        ...loadOf(data, row), ...publishedPanel(data, row), ...figuresPanel(data, row),
         box('div', 'split even', panel(t('configuration'), configuration(row)), recent(history, serviceHref(row, 'deployments'))),
       ]
     },
@@ -835,6 +835,17 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('appLoads'), box('div', null, ...graphs, details), graphs.length ? graphChoice() : null, t('appLoadsNote'))]
   }
 
+  const figuresPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { indicated, joined } = facts.declared(read('declared'))
+    const list = indicated.filter(({ name }) => name === row.name)
+    const canChange = facts.capabilities(read('capabilities')).changes.includes('indicate')
+    const canShow = canChange && ROUTED.includes(row.made?.kind) && row.made.kind !== 'site' && joined.has(row.name)
+    if (!list.length && !canShow) return []
+    const rows = list.map(({ label, path, field, variable }) => [element('b', label), element('code', path), element('code', field), variable ? element('code', variable) : '—',
+      canChange ? button(t('removeVariable'), () => act.change(row, `unindicate ${row.name} ${label}`, 'unindicate'), 'danger') : ''])
+    return [panel(t('figures'), table(t('figures'), ['name', 'figurePath', 'figureField', 'figureVariable', ''], rows, 'noFigures'), canShow && list.length < facts.MOST_FIGURES ? button(t('figureNew'), () => act.showFigure({ agent: row.agent, name: row.name })) : null, t('figuresNote'))]
+  }
   const RULE_BADGES = { ok: 'succeeded', firing: 'failed', unknown: 'unknown' }
   const RULE_UNITS = { rate: ' / min', share: ' %', average: '', maximum: '' }
   const ruleWords = ({ how, measure, whole, window, side, bound }) => [

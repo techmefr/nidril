@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['rule', 'scrape', 'connect', 'cache', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['indicate', 'rule', 'scrape', 'connect', 'cache', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -178,6 +178,7 @@ export function declared(output) {
   const schedules = lines.filter((line) => line.startsWith('schedule=')).map((line) => line.slice('schedule='.length).split(' ')).filter(([name, script, pace]) => name && script && PACES.includes(pace)).map(([name, script, pace]) => ({ name, script, pace, isSuspended: suspended.has(`${name} ${script}`) }))
   const measured = new Set(lines.filter((line) => line.startsWith('measured=')).map((line) => line.slice('measured='.length)))
   const connected = lines.filter((line) => line.startsWith('connected=')).map((line) => line.slice('connected='.length).split(' ')).map(([name, share, folder]) => ({ name, share, folder }))
+  const indicated = lines.map((line) => /^indicator=(\S+) (\S+) (\S+) (\S+)(?: (\S+) (\S+))?$/.exec(line)).filter(Boolean).map(([, name, label, path, field, header = null, variable = null]) => ({ name, label, path, field, header, variable }))
   const ruled = lines.map((line) => /^rule=(\S+) (\S+) (.+)$/.exec(line)).filter(Boolean).map(([, name, label, text]) => ({ name, label, rule: ruleOf(text) })).filter(({ rule }) => rule)
   const scraped = new Map(lines.filter((line) => line.startsWith('scraped=')).map((line) => line.slice('scraped='.length).split(' ')))
   const cached = lines.map((line) => /^cached=(\S+) (\S+) (\d+)$/.exec(line)).filter(Boolean).map(([, name, path, seconds]) => ({ name, path, seconds: Number(seconds) }))
@@ -215,7 +216,7 @@ export function declared(output) {
   const portals = items.filter(isPortal).map(({ name }) => name)
   const shown = lines.filter((line) => line.startsWith('shown=')).map((line) => line.slice('shown='.length).split(' '))
   const statusPages = items.filter(isPage).map(({ name }) => ({ name, applications: shown.filter(([page]) => page === name).map(([, application]) => application) }))
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), labels, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, mounted, vouched, cached, connected, scraped, ruled, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), labels, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, mounted, vouched, cached, connected, scraped, ruled, indicated, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {
@@ -1272,4 +1273,17 @@ export function foreseen(output) {
   const points = quantity(values.points)
   if (points === null) return null
   return { from: quantity(values.from), points, fired: quantity(values.fired), minutes: quantity(values.minutes), last: quantity(values.last), least: decimal(values.least), most: decimal(values.most), now: decimal(values.now) }
+}
+
+export const MOST_FIGURES = 4
+
+// Where an application tells a figure, and the variable with the key it takes.
+const FIELD = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/
+const KEY_HEADER = /^[A-Za-z][A-Za-z0-9-]{0,63}$/
+const OWN_KEY_HEADERS = ['host', 'content-length', 'transfer-encoding', 'connection']
+
+export function figureText({ path, field, header, variable }) {
+  const isKeyed = Boolean(header || variable)
+  const isRight = isOwnPath(path) && field.length <= 200 && FIELD.test(field) && (!isKeyed || (KEY_HEADER.test(header) && !OWN_KEY_HEADERS.includes(header.toLowerCase()) && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(variable)))
+  return isRight ? [path, field, ...(isKeyed ? [header, variable] : [])].join(' ') : null
 }

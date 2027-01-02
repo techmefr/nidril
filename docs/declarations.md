@@ -284,6 +284,12 @@ the tag points to and pins that digest: a restart never changes the version, and
 without a server error, or the previous system comes back. Data written meanwhile
 is not undone.
 
+The Catalogue screen lists applications whose image, version, port and data folder are
+already known (`web/templates.mjs`). Choosing one asks for its name and its host only, and
+tells before the installation who may get in once it runs: some leave registration open,
+give the main account to their first visitor, or start with a known password. They stay
+private until an [address](#an-address) makes them public.
+
 Every six hours, the host looks whether the tag of each image now points to another
 version, and the Services screen tells it. Looking installs nothing. Then, for each:
 

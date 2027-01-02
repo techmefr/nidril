@@ -1,4 +1,5 @@
 import * as facts from './facts.mjs'
+import { TEMPLATES } from './templates.mjs'
 import { ENGINES, board, memoryUsed, scopeText, serviceTiles } from './views.mjs'
 
 const GIB = 1024 ** 3
@@ -932,6 +933,20 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('audience'), box('div', null, graph, ranked('seenPages', seen.pages, 'noMatch'), ranked('seenFrom', seen.sources, 'noSource')), change, t('audienceNote'))]
   }
 
+  const templatesPanel = () => {
+    const found = TEMPLATES.filter((one) => act.matches([one.title, one.image, t(one.use)]))
+    if (!found.length) return []
+    const cards = found.map((one) => {
+      const choose = button(t('configure'), () => act.create('image', one))
+      choose.setAttribute('aria-label', `${t('configure')} ${one.title}`)
+      const mark = element('span', one.title[0].toUpperCase(), 'initial')
+      mark.setAttribute('aria-hidden', 'true')
+      const version = one.image.slice(one.image.lastIndexOf(':') + 1)
+      return box('article', 'project-card', mark, element('h3', one.title), element('p', t(one.use), 'muted'), box('div', 'project-foot', element('code', version), choose))
+    })
+    return [panel(t('templates'), box('div', 'panel-body', element('p', t('templatesNote'), 'muted'), box('div', 'card-grid', ...cards)))]
+  }
+
   const cataloguePage = (data) => {
     const models = MODELS.filter((model) => act.matches([t(model.kind), t(model.help)]))
     const cards = models.map((model) => {
@@ -939,7 +954,7 @@ export function screens({ t, element, button, when, soon, act }) {
       mark.setAttribute('aria-hidden', 'true')
       return box('article', 'project-card', mark, element('h3', t(model.kind)), element('p', t(model.help), 'muted'), box('div', 'project-foot', element('span'), button(t('configure'), () => act.create(model.kind))))
     })
-    return [searchBar(t('search'), cards.length), cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch'), bricksPanel(data)]
+    return [searchBar(t('search'), cards.length), cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch'), ...templatesPanel(), bricksPanel(data)]
   }
 
   const machinesPage = (data) => {

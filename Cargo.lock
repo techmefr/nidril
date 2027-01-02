@@ -323,6 +323,7 @@ dependencies = [
  "nidril-core",
  "nidril-static",
  "rustix",
+ "serde",
  "serde_json",
 ]
 

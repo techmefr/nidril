@@ -130,6 +130,8 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Events) => Ok((Verb::Read, "host".into())),
         // Who may choose where it goes may have it sent there again.
         Ok(Action::Resend(_)) => Ok((Verb::Deploy, "host".into())),
+        // Whoever may make this application may read what it asks for.
+        Ok(Action::Propose { name, .. }) => Ok((Verb::Deploy, name)),
         // Who may change how a relay is reached may try it.
         Ok(Action::Files(group) | Action::Mail { group, .. }) => Ok((Verb::Deploy, group)),
         // Whoever deploys an application knows when it is expected to be down.
@@ -1119,6 +1121,14 @@ mod tests {
         assert_eq!(need("domains").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("uplink").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("nas attic").unwrap(), (Verb::Read, "host".to_string()));
+        let asked = "https://forge.example/me/shop main";
+        assert_eq!(
+            need(&format!("propose shop {asked}")).unwrap(),
+            (Verb::Deploy, "shop".to_string())
+        );
+        let all = format!("together shop + create node shop {asked} + create database shop-db mariadb + attach shop shop-db");
+        assert_eq!(need(&all).unwrap(), (Verb::Deploy, "shop".to_string()));
+        assert_eq!(lender(&all).as_deref(), Some("shop-db"));
         assert_eq!(need("devices").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("signals").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("units").unwrap(), (Verb::Read, "host".to_string()));

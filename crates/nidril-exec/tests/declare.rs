@@ -2036,3 +2036,19 @@ fn a_hidden_host_calls_a_gateway_that_serves_its_addresses() {
     }
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn changes_made_together_are_all_written_or_none_is() {
+    let (_, executor) = lab("together");
+    let source = "https://forge.example/me/shop main";
+    let asked =
+        format!("together shop + create node shop {source} database + schedule shop clean daily");
+    assert!(run(&executor, &asked).unwrap().contains("recorded"));
+    let declared = run(&executor, "declared").unwrap();
+    assert!(declared.contains("shop node") && declared.contains("clean"));
+    let taken = format!(
+        "together wiki + create node wiki {source} + attach wiki shop + create database shop"
+    );
+    assert!(run(&executor, &taken).is_err());
+    assert_eq!(run(&executor, "declared").unwrap(), declared);
+}

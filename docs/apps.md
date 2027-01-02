@@ -88,3 +88,46 @@ are asked for in an hour, and fifty domains are served:
 
 `security.acme.acceptTerms` and `services.nidril.declare.allowPublic` are needed. The screen
 of the application lists the domains, and the action `domains` gives the same.
+
+## What a repository says it takes
+
+A repository can carry a `nidril.json` at its root, so that whoever installs it has nothing to
+look up:
+
+    {
+      "version": 1,
+      "about": "A shop",
+      "kind": "node",
+      "database": "postgresql",
+      "build": { "folder": "apps/web", "script": "build" },
+      "before": "migrate",
+      "tasks": { "clean": "daily" },
+      "variables": { "API_KEY": "key of the mailer" }
+    }
+
+On the Catalogue screen, "Recipe of a repository" has the host read it. The console shows each
+thing that will be done, and the variables left to fill in. Nothing is made before it is
+confirmed, then everything is, in one go, or nothing.
+
+| Word | For | What it does |
+|---|---|---|
+| `kind` | all | `site`, `node`, `dockerfile` or `compose` |
+| `port` | `dockerfile`, `compose` | Where the application answers |
+| `entry` | `compose` | The service that answers |
+| `data` | `dockerfile` | The folder kept between two releases, and saved |
+| `database` | `node` | `postgresql` or `mariadb` |
+| `cache` | `node` | `true` for a cache of its own |
+| `build` | `site`, `node` | `folder`, `script`, `result`, `start`, `node`, `watch` |
+| `before` | `node`, `dockerfile` | The task run before each release |
+| `tasks` | `node`, `dockerfile` | Tasks, and how often each runs |
+| `sleep` | `node` | Minutes without visitors before it is stopped |
+| `variables` | all | Names to fill in, and what each is for. Never a value |
+
+Any other word is refused, and named: a recipe cannot run a command on the host, open an
+address, or read the files of another application. The address and who may reach it are chosen
+by whoever installs it.
+
+    propose <name> <repository> <branch>
+
+reads the recipe, with the right to deploy `<name>`, and answers with the one action to send,
+which starts with `together`. Only public repositories over HTTPS are read.

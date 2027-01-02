@@ -969,3 +969,10 @@ test('a NAS is as well as the worst of what it says', () => {
   assert.equal(facts.nas('nothing', 1100), null)
   assert.ok(facts.measures('a', 'nas=attic').some(({ action }) => action === 'nas attic'))
 })
+
+test('what a repository asks for is shown step by step, and asked as it is', () => {
+  const action = 'together shop + create node shop https://forge.example/me/shop main + schedule shop clean daily'
+  const read = facts.proposal(`about=A shop\nneeds=API_KEY of the mailer\nneeds=TOKEN\naction=${action}`)
+  assert.deepEqual(read, { action, about: 'A shop', needs: [{ name: 'API_KEY', text: 'of the mailer' }, { name: 'TOKEN', text: '' }], steps: ['create node shop https://forge.example/me/shop main', 'schedule shop clean daily'] })
+  assert.equal(facts.proposal('about=x\naction=remove shop'), null)
+})

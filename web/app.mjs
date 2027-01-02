@@ -227,6 +227,24 @@ async function createApp(kind, template = null) {
   }
 }
 
+// The repository says what it takes: read by the host, shown here, then done in one go.
+async function createFromRecipe(hosts) {
+  const values = await ask(t('recipeOf'), t('recipeRead'), [{ name: 'agent', options: hosts, isRaw: true, value: hosts[0] }, { name: 'name' }, { name: 'source', value: 'https://' }, { name: 'branch', value: 'main' }], t('recipeOfHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  toast('running', t('recipeReading'), values.source)
+  try {
+    const job = await settle(values.agent, `propose ${values.name} ${values.source} ${values.branch}`)
+    const read = job?.state === 'succeeded' ? facts.proposal(job.output) : null
+    if (!read) return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    const needs = read.needs.length ? ['', t('recipeNeeds'), ...read.needs.map(({ name, text }) => `· ${name} ${text && `(${text})`}`)] : []
+    const text = [`${values.name} · ${values.agent}`, read.about, '', t('recipeDoes'), ...read.steps.map((step) => `· ${step}`), ...needs].join('\n')
+    if (await ask(t('recipeOf'), t('recipeDo'), [], text)) await send(values.agent, read.action)
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
 function toast(tone, title, text) {
   const pictures = { succeeded: 'check', failed: 'warning', running: 'activity' }
   const note = element('div', null, `toast ${tone}`)
@@ -1492,6 +1510,7 @@ const drawn = screens({
     announce,
     takeGroup,
     create: createApp,
+    createFromRecipe,
     detail,
     place,
     revoke,

@@ -139,6 +139,7 @@ const MOST_GROUPS: usize = 8;
 const CONFIGURED: [&str; 4] = ["node", "dockerfile", "compose", "image"];
 const BY_HAND: &str = "by-hand";
 /// How often a task can be run.
+const MOST_TOGETHER: usize = 20;
 const PACES: [&str; 8] = [
     "5min", "15min", "30min", "hourly", "daily", "weekly", "monthly", ON_DEMAND,
 ];
@@ -290,6 +291,11 @@ impl fmt::Display for Plan {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Change {
+    /// Several changes about one application, made in one go or not at all.
+    Together {
+        name: String,
+        changes: Vec<Change>,
+    },
     Application {
         kind: Kind,
         name: String,
@@ -808,6 +814,11 @@ fn is_key(kind: &str, key: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
 }
 
+/// A repository this host can go and read.
+pub(crate) fn is_fetched(source: &str) -> bool {
+    source != PUSHED && is_source(source)
+}
+
 fn is_source(source: &str) -> bool {
     if source == PUSHED {
         return true;
@@ -818,7 +829,7 @@ fn is_source(source: &str) -> bool {
             .is_some_and(|rest| is_plain(rest) && repository(source).contains('/'))
 }
 
-fn is_branch(branch: &str) -> bool {
+pub(crate) fn is_branch(branch: &str) -> bool {
     !branch.is_empty() && branch.len() <= 100 && !branch.starts_with(['-', '/']) && is_plain(branch)
 }
 
@@ -1028,6 +1039,7 @@ impl Change {
     pub(crate) fn parse(words: &[&str]) -> Option<Self> {
         match words {
             ["remove", name] if is_name(name) => Some(Self::Remove((*name).into())),
+            ["together", name, "+", rest @ ..] if is_name(name) => Self::together(name, rest),
             ["create", "database", name] if is_name(name) => Some(Self::Database((*name).into())),
             ["create", "database", name, MARIADB]
                 if is_name(name) && !MARIADB_OWN.contains(name) =>
@@ -1587,15 +1599,53 @@ impl Change {
             | Self::Portal(name)
             | Self::Link { name, .. }
             | Self::Update(name)
+            | Self::Together { name, .. }
             | Self::Remove(name) => name,
             Self::Port { .. } => FIREWALL,
             Self::Warn { .. } => ALERTS,
         }
     }
 
+    /// All about the same application, and at most one thing made beside it. Only
+    /// what sets one up is taken: nothing here opens, shares or removes.
+    fn together(name: &str, words: &[&str]) -> Option<Self> {
+        let changes: Option<Vec<Self>> =
+            words.split(|word| *word == "+").map(Self::parse).collect();
+        let changes = changes.filter(|all| (1..=MOST_TOGETHER).contains(&all.len()))?;
+        let (own, beside): (Vec<&Self>, Vec<&Self>) =
+            changes.iter().partition(|change| change.name() == name);
+        let is_setting = own.iter().all(|change| {
+            matches!(
+                change,
+                Self::Application { .. }
+                    | Self::Dockerfile { .. }
+                    | Self::Compose { .. }
+                    | Self::Recipe { .. }
+                    | Self::Before { .. }
+                    | Self::Schedule { .. }
+                    | Self::Sleep { .. }
+                    | Self::Attach {
+                        database: Some(_),
+                        ..
+                    }
+            )
+        });
+        let bases: Vec<&str> = beside.iter().map(|change| change.name()).collect();
+        let is_base = beside.len() <= 1
+            && beside
+                .iter()
+                .all(|change| matches!(change, Self::Database(_) | Self::MariaDb(_)));
+        let lent: Vec<&str> = own.iter().filter_map(|change| change.lender()).collect();
+        (is_setting && is_base && lent == bases).then(|| Self::Together {
+            name: name.into(),
+            changes,
+        })
+    }
+
     /// What else is given away by this change: it takes the same right.
     pub fn lender(&self) -> Option<&str> {
         match self {
+            Self::Together { changes, .. } => changes.iter().find_map(Self::lender),
             Self::Share { group, .. } => Some(group),
             Self::Announce { page, .. } => Some(page),
             Self::Attach { database, .. } => database.as_deref(),
@@ -1625,10 +1675,28 @@ impl Change {
     /// Write the change into the declarations file, atomically.
     pub(crate) fn write(&self, file: &Path, allowed: &Allowed) -> Result<String, String> {
         let mut apps = read(file)?;
+        self.apply(&mut apps, allowed)?;
+        if let Some(reason) = unfit(&apps) {
+            return Err(reason.into());
+        }
+        let text = format!("{}\n", json!({ "apps": apps }));
+        let next = file.with_extension("next");
+        fs::write(&next, text)
+            .and_then(|()| fs::rename(&next, file))
+            .map_err(|e| format!("declarations not written: {e}"))?;
+        Ok(format!("{self}: recorded, the system is applying it"))
+    }
+
+    fn apply(&self, apps: &mut Map<String, Value>, allowed: &Allowed) -> Result<(), String> {
         if self.source() == Some(PUSHED) && !allowed.can_push {
             return Err("nothing can be pushed to this host".into());
         }
         match self {
+            Self::Together { changes, .. } => {
+                for change in changes {
+                    change.apply(apps, allowed)?;
+                }
+            }
             Self::Remove(name) => {
                 if name == SIGNIN && apps.values().any(|app| app["signin"] == true) {
                     return Err("applications still ask for this sign-in".into());
@@ -1681,7 +1749,7 @@ impl Change {
                 }
                 let app = match apps.get_mut(name) {
                     Some(page) if page["kind"] == STATUS_PAGE || page["kind"] == PORTAL => page,
-                    _ => reached(&mut apps, name)?,
+                    _ => reached(apps, name)?,
                 };
                 app["domain"] = json!(domain);
                 app["public"] = json!(is_public);
@@ -1698,7 +1766,7 @@ impl Change {
                 if *is_sent && apps.values().any(is_taken) {
                     return Err("this address is already taken".into());
                 }
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 let mut kept: Vec<String> = redirects(app).map(String::from).collect();
                 let count = kept.len();
                 if *is_sent {
@@ -1722,7 +1790,7 @@ impl Change {
                 if *is_joined && !allowed.has_signin {
                     return Err("there is no sign-in on this host".into());
                 }
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if (app["signin"] == true) == *is_joined && circles_of(app) == *groups {
                     return Err("this is already so".into());
                 }
@@ -1736,7 +1804,7 @@ impl Change {
             } => {
                 let app = match apps.get_mut(name) {
                     Some(app) if app["kind"] == WATCH => app,
-                    _ => reached(&mut apps, name)?,
+                    _ => reached(apps, name)?,
                 };
                 if *is_shown && !app["sleep"].is_null() {
                     return Err("an application that sleeps is not watched".into());
@@ -1953,7 +2021,7 @@ impl Change {
                 app["attached"] = wanted;
             }
             Self::Sleep { name, minutes } => {
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let is_shown = |page: &Value| {
                     let shown = page["shown"].as_array();
                     shown.is_some_and(|shown| shown.iter().any(|one| one == name))
@@ -2001,7 +2069,7 @@ impl Change {
                 app["keys"] = keys.into();
             }
             Self::Proxy { name, bounds } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 let wanted =
                     bounds.map(|(body, seconds)| json!({"body": body, "seconds": seconds}));
                 if app["proxy"] == json!(wanted) {
@@ -2014,7 +2082,7 @@ impl Change {
                 header,
                 value,
             } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 let mut headers = app["headers"].as_object().cloned().unwrap_or_default();
                 let before = headers.clone();
                 headers.retain(|one, _| !one.eq_ignore_ascii_case(header));
@@ -2042,7 +2110,7 @@ impl Change {
                 app["before"] = json!(script);
             }
             Self::Previews { name, is_on } => {
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let app = apps
                     .get_mut(name)
                     .filter(|app| PREVIEWED.iter().any(|kind| app["kind"] == *kind))
@@ -2057,7 +2125,7 @@ impl Change {
                 app["previews"] = is_on.then_some(port).into();
             }
             Self::Stages { name, plan } => {
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let app = apps
                     .get_mut(name)
                     .filter(|app| app["kind"] == "node")
@@ -2073,7 +2141,7 @@ impl Change {
                 app["stages"] = wanted;
             }
             Self::Pages { name, minutes } => {
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let app = apps
                     .get_mut(name)
                     .filter(|app| app["kind"] == "node")
@@ -2088,7 +2156,7 @@ impl Change {
             }
             Self::Copies { name, kept } => {
                 const KINDS: [&str; 3] = ["node", "dockerfile", "compose"];
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let app = apps
                     .get_mut(name)
                     .filter(|app| {
@@ -2109,7 +2177,7 @@ impl Change {
             }
             Self::Images { name, sizes } => {
                 const KINDS: [&str; 4] = ["site", "node", "dockerfile", "compose"];
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let app = apps
                     .get_mut(name)
                     .filter(|app| {
@@ -2147,21 +2215,21 @@ impl Change {
                 app["follow"] = json!(is_followed);
             }
             Self::Limit { name, rate } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if app["limit"].as_u64() == rate.map(u64::from) {
                     return Err("this is already so".into());
                 }
                 app["limit"] = json!(rate);
             }
             Self::Maintain { name, notice } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if app["maintenance"].as_str() == notice.as_deref() {
                     return Err("this is already so".into());
                 }
                 app["maintenance"] = json!(notice);
             }
             Self::Forward { name, from, to } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 let mut moved = app["moved"].as_object().cloned().unwrap_or_default();
                 let wanted = to
                     .as_ref()
@@ -2185,7 +2253,7 @@ impl Change {
                 app["moved"] = moved.into();
             }
             Self::Audience { name, is_followed } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if (app["audience"] == true) == *is_followed {
                     return Err("this is already so".into());
                 }
@@ -2196,7 +2264,7 @@ impl Change {
                 label,
                 figure,
             } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if figure.is_some() && app["kind"] == "site" {
                     return Err("a static site tells nothing of itself".into());
                 }
@@ -2221,7 +2289,7 @@ impl Change {
                 app["indicators"] = Value::Object(held);
             }
             Self::Rule { name, label, rule } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if rule.is_some() && !app["scraped"].is_string() {
                     return Err("its measures are not read yet".into());
                 }
@@ -2242,14 +2310,14 @@ impl Change {
                 if path.is_some() && !allowed.has_terms {
                     return Err("this host asks certificates to no authority".into());
                 }
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if app["admitted"].as_str() == path.as_deref() {
                     return Err("this is already so".into());
                 }
                 app["admitted"] = json!(path);
             }
             Self::Scrape { name, path } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if path.is_some() && app["kind"] == "site" {
                     return Err("a static site measures nothing of itself".into());
                 }
@@ -2300,7 +2368,7 @@ impl Change {
                 path,
                 seconds,
             } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if app["kind"] == "site" {
                     return Err("a static site is already served from its files".into());
                 }
@@ -2319,7 +2387,7 @@ impl Change {
                 app["cached"] = json!(kept);
             }
             Self::Purge(name) => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if app["cached"].as_object().is_none_or(Map::is_empty) {
                     return Err("no path of this application is kept".into());
                 }
@@ -2329,14 +2397,14 @@ impl Change {
                 if *is_asked && !allowed.has_authority {
                     return Err("this host has no authority to ask certificates of".into());
                 }
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if (app["vouched"] == true) == *is_asked {
                     return Err("this is already so".into());
                 }
                 app["vouched"] = json!(is_asked);
             }
             Self::Measure { name, is_measured } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if (app["measured"] == true) == *is_measured {
                     return Err("this is already so".into());
                 }
@@ -2347,7 +2415,7 @@ impl Change {
                 address,
                 is_refused,
             } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 let mut refused: Vec<Value> =
                     app["refused"].as_array().cloned().unwrap_or_default();
                 let known = refused.iter().position(|one| one == address);
@@ -2398,7 +2466,7 @@ impl Change {
                 if apps.get(ALERTS).is_some_and(|app| app["kind"] != ALERTS) {
                     return Err("this name is already taken".into());
                 }
-                let mut off = quiet(&apps);
+                let mut off = quiet(apps);
                 if off.contains(rule) != *is_on {
                     return Err("this is already so".into());
                 }
@@ -2522,7 +2590,7 @@ impl Change {
                     "source": source,
                     "repository": named(source, name),
                     "branch": branch,
-                    "port": free_port(&apps),
+                    "port": free_port(apps),
                     "entry": entry,
                     "inner": port,
                 });
@@ -2540,7 +2608,7 @@ impl Change {
                     "source": source,
                     "repository": named(source, name),
                     "branch": branch,
-                    "port": free_port(&apps),
+                    "port": free_port(apps),
                     "inner": port,
                     "data": data,
                 });
@@ -2556,7 +2624,7 @@ impl Change {
                 let app = json!({
                     "kind": "image",
                     "image": image,
-                    "port": free_port(&apps),
+                    "port": free_port(apps),
                     "inner": port,
                     "data": data,
                     "memory": memory,
@@ -2577,22 +2645,14 @@ impl Change {
                     "source": source,
                     "repository": named(source, name),
                     "branch": branch,
-                    "port": free_port(&apps),
+                    "port": free_port(apps),
                     "database": database,
                     "cache": cache,
                 });
                 apps.insert(name.clone(), app);
             }
         }
-        if let Some(reason) = unfit(&apps) {
-            return Err(reason.into());
-        }
-        let text = format!("{}\n", json!({ "apps": apps }));
-        let next = file.with_extension("next");
-        fs::write(&next, text)
-            .and_then(|()| fs::rename(&next, file))
-            .map_err(|e| format!("declarations not written: {e}"))?;
-        Ok(format!("{self}: recorded, the system is applying it"))
+        Ok(())
     }
 }
 
@@ -2995,6 +3055,12 @@ fn keep(f: &mut fmt::Formatter<'_>, data: Option<&str>) -> fmt::Result {
 impl fmt::Display for Change {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Together { name, changes } => {
+                write!(f, "together {name}")?;
+                changes
+                    .iter()
+                    .try_for_each(|change| write!(f, " + {change}"))
+            }
             Self::Remove(name) => write!(f, "remove {name}"),
             Self::Update(name) => write!(f, "update {name}"),
             Self::Route {

@@ -1136,6 +1136,12 @@ export function screens({ t, element, button, when, soon, act }) {
       mark.setAttribute('aria-hidden', 'true')
       return box('article', 'project-card', mark, element('h3', t(model.kind)), element('p', t(model.help), 'muted'), box('div', 'project-foot', element('span'), button(t('configure'), () => act.create(model.kind))))
     })
+    const readers = data.agents.map(({ agent }) => agent).filter((agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('propose'))
+    if (readers.length && act.matches([t('recipeOf'), t('recipeCard')])) {
+      const mark = element('span', '{}', 'initial')
+      mark.setAttribute('aria-hidden', 'true')
+      cards.unshift(box('article', 'project-card', mark, element('h3', t('recipeOf')), element('p', t('recipeCard'), 'muted'), box('div', 'project-foot', element('code', 'nidril.json'), button(t('recipeRead'), () => act.createFromRecipe(readers)))))
+    }
     return [searchBar(t('search'), cards.length), cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch'), ...templatesPanel(), bricksPanel(data)]
   }
 

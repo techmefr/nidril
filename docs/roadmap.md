@@ -28,6 +28,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Tasks of a Dockerfile application, declared by its image
 - [x] Tasks that run elsewhere waited for, and told when they go silent
 - [x] The memory and the disk Nidril takes, measured with each change
+- [x] What a repository takes, said in its `nidril.json`, shown then made in one go
 - [x] NAS of the house read without an agent, TrueNAS and Unraid
 - [x] Hosts without any open port, visited through a gateway of the fleet
 - [x] Certificates at the first visit for the domains an application says it knows

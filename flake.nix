@@ -110,6 +110,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      proposals = import ./nix/tests/proposals.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       nas = import ./nix/tests/nas.nix {
         inherit pkgs;
         module = self.nixosModules.default;

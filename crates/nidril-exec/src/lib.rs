@@ -48,6 +48,7 @@ mod declare;
 mod dns;
 mod figures;
 mod inbox;
+pub mod proposal;
 mod rules;
 mod script;
 mod silence;
@@ -153,6 +154,12 @@ pub enum Action {
     /// Give a group of variables a space for files, and what opens it.
     Files(String),
     /// Send a short message through the relay a group of variables describes.
+    /// Read what a repository asks for itself. Nothing is changed.
+    Propose {
+        name: String,
+        source: String,
+        branch: String,
+    },
     Mail {
         group: String,
         to: String,
@@ -340,6 +347,15 @@ impl FromStr for Action {
             ["events"] => Ok(Self::Events),
             ["resend", id] if is_delivery(id) => Ok(Self::Resend((*id).into())),
             ["files", group] if is_name(group) => Ok(Self::Files((*group).into())),
+            ["propose", name, source, branch]
+                if is_name(name) && declare::is_fetched(source) && declare::is_branch(branch) =>
+            {
+                Ok(Self::Propose {
+                    name: (*name).into(),
+                    source: (*source).into(),
+                    branch: (*branch).into(),
+                })
+            }
             ["mail", group, to] if is_name(group) && is_address(to) => Ok(Self::Mail {
                 group: (*group).into(),
                 to: (*to).into(),
@@ -412,7 +428,9 @@ impl FromStr for Action {
             | "unheader" | "key" | "unkey" | "sleep" | "attach" | "detach" | "hook"
             | "unhook" | "recipe" | "label" | "forward" | "unforward", ..]
             | ["measure" | "audience", _, _]
-            | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
+            | ["remove" | "together", ..]) => {
+                Change::parse(words).map(Self::Declare).ok_or(Refused)
+            }
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
                 from: from.parse().map_err(|_| Refused)?,
@@ -461,6 +479,11 @@ impl fmt::Display for Action {
             Self::Events => f.write_str("events"),
             Self::Resend(id) => write!(f, "resend {id}"),
             Self::Files(group) => write!(f, "files {group}"),
+            Self::Propose {
+                name,
+                source,
+                branch,
+            } => write!(f, "propose {name} {source} {branch}"),
             Self::Mail { group, to } => write!(f, "mail {group} {to}"),
             Self::Silences => f.write_str("silences"),
             Self::Signals => f.write_str("signals"),
@@ -541,6 +564,7 @@ pub struct Executor {
     events: Option<PathBuf>,
     files: Option<PathBuf>,
     mail: Option<PathBuf>,
+    proposals: Option<PathBuf>,
     silences: Option<PathBuf>,
     signals: Option<PathBuf>,
     network: Option<PathBuf>,
@@ -602,6 +626,7 @@ impl Executor {
             events: None,
             files: None,
             mail: None,
+            proposals: None,
             silences: None,
             signals: None,
             network: None,
@@ -792,6 +817,13 @@ impl Executor {
     /// Give spaces for files through the service of this host, by this directory.
     pub fn with_files(mut self, directory: PathBuf) -> Self {
         self.files = Some(directory);
+        self
+    }
+
+    /// Read the recipes of repositories through their service, by this directory.
+    #[must_use]
+    pub fn with_proposals(mut self, directory: PathBuf) -> Self {
+        self.proposals = Some(directory);
         self
     }
 
@@ -1228,6 +1260,9 @@ impl Executor {
         if self.mail.is_some() {
             changes.push("mail");
         }
+        if self.proposals.is_some() {
+            changes.push("propose");
+        }
         if self.silences.is_some() {
             changes.push("silence");
         }
@@ -1376,6 +1411,11 @@ impl Executor {
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&action.to_string(), directory);
             }
+            Action::Propose { .. } => {
+                let directory = self.proposals.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
+            }
             Action::Mail { .. } => {
                 let directory = self.mail.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
@@ -1491,6 +1531,7 @@ impl Executor {
             | Action::Resend(_)
             | Action::Files(_)
             | Action::Mail { .. }
+            | Action::Propose { .. }
             | Action::Databases
             | Action::Database(_)
             | Action::Blocked

@@ -8,6 +8,7 @@ let
   base = name: "/var/lib/nidril-sites/${name}";
   publisher = name: "nidril-site-${name}";
 
+  desk = import ../desk.nix { inherit lib; hasExecutor = cfg.executor.enable; };
   settings = name: site: pkgs.writeText "nidril-site-${name}.json" (builtins.toJSON ({
     listen = "127.0.0.1:${toString site.hookPort}";
     inherit (site) repository branch source build directory output environment;
@@ -15,6 +16,7 @@ let
     root = "${base name}/root";
     state = "${base name}/state";
     builds = "${base name}/builds";
+    desk = "${base name}/desk";
     check = "127.0.0.1:${toString site.checkPort}";
     check_host = site.domain;
   } // lib.optionalAttrs site.statuses.enable {
@@ -184,7 +186,7 @@ in
         # Its journals are for the console, which masks them, and nobody else.
         "d ${base name}/builds 2750 ${publisher name} ${if cfg.executor.enable then "nidril-exec" else publisher name} -"
         "d ${base name}/previews 0755 ${publisher name} ${publisher name} -"
-      ]) sites);
+      ] ++ desk (base name) (publisher name)) sites);
     systemd.services = services;
     services.nginx.enable = true;
     services.nginx.recommendedProxySettings = true;

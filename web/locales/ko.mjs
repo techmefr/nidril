@@ -638,6 +638,8 @@ export default {
   variableValue: "값",
   hiddenValue: "숨김",
   noVariable: "변수 없음",
+  halt: "게시 중지",
+  rebuild: "다시 게시",
   redirect: "주소 추가",
   unredirect: "이 주소 제거",
   redirects: "다른 주소",

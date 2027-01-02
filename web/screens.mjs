@@ -589,6 +589,12 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   // What a push, a content or an operator published, with the journal asked for.
+  const HALTABLE = ['queued', 'running']
+  const REBUILDABLE = ['failed', 'cancelled']
+  const steer = (one) => {
+    if (HALTABLE.includes(one.state)) return button(t('halt'), () => act.change(one, `halt ${one.name} ${one.id}`, 'halt'))
+    return REBUILDABLE.includes(one.state) ? button(t('rebuild'), () => act.change(one, `rebuild ${one.name} ${one.id}`, 'rebuild')) : ''
+  }
   const buildsPanel = (data, list, title = 'publications') => {
     const rows = list.slice(0, SHOWN_BUILDS).map((one) => [
       box('span', null, link(one.name, serviceHref(one, 'deployments')), element('small', one.agent, 'muted block-text')),
@@ -597,7 +603,7 @@ export function screens({ t, element, button, when, soon, act }) {
       element('span', t(`build_${one.state}`), `badge ${BUILD_BADGES[one.state]}`),
       lasting(one.seconds),
       one.asked === null ? '—' : when(one.asked),
-      button(t('journal'), () => act.readBuild(one)),
+      box('div', 'actions', button(t('journal'), () => act.readBuild(one)), steer(one)),
     ])
     return panel(t(title), table(t(title), ['service', 'version', 'destination', 'state', 'duration', 'date', ''], rows, 'noPublication'), null, t('publicationsNote'))
   }

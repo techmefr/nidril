@@ -638,6 +638,8 @@ export default {
   variableValue: "Valor",
   hiddenValue: "Oculto",
   noVariable: "Nenhuma variável",
+  halt: "Parar a publicação",
+  rebuild: "Publicar de novo",
   redirect: "Adicionar um endereço",
   unredirect: "Retirar este endereço",
   redirects: "Outros endereços",

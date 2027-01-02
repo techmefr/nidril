@@ -2084,3 +2084,78 @@ fn publications_are_listed_with_their_times_and_the_end_of_their_journal() {
     assert!(text.contains("the build failed"), "{text}");
     assert_eq!(told.len(), 2);
 }
+
+#[test]
+fn a_build_is_stopped_from_the_console_and_tried_again() {
+    let lab = Lab::new();
+    assert_eq!(
+        lab.publish(&lab.git(&["rev-parse", "HEAD"])).0,
+        JobState::Succeeded
+    );
+    let desk = lab.dir.join("desk");
+    for directory in ["inbox", "done"] {
+        fs::create_dir_all(desk.join(directory)).unwrap();
+    }
+    let mut config = lab.config();
+    config.timeout_seconds = 60;
+    config.desk = Some(desk.clone());
+    let publisher = Arc::new(Publisher::new(config, lab.secrets()).unwrap());
+    let asked = AtomicU64::new(1);
+    let ask = |text: String| {
+        let id = asked.fetch_add(1, Ordering::Relaxed).to_string();
+        fs::write(desk.join("inbox").join(&id), text).unwrap();
+        publisher.attend().unwrap();
+        fs::read_to_string(desk.join("done").join(&id)).unwrap()
+    };
+    let accept = |commit: &str| {
+        let event = Event::Git(commit.parse().unwrap());
+        publisher.accept(&event).unwrap().0
+    };
+
+    let gate = lab.dir.join("gate");
+    let begun = lab.dir.join("begun");
+    let slow = lab.commit(
+        &format!(
+            "test -e {} || {{ touch {}; sleep 50; }}; mkdir dist && cp page dist/index.html",
+            gate.display(),
+            begun.display()
+        ),
+        "two",
+    );
+    let id = accept(&slow);
+    let builder = publisher.clone();
+    let started = Instant::now();
+    let build = thread::spawn(move || builder.run_next().unwrap());
+    while !begun.exists() {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(ask(format!("halt site {id}")), "ok\nasked to stop\n");
+    build.join().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(30));
+    let (state, report) = publisher.job(id).unwrap();
+    assert_eq!(state, JobState::Cancelled);
+    assert!(report.contains("stopped on request"), "{report}");
+    assert_eq!(lab.live(), "one");
+    assert!(ask(format!("halt site {id}")).starts_with("failed\n"));
+
+    fs::write(&gate, "").unwrap();
+    let again = ask(format!("rebuild site {id}"));
+    assert!(again.starts_with("ok\nasked, job "), "{again}");
+    assert_eq!(ask(format!("rebuild site {id}")), again);
+    publisher.run_next().unwrap();
+    assert_eq!(lab.live(), "two");
+
+    let waiting = accept(&lab.commit("mkdir dist && cp page dist/index.html", "three"));
+    assert_eq!(
+        ask(format!("halt site {waiting}")),
+        "ok\ntaken out of the queue\n"
+    );
+    assert_eq!(publisher.run_next().unwrap(), None);
+    assert_eq!(lab.live(), "two");
+    let done = accept(&slow);
+    for wrong in ["halt site 999", "rebuild site 999", "halt site x"] {
+        assert!(ask(wrong.into()).starts_with("failed\n"), "{wrong}");
+    }
+    assert!(ask(format!("rebuild site {}", done + 1)).starts_with("failed\n"));
+}

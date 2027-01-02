@@ -84,6 +84,10 @@ impl Publisher {
         }
     }
 
+    pub(crate) fn is_build(job: &Job) -> bool {
+        Self::built(job, "").is_some()
+    }
+
     fn line(store: &Store, job: &Job, report: &str) -> Outcome<Option<String>> {
         let Some((place, commit)) = Self::built(job, report) else {
             return Ok(None);

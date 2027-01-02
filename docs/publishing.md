@@ -75,7 +75,10 @@ included, until the build is sandboxed.
 - `keep_releases` (3) old releases are kept besides the live one and the one
   before it.
 - A commit is published once, and never over a newer one. To go back, push a
-  revert. `nidril-publish retry` asks again for a failed publication.
+  revert. `nidril-publish retry` asks again for a failed or stopped publication.
+- `nidril-publish halt`, or the console, stops a build with all it started, or takes
+  it out of the queue. Once built, a release is no longer stopped half way: it is
+  checked, then kept or undone as usual.
 - Each content call must differ from the last, or it counts as a replay.
 - After a crash during activation, `nidril doctor <root>` may report a lock to
   remove by hand.

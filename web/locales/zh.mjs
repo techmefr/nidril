@@ -638,6 +638,8 @@ export default {
   variableValue: "值",
   hiddenValue: "已隐藏",
   noVariable: "没有变量",
+  halt: "停止发布",
+  rebuild: "重新发布",
   redirect: "添加地址",
   unredirect: "移除此地址",
   redirects: "其他地址",

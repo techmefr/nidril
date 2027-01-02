@@ -63,6 +63,9 @@ pub struct Config {
     /// Where the latest publications and their journals are written.
     #[serde(default)]
     pub builds: Option<PathBuf>,
+    /// Where the console leaves its requests about publications.
+    #[serde(default)]
+    pub desk: Option<PathBuf>,
     /// Publish every other branch of the repository beside the live site.
     #[serde(default)]
     pub previews: Option<Previews>,
@@ -325,6 +328,7 @@ impl Config {
             copies: None,
             statuses: None,
             builds: None,
+            desk: None,
             restart: previews.command("start", name),
             readiness: match previews.run.is_empty() {
                 true => Vec::new(),

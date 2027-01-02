@@ -198,9 +198,11 @@ The application is restarted if it was running. What is in the vault prevails ov
 variable of the same name. Values follow the same rules as the variables. No value
 is ever shown, by any of these commands.
 
-- For Node.js, Dockerfile and images. Not for Compose files yet.
-- For an image or a Dockerfile, Podman copies what it is given in its own files, in
-  `/var/lib/containers`, which root alone can read: there, a secret in use is in clear
+- For Node.js, Dockerfile, images and Compose. A Compose file names the variables it takes,
+  and its publisher reads them too: it is restarted when they change, unless it is at work.
+- For an image, a Dockerfile or a Compose file, Podman copies what it is given in its own files, in
+  `/var/lib/containers` or the folder of the application, which root and its own account
+  alone can read: there, a secret in use is in clear
   on the disk. Only a Node.js application has it in memory alone.
 - OpenBao opens itself when the host starts, with a key in `/var/lib/nidril-vault`.
   This protects a copied or stolen backup, or the folder of the vault alone. It does

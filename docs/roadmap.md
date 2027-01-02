@@ -90,7 +90,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [ ] Rights by project in the registry, and a second tool
 - [x] A vault for the secrets of applications, filled on the host
 - [x] Variables sent from the console kept in the vault, where there is one
-- [ ] The vault for Compose files, and a second tool
+- [x] The vault for Compose files
+- [ ] A second tool for the vault
 - [x] One application restored alone from a backup, or one file of it
 - [x] Backups on a server of one's own over SSH, readable without Nidril, their key checked from its copy
 - [x] The same from the console, with a way back

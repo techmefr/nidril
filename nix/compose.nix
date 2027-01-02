@@ -38,7 +38,7 @@ let
   read = name: app: secrets: ''
     given=()
     [ ! -f .env ] || given+=(--env-file .env)
-    [ ! -f ${secrets} ] || given+=(--env-file ${secrets})
+    for file in ${lib.escapeShellArgs secrets}; do [ ! -f "$file" ] || given+=(--env-file "$file"); done
     ${pkgs.docker-compose}/bin/docker-compose --project-name ${name} "''${given[@]}" config --format json >"$plan"
     refused=$(jq -r --arg dir "$dir" --arg entry ${lib.escapeShellArg app.entry} -f ${rules} "$plan")
     if [ -n "$refused" ]; then echo "$refused" >&2; exit 1; fi
@@ -48,7 +48,7 @@ in
   # The live branch and the others are not given the same variables.
   build = name: app: variables: pkgs.writeShellScript "nidril-compose-build-${variables}-${name}" ''
     ${environment "${base name}/state" (ship name)}
-    ${read name app "/run/credentials/${ship name}.service/${variables}"}
+    ${read name app (map (one: "/run/credentials/${ship name}.service/${one}") ([ variables ] ++ lib.optional (variables == "env") "vault"))}
     names=()
     for service in $(jq -r '.services | keys[]' "$plan"); do
       of() { jq -r --arg service "$service" ".services[\$service]$1" "$plan"; }

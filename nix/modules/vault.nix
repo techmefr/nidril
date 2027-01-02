@@ -103,7 +103,7 @@ let
     ${common}
     about() {
       case "$1" in ${lib.concatStrings (lib.mapAttrsToList (name: one: ''
-        ${name}) style=${one.style}; unit=${one.unit} ;;
+        ${name}) style=${one.style}; unit=${one.unit}; publisher=${toString one.publisher} ;;
       '') own.applications)}
       *) echo "no application of this name takes its secrets from the vault" >&2; exit 1 ;; esac
     }
@@ -119,7 +119,18 @@ let
       jq -r --arg style "$style" --arg quote "'" '(.data.data // {}) | to_entries[] | if $style == "raw" then "\(.key)=\(.value)" else "\(.key)=\($quote)\(.value)\($quote)" end' <<<"$all" >"${given}/$1.next"
       mv "${given}/$1.next" "${given}/$1.env"
     }
-    apply() { render "$1"; systemctl try-restart "$unit"; echo "$2"; }
+    # A publisher at work keeps what it was given, and nothing is cut short.
+    tell() {
+      local group
+      [ -n "$publisher" ] || return 0
+      group=$(systemctl show -p ControlGroup --value "$publisher")
+      if [ -n "$group" ] && [ "$(wc -l <"/sys/fs/cgroup$group/cgroup.procs")" -gt 1 ]; then
+        echo "$publisher is publishing: restart it to give it the secrets" >&2
+      else
+        systemctl --no-block try-restart "$publisher"
+      fi
+    }
+    apply() { render "$1"; systemctl ''${3:+"$3"} try-restart "$unit"; tell; echo "$2"; }
     names() { call "$token" GET "nidril/subkeys/$1" | jq -r '.data.subkeys // {} | keys[]'; }
     change() {
       local answer
@@ -154,7 +165,8 @@ let
         jq '{ data: . }' <<<"$asked" | change "$2" \
           || jq '{ options: { cas: 0 }, data: with_entries(select(.value != null)) }' <<<"$asked" | call "$token" POST "nidril/data/$2" --data @- | jq -e .data.version >/dev/null \
           || { echo "the vault refused it, nothing changed" >&2; exit 1; }
-        apply "$2" "written in the vault for $2" ;;
+        # Who asked waits for an answer, not for a long stop.
+        apply "$2" "written in the vault for $2" --no-block ;;
       unset)
         grep_name=$(names "$2" | jq -Rsr --arg name "$3" 'split("\n") | index($name) != null')
         [ "$grep_name" = true ] || { echo "this variable is not set" >&2; exit 1; }
@@ -191,6 +203,7 @@ in
         options = {
           style = lib.mkOption { type = lib.types.enum [ "raw" "quoted" ]; description = "raw when what follows = is taken as it is, quoted when quotes have a meaning."; };
           unit = lib.mkOption { type = lib.types.str; description = "Service that is given the secrets, restarted when they change."; };
+          publisher = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Service that publishes it and reads the secrets too, restarted unless it is at work."; };
           file = lib.mkOption { type = lib.types.str; readOnly = true; default = "${given}/${name}.env"; description = "Where they are while the host runs, in memory."; };
         };
       }));

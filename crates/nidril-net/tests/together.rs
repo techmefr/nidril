@@ -63,11 +63,12 @@ impl MockFleet {
     fn call(&mut self, name: &str, body: &str) -> Result<(u16, String), String> {
         let body: Value = serde_json::from_str(body).unwrap();
         let reply = match name {
-            "agents" => json!({ "agents": [
+            // As the controller answers it: a plain list.
+            "agents" => json!([
                 { "agent": "lab", "online": true },
                 { "agent": "edge", "online": true },
                 { "agent": "probe", "online": true },
-            ] }),
+            ]),
             "submit" => {
                 let text = |key: &str| body[key].as_str().unwrap().to_string();
                 let action = text("action");

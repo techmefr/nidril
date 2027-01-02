@@ -291,6 +291,23 @@ test('a certificate is judged by the host, and by its end since then', () => {
   assert.ok(!facts.measures('web-1', '').some((one) => one.action === 'certificates'))
 })
 
+test('the score of a host counts only what was read and is good', () => {
+  const fine = 'at=1000\npasswords good -\nfirewall good -\nkeys good -\nclear good -\nage good 3\nrestart good -'
+  assert.deepEqual(facts.hardening(fine, 1060), { at: 1000, score: 100, left: [] })
+  const mixed = facts.hardening('at=1000\npasswords good -\nfirewall unknown -\nkeys good -\nclear bad redis:6379\nage good 3\nrestart bad -', 1060)
+  assert.equal(mixed.score, 57)
+  assert.deepEqual(mixed.left.map((one) => [one.name, one.state, one.detail]), [['clear', 'bad', 'redis:6379'], ['restart', 'bad', null], ['firewall', 'unknown', null]])
+  const seen = facts.hardening('at=1000\npasswords bad sshd\nkeys bad 3:/var/lib/a\nage bad 40', 1060).left.map((one) => one.detail)
+  assert.deepEqual(seen.slice(0, 3), [null, '/var/lib/a (+2)', '40'])
+  const old = facts.hardening(fine, 1000 + 86401)
+  assert.deepEqual([old.score, old.left.every((one) => one.state === 'unknown')], [0, true])
+  const cut = facts.hardening('at=1000\npasswords good -\nkeys odd -', 1060)
+  assert.deepEqual([cut.score, cut.left.length], [21, 5])
+  assert.deepEqual([facts.hardening(undefined, 1), facts.hardening('', 1)], [null, null])
+  assert.ok(facts.measures('web-1', 'audit=on').some((one) => one.action === 'audit'))
+  assert.ok(!facts.measures('web-1', '').some((one) => one.action === 'audit'))
+})
+
 test('the firewall says who opened a port, and which ones may still be opened', () => {
   const wall = facts.firewall('enabled=yes\nopenable=80,443,5432\ntcp 22 host\ntcp 80 console\nudp 5000-5010 host\ntcp 5432 host wg0\ntrusted wg1\nodd 1 host')
   assert.equal(wall.isEnabled, true)

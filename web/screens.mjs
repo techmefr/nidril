@@ -1019,12 +1019,29 @@ export function screens({ t, element, button, when, soon, act }) {
     return box('div', 'panel-body', element('h3', `${one.name} · ${one.agent}`), element('p', origin, 'muted'), ...answer.map((line) => element('p', line)), shownSent)
   }
 
+  const hardeningPanel = (data) => {
+    const now = Date.now() / 1000
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const found = facts.hardening(data.readings.get(facts.readingKey(agent, 'audit'))?.output, now)
+      return found ? [{ agent, ...found }] : []
+    })
+    if (!hosts.length) return []
+    const scores = hosts.map((one) => [one.agent, `${t('hostScore').replace('{n}', String(one.score))} · ${when(one.at)}`])
+    const rows = hosts.flatMap(({ agent, left }) => left.map((point) => [
+      element('span', t(`point_${point.state}`), `badge ${point.state === 'bad' ? 'failed' : 'unknown'}`),
+      box('div', null, element('b', t(`point_${point.name}`)), ...(point.detail ? [element('small', point.detail, 'muted block-text')] : [])),
+      t(point.state === 'bad' ? `point_${point.name}Todo` : 'pointUnread'),
+      agent,
+    ]))
+    return [panel(t('hostAudit'), box('div', 'prose', pairs(scores), table(t('hostAudit'), ['state', 'point', 'todo', 'agent'], rows, 'noPoint')), null, t('hostAuditNote'))]
+  }
+
   const securityPage = (data) => {
     const { reports, items, aside } = facts.weaknesses(data.agents, data.readings)
     const mayDecide = (agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).canDecide
     const scanners = data.rows.filter((row) => row.unit === SCAN && row.managed)
     const scan = scanners.map((row) => button(scanners.length > 1 ? `${t('scanNow')} · ${row.agent}` : t('scanNow'), () => act.change(row, `start ${SCAN}`, 'scanNow'), 'primary'))
-    if (!reports.length) return [element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan)]
+    if (!reports.length) return [...hardeningPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan)]
     const isImage = (item) => data.rows.some((row) => row.agent === item.agent && row.name === item.name && row.kind === 'image')
     const many = (level) => String(items.filter((item) => item.urgency === level).length)
     const matching = items.filter((item) => act.matches([item.id, item.package, item.name, item.agent]))
@@ -1052,6 +1069,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const opinions = reports.map((one) => opinionOf(data, one)).filter(Boolean)
     return [
       stats(stat('warning', t('urgency_now'), many('now'), t('urgencyNowNote')), stat('bell', t('urgency_soon'), many('soon'), t('urgencySoonNote')), stat('shield', t('exploited'), String(items.filter((item) => item.isExploited).length), t('whyExploited'))),
+      ...hardeningPanel(data),
       searchBar(t('search'), matching.length, ...scan),
       flaws('flawsToTreat', matching.filter(facts.isActionable), emptyOf(items.length ? 'noFlawToTreat' : 'noFlaw'), 'flawsToTreatNote'),
       flaws('flawsWaiting', matching.filter((item) => !facts.isActionable(item)), emptyOf('noFlawWaiting'), 'flawsWaitingNote'),

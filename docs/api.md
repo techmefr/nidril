@@ -120,6 +120,10 @@ See [publishing](publishing.md#visits).
 each HTTPS address: `valid`, `expired`, `untrusted` (a browser warns) or `absent`,
 and its end.
 
+`audit`, with the same right, tells how hard the host is to break into, one setting a
+line: `good`, `bad` or `unknown`, and what was seen. See
+[the settings of a host](hardening.md).
+
 `firewall` and `backups`, with the same right, tell which ports the configuration lets
 in, and what is backed up, when, and whether a restore was tried; see
 [creating from the console](declarations.md) and [backups](recovery.md).

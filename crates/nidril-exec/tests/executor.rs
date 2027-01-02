@@ -357,6 +357,14 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
         .ends_with("\ncertificates=on"));
     assert!(run("certificates").is_err());
 
+    fs::write(dir.join("status"), "at=1\npasswords bad sshd\n").unwrap();
+    let audited = Executor::new([]).unwrap().audited(dir.clone());
+    let asked = |text: &str| audited.execute(&text.parse().unwrap());
+    assert_eq!(asked("audit").unwrap(), "at=1\npasswords bad sshd");
+    assert!(asked("capabilities").unwrap().ends_with("\naudit=on"));
+    assert!(run("audit").is_err());
+    assert!("audit now".parse::<Action>().is_err());
+
     let walled = Executor::new([]).unwrap().walled(dir.clone());
     assert!(walled.execute(&"firewall".parse().unwrap()).is_ok());
     assert!(run("firewall").is_err());

@@ -237,6 +237,7 @@ pub(crate) fn copy(
         previews: None,
         stages: None,
         pages: None,
+        copies: None,
         ..config.clone()
     }
 }
@@ -310,7 +311,9 @@ impl Publisher {
         store.set_output(job.id, &staged)?;
         self.call_off(stages)?;
         fs::create_dir(stages.beside())?;
-        if let Err(e) = self.beside(stages).activate(artifact, release) {
+        let started = self.beside(stages).activate(artifact, release);
+        // Another release may have answered there, and left its pages.
+        if let Err(e) = started.and_then(|()| self.renew_copies()) {
             self.call_off(stages)?;
             return Err(format!("{e}; nobody was sent to it").into());
         }

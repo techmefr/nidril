@@ -1877,6 +1877,38 @@ fn pages_are_kept_once_a_release_shown_by_steps_is_live() {
 }
 
 #[test]
+fn a_release_beside_leaves_the_copies_of_pages_once_and_for_the_live_one() {
+    let mut rolled = Rolled::new(None).keeping();
+    let root = rolled.lab.dir.join("copies");
+    fs::create_dir_all(&root).unwrap();
+    rolled.json["copies"] = serde_json::json!({
+        "seconds": 60, "paths": ["/"], "root": root, "check": "127.0.0.1:1",
+        "log": rolled.lab.dir.join("made.log"), "desk": rolled.lab.dir.join("desk"),
+    });
+    let publisher = rolled.publisher();
+    let of = || fs::read_link(root.join("of")).unwrap();
+    let one = rolled.page("one");
+    publish_commit(&publisher, &one);
+    let alone = of();
+
+    // What is beside answers where another release may have answered before.
+    let two = rolled.page("two");
+    publish_commit(&publisher, &two);
+    let shown = of();
+    assert_ne!(shown, alone);
+    assert!(shown.to_str().unwrap().contains(&one), "{shown:?}");
+    publisher.tidy_copies().unwrap();
+    assert_eq!(of(), shown, "the copies just made were left behind");
+
+    rolled.order(&advance(&two, 10));
+    assert_eq!(rolled.order(&advance(&two, 50)).0, JobState::Succeeded);
+    let live = of();
+    assert!(live.to_str().unwrap().contains(&two), "{live:?}");
+    publisher.tidy_copies().unwrap();
+    assert_eq!(of(), live);
+}
+
+#[test]
 fn the_console_drops_an_old_release_and_reads_what_is_kept() {
     let rolled = Rolled::new(None).without_stages().keeping();
     let publisher = rolled.publisher();

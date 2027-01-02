@@ -217,6 +217,11 @@ application, and its scheduled tasks, receive `DATABASE_URL` and `REDIS_URL`
 (also `PGHOST`, `PGUSER`, `PGDATABASE` and `REDIS_SOCKET`). Databases are kept
 when an application is removed, and dumped by the backup.
 
+`attached = "ledger";` gives instead a database made apart, one of
+`services.nidril.databases`, in the same variables. Several applications may share it, as
+its owner; none needs a password, and no other user of the host gets in. Taken back, the
+database keeps all it holds.
+
 ### Previews of its branches
 
     previews = { enable = true; checkPort = 8490; };

@@ -339,6 +339,11 @@ pub enum Change {
         label: String,
         key: Option<String>,
     },
+    /// Give an application a database created apart, or take it back.
+    Attach {
+        name: String,
+        database: Option<String>,
+    },
     /// Stop it after some minutes without a visitor: the next one starts it again.
     Sleep {
         name: String,
@@ -659,6 +664,16 @@ impl Change {
                 label: (*label).into(),
                 key: None,
             }),
+            ["attach", name, database] if is_name(name) && is_name(database) => {
+                Some(Self::Attach {
+                    name: (*name).into(),
+                    database: Some((*database).into()),
+                })
+            }
+            ["detach", name] if is_name(name) => Some(Self::Attach {
+                name: (*name).into(),
+                database: None,
+            }),
             ["sleep", name, "off"] if is_name(name) => Some(Self::Sleep {
                 name: (*name).into(),
                 minutes: None,
@@ -858,6 +873,7 @@ impl Change {
             | Self::Proxy { name, .. }
             | Self::Key { name, .. }
             | Self::Sleep { name, .. }
+            | Self::Attach { name, .. }
             | Self::Header { name, .. }
             | Self::Maintain { name, .. }
             | Self::Follow { name, .. }
@@ -880,6 +896,7 @@ impl Change {
     pub fn lender(&self) -> Option<&str> {
         match self {
             Self::Share { group, .. } => Some(group),
+            Self::Attach { database, .. } => database.as_deref(),
             _ => None,
         }
     }
@@ -906,6 +923,9 @@ impl Change {
                 }
                 if apps.values().any(|app| groups_of(app).contains(name)) {
                     return Err("applications still take the variables of this group".into());
+                }
+                if apps.values().any(|app| app["attached"] == name.as_str()) {
+                    return Err("applications still use this database".into());
                 }
                 apps.remove(name)
                     .ok_or("nothing declared under this name")?;
@@ -1020,6 +1040,25 @@ impl Change {
                     return Err("too many tasks are scheduled already".into());
                 }
                 app["schedules"] = tasks.into();
+            }
+            Self::Attach { name, database } => {
+                let is_database =
+                    |name: &String| apps.get(name).is_some_and(|app| app["kind"] == "database");
+                if !database.as_ref().is_none_or(is_database) {
+                    return Err("no database was created under this name".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["kind"] == "node")
+                    .ok_or("only a Node application is given a database")?;
+                if app["database"] == true {
+                    return Err("this application has its own database".into());
+                }
+                let wanted = json!(database);
+                if app["attached"] == wanted {
+                    return Err("this is already so".into());
+                }
+                app["attached"] = wanted;
             }
             Self::Sleep { name, minutes } => {
                 let port = free_port(&apps);
@@ -1517,6 +1556,10 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         let minutes = app["sleep"]["minutes"].as_u64()?;
         Some(format!("sleep={name} {minutes}"))
     }));
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let database = app["attached"].as_str()?;
+        Some(format!("attached={name} {database}"))
+    }));
     let pushed = || apps.iter().filter(|(_, app)| app["source"] == PUSHED);
     lines.extend(pushed().filter_map(|(name, app)| {
         let branch = app["branch"].as_str()?;
@@ -1634,6 +1677,10 @@ impl fmt::Display for Change {
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })
             }
+            Self::Attach { name, database } => match database {
+                Some(database) => write!(f, "attach {name} {database}"),
+                None => write!(f, "detach {name}"),
+            },
             Self::Sleep { name, minutes } => match minutes {
                 Some(minutes) => write!(f, "sleep {name} {minutes}"),
                 None => write!(f, "sleep {name} off"),

@@ -110,7 +110,7 @@ function ask(title, ok, fields = [], text = '') {
     input.name = field.name
     if (field.options) {
       for (const value of field.options) {
-        const option = element('option', t(value))
+        const option = element('option', field.isRaw ? value : t(value))
         option.value = value
         input.append(option)
       }
@@ -366,6 +366,11 @@ async function allowKey({ agent, name }) {
   const key = facts.publicKey(values.publicKey)
   if (!facts.isScript(values.keyLabel) || !key) return toast('failed', t('refused'), t('badKey'))
   await send(agent, `key ${name} ${values.keyLabel} ${key}`)
+}
+
+async function attachDatabase({ agent, name, databases }) {
+  const values = await ask(`${t('attachedDatabase')} · ${name}`, t('attach'), [{ name: 'database', options: databases, value: databases[0], isRaw: true }], t('attachHelp'))
+  if (values) await send(agent, `attach ${name} ${values.database}`)
 }
 
 const SLEEPS = { sleep_5: '5', sleep_15: '15', sleep_60: '60', sleep_360: '360' }
@@ -756,6 +761,7 @@ const drawn = screens({
     proxy: changeProxy,
     allowKey,
     sleep: changeSleep,
+    attach: attachDatabase,
     header: addHeader,
     stages: changeStages,
     advance: advanceRollout,

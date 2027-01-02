@@ -59,6 +59,7 @@ const STATES = {
   offline: ['offline', 'offline'],
   failed: ['failed', 'levelBad'],
   stopped: ['cancelled', 'stopped'],
+  asleep: ['cancelled', 'asleep'],
   unmeasured: ['', 'levelUnknown'],
 }
 
@@ -420,6 +421,7 @@ export function screens({ t, element, button, when, soon, act }) {
     },
     configuration: (row, data) => [
       panel(t('configuration'), configuration(row)),
+      ...sleepPanel(data, row),
       ...answersPanel(data, row),
       ...copiesPanel(data, row),
       ...imagesPanel(data, row),
@@ -490,7 +492,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const tabs = SERVICE_TABS.filter((one) => one !== 'tasks' || row.kind === 'node')
     const active = tabs.includes(tab) ? tab : 'summary'
     const about = [row.project, row.environment, t(row.kind)].filter(Boolean).join(' · ')
-    const commands = row.managed ? ['restart', row.state === 'stopped' ? 'start' : 'stop'].map((verb) => button(t(verb), () => act.change(row, `${verb} ${row.unit}`, verb), verb === 'stop' ? 'danger' : '')) : []
+    const commands = row.managed ? ['restart', ['stopped', 'asleep'].includes(row.state) ? 'start' : 'stop'].map((verb) => button(t(verb), () => act.change(row, `${verb} ${row.unit}`, verb), verb === 'stop' ? 'danger' : '')) : []
     if (row.declared && row.kind === 'image') commands.push(button(t('update'), () => act.change(row, `update ${row.name}`, 'update')))
     if (row.declared) commands.push(button(t('remove'), () => act.change(row, `remove ${row.name}`, 'remove'), 'danger'))
     const head = box('div', 'service-head', initial(row.name), box('div', 'grow-text', box('p', 'service-title', element('strong', row.name), stateBadge(row.state)), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
@@ -774,6 +776,16 @@ export function screens({ t, element, button, when, soon, act }) {
     const ways = pairs([[t('pushCommit'), element('code', `git push ${address} ${branch}`)], [t('pushFolder'), element('code', `nidril-deploy ${address} ${branch}`)]])
     const allow = canChange ? button(t('allowKey'), () => act.allowKey({ agent: row.agent, name: row.name })) : null
     return [panel(t('pushed'), ways, null, t('pushedNote')), panel(t('pushKeys'), table(t('pushKeys'), ['keyLabel', 'kind', ''], rows, 'noKey'), allow, t('pushKeysNote'))]
+  }
+
+  const sleepPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const minutes = facts.declared(read('declared')).sleeping.get(row.name) ?? null
+    const canChange = row.made?.kind === 'node' && facts.capabilities(read('capabilities')).changes.includes('sleep')
+    if (!canChange && !minutes) return []
+    const choose = button(t('configure'), () => act.sleep({ agent: row.agent, name: row.name, minutes }))
+    const state = pairs([[t('sleepAfter'), minutes ? lasting(minutes * 60) : t('neverSleeps')]])
+    return [panel(t('sleep'), state, canChange ? choose : null, t('sleepNote'))]
   }
 
   const answersPanel = (data, row) => {

@@ -105,6 +105,10 @@ The application itself goes on: the webhook of the forge, its probes and the ren
 the certificate still work, and these answers are not counted as its errors, so no alert
 is sent about them.
 
+`sleep shop 15` stops a Node application after fifteen minutes without a visitor, a day at
+most; the next one [starts it again](publishing.md#sleeping-without-visitors).
+`sleep shop off` keeps it running.
+
 ### Pushed from a computer
 
     create site blog push main

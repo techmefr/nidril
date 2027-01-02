@@ -292,7 +292,10 @@ let
   services = lib.mapAttrs' (name: app: lib.nameValuePair (service name) (running name app {
     title = "Application ${name}";
     root = "${base name}/root";
-    inherit (app) port;
+    port = if app.sleep.enable then app.sleep.port else app.port;
+  } // lib.optionalAttrs app.sleep.enable {
+    # The first visitor starts it.
+    wantedBy = [ ];
   })) apps // lib.mapAttrs' (name: app: lib.nameValuePair "nidril-next-${name}" (running name app {
     title = "Next release of ${name}";
     root = "${base name}/stages/next";
@@ -303,6 +306,43 @@ let
     root = "${base name}/pages/past";
     inherit (app.pages) port;
   })) (lib.filterAttrs (_: app: app.pages.enable) apps);
+
+  # Whoever asks is held at the door of an application that sleeps while it
+  # starts. Its visitors, its publisher and the copies of its pages see no change.
+  sleepers = lib.filterAttrs (_: app: app.sleep.enable) apps;
+  wake = name: "nidril-wake-${name}";
+  wakeSockets = lib.mapAttrs' (name: app: lib.nameValuePair (wake name) {
+    description = "Door of ${name}";
+    wantedBy = [ "sockets.target" ];
+    listenStreams = [ "127.0.0.1:${toString app.port}" ];
+    socketConfig.TriggerLimitIntervalSec = 0;
+  }) sleepers;
+  wakeServices = lib.mapAttrs' (name: app: lib.nameValuePair (wake name) {
+    description = "Visitors of ${name}";
+    wants = [ "${service name}.service" ];
+    after = [ "${service name}.service" ];
+    requires = [ "${wake name}.socket" ];
+    startLimitIntervalSec = 0;
+    path = [ pkgs.bash pkgs.coreutils config.systemd.package ];
+    serviceConfig = {
+      Type = "notify";
+      DynamicUser = true;
+      # One that does not start answers 502, it does not hold anyone for ever.
+      ExecStartPre = "-${pkgs.writeShellScript "nidril-wake" ''
+        until (exec 3<>/dev/tcp/127.0.0.1/${toString app.sleep.port}) 2>/dev/null; do
+          case "$(systemctl show -P ActiveState ${service name}.service)" in active | activating) sleep 0.1 ;; *) exit 0 ;; esac
+        done
+      ''}";
+      ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd --exit-idle-time=${toString app.sleep.minutes}min 127.0.0.1:${toString app.sleep.port}";
+      # Not waited for: it stops after this one. Someone who comes meanwhile starts both.
+      ExecStopPost = "+${config.systemd.package}/bin/systemctl stop --no-block ${service name}.service";
+      TimeoutStartSec = app.startSeconds;
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateTmp = true;
+    };
+  }) sleepers;
 
   # One job per schedule, with the application's release and variables.
   jobs = lib.concatLists (lib.mapAttrsToList (name: app: lib.mapAttrsToList (job: schedule: {
@@ -369,6 +409,7 @@ let
     ++ lib.optional (app.previews.enable && app.previews.checkPort != null) app.previews.checkPort
     ++ lib.optional (app.stages.enable && app.stages.port != null) app.stages.port
     ++ lib.optional (app.pages.enable && app.pages.port != null) app.pages.port
+    ++ lib.optional (app.sleep.enable && app.sleep.port != null) app.sleep.port
     ++ lib.optional (app.copies.enable && app.copies.port != null) app.copies.port
     ++ lib.optional (app.images.enable && app.images.port != null) app.images.port) (lib.attrValues apps);
   domains = lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues apps);
@@ -442,6 +483,11 @@ in
         secretsDirectory = lib.mkOption { type = lib.types.str; description = "Holds the webhook secret."; };
         timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 900; };
         startSeconds = lib.mkOption { type = lib.types.ints.positive; default = 60; };
+        sleep = {
+          enable = lib.mkEnableOption "stopping the application without visitors: the next one waits for it to start";
+          minutes = lib.mkOption { type = lib.types.ints.between 1 1440; default = 15; description = "How long without a visitor."; };
+          port = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "Loopback port it listens on, behind its own."; };
+        };
         before = {
           run = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; example = "npm run migrate"; description = "Run from each release before it is served, with the variables and the database of the application. A failure leaves the live release."; };
           timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 600; };
@@ -506,6 +552,10 @@ in
       message = "services.nidril.servers.${name}: containers have no database, cache or schedule of their own yet.";
     }) building
     ++ lib.mapAttrsToList (name: app: {
+      assertion = app.sleep.port != null && !(building ? ${name});
+      message = "services.nidril.servers.${name}: to sleep, it needs a port of its own and not to be a container.";
+    }) sleepers
+    ++ lib.mapAttrsToList (name: app: {
       assertion = app.entry != "";
       message = "services.nidril.servers.${name}: say which service of the Compose file is the entry.";
     }) composed
@@ -549,7 +599,8 @@ in
       ++ lib.mapAttrsToList (name: _: "d ${base name}/app 0700 ${service name} ${service name} -") composed
       ++ lib.optional (lib.any (app: app.data != null) (lib.attrValues boxed)) "d /var/lib/nidril-containers 0700 root root -"
       ++ lib.mapAttrsToList (name: _: "d ${containerData name} 0755 - - -") (lib.filterAttrs (_: app: app.data != null) boxed);
-    systemd.services = ships // services // jobServices // beforeServices;
+    systemd.services = ships // services // jobServices // beforeServices // wakeServices;
+    systemd.sockets = wakeSockets;
     systemd.timers = timers;
 
     # Each publisher may restart its own application, and nothing else.

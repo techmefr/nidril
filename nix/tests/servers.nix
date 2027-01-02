@@ -63,6 +63,7 @@ pkgs.testers.runNixOSTest {
       source = "/var/lib/api-source";
       port = 8310;
       hookPort = 8311;
+      sleep = { enable = true; minutes = 1; port = 8312; };
       secretsDirectory = "/var/lib/web-secrets";
       domain = "api.test";
       public = true;
@@ -163,6 +164,16 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed("runuser -u postgres -- psql -d api -Atc 'select count(*) from seen'").strip() == "1"
         assert machine.succeed("runuser -u postgres -- psql -Atc \"select pg_get_userbyid(datdba) from pg_database where datname = 'api'\"").strip() == "api"
         machine.fail("ss -ltnH | grep -E ':(5432|6379) ' | grep -vE '127.0.0.1|\\[::1\\]'")
+
+    with subtest("an application without visitors sleeps, and the next one wakes it up"):
+        asleep = "test \"$(systemctl show -P ActiveState nidril-app-api.service)\" = inactive"
+        machine.wait_until_succeeds(asleep, timeout=150)
+        machine.succeed("systemctl is-active nidril-wake-api.socket")
+        machine.sleep(5)
+        machine.succeed(asleep)
+        answers = machine.succeed("for i in 1 2 3; do curl -fsSk -m 30 https://api.test/ & done; wait")
+        assert answers == "hello from node" * 3, answers
+        machine.succeed("systemctl is-active nidril-app-api.service")
 
     with subtest("a task that fails before a release leaves the live one, and says why"):
         live = machine.succeed("readlink /var/lib/nidril-servers/api/root/current")

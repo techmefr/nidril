@@ -18,6 +18,9 @@ let
     problem() { printf '%s' "$2" > "$now/$(printf '%s' "$1" | tr '/ ' '__')"; }
 
     for unit in ${lib.escapeShellArgs cfg.units}; do
+      # One that sleeps without visitors is not down.
+      door=''${unit/#nidril-app-/nidril-wake-}.socket
+      [ "$(systemctl show -P ActiveState "$unit.service")" = inactive ] && systemctl is-active --quiet "$door" && continue
       systemctl is-active --quiet "$unit.service" || problem "unit $unit" "$unit is not running"
     done
     for path in ${lib.escapeShellArgs cfg.disks}; do

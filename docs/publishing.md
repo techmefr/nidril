@@ -176,6 +176,16 @@ A scheduled task runs in the live release, with the same variables:
 `every` takes `hourly`, `daily`, `weekly`, `15min` or a systemd calendar. Start
 one at once with `systemctl start nidril-job-<name>-<task>`.
 
+#### Sleeping without visitors
+
+    sleep = { enable = true; minutes = 15; port = 8312; };
+
+After that long without a connection the application is stopped, and its memory given
+back. The next request starts it and waits for it, `startSeconds` at most. Scheduled tasks
+go on. A probe would keep it awake: it is no longer a target by default, and one you
+declare yourself on its address wakes it up. Alerts do not take its sleep for an outage.
+Its copies and images go through the same door, so making them again wakes it up too.
+
 #### Before a release
 
     before.run = "npm run migrate";

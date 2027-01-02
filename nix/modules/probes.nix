@@ -57,7 +57,9 @@ in
     {
       services.nidril.probes.targets =
         lib.mapAttrs (_: site: { url = lib.mkDefault (loopback site.checkPort "/"); }) cfg.sites
-        // lib.mapAttrs (_: app: { url = lib.mkDefault (loopback app.port app.healthPath); }) cfg.servers;
+        // lib.mapAttrs (_: app: { url = lib.mkDefault (loopback app.port app.healthPath); })
+          # Asked every minute, it would never sleep.
+          (lib.filterAttrs (_: app: !app.sleep.enable) cfg.servers);
     }
     (lib.mkIf own.enable {
       assertions = [{

@@ -573,3 +573,17 @@ test('an application pushed to shows its keys, and only a public key is sent', (
   assert.equal(facts.wizardProblem(0, { kind: 'site', source: facts.PUSHED, branch: 'main' }), null)
   assert.equal(facts.wizardProblem(0, { kind: 'site', source: 'pushed', branch: 'main' }), 'badSource')
 })
+
+test('an application stopped for want of visitors is asleep, not stopped', () => {
+  const agents = [{ agent: 'web-1', online: true, place: { project: 'p', environment: 'e' } }]
+  const read = (declared, active) => new Map([
+    ['web-1 capabilities', { id: 1, output: 'services=nidril-app-shop\nmanaged=nidril-app-shop' }],
+    ['web-1 declared', { id: 2, output: declared }],
+    ['web-1 inspect nidril-app-shop', { id: 3, output: `ActiveState=${active}\nSubState=dead` }],
+  ])
+  const state = (declared, active) => facts.services({ agents, jobs: [], readings: read(declared, active), tiles: [] })[0].state
+  assert.equal(facts.declared('shop node\nsleep=shop 15').sleeping.get('shop'), '15')
+  assert.equal(state('shop node\nsleep=shop 15', 'inactive'), 'asleep')
+  assert.equal(state('shop node', 'inactive'), 'stopped')
+  assert.notEqual(state('shop node\nsleep=shop 15', 'failed'), 'asleep')
+})

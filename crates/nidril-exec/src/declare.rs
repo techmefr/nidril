@@ -29,6 +29,8 @@ const SIGNIN: &str = "signin";
 const MOST_REDIRECTS: usize = 20;
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_HEADERS: usize = 30;
+/// Minutes without a visitor before an application sleeps.
+const NAPS: RangeInclusive<u32> = 1..=1440;
 /// Megabytes a visitor may send at once.
 const MOST_KEYS: usize = 20;
 /// Written in place of an address: the code is pushed to the host itself.
@@ -336,6 +338,11 @@ pub enum Change {
         name: String,
         label: String,
         key: Option<String>,
+    },
+    /// Stop it after some minutes without a visitor: the next one starts it again.
+    Sleep {
+        name: String,
+        minutes: Option<u32>,
     },
     /// The megabytes of a request and the seconds of an answer, at most.
     Proxy {
@@ -652,6 +659,14 @@ impl Change {
                 label: (*label).into(),
                 key: None,
             }),
+            ["sleep", name, "off"] if is_name(name) => Some(Self::Sleep {
+                name: (*name).into(),
+                minutes: None,
+            }),
+            ["sleep", name, minutes] if is_name(name) => Some(Self::Sleep {
+                name: (*name).into(),
+                minutes: Some(number_in(minutes, NAPS)?),
+            }),
             ["proxy", name, "none"] if is_name(name) => Some(Self::Proxy {
                 name: (*name).into(),
                 bounds: None,
@@ -842,6 +857,7 @@ impl Change {
             | Self::Before { name, .. }
             | Self::Proxy { name, .. }
             | Self::Key { name, .. }
+            | Self::Sleep { name, .. }
             | Self::Header { name, .. }
             | Self::Maintain { name, .. }
             | Self::Follow { name, .. }
@@ -1004,6 +1020,20 @@ impl Change {
                     return Err("too many tasks are scheduled already".into());
                 }
                 app["schedules"] = tasks.into();
+            }
+            Self::Sleep { name, minutes } => {
+                let port = free_port(&apps);
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["kind"] == "node")
+                    .ok_or("only a Node application sleeps without visitors")?;
+                let port = app["sleep"]["port"].as_u64().unwrap_or(port);
+                let wanted = minutes.map(|minutes| json!({ "port": port, "minutes": minutes }));
+                let wanted = wanted.unwrap_or_default();
+                if app["sleep"] == wanted {
+                    return Err("this is already so".into());
+                }
+                app["sleep"] = wanted;
             }
             Self::Key { name, label, key } => {
                 let app = apps
@@ -1344,6 +1374,7 @@ fn free_port(apps: &Map<String, Value>) -> u64 {
                 &app["pages"]["port"],
                 &app["images"]["port"],
                 &app["copies"]["port"],
+                &app["sleep"]["port"],
             ]
             .map(Value::as_u64)
         })
@@ -1482,6 +1513,10 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             redirects(app).map(move |one| format!("redirect={name} {one}"))
         }),
     );
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let minutes = app["sleep"]["minutes"].as_u64()?;
+        Some(format!("sleep={name} {minutes}"))
+    }));
     let pushed = || apps.iter().filter(|(_, app)| app["source"] == PUSHED);
     lines.extend(pushed().filter_map(|(name, app)| {
         let branch = app["branch"].as_str()?;
@@ -1599,6 +1634,10 @@ impl fmt::Display for Change {
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })
             }
+            Self::Sleep { name, minutes } => match minutes {
+                Some(minutes) => write!(f, "sleep {name} {minutes}"),
+                None => write!(f, "sleep {name} off"),
+            },
             Self::Key { name, label, key } => match key {
                 Some(key) => write!(f, "key {name} {label} {key}"),
                 None => write!(f, "unkey {name} {label}"),

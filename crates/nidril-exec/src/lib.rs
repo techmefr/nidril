@@ -357,7 +357,7 @@ impl FromStr for Action {
             | ["route", ..]
             | ["redirect" | "unredirect", _, _]
             | ["open" | "close" | "warn" | "mount" | "unmount" | "vouch" | "cache"
-            | "uncache" | "purge", ..]
+            | "uncache" | "purge" | "connect" | "disconnect", ..]
             | ["join" | "leave", ..]
             | ["share" | "unshare" | "announce" | "withdraw", ..]
             | ["previews", _, _]
@@ -671,6 +671,12 @@ impl Executor {
     /// Show who can open a session on this host, kept in this directory.
     pub fn with_accounts(mut self, results: PathBuf) -> Self {
         self.accounts = Some(results);
+        self
+    }
+
+    /// Let containers be given these folders of other machines, and no other.
+    pub fn sharing(mut self, names: Vec<String>) -> Self {
+        self.allowed.shares = names;
         self
     }
 
@@ -1101,6 +1107,7 @@ impl Executor {
             changes.extend(self.allowed.has_backup.then_some("follow"));
             changes.extend(self.allowed.can_push.then_some("push"));
             changes.extend(self.allowed.has_authority.then_some("vouch"));
+            changes.extend((!self.allowed.shares.is_empty()).then_some("connect"));
             changes.extend(self.allowed.is_public.then_some("public"));
             changes.extend((!self.allowed.ports.is_empty()).then_some("open"));
         }
@@ -1176,6 +1183,11 @@ impl Executor {
             } else {
                 let names: Vec<&str> = self.builds.keys().map(String::as_str).collect();
                 format!("\nbuilds={}", names.join(","))
+            })
+            + &(if self.allowed.shares.is_empty() {
+                String::new()
+            } else {
+                format!("\nshares={}", self.allowed.shares.join(","))
             })
             + if self.previews.is_empty() { "" } else { "\npreviews=on" }
             + if self.desks.is_empty() { "" } else { "\nstages=on" }

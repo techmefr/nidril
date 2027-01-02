@@ -27,6 +27,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Scheduled tasks suspended and resumed, and tasks that only run on demand
 - [x] Tasks of a Dockerfile application, declared by its image
 - [x] Tasks that run elsewhere waited for, and told when they go silent
+- [x] Folders of another machine given to containers, over NFS or SMB
 - [x] Answers of chosen paths kept for a time, and purged
 - [x] A certificate asked of the visitors of an address
 - [x] Services outside Nidril copied while stopped, then started again

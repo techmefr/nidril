@@ -436,6 +436,13 @@ async function mountFiles({ agent, name, owners }) {
   await send(agent, `mount ${name} ${values.mountOwner} ${values.mountFolder}`)
 }
 
+async function connectShare({ agent, name, shares }) {
+  const values = await ask(`${t('netShares')} · ${name}`, t('connectShare'), [{ name: 'shareName', options: shares, value: shares[0], isRaw: true }, { name: 'mountFolder', value: `/${shares[0]}` }], t('sharesHelp'))
+  if (!values) return
+  if (!facts.isMountable(values.mountFolder)) return toast('failed', t('refused'), t('badMount'))
+  await send(agent, `connect ${name} ${values.shareName} ${values.mountFolder}`)
+}
+
 const SLEEPS = { sleep_5: '5', sleep_15: '15', sleep_60: '60', sleep_360: '360' }
 
 async function changeSleep({ agent, name, minutes }) {
@@ -1209,7 +1216,7 @@ const drawn = screens({
     linkForge,
     recipe: changeRecipe,
     header: addHeader,
-    movePath, cachePath,
+    movePath, cachePath, connectShare,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,

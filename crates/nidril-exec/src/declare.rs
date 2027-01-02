@@ -141,6 +141,7 @@ pub(crate) struct Allowed {
     pub(crate) has_backup: bool,
     pub(crate) can_push: bool,
     pub(crate) has_authority: bool,
+    pub(crate) shares: Vec<String>,
 }
 
 /// The shares of the visitors a release goes through, and how it does.
@@ -490,6 +491,12 @@ pub enum Change {
     Audience {
         name: String,
         is_followed: bool,
+    },
+    /// Let a container read and write a folder of another machine, or no longer.
+    Connect {
+        name: String,
+        share: String,
+        folder: Option<String>,
     },
     /// Keep the answers of some paths for so many seconds, or ask each time again.
     Cache {
@@ -1243,6 +1250,20 @@ impl Change {
                 name: (*name).into(),
                 is_followed: *word == "on",
             }),
+            ["connect", name, share, folder]
+                if is_name(name) && is_name(share) && is_inside(folder) =>
+            {
+                Some(Self::Connect {
+                    name: (*name).into(),
+                    share: (*share).into(),
+                    folder: Some((*folder).into()),
+                })
+            }
+            ["disconnect", name, share] if is_name(name) && is_name(share) => Some(Self::Connect {
+                name: (*name).into(),
+                share: (*share).into(),
+                folder: None,
+            }),
             ["uncache", name, path] if is_name(name) && is_moved(path) => Some(Self::Cache {
                 name: (*name).into(),
                 path: (*path).into(),
@@ -1372,6 +1393,7 @@ impl Change {
             | Self::Vouch { name, .. }
             | Self::Cache { name, .. }
             | Self::Purge(name)
+            | Self::Connect { name, .. }
             | Self::Forward { name, .. }
             | Self::Before { name, .. }
             | Self::Proxy { name, .. }
@@ -1415,6 +1437,11 @@ impl Change {
             Self::Share { group, .. } => Some(group),
             Self::Announce { page, .. } => Some(page),
             Self::Attach { database, .. } => database.as_deref(),
+            Self::Connect {
+                share,
+                folder: Some(_),
+                ..
+            } => Some(share),
             Self::Mount {
                 owner,
                 folder: Some(_),
@@ -1717,7 +1744,11 @@ impl Change {
                 let mut mounted = app["mounted"].as_object().cloned().unwrap_or_default();
                 let before = mounted.remove(owner);
                 if let Some(folder) = folder {
-                    let taken = mounted.values().chain([&app["data"]]);
+                    let shares = app["shares"].as_object().cloned().unwrap_or_default();
+                    let taken = mounted
+                        .values()
+                        .chain(shares.values())
+                        .chain([&app["data"]]);
                     if taken
                         .filter_map(Value::as_str)
                         .any(|one| overlaps(one, folder))
@@ -1984,6 +2015,36 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["audience"] = json!(is_followed);
+            }
+            Self::Connect {
+                name,
+                share,
+                folder,
+            } => {
+                if folder.is_some() && !allowed.shares.contains(share) {
+                    return Err("this host has no share under this name".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| is_boxed(app))
+                    .ok_or("only a container is given a share")?;
+                let mut shares = app["shares"].as_object().cloned().unwrap_or_default();
+                let before = shares.remove(share);
+                if let Some(folder) = folder {
+                    let read = app["mounted"].as_object().cloned().unwrap_or_default();
+                    let taken = shares.values().chain(read.values()).chain([&app["data"]]);
+                    if taken
+                        .filter_map(Value::as_str)
+                        .any(|one| overlaps(one, folder))
+                    {
+                        return Err("this folder holds something else in this application".into());
+                    }
+                    shares.insert(share.clone(), json!(folder));
+                }
+                if before.as_ref().and_then(Value::as_str) == folder.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["shares"] = json!(shares);
             }
             Self::Cache {
                 name,
@@ -2351,6 +2412,12 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["vouched"] == true)
             .map(|(name, _)| format!("vouched={name}")),
     );
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        let shares = app["shares"].as_object().cloned().unwrap_or_default();
+        shares.into_iter().filter_map(move |(share, folder)| {
+            Some(format!("connected={name} {share} {}", folder.as_str()?))
+        })
+    }));
     lines.extend(apps.iter().flat_map(|(name, app)| {
         let kept = app["cached"].as_object().cloned().unwrap_or_default();
         kept.into_iter()
@@ -2740,6 +2807,14 @@ impl fmt::Display for Change {
             } => match seconds {
                 Some(delay) => write!(f, "cache {name} {path} {delay}"),
                 None => write!(f, "uncache {name} {path}"),
+            },
+            Self::Connect {
+                name,
+                share,
+                folder,
+            } => match folder {
+                Some(folder) => write!(f, "connect {name} {share} {folder}"),
+                None => write!(f, "disconnect {name} {share}"),
             },
             Self::Purge(name) => write!(f, "purge {name}"),
             Self::Vouch { name, is_asked } => {

@@ -462,7 +462,7 @@ export function screens({ t, element, button, when, soon, act }) {
     network: (row, data) => [...vouchedPanel(data, row), panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row, data) => [
       ...attachedPanel(data, row),
-      ...mountedPanel(data, row),
+      ...mountedPanel(data, row), ...sharesPanel(data, row),
       ...(row.kind === 'database' ? [] : [panel(t('data'), typeof row.made?.database === 'boolean' ? pairs([[t('ownDatabase'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole'))]),
     ],
     permissions: (row, data) => {
@@ -946,6 +946,20 @@ export function screens({ t, element, button, when, soon, act }) {
     ]
     const add = canChange && owners.length ? button(t('mount'), () => act.mount({ agent: row.agent, name: row.name, owners })) : null
     return [panel(t('mounted'), table(t('mounted'), ['name', 'mountFolder', 'mountSense', 'commands'], rows, 'noMount'), add, t('mountedNote'))]
+  }
+
+  // Folders of another machine, which this container writes too.
+  const sharesPanel = (data, row) => {
+    if (!facts.isBoxed(row.made?.kind)) return []
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { shares, changes } = facts.capabilities(read('capabilities'))
+    const own = facts.declared(read('declared')).connected.filter((one) => one.name === row.name)
+    const canChange = changes.includes('connect')
+    const left = shares.filter((share) => !own.some((one) => one.share === share))
+    if (!own.length && !(canChange && left.length)) return []
+    const end = (one) => (canChange ? button(t('disconnect'), () => act.change(row, `disconnect ${row.name} ${one.share}`, 'disconnect'), 'danger') : '')
+    const add = canChange && left.length ? button(t('connectShare'), () => act.connectShare({ agent: row.agent, name: row.name, shares: left })) : null
+    return [panel(t('netShares'), table(t('netShares'), ['name', 'mountFolder', 'commands'], own.map((one) => [element('b', one.share), element('code', one.folder), end(one)]), 'noShare'), add, t('sharesNote'))]
   }
 
   // A database made apart, as its application sees it, or its applications.

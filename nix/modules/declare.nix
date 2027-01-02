@@ -396,6 +396,8 @@ in
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && (app.data == null || builtins.match "(/[A-Za-z0-9._-]+)+" app.data != null)))
         && lib.all (owner: lib.elem ((declared.${owner} or { }).kind or null) [ "dockerfile" "image" ] && builtins.match "(/[A-Za-z0-9._-]+)+" app.mounted.${owner} != null) (builtins.attrNames (app.mounted or { }))
+        && lib.all (folder: builtins.match "(/[A-Za-z0-9._-]+)+" folder != null) (builtins.attrValues (app.shares or { }))
+        && (app.shares or { } == { } || lib.elem app.kind [ "dockerfile" "image" ])
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
@@ -468,6 +470,8 @@ in
       hooks = app.hooks or { };
       environmentFile = variablesOf name app;
     } // { directory = (recipeOf app).folder or ""; } // built app // branched name app // resized app // copied app // route name app) composed;
+
+    services.nidril.shares = lib.mkMerge (lib.mapAttrsToList (name: app: lib.mapAttrs (_: folder: { given.${name} = folder; }) (app.shares or { })) (of "dockerfile" // images));
 
     # The image is pinned: a restart never brings another version.
     services.nidril.containers = lib.mapAttrs (name: app: {

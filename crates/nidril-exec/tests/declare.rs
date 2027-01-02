@@ -1767,3 +1767,42 @@ fn the_answers_of_some_paths_are_kept_for_a_time() {
     }
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn a_container_is_given_only_the_shares_of_its_host() {
+    let (file, without) = lab("connected");
+    run(&without, "create image wiki ghcr.io/me/wiki:1 80 /data").unwrap();
+    run(&without, "create image photos ghcr.io/me/photos:1 80 /data").unwrap();
+    assert!(run(&without, "connect wiki nas /library").is_err());
+    assert!(!run(&without, "capabilities").unwrap().contains("shares="));
+    let host = Executor::new([]).unwrap().declaring(file.clone());
+    let host = host.sharing(vec!["nas".into(), "films".into()]);
+    let can = run(&host, "capabilities").unwrap();
+    assert!(can.contains(",connect") && can.contains("shares=nas,films"));
+    assert!(run(&host, "connect wiki other /library").is_err());
+    assert!(run(&host, "connect wiki nas /data/library").is_err());
+    run(&host, "connect wiki nas /library").unwrap();
+    assert!(run(&host, "connect wiki nas /library").is_err());
+    assert!(run(&host, "connect wiki films /library/films").is_err());
+    assert!(run(&host, "mount wiki photos /library").is_err());
+    run(&host, "mount wiki photos /photos").unwrap();
+    assert!(run(&host, "connect wiki films /photos").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("connected=wiki nas /library"));
+    let change: Action = "connect wiki nas /library".parse().unwrap();
+    assert!(matches!(change, Action::Declare(change) if change.lender() == Some("nas")));
+    run(&without, "disconnect wiki nas").unwrap();
+    assert!(run(&without, "disconnect wiki nas").is_err());
+    run(&host, "create database notes").unwrap();
+    assert!(run(&host, "connect notes nas /library").is_err());
+    for wrong in [
+        "connect wiki nas",
+        "connect wiki nas library",
+        "connect wiki nas /a/../b",
+        "connect wiki ../nas /a",
+        "disconnect wiki",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}

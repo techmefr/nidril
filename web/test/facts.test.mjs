@@ -851,3 +851,9 @@ test('an application whose creation is no longer known is still what its host sa
   assert.equal(made('wiki').kind, 'image')
   assert.equal(rows.find((row) => row.name === 'nginx').made, null)
 })
+
+test('the shares of a host, and who is given them, are told', () => {
+  assert.deepEqual(facts.capabilities('changes=connect\nshares=nas,films').shares, ['nas', 'films'])
+  assert.deepEqual(facts.capabilities('changes=').shares, [])
+  assert.deepEqual(facts.declared('wiki image\nconnected=wiki nas /library').connected, [{ name: 'wiki', share: 'nas', folder: '/library' }])
+})

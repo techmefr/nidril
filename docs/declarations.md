@@ -303,6 +303,30 @@ The accounts inside the two containers are not made the same: a file that `photo
 for its own account alone stays unreadable, unless `gallery` runs as root or under the same
 number.
 
+## Folders of another machine
+
+A NAS, or any machine that offers a folder over NFS or SMB. The host says which ones there
+are, and keeps what opens them:
+
+    services.nidril.shares = {
+      library = { kind = "nfs"; host = "nas.home.example"; path = "/volume/library"; };
+      films = { kind = "smb"; host = "nas.home.example"; path = "films";
+        credentialsFile = "/var/lib/films-access"; owner = 1000; };
+    };
+
+`credentialsFile` holds the lines `username=` and `password=`, readable by root alone.
+`owner` is the number of the account that the container runs as. Over NFS, the machine that
+offers the folder decides who may write there. A container is then given one:
+
+    connect wiki library /books
+    disconnect wiki library
+
+It reads and writes it. Without its share, a container does not start, so that nothing it
+writes lands in an empty folder of this disk; a share lost meanwhile answers errors. Each
+is looked at every minute by `nidril-share-<name>`, which fails while the share is away,
+like any service that alerts watch, and starts what was waiting for it when it is back.
+These files are not in the backups of this host.
+
 ## A Compose file
 
     create compose stack https://github.com/me/stack main web 3000

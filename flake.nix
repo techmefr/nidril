@@ -48,6 +48,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      shares = import ./nix/tests/shares.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       signals = import ./nix/tests/signals.nix {
         inherit pkgs;
         module = self.nixosModules.default;

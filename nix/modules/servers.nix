@@ -65,7 +65,8 @@ let
   ++ lib.optional (app.environmentFile != null) "--env-file=${app.environmentFile}"
   ++ map (file: "--env-file=${file}") (fromVault name)
   ++ lib.optional (app.data != null) "--volume=${containerData name}:${app.data}${lib.optionalString (owned != "") ":${owned}"}"
-  ++ lib.mapAttrsToList (owner: folder: "--volume=${containerData owner}:${folder}:ro") app.mounted;
+  ++ lib.mapAttrsToList (owner: folder: "--volume=${containerData owner}:${folder}:ro") app.mounted
+  ++ lib.concatLists (lib.mapAttrsToList (share: one: lib.optional (one.given ? ${name}) "--volume=/var/lib/nidril-shares/${share}:${one.given.${name}}") cfg.shares);
   # A task of an image is a command that the image itself declares, under a
   # label: nothing else can be run there.
   imageTask = unit: name: app: { run, isComing }: pkgs.writeShellScript unit ''

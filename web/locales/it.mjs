@@ -639,6 +639,7 @@ export default {
   variableValue: "Valore",
   hiddenValue: "Nascosto",
   noVariable: "Nessuna variabile",
+  inVault: "Cifrate nella cassaforte",
   dns: "DNS",
   dnsNow: "Oggi",
   dnsWanted: "Atteso",

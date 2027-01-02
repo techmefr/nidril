@@ -728,6 +728,7 @@ export function variables(reading, agent, jobs) {
   const applications = new Map(words.filter(([kind]) => kind === 'app' || kind === 'group').map(([, name]) => [name, new Set()]))
   const isGroup = new Set(words.filter(([kind]) => kind === 'group').map(([, name]) => name))
   const isApart = new Set(words.filter(([kind]) => kind === 'apart').map(([, name]) => name))
+  const isKept = new Set(words.filter(([kind]) => kind === 'vault').map(([, name]) => name))
   for (const [kind, name, variable] of words) if (kind === 'set') applications.get(name)?.add(variable)
   const since = newestFirst(jobs.filter((job) => job.agent === agent && job.id > reading.id && job.state === 'succeeded')).reverse()
   for (const job of since) {
@@ -742,7 +743,7 @@ export function variables(reading, agent, jobs) {
     const given = new Map(groupsOf(name).flatMap((group) => [...(applications.get(group) ?? [])].map((variable) => [variable, group])))
     return [...given].filter(([variable]) => !own.has(variable)).map(([variable, group]) => ({ name: variable, group })).sort((a, b) => a.name.localeCompare(b.name))
   }
-  const listed = [...applications].map(([name, names]) => ({ name, variables: [...names].sort(), isGroup: isGroup.has(name), isApart: isApart.has(name), groups: groupsOf(name), inherited: inheritedBy(name, names) }))
+  const listed = [...applications].map(([name, names]) => ({ name, variables: [...names].sort(), isGroup: isGroup.has(name), isApart: isApart.has(name), isKept: isKept.has(name), groups: groupsOf(name), inherited: inheritedBy(name, names) }))
   return { key, applications: listed }
 }
 

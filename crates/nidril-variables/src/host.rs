@@ -11,7 +11,7 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     time::{Duration, SystemTime},
 };
 
@@ -19,6 +19,8 @@ const MAX_REQUEST: u64 = 8 * 1024;
 const MAX_FILE: u64 = 256 * 1024;
 const PRIVATE: u32 = 0o600;
 const SHARED: u32 = 0o640;
+/// Half seconds left to a vault that does not answer: someone waits behind a screen.
+const VAULT_TRIES: &str = "6";
 /// How long an answer waits for the one who asked.
 const KEPT: Duration = Duration::from_secs(600);
 
@@ -40,6 +42,10 @@ pub struct App {
     /// Reads the variables too, and is left alone while it publishes.
     #[serde(default)]
     publisher: Option<String>,
+    /// The command that keeps its variables, instead of the file. Those already
+    /// in the file stay there until they are set again.
+    #[serde(default)]
+    vault: Option<PathBuf>,
 }
 
 pub type Apps = BTreeMap<String, App>;
@@ -159,6 +165,10 @@ impl Host {
         if app.unit.is_none() {
             self.suits_all(name, variable, value.as_deref())?;
         }
+        if let Some(vault) = &app.vault {
+            Self::keep(app, vault, name, variable, value.as_deref())?;
+            return Ok(name.into());
+        }
         let next = match (words[0], &value) {
             ("import", Some(values)) => Self::imported(content, app.style, variable, values)?,
             _ => file::with(&content, app.style, variable, value.as_deref())?,
@@ -166,6 +176,82 @@ impl Host {
         write(&app.file, next.as_bytes(), PRIVATE)
             .map_err(|e| format!("variables not written: {}", e.kind()))?;
         Ok(name.into())
+    }
+
+    /// In the vault, and no longer in the file.
+    fn keep(
+        app: &App,
+        vault: &Path,
+        name: &str,
+        variables: &str,
+        values: Option<&str>,
+    ) -> Result<(), String> {
+        let before = Self::current(app)?;
+        let written = file::names(&before, app.style);
+        let names: Vec<&str> = variables.split(',').collect();
+        let asked: BTreeMap<&str, Option<&str>> = if let Some(values) = values {
+            Self::imported(String::new(), app.style, variables, values)?;
+            names
+                .iter()
+                .copied()
+                .zip(values.split('\n').map(Some))
+                .collect()
+        } else {
+            let kept = Self::pass(vault, &["list", name], "")?;
+            let is_known = |one: &str| one == variables;
+            if !kept.lines().any(is_known) && !written.iter().any(|one| is_known(one)) {
+                return Err("this variable is not set".into());
+            }
+            [(variables, None)].into()
+        };
+        let asked = serde_json::to_string(&asked).map_err(|_| "not a request")?;
+        let left = names
+            .iter()
+            .filter(|name| written.iter().any(|one| one == *name))
+            .try_fold(before.clone(), |content, variable| {
+                file::with(&content, app.style, variable, None)
+            })?;
+        // Out of the file first: what starts again must not find the old one.
+        // If the vault then refuses, the file is as it was.
+        let save = |content: &str| {
+            write(&app.file, content.as_bytes(), PRIVATE)
+                .map_err(|e| format!("variables not written: {}", e.kind()))
+        };
+        if left != before {
+            save(&left)?;
+        }
+        let kept = Self::pass(vault, &["merge", name], &asked);
+        if kept.is_err() && left != before {
+            save(&before)?;
+        }
+        kept.map(|_| ())
+    }
+
+    fn pass(vault: &Path, words: &[&str], given: &str) -> Result<String, String> {
+        let lost = |_| "the vault cannot be reached, nothing changed".to_string();
+        let mut child = Command::new(vault)
+            .args(words)
+            .env("NIDRIL_VAULT_TRIES", VAULT_TRIES)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(lost)?;
+        if let Some(mut input) = child.stdin.take() {
+            // One that stops before the end says why on its own.
+            let _ = input.write_all(given.as_bytes());
+        }
+        let output = child.wait_with_output().map_err(lost)?;
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).into());
+        }
+        let said = String::from_utf8_lossy(&output.stderr);
+        let reason = said.lines().last().unwrap_or_default();
+        Err(if reason.is_empty() {
+            "the vault refused it, nothing changed".into()
+        } else {
+            reason.into()
+        })
     }
 
     /// Everything an application is given, in the way it reads it.
@@ -286,6 +372,8 @@ impl Host {
     /// The public key and the names, never a value.
     pub fn report(&self) -> io::Result<()> {
         let mut lines = vec![format!("key={}", text::encode(self.key.public()))];
+        // One that does not answer is not asked again for each application.
+        let mut is_lost = false;
         for (name, app) in &self.apps {
             let kind = if app.unit.is_some() { "app" } else { "group" };
             lines.push(format!("{kind} {name}"));
@@ -301,7 +389,19 @@ impl Host {
                 lines.push(format!("unreadable {name}"));
                 continue;
             };
-            let names = file::names(&content, app.style);
+            let mut names = file::names(&content, app.style);
+            if let Some(vault) = &app.vault {
+                lines.push(format!("vault {name}"));
+                let kept = (!is_lost).then(|| Self::pass(vault, &["list", name], ""));
+                if let Some(Ok(kept)) = kept {
+                    names.extend(kept.lines().map(String::from));
+                } else {
+                    is_lost = true;
+                    lines.push(format!("unreadable {name}"));
+                }
+                names.sort();
+                names.dedup();
+            }
             lines.extend(
                 names
                     .iter()
@@ -356,7 +456,9 @@ impl Host {
                 .map_err(|_| "not a request".to_string())
                 .and_then(|content| self.apply(&content));
             if let Ok(name) = &outcome {
-                changed.insert(name.clone());
+                // The vault already restarted what it gave something new.
+                let is_kept = self.apps.get(name).is_some_and(|app| app.vault.is_some());
+                changed.extend((!is_kept).then(|| name.clone()));
             }
             if let Some(id) = id {
                 answers.push((id.to_string(), outcome));

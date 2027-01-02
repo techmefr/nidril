@@ -1,6 +1,11 @@
 { pkgs, module }:
 let
   inherit (pkgs) lib;
+  # The browser's own code, which Node.js runs as well.
+  sealer = pkgs.writeText "seal.mjs" ''
+    import { seal } from '${../../web/seal.mjs}'
+    console.log(await seal(...process.argv.slice(2)))
+  '';
   image = pkgs.dockerTools.buildImage {
     name = "nidril-test";
     tag = "latest";
@@ -13,7 +18,7 @@ pkgs.testers.runNixOSTest {
     imports = [ module ];
     virtualisation.diskSize = 4096;
     virtualisation.memorySize = 2048;
-    environment.systemPackages = [ pkgs.jq pkgs.curl ];
+    environment.systemPackages = [ pkgs.jq pkgs.curl pkgs.nodejs ];
     services.nidril = {
       enable = true;
       controller.enable = true;
@@ -43,6 +48,10 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import shlex
+
+    count = iter(range(1, 1000))
+
     def put(app, name, value):
         return f"printf %s '{value}' | nidril-vault put {app} {name}"
 
@@ -81,6 +90,40 @@ pkgs.testers.runNixOSTest {
         machine.succeed("nidril-vault back web 1")
         machine.wait_until_succeeds("podman exec web /bin/printenv TOKEN | grep -qx canary-one", 60)
 
+    with subtest("what the console sends goes to the vault, and leaves the file in clear"):
+        def asked(request):
+            id = f"1-{next(count)}"
+            machine.succeed(f"cd /var/lib/nidril-variables; echo {shlex.quote(request)} | runuser -u nidril -g nidril-exec -- tee drafts/{id} >/dev/null; runuser -u nidril -g nidril-exec -- mv drafts/{id} inbox/{id}")
+            # The console gives up after twenty seconds.
+            machine.wait_until_succeeds(f"test -e /var/lib/nidril-variables/done/{id}", timeout=15)
+            return machine.succeed(f"cat /var/lib/nidril-variables/done/{id}").strip()
+
+        def sealed(app, name, value):
+            key = machine.succeed("sed -n s/^key=//p /var/lib/nidril-variables/status").strip()
+            return machine.succeed(f"node ${sealer} {key} {app} {name} {shlex.quote(value)}").strip()
+
+        machine.succeed("grep -q TOKEN=weak /var/lib/nidril-secrets/web/env")
+        said = asked(f"set web TOKEN {sealed('web', 'TOKEN', 'canary-far')}")
+        assert said.startswith("ok"), said
+        machine.wait_until_succeeds("podman exec web /bin/printenv TOKEN | grep -qx canary-far", 60)
+        machine.fail("grep -q TOKEN /var/lib/nidril-secrets/web/env")
+        names = "ONE,TWO"
+        both = "canary-1\ncanary-2"
+        said = asked(f"import web {names} {sealed('web', names, both)}")
+        assert said.startswith("ok"), said
+        machine.wait_until_succeeds("podman exec web /bin/printenv TWO | grep -qx canary-2", 60)
+        assert machine.succeed("nidril-vault list web").split() == ["ONE", "TOKEN", "TWO"]
+        status = machine.succeed("cat /var/lib/nidril-variables/status")
+        assert "vault web\nset web ONE\nset web TOKEN\nset web TWO\n" in status, status
+        assert asked("unset web ONE").startswith("ok")
+        machine.wait_until_fails("podman exec web /bin/printenv ONE", 60)
+        machine.succeed("systemctl stop openbao.service")
+        said = asked(f"set web TOKEN {sealed('web', 'TOKEN', 'canary-lost')}")
+        assert said == "failed\nthe vault does not answer", said
+        machine.succeed("systemctl start openbao.service nidril-vault-setup.service nidril-vault-web.service nidril-vault-api.service podman-web.service")
+        machine.wait_until_succeeds("podman exec web /bin/printenv TOKEN | grep -qx canary-far", 60)
+        machine.succeed(put("web", "TOKEN", "canary-one"))
+
     with subtest("the host itself cannot read through its own account, and no root token is left"):
         ask = "curl -s --unix-socket /run/openbao/openbao.sock"
         machine.fail("test -e /var/lib/nidril-vault/first.json")
@@ -95,7 +138,7 @@ pkgs.testers.runNixOSTest {
 
     # Podman copies what it gives to a container: that folder is not looked at.
     with subtest("nidril and the vault leave no value on the disk, in the store or in the journal"):
-        for value in ["canary-one", "canary-two", "canary-api"]:
+        for value in ["canary-one", "canary-two", "canary-api", "canary-far", "canary-1", "canary-2", "canary-lost"]:
             machine.fail(f"grep -rqF {value} /var/lib /etc --exclude-dir=containers")
             machine.fail(f"journalctl -u openbao -u nidril-vault-web -u nidril-vault-setup | grep -qF {value}")
         machine.succeed("journalctl -u openbao | grep -q nidril/data/web")

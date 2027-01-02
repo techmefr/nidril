@@ -639,6 +639,7 @@ export default {
   variableValue: "القيمة",
   hiddenValue: "مخفية",
   noVariable: "لا متغيرات",
+  inVault: "مشفّرة في الخزنة",
   dns: "DNS",
   dnsNow: "حاليًا",
   dnsWanted: "المطلوب",

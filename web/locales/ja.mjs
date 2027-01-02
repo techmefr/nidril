@@ -639,6 +639,7 @@ export default {
   variableValue: "値",
   hiddenValue: "非表示",
   noVariable: "変数なし",
+  inVault: "保管庫で暗号化",
   dns: "DNS",
   dnsNow: "現在",
   dnsWanted: "あるべき値",

@@ -24,7 +24,11 @@ pkgs.testers.runNixOSTest {
     environment.systemPackages = [ pkgs.openssl ];
     networking.firewall.allowedTCPPorts = [ 80 443 ];
     services.nginx.enable = true;
-    services.nginx.virtualHosts."desk.example.org" = host { extraConfig = "allow 127.0.0.1;\ndeny all;"; };
+    services.nginx.virtualHosts."desk.example.org" = host {
+      # From a file: nginx answers a `return` before it looks at who is asking.
+      locations."/".root = pkgs.writeTextDir "index.html" "desk";
+      extraConfig = "allow 127.0.0.1;\ndeny all;";
+    };
     services.nidril = nidril // { beside.enable = true; };
     specialisation.taken.configuration.services.nginx.virtualHosts."shop.example.org" = host { };
   };
@@ -74,7 +78,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("what is private here is still judged by where the visitor comes from"):
         assert "403" in visit("desk", more="-w '%{http_code}'")
-        machine.succeed("curl -kfs --resolve desk.example.org:443:127.0.0.1 https://desk.example.org/")
+        assert machine.succeed("curl -kfs --resolve desk.example.org:443:127.0.0.1 https://desk.example.org/") == "desk"
 
     with subtest("one domain is taken, and the other does not notice"):
         machine.succeed("/run/current-system/specialisation/taken/bin/switch-to-configuration test")

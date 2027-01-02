@@ -48,9 +48,10 @@ pkgs.runCommand "nidril-web-scan"
     python3 -m http.server --bind 127.0.0.1 --directory web 7481 >/dev/null 2>&1 &
     wait_for http://127.0.0.1:7481/
     scan bare http://127.0.0.1:7481
-    # No protection against frames, guessed types, then no policy.
+    # No protection against frames, guessed types, then no policy. A fault met
+    # everywhere is told for a few of the pages only.
     for missing in 10020 10021 10038; do
-      grep "^$missing .*/index.html$" bare/told || { echo "the scan does not find $missing"; cat bare/said bare/told; exit 1; }
+      grep "^$missing " bare/told || { echo "the scan does not find $missing"; cat bare/said bare/told; exit 1; }
     done
 
     mkdir ana state

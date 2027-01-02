@@ -502,6 +502,7 @@ in
     services.nidril.push.applications = lib.mapAttrs (_: app: { keys = app.keys or { }; }) (lib.filterAttrs (_: app: app.source == "push") published);
     services.nidril.requests.applications = lib.mapAttrs domainOf reached;
     services.nidril.requests.speed = lib.mapAttrs (_: app: { public = app.public or false; }) (lib.filterAttrs (_: app: app.measured or false == true) reached);
+    services.nidril.requests.audience = lib.mapAttrs (_: app: { public = app.public or false; }) (lib.filterAttrs (_: app: app.audience or false == true) reached);
     services.nidril.vault = {
       enable = lib.mkIf (of "brick" ? vault) true;
       tool = lib.mkIf (of "brick" ? vault) (of "brick").vault.tool;

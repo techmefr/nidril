@@ -52,6 +52,7 @@ pkgs.testers.runNixOSTest {
       executor = { enable = true; journals = [ "nginx" ]; };
       requests.applications = { shop = "shop.test"; wiki = "wiki.test"; };
       requests.speed.shop = { };
+      requests.audience.shop = { };
       alerts = { enable = true; url = "http://127.0.0.1:9999/servers"; schedule = "yearly"; };
     };
     # The tests turn it off; a host has it.
@@ -148,6 +149,23 @@ pkgs.testers.runNixOSTest {
         assert "speed=on" in ask("capabilities")
         machine.succeed("test $(curl -s -o /dev/null -w '%{http_code}' -H 'Host: wiki.test' 'http://127.0.0.1/_nidril/speed?lcp=1') = 200")
         assert ("week", "wiki") not in seen and "wiki" not in machine.succeed(f"cat {SPEED}")
+
+    with subtest("pages say that they were seen, and from where, and nothing of their visitors"):
+        VISITS = "/var/log/nidril-requests/visits.log"
+        before = count()["day", "shop"][0]
+        script = machine.succeed("curl -fsi -H 'Host: shop.test' http://127.0.0.1/_nidril/visits.js")
+        assert "javascript" in script and "pushState" in script, script
+        for wanted in ["p=/&r=search.test", "p=/blog/one", "p=/blog/one&r=Not%20a%20site&who=canary-4c7e", "p=/a%20b%0aforged", "p=../canary-4c7e"]:
+            visit("shop.test", f"/_nidril/visit?{wanted}")
+        lines = machine.succeed(f"cat {VISITS}").splitlines()
+        assert [line.split(" ")[1:] for line in lines] == [["shop", "/", "search.test"], ["shop", "/blog/one", "-"], ["shop", "/blog/one", "-"], ["shop", "/a%20b%0aforged", "-"], ["shop", "-", "-"]], lines
+        machine.fail("grep -rq canary-4c7e /var/log/nginx /var/log/nidril-requests")
+        machine.fail(f"runuser -u nobody -- cat {VISITS}")
+        assert count()["day", "shop"][0] == before
+        told = ask("visits shop")
+        assert "page 2 /blog/one" in told and "page 1 /\n" in told and "from 1 search.test" in told, told
+        assert "visited=shop" in ask("capabilities")
+        assert ask("visits wiki").startswith("failed")
 
     with subtest("whoever sends too many measures is stopped"):
         codes = machine.succeed("for i in $(seq 60); do curl -s -o /dev/null -w '%{http_code} ' -H 'Host: shop.test' 'http://127.0.0.1/_nidril/speed?lcp=1'; done").split()

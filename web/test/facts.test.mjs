@@ -613,3 +613,11 @@ test('a suspended task keeps its pace, and another may only run on demand', () =
   const told = facts.declared('shop node\nschedule=shop clean daily\nschedule=shop import never\nsuspended=shop clean').schedules
   assert.deepEqual(told.map(({ script, pace, isSuspended }) => [script, pace, isSuspended]), [['clean', 'daily', true], ['import', 'never', false]])
 })
+
+test('the pages seen are read with where their visitors came from', () => {
+  const seen = facts.audience('at=1\nviews 3 0,0,0,0,0,1,2\npage 2 /caf%C3%A9\npage 1 /%E0\nfrom 2 search.test')
+  assert.deepEqual(seen, { total: 3, days: [0, 0, 0, 0, 0, 1, 2], pages: [{ name: '/café', count: 2 }, { name: '/%E0', count: 1 }], sources: [{ name: 'search.test', count: 2 }] })
+  assert.equal(facts.audience(undefined), null)
+  assert.ok(facts.measures('web', 'visited=shop').some(({ action }) => action === 'visits shop'))
+  assert.ok(facts.declared('shop node\naudience=shop').audience.has('shop'))
+})

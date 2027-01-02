@@ -16,6 +16,7 @@ const SHOWN_RECENT = 5
 const SHORT_REVISION = 7
 const MILLISECONDS = 1000
 const SPEED_LINE = '<script defer src="/_nidril/speed.js"></script>'
+const VISITS_LINE = '<script defer src="/_nidril/visits.js"></script>'
 const MINUTE = 60
 const WHOLE = 100
 const NEEDS_ATTENTION = ['failed', 'offline']
@@ -390,7 +391,7 @@ export function screens({ t, element, button, when, soon, act }) {
           stat('upload', t('version'), row.release.current?.slice(0, SHORT_REVISION) ?? '—', t('live')),
         ),
         ...trafficOf(data, row),
-        ...speedOf(data, row),
+        ...audienceOf(data, row), ...speedOf(data, row),
         ...loadOf(data, row),
         box('div', 'split even', panel(t('configuration'), configuration(row)), recent(history, serviceHref(row, 'deployments'))),
       ]
@@ -883,6 +884,22 @@ export function screens({ t, element, button, when, soon, act }) {
     const graph = isPlotted ? [plotted(t(mainWord), t('perDay'), one.days.map((value) => (value === null ? null : (value / most) * PERCENT)), toldMain(one.main), [toldMain(most), '', '0'], 'week')] : []
     const details = one?.visits ? [pairs([...SPEEDS.map(([kind, title, told]) => [t(title), graded(one, kind, told)]), [t('speedVisits'), number(one.visits)]])] : []
     return [panel(t('speed'), box('div', null, ...toAdd, ...graph, ...details), change, t('speedNote'))]
+  }
+
+  const audienceOf = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const isFollowed = facts.declared(read('declared')).audience.has(row.name)
+    const canChange = ROUTED.includes(row.made?.kind) && facts.capabilities(read('capabilities')).changes.includes('audience')
+    const seen = facts.audience(read(`visits ${row.name}`))
+    if (!isFollowed && !canChange && !seen) return []
+    const word = isFollowed ? 'audienceOff' : 'audienceOn'
+    const change = canChange ? button(t(word), () => act.change(row, `audience ${row.name} ${isFollowed ? 'off' : 'on'}`, word)) : null
+    if (!isFollowed && !seen) return [panel(t('audience'), nothing('audienceNone'), change, t('audienceNote'))]
+    if (!seen?.total) return [panel(t('audience'), box('div', null, element('p', t('speedLine'), 'muted'), element('pre', VISITS_LINE, 'terminal')), change, t('audienceNote'))]
+    const most = Math.max(...seen.days, 1)
+    const graph = plotted(t('pageViews'), t('perDay'), seen.days.map((value) => (value / most) * PERCENT), number(seen.total), [number(most), '', '0'], 'week')
+    const ranked = (title, list, none) => table(t(title), [title, 'pageViews'], list.map((one) => [element('b', one.name), number(one.count)]), none)
+    return [panel(t('audience'), box('div', null, graph, ranked('seenPages', seen.pages, 'noMatch'), ranked('seenFrom', seen.sources, 'noSource')), change, t('audienceNote'))]
   }
 
   const cataloguePage = (data) => {

@@ -160,9 +160,26 @@ let
         [ "$code" != 000 ] && [ "$code" -lt 500 ] || return 1
       done
     }
+    # Looked at for a while: what starts again and again is not always seen down.
+    failing() {
+      for _ in $(seq 4); do
+        systemctl list-units --all --plain --no-legend --state=failed,auto-restart | cut -d' ' -f1
+        sleep 1
+      done | sort -u
+    }
+    # 4 says that units do not hold. Those that did not before this change say
+    # nothing against it: one broken application must not stop all the others.
+    holds() {
+      local code=0 fallen
+      rebuild "$1" || code=$?
+      [ "$code" = 4 ] || return "$code"
+      fallen=$(comm -13 <(echo "$sick") <(failing))
+      [ -z "$fallen" ] || { echo "no longer holds: $fallen"; return 1; }
+    }
     rebuild build || back "failed: the build was refused, nothing changed"
-    if rebuild test && systemctl is-active --quiet nginx nidril-controller && answers; then
-      rebuild switch || back "failed: the switch did not finish"
+    sick=$(failing)
+    if holds test && systemctl is-active --quiet nginx nidril-controller && answers; then
+      holds switch || back "failed: the switch did not finish"
     else
       [ -x "$running/bin/switch-to-configuration" ] && "$running/bin/switch-to-configuration" test
       back "failed: the system did not hold, previous one restored"

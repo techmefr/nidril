@@ -161,6 +161,8 @@ in {
       after = [ "network.target" "nidril-agent-keys.service" ];
       requires = [ "nidril-agent-keys.service" ];
       unitConfig.ConditionPathExists = "/var/lib/nidril-agent/agent.crt";
+      # The controller, or its name, may take longer to answer than this host to start.
+      startLimitIntervalSec = 0;
       serviceConfig = hardening // {
         User = "nidril-agent";
         StateDirectory = "nidril-agent";
@@ -168,6 +170,7 @@ in {
         ExecStart = "${cfg.package}/bin/nidril-fleet agent-run /var/lib/nidril-agent ${lib.escapeShellArg cfg.agent.controller}"
           + lib.optionalString cfg.executor.enable " /run/nidril-executor/socket";
         Restart = "on-failure";
+        RestartSec = 5;
       };
     };
   })

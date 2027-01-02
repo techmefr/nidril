@@ -42,7 +42,19 @@ test('choosing what to create shows its own fields', () => {
   press('image')
   assert.deepEqual(names(), ['imageName', 'innerPort', 'dataPath'])
   press('database')
-  assert.deepEqual(names(), [])
+  assert.deepEqual(names(), ['engine'])
+})
+
+test('a database is made by the engine chosen', async () => {
+  const { answer, press, fill, submit } = open()
+  press('database')
+  fill({ engine: 'mariadb' })
+  submit()
+  fill({ name: 'ledger' })
+  submit()
+  submit()
+  submit()
+  assert.deepEqual(await answer, { agent: 'web-1', action: 'create database ledger mariadb' })
 })
 
 test('a Dockerfile goes from the first step to its action', async () => {

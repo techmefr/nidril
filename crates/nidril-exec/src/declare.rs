@@ -36,6 +36,15 @@ const BELOW: &str = "/*";
 const OWN_PATHS: [&str; 4] = ["hooks", "_nidril", ".well-known", "oauth2"];
 /// Minutes without a visitor before an application sleeps.
 const NAPS: RangeInclusive<u32> = 1..=1440;
+const MARIADB: &str = "mariadb";
+/// Databases MariaDB keeps for itself.
+const MARIADB_OWN: [&str; 5] = [
+    "mysql",
+    "sys",
+    "test",
+    "information-schema",
+    "performance-schema",
+];
 const MOST_KEYS: usize = 20;
 /// Versions of Node an application may ask for.
 const NODES: [&str; 3] = ["22", "24", "26"];
@@ -251,6 +260,8 @@ pub enum Change {
         cache: bool,
     },
     Database(String),
+    /// The same, by MariaDB, for what was written for MySQL.
+    MariaDb(String),
     Group(String),
     /// A repository whose Dockerfile is built on the host.
     Dockerfile {
@@ -748,6 +759,11 @@ impl Change {
         match words {
             ["remove", name] if is_name(name) => Some(Self::Remove((*name).into())),
             ["create", "database", name] if is_name(name) => Some(Self::Database((*name).into())),
+            ["create", "database", name, MARIADB]
+                if is_name(name) && !MARIADB_OWN.contains(name) =>
+            {
+                Some(Self::MariaDb((*name).into()))
+            }
             ["create", "group", name] if is_name(name) => Some(Self::Group((*name).into())),
             ["create", "status", name] if is_name(name) => Some(Self::StatusPage((*name).into())),
             [word @ ("announce" | "withdraw"), page, name] if is_name(page) && is_name(name) => {
@@ -1094,6 +1110,7 @@ impl Change {
             | Self::Suspend { name, .. }
             | Self::Visitor { name, .. }
             | Self::Database(name)
+            | Self::MariaDb(name)
             | Self::Group(name)
             | Self::StatusPage(name)
             | Self::Update(name)
@@ -1686,6 +1703,9 @@ impl Change {
             Self::Database(name) => {
                 apps.insert(name.clone(), json!({ "kind": "database" }));
             }
+            Self::MariaDb(name) => {
+                apps.insert(name.clone(), json!({ "kind": "database", "tool": MARIADB }));
+            }
             Self::Group(name) => {
                 apps.insert(name.clone(), json!({ "kind": GROUP }));
             }
@@ -2190,6 +2210,7 @@ impl fmt::Display for Change {
             }
             Self::Use { role, tool } => write!(f, "use {role} {tool}"),
             Self::Database(name) => write!(f, "create database {name}"),
+            Self::MariaDb(name) => write!(f, "create database {name} {MARIADB}"),
             Self::Image {
                 name,
                 image,

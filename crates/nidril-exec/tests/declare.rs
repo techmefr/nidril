@@ -1236,6 +1236,33 @@ fn a_node_application_sleeps_behind_a_port_of_its_own() {
 }
 
 #[test]
+fn a_database_is_made_by_mariadb_when_asked() {
+    let (file, host) = lab("mariadb");
+    run(&host, "create database ledger mariadb").unwrap();
+    run(&host, "create database books").unwrap();
+    run(&host, "create node shop https://forge.test/me/shop main").unwrap();
+    run(&host, "attach shop ledger").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("ledger database mariadb\n") && told.contains("books database\n"));
+    assert!(told.contains("attached=shop ledger"), "{told}");
+    assert!(run(&host, "remove ledger").is_err());
+    for refused in [
+        "create database ledger mariadb",
+        "create database other mysql",
+        "create database mysql mariadb",
+        "create database performance-schema mariadb",
+        "create database other mariadb now",
+    ] {
+        let parsed = refused.parse::<Action>();
+        assert!(
+            parsed.is_err() || host.execute(&parsed.unwrap()).is_err(),
+            "{refused}"
+        );
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn a_database_created_apart_is_given_to_applications_and_taken_back() {
     let (file, host) = lab("attach");
     run(&host, "create database ledger").unwrap();

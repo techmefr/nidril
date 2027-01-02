@@ -107,6 +107,22 @@ let
     '') nidril.databases}
   '';
 
+  # The same for MariaDB, one database at a time.
+  loadMaria = pkgs.writeShellScript "nidril-load-mariadb" ''
+    set -eu
+    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gnugrep pkgs.gnused config.services.mysql.package ]}
+    cd /tmp
+    cat > dump.sql
+    # Written last: without it, the dump stopped halfway.
+    case "$(tail -n 1 dump.sql)" in "-- Dump completed"*) ;; *) echo "the dump is not whole" >&2; exit 1 ;; esac
+    mariadb-install-db --no-defaults --datadir=/tmp/db --auth-root-authentication-method=normal >/dev/null
+    mariadbd --no-defaults --datadir=/tmp/db --socket=/tmp/trial.sock --pid-file=/tmp/trial.pid --skip-networking >log 2>&1 &
+    trap 'kill $!; wait' EXIT
+    for _ in $(seq 60); do mariadb-admin --no-defaults --socket=/tmp/trial.sock -u root ping >/dev/null 2>&1 && break; sleep 1; done
+    mariadb --no-defaults --socket=/tmp/trial.sock -u root -e 'create database trial'
+    mariadb --no-defaults --socket=/tmp/trial.sock -u root trial <dump.sql
+  '';
+
   # One database of the dump, given back by a server made for this: taking it out
   # of the text would mean trusting what its rows say.
   extract = pkgs.writeShellScript "nidril-extract-database" ''
@@ -334,6 +350,11 @@ let
         -p ProtectHome=yes -p ProtectSystem=strict -p NoNewPrivileges=yes -p InaccessiblePaths=-/run/postgresql \
         ${load} < "$dump" || end database
     ''}
+    ${lib.concatMapStrings (name: ''
+      systemd-run --wait --collect --quiet --pipe -p DynamicUser=yes -p PrivateNetwork=yes -p PrivateTmp=yes \
+        -p ProtectHome=yes -p ProtectSystem=strict -p NoNewPrivileges=yes -p InaccessiblePaths=-/run/mysqld \
+        ${loadMaria} < "$target${staging}/dumps/mariadb-${name}" || end database
+    '') nidril.mariadb.databases}
     end ok
   '';
 
@@ -377,6 +398,7 @@ let
       echo "copies=$copies"
       echo "trial=$(cat ${work}/last-trial 2>/dev/null || echo never)"
       ${lib.optionalString hasDatabases (lib.concatMapStrings (name: "echo 'database ${name}'\n") nidril.databases)}
+      ${lib.concatMapStrings (name: "echo 'database ${name}'\n") nidril.mariadb.databases}
       ${lib.concatMapStrings (name: "echo 'files ${name}'\n") (builtins.attrNames folders)}
       ${lib.optionalString nidril.controller.enable "echo 'controller nidril'"}
       ${lib.concatMapStrings (name: "echo 'restorable ${name}'\n") restorable}

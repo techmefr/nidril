@@ -28,6 +28,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Folder, scripts, result and Node version of a build from the console, with npm, pnpm or yarn, in a repository of several packages
 - [x] Secret addresses that publish an application, for a CMS or a script
 - [x] A database created apart given to applications, and taken back
+- [x] MariaDB beside PostgreSQL, for what needs MySQL
 - [x] A Node application stopped without visitors, and started by the next one
 - [x] Publish by `git push` to the host, or a folder as it is, without a forge
 - [x] Publish the branch from the console, without a push

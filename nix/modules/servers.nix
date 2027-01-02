@@ -168,13 +168,21 @@ let
   withDatabase = lib.filterAttrs (_: app: app.database) apps;
   # A database made apart lets in, as its owner, the users of these applications.
   attached = lib.filterAttrs (_: app: app.attached != null) apps;
-  lent = lib.unique (lib.mapAttrsToList (_: app: app.attached) attached);
+  # MariaDB knows each application under its own name instead.
+  isMaria = app: app.attached != null && lib.elem app.attached cfg.mariadb.databases;
+  maria = lib.filterAttrs (_: isMaria) attached;
+  shared = lib.filterAttrs (_: app: !isMaria app) attached;
+  lent = lib.unique (lib.mapAttrsToList (_: app: app.attached) shared);
   storeOf = name: app: if app.database then role name else app.attached;
   withCache = lib.filterAttrs (_: app: app.cache) apps;
 
   stores = name: app: {
     environment =
-      lib.optionalAttrs (storeOf name app != null) {
+      lib.optionalAttrs (isMaria app) {
+        DATABASE_URL = "mysql://${role name}@localhost/${app.attached}?socketPath=/run/mysqld/mysqld.sock";
+        MYSQL_UNIX_PORT = "/run/mysqld/mysqld.sock";
+      }
+      // lib.optionalAttrs (storeOf name app != null && !isMaria app) {
         DATABASE_URL = "postgresql://${storeOf name app}@localhost/${storeOf name app}?host=/run/postgresql";
         PGHOST = "/run/postgresql";
         PGUSER = storeOf name app;
@@ -184,7 +192,7 @@ let
         REDIS_URL = "unix:///run/redis-${name}/redis.sock";
         REDIS_SOCKET = "/run/redis-${name}/redis.sock";
       };
-    units = lib.optional (storeOf name app != null) "postgresql.target" ++ lib.optional app.cache "redis-${name}.service";
+    units = lib.optional (storeOf name app != null) (if isMaria app then "nidril-mariadb-access.service" else "postgresql.target") ++ lib.optional app.cache "redis-${name}.service";
     access =
       lib.optionalAttrs (storeOf name app != null) { User = role name; }
       // lib.optionalAttrs app.cache { SupplementaryGroups = [ "redis-${name}" ]; };
@@ -504,7 +512,7 @@ in
         attached = lib.mkOption {
           type = lib.types.nullOr (lib.types.strMatching "[a-z][a-z0-9_]*");
           default = null;
-          description = "A database of services.nidril.databases given as DATABASE_URL, which other applications may share.";
+          description = "A database of services.nidril.databases, or of services.nidril.mariadb.databases, given as DATABASE_URL, which other applications may share.";
         };
         cache = lib.mkOption { type = lib.types.bool; default = false; description = "Its own Redis, given as REDIS_URL."; };
         healthPath = lib.mkOption { type = lib.types.str; default = "/"; };
@@ -587,7 +595,7 @@ in
       message = "services.nidril.servers.${name}: a database needs a lower case name that no user of the system has.";
     }) (withDatabase // attached)
     ++ lib.mapAttrsToList (name: app: {
-      assertion = !app.database && !(building ? ${name}) && lib.elem app.attached cfg.databases;
+      assertion = !app.database && !(building ? ${name}) && lib.elem app.attached (cfg.databases ++ cfg.mariadb.databases);
       message = "services.nidril.servers.${name}: ${app.attached} is not a database it can be given.";
     }) attached
     ++ lib.mapAttrsToList (name: app: {
@@ -615,7 +623,8 @@ in
     services.nidril.databases = map role (builtins.attrNames withDatabase);
     services.postgresql.authentication = lib.mkIf (lent != [ ]) (lib.concatMapStrings (one: "local ${one} ${one} peer map=nidril-${one}\n") lent);
     services.postgresql.identMap = lib.mkIf (lent != [ ]) (lib.concatMapStrings (one: "nidril-${one} ${one} ${one}\n") lent
-      + lib.concatStrings (lib.mapAttrsToList (name: app: "nidril-${app.attached} ${role name} ${app.attached}\n") attached));
+      + lib.concatStrings (lib.mapAttrsToList (name: app: "nidril-${app.attached} ${role name} ${app.attached}\n") shared));
+    services.nidril.mariadb.access = lib.mapAttrs' (name: app: lib.nameValuePair (role name) app.attached) maria;
     services.nidril.caches = builtins.attrNames withCache;
     environment.systemPackages = [ command ];
     users.users = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) {

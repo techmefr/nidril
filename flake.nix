@@ -110,6 +110,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      mariadb = import ./nix/tests/mariadb.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       metrics = import ./nix/tests/metrics.nix {
         inherit pkgs;
         module = self.nixosModules.default;

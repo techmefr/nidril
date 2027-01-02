@@ -1,8 +1,8 @@
 import { PUSHED, wizardProblem } from './facts.mjs'
-import { CREATIONS, creationText, fullImage } from './views.mjs'
+import { CREATIONS, ENGINES, creationText, fullImage } from './views.mjs'
 
 const LAST = 3
-const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', entry: 'web', innerPort: '80', dataPath: '', agent: '' }
+const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', entry: 'web', innerPort: '80', dataPath: '', agent: '', engine: 'postgresql' }
 
 export function wizard({ t, element, button, dialog, agents, kind }) {
   const online = agents.filter((agent) => agent.online && agent.place)
@@ -57,14 +57,14 @@ export function wizard({ t, element, button, dialog, agents, kind }) {
     return ways
   }
   const sourceFields = (draw) => {
-    if (isDatabase()) return [element('p', t('databaseHelp'), 'muted')]
+    if (isDatabase()) return [element('p', t('databaseHelp'), 'muted'), select('engine', Object.entries(ENGINES))]
     if (isImage()) return [element('p', t('imageHelp'), 'muted'), text('imageName', null, 'nginx:1.27'), ...containerFields()]
     const git = [originField(draw), isPushed() ? element('p', t('fromPushHelp'), 'muted') : text('source', null, 'https://'), text('branch')]
     if (isCompose()) return [element('p', t('composeHelp'), 'muted'), ...git, text('entry', 'entryHelp', 'web'), text('innerPort')]
     return isDockerfile() ? [element('p', t('dockerfileHelp'), 'muted'), ...git, ...containerFields()] : git
   }
   const sourceLines = () => {
-    if (isDatabase()) return []
+    if (isDatabase()) return [['engine', ENGINES[values.engine]]]
     if (isImage()) return [['imageName', fullImage(values.imageName)], ...containerLines()]
     const git = [['source', isPushed() ? t('fromPush') : values.source], ['branch', values.branch || 'main']]
     if (isCompose()) return [...git, ['entry', values.entry], ['innerPort', values.innerPort]]

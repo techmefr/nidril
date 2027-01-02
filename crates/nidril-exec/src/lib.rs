@@ -243,7 +243,7 @@ impl FromStr for Action {
             | ["schedule" | "unschedule", ..]
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit" | "maintain" | "before" | "proxy" | "header"
-            | "unheader" | "key" | "unkey" | "sleep", ..]
+            | "unheader" | "key" | "unkey" | "sleep" | "attach" | "detach", ..]
             | ["measure", _, _]
             | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
@@ -799,7 +799,7 @@ impl Executor {
             changes.extend([
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
-                "before", "proxy", "sleep",
+                "before", "proxy", "sleep", "attach",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));

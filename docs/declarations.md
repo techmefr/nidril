@@ -105,6 +105,10 @@ The application itself goes on: the webhook of the forge, its probes and the ren
 the certificate still work, and these answers are not counted as its errors, so no alert
 is sent about them.
 
+`attach shop ledger` gives a Node application the [database](publishing.md#its-database-and-cache)
+`ledger` created apart, `detach shop` takes it back and erases nothing. A database still
+given to an application is not removed.
+
 `sleep shop 15` stops a Node application after fifteen minutes without a visitor, a day at
 most; the next one [starts it again](publishing.md#sleeping-without-visitors).
 `sleep shop off` keeps it running.

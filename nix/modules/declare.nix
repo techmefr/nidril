@@ -286,6 +286,9 @@ in
         && (app.stages.minutes == null || (builtins.isInt app.stages.minutes && app.stages.minutes > 0)));
       message = "services.nidril.declare: the steps of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = app.attached or null == null || (app.kind == "node" && (of "database") ? ${app.attached});
+      message = "services.nidril.declare: the database given to ${name} is not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.sleep or null == null || (
         app.kind == "node"
         && builtins.isInt app.sleep.port && app.sleep.port > 1023 && app.sleep.port < 65536
@@ -365,6 +368,8 @@ in
       before.run = if app.before or null == null then null else "npm run ${app.before}";
     } // branched name app // lib.optionalAttrs (app.stages or null != null) {
       stages = { enable = true; inherit (app.stages) port steps minutes; };
+    } // lib.optionalAttrs (app.attached or null != null) {
+      attached = builtins.replaceStrings [ "-" ] [ "_" ] app.attached;
     } // lib.optionalAttrs (app.sleep or null != null) {
       sleep = { enable = true; inherit (app.sleep) port minutes; };
     } // lib.optionalAttrs (app.pages or null != null) {

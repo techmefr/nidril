@@ -162,23 +162,27 @@ let
   # user of the service: no password, nothing listening.
   role = name: builtins.replaceStrings [ "-" ] [ "_" ] name;
   withDatabase = lib.filterAttrs (_: app: app.database) apps;
+  # A database made apart lets in, as its owner, the users of these applications.
+  attached = lib.filterAttrs (_: app: app.attached != null) apps;
+  lent = lib.unique (lib.mapAttrsToList (_: app: app.attached) attached);
+  storeOf = name: app: if app.database then role name else app.attached;
   withCache = lib.filterAttrs (_: app: app.cache) apps;
 
   stores = name: app: {
     environment =
-      lib.optionalAttrs app.database {
-        DATABASE_URL = "postgresql://${role name}@localhost/${role name}?host=/run/postgresql";
+      lib.optionalAttrs (storeOf name app != null) {
+        DATABASE_URL = "postgresql://${storeOf name app}@localhost/${storeOf name app}?host=/run/postgresql";
         PGHOST = "/run/postgresql";
-        PGUSER = role name;
-        PGDATABASE = role name;
+        PGUSER = storeOf name app;
+        PGDATABASE = storeOf name app;
       }
       // lib.optionalAttrs app.cache {
         REDIS_URL = "unix:///run/redis-${name}/redis.sock";
         REDIS_SOCKET = "/run/redis-${name}/redis.sock";
       };
-    units = lib.optional app.database "postgresql.target" ++ lib.optional app.cache "redis-${name}.service";
+    units = lib.optional (storeOf name app != null) "postgresql.target" ++ lib.optional app.cache "redis-${name}.service";
     access =
-      lib.optionalAttrs app.database { User = role name; }
+      lib.optionalAttrs (storeOf name app != null) { User = role name; }
       // lib.optionalAttrs app.cache { SupplementaryGroups = [ "redis-${name}" ]; };
   };
 
@@ -476,6 +480,11 @@ in
         port = lib.mkOption { type = lib.types.port; };
         hookPort = lib.mkOption { type = lib.types.port; description = "Where the publisher receives the forge."; };
         database = lib.mkOption { type = lib.types.bool; default = false; description = "Its own PostgreSQL database, given as DATABASE_URL."; };
+        attached = lib.mkOption {
+          type = lib.types.nullOr (lib.types.strMatching "[a-z][a-z0-9_]*");
+          default = null;
+          description = "A database of services.nidril.databases given as DATABASE_URL, which other applications may share.";
+        };
         cache = lib.mkOption { type = lib.types.bool; default = false; description = "Its own Redis, given as REDIS_URL."; };
         healthPath = lib.mkOption { type = lib.types.str; default = "/"; };
         environment = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; description = "Public variables only."; };
@@ -546,7 +555,11 @@ in
     assertions = lib.mapAttrsToList (name: _: {
       assertion = builtins.match "[a-z][a-z0-9_]*" (role name) != null && !(config.users.users ? ${role name});
       message = "services.nidril.servers.${name}: a database needs a lower case name that no user of the system has.";
-    }) withDatabase
+    }) (withDatabase // attached)
+    ++ lib.mapAttrsToList (name: app: {
+      assertion = !app.database && !(building ? ${name}) && lib.elem app.attached cfg.databases;
+      message = "services.nidril.servers.${name}: ${app.attached} is not a database it can be given.";
+    }) attached
     ++ lib.mapAttrsToList (name: app: {
       assertion = !(app.database || app.cache || app.schedules != { });
       message = "services.nidril.servers.${name}: containers have no database, cache or schedule of their own yet.";
@@ -570,6 +583,9 @@ in
         message = "services.nidril.servers: two applications ask for the same domain."; }
     ];
     services.nidril.databases = map role (builtins.attrNames withDatabase);
+    services.postgresql.authentication = lib.mkIf (lent != [ ]) (lib.concatMapStrings (one: "local ${one} ${one} peer map=nidril-${one}\n") lent);
+    services.postgresql.identMap = lib.mkIf (lent != [ ]) (lib.concatMapStrings (one: "nidril-${one} ${one} ${one}\n") lent
+      + lib.concatStrings (lib.mapAttrsToList (name: app: "nidril-${app.attached} ${role name} ${app.attached}\n") attached));
     services.nidril.caches = builtins.attrNames withCache;
     environment.systemPackages = [ command ];
     users.users = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) {

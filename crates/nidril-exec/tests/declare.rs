@@ -62,6 +62,8 @@ fn only_a_plain_declaration_is_an_action() {
         "proxy shop none",
         "sleep shop 15",
         "sleep shop off",
+        "attach shop ledger",
+        "detach shop",
         "create site blog push main",
         "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
         "unkey shop ana",
@@ -211,6 +213,9 @@ fn only_a_plain_declaration_is_an_action() {
         "proxy shop 50",
         "sleep shop",
         "sleep shop 0",
+        "attach shop",
+        "attach shop ledger other",
+        "detach shop ledger",
         "sleep shop 1441",
         "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
         "key shop ana ssh-rsa AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
@@ -412,7 +417,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,public\n"
         ),
         "{told}"
     );
@@ -545,7 +550,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1086,5 +1091,35 @@ fn a_node_application_sleeps_behind_a_port_of_its_own() {
     assert!(ports[0] != ports[1] && ports[1] != ports[2], "{text}");
     run(&host, "sleep shop off").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("sleep="));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_database_created_apart_is_given_to_applications_and_taken_back() {
+    let (file, host) = lab("attach");
+    run(&host, "create database ledger").unwrap();
+    run(&host, "create node shop https://forge.test/me/shop main").unwrap();
+    run(&host, "create node till https://forge.test/me/till main").unwrap();
+    run(
+        &host,
+        "create node full https://forge.test/me/full main database",
+    )
+    .unwrap();
+    assert!(run(&host, "attach shop nothing").is_err());
+    assert!(run(&host, "attach shop till").is_err());
+    assert!(run(&host, "attach ledger ledger").is_err());
+    assert!(run(&host, "attach full ledger").is_err());
+    assert!(run(&host, "detach shop").is_err());
+    run(&host, "attach shop ledger").unwrap();
+    run(&host, "attach till ledger").unwrap();
+    assert!(run(&host, "attach shop ledger").is_err());
+    assert!(run(&host, "declared")
+        .unwrap()
+        .contains("\nattached=shop ledger"));
+    assert!(run(&host, "remove ledger").is_err());
+    run(&host, "detach shop").unwrap();
+    assert!(run(&host, "remove ledger").is_err());
+    run(&host, "remove till").unwrap();
+    run(&host, "remove ledger").unwrap();
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

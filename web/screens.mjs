@@ -448,8 +448,9 @@ export function screens({ t, element, button, when, soon, act }) {
       return [...first, panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t('tasksNote'))]
     },
     network: (row) => [panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
-    data: (row) => [
-      panel(t('data'), row.made ? pairs([[t('database'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole')),
+    data: (row, data) => [
+      ...attachedPanel(data, row),
+      ...(row.kind === 'database' ? [] : [panel(t('data'), row.made ? pairs([[t('ownDatabase'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole'))]),
     ],
     permissions: (row, data) => {
       const agent = data.agents.find((one) => one.agent === row.agent)
@@ -776,6 +777,25 @@ export function screens({ t, element, button, when, soon, act }) {
     const ways = pairs([[t('pushCommit'), element('code', `git push ${address} ${branch}`)], [t('pushFolder'), element('code', `nidril-deploy ${address} ${branch}`)]])
     const allow = canChange ? button(t('allowKey'), () => act.allowKey({ agent: row.agent, name: row.name })) : null
     return [panel(t('pushed'), ways, null, t('pushedNote')), panel(t('pushKeys'), table(t('pushKeys'), ['keyLabel', 'kind', ''], rows, 'noKey'), allow, t('pushKeysNote'))]
+  }
+
+  // A database made apart, as its application sees it, or its applications.
+  const attachedPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { items, attached } = facts.declared(read('declared'))
+    if (row.kind === 'database') {
+      const users = [...attached].filter(([, database]) => database === row.name).map(([name]) => name)
+      return [panel(t('attachedTo'), users.length ? pairs(users.map((name) => [name, t('databaseGiven')])) : nothing('attachedToNone'))]
+    }
+    const given = attached.get(row.name) ?? null
+    const canChange = row.made?.kind === 'node' && !row.made.database && facts.capabilities(read('capabilities')).changes.includes('attach')
+    if (!canChange && !given) return []
+    const databases = items.filter((item) => item.kind === 'database').map((item) => item.name)
+    const change = given
+      ? button(t('detach'), () => act.change(row, `detach ${row.name}`, 'detach'), 'danger')
+      : button(t('attach'), () => act.attach({ agent: row.agent, name: row.name, databases }))
+    const state = given ? pairs([[t('database'), given], [t('variable'), element('code', 'DATABASE_URL')]]) : nothing(databases.length ? 'attachNone' : 'attachMissing')
+    return [panel(t('attachedDatabase'), state, canChange && (given || databases.length) ? change : null, t('attachNote'))]
   }
 
   const sleepPanel = (data, row) => {

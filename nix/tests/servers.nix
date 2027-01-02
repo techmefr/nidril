@@ -43,7 +43,9 @@ pkgs.testers.runNixOSTest {
   name = "nidril-servers";
   nodes.machine = {
     imports = [ module ];
+    services.nidril.databases = [ "ledger" "private" ];
     services.nidril.servers.web = {
+      attached = "ledger";
       repository = "me/web";
       source = "/var/lib/site";
       build = [ "sh" "build.sh" ];
@@ -165,6 +167,20 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed("runuser -u postgres -- psql -Atc \"select pg_get_userbyid(datdba) from pg_database where datname = 'api'\"").strip() == "api"
         machine.fail("ss -ltnH | grep -E ':(5432|6379) ' | grep -vE '127.0.0.1|\\[::1\\]'")
 
+    with subtest("a database made apart opens to the application it is given to, and to no other"):
+        pid = machine.succeed("systemctl show -P MainPID nidril-app-web.service").strip()
+        given = machine.succeed(f"tr '\\0' '\\n' < /proc/{pid}/environ | sed -n 's/^DATABASE_URL=//p'").strip()
+        assert given == "postgresql://ledger@localhost/ledger?host=/run/postgresql", given
+        ask = lambda user, url: f"systemd-run -q --wait --pipe -p DynamicUser=yes -p User={user} ${pkgs.postgresql}/bin/psql '{url}' -v ON_ERROR_STOP=1 -Atc 'create table if not exists lines(a int); select current_user'"
+        uid = machine.succeed(f"stat -c %U /proc/{pid}").strip()
+        assert uid == "web", uid
+        told = machine.succeed(ask("web", given))
+        assert told.strip().endswith("ledger"), told
+        machine.fail(ask("stranger", given))
+        machine.fail(ask("web", given.replace("ledger", "private")))
+        machine.fail(ask("web", given.replace("ledger", "api")))
+        assert machine.succeed("runuser -u postgres -- psql -Atc 'select 1'").strip() == "1"
+
     with subtest("an application without visitors sleeps, and the next one wakes it up"):
         asleep = "test \"$(systemctl show -P ActiveState nidril-app-api.service)\" = inactive"
         machine.wait_until_succeeds(asleep, timeout=150)
@@ -233,7 +249,8 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed("curl -fsS http://web.test/reach").startswith("three salut[('127.0.0.1', 80)]")
         assert see("first", "/reach") == "page-first "
         pid = machine.succeed("systemctl show -P MainPID nidril-preview-web@first.service").strip()
-        assert "GREETING" not in machine.succeed(f"tr '\\0' '\\n' < /proc/{pid}/environ")
+        seen = machine.succeed(f"tr '\\0' '\\n' < /proc/{pid}/environ")
+        assert "GREETING" not in seen and "DATABASE_URL" not in seen, seen
         pids = {unit: machine.succeed(f"systemctl show -P MainPID nidril-{unit}.service").strip()
                 for unit in ["preview-web@first", "preview-web@second", "app-web"]}
         assert len({machine.succeed(f"stat -c %u /proc/{pids[unit]}") for unit in ["preview-web@first", "app-web"]}) == 2

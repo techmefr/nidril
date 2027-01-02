@@ -1,4 +1,10 @@
-use nidril_requests::{replace, speed::Speeds, visits::Visits, Counts};
+use nidril_requests::{
+    replace,
+    speed::Speeds,
+    standing::{publish, Pages, Standing},
+    visits::Visits,
+    Counts,
+};
 use std::{
     env,
     error::Error,
@@ -8,7 +14,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const USAGE: &str = "usage: nidril-requests [speed|visits] <journal> <directory> <application>...";
+const USAGE: &str = "usage: nidril-requests [speed|visits] <journal> <directory> <application>...\n       nidril-requests standing <probes> <pages> <directory> <public>";
 
 fn now() -> Result<u64, Box<dyn Error>> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
@@ -54,8 +60,32 @@ fn count(journal: &Path, directory: &Path, names: &[&str]) -> Result<(), Box<dyn
     Ok(())
 }
 
+fn stand(
+    probes: &Path,
+    pages: &Path,
+    directory: &Path,
+    public: &Path,
+) -> Result<(), Box<dyn Error>> {
+    let now = now()?;
+    let pages: Pages = serde_json::from_slice(&fs::read(pages)?)?;
+    // Without a word from the probes nothing is known, and the pages say so.
+    let said = fs::read_to_string(probes).unwrap_or_default();
+    let kept = directory.join("standing");
+    let mut standing = Standing::load(&kept);
+    standing.read(&said, &pages, now);
+    standing.save(&kept)?;
+    publish(&standing, &pages, &said, now, public)?;
+    Ok(())
+}
+
 fn run(args: &[&str]) -> Result<(), Box<dyn Error>> {
     match args {
+        ["standing", probes, pages, directory, public] => stand(
+            Path::new(probes),
+            Path::new(pages),
+            Path::new(directory),
+            Path::new(public),
+        ),
         ["speed", journal, directory, names @ ..] => {
             measure(Path::new(journal), Path::new(directory), names)
         }

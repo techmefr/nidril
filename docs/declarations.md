@@ -60,6 +60,9 @@ and run on the host, under an account of its own. Give that right accordingly.
 `create group company` makes a group of variables, and `share company shop` gives it to an
 application: see [groups](variables.md#groups).
 
+`create status open` makes a page that tells whether the applications given to it by
+`announce open shop` answer: see [status pages](bricks.md#status-pages).
+
 ## An address
 
     route shop www.example.org private

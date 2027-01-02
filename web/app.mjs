@@ -334,7 +334,7 @@ async function changeRoute({ agent, name, kind, domain, isPublic, mayPublish }) 
     `${t('afterwards')} : ${address} · ${reachOf(willBePublic)}`,
     t('routeDns').replace('{address}', address).replace('{agent}', agent),
     ...(willBePublic ? [t('routePublic')] : []),
-    ...(kind === 'image' ? [] : [t('routeHook').replace('{address}', address)]),
+    ...(['image', 'status'].includes(kind) ? [] : [t('routeHook').replace('{address}', address)]),
   ]
   const action = `route ${name} ${address} ${willBePublic ? 'public' : 'private'}`
   if (await ask(`${t('route')} · ${name}`, t('route'), [], preview.join('\n'))) await send(agent, action)
@@ -715,6 +715,18 @@ async function newGroup(agents) {
   await send(values.agent, `create group ${values.name}`)
 }
 
+async function newStatusPage(agents) {
+  const values = await ask(t('newStatusPage'), t('newStatusPage'), [{ name: 'name' }, { name: 'agent', options: agents, value: agents[0] }], t('statusPagesNote'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  await send(values.agent, `create status ${values.name}`)
+}
+
+async function announce({ agent, name, applications }) {
+  const values = await ask(`${t('announce')} · ${name}`, t('announce'), [{ name: 'service', options: applications, value: applications[0], isRaw: true }], t('announceHelp'))
+  if (values) await send(agent, `announce ${name} ${values.service}`)
+}
+
 async function takeGroup({ agent, application, groups }) {
   const values = await ask(`${t('takeGroup')} · ${application}`, t('takeGroup'), [{ name: 'group', options: groups, value: groups[0] }], t('takeGroupHelp'))
   if (values) await send(agent, `share ${values.group} ${application}`)
@@ -866,6 +878,8 @@ const drawn = screens({
     importVariables,
     unsetVariable,
     newGroup,
+    newStatusPage,
+    announce,
     takeGroup,
     create: createApp,
     detail,

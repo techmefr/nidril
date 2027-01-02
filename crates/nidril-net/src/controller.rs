@@ -968,6 +968,7 @@ mod tests {
             (Verb::Deploy, "shop".to_string())
         );
         assert_eq!(lender("share company shop").as_deref(), Some("company"));
+        assert_eq!(lender("announce open shop").as_deref(), Some("open"));
         assert_eq!(lender("attach shop ledger").as_deref(), Some("ledger"));
         assert_eq!(lender("detach shop"), None);
         assert_eq!(lender("join shop"), None);

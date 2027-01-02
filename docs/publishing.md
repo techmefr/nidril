@@ -83,6 +83,41 @@ a time limit. It can read that account's files, including the secrets and the se
 releases: publish only branches whose authors you trust, dependencies included. `isolate`
 in the configuration names a program of yours, given the checkout then the build command.
 
+## Building on another machine
+
+A build may be heavier than everything a small server runs. On the machine that builds:
+
+    services.nidril.enable = true;
+    services.nidril.builder = {
+      enable = true;
+      keys.web-1 = "ssh-ed25519 AAAA...";
+    };
+
+and on the host that serves:
+
+    services.nidril.buildsOn = {
+      host = "builder.example.org";
+      hostKey = "ssh-ed25519 AAAA...";
+      only = [ "shop" ];
+    };
+
+`nidril-builder-key`, on the host that serves, shows the key to give to the other one. It
+asks for builds there and does nothing else: no shell, no file, no tunnel. Without `only`,
+every site and Node application of the host is built there, previews included.
+
+The checkout is sent with its history, and the variables of the build with it. The build
+runs apart, as it would here, one at a time, with its own limits (`builder.memory`, `4G`,
+and `builder.seconds`), and only what it makes comes back. Looking for secrets in it,
+checking it and serving it stay with the host. What is sent is removed at the end, or
+before the next build if the machine stopped meanwhile.
+
+If the machine that builds does not answer, the publication fails and the live version
+stays: nothing is built here instead. Its tools are those of `builder.packages`: give it
+the version of Node.js your applications run with. Give it only to hosts you trust, since
+what it sends back is published.
+
+Dockerfile and Compose applications are still built on their host.
+
 ## Pushing to the host itself
 
     services.nidril.push.enable = true;

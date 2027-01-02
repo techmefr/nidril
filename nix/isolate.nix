@@ -13,12 +13,14 @@ pkgs.writeShellScript "nidril-isolate" ''
   export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.passt pkgs.bubblewrap ]}:$PATH
   tree=$1
   shift
-  here=$PWD
+  # Where the build believes it is, when it is made for another host.
+  seen=''${NIDRIL_SEEN:-$tree}
+  here=$seen''${PWD#"$tree"}
   user=$(id -u)
   group=$(id -g)
   room=$(mktemp -d)
   trap 'rm -rf "$room"' EXIT
-  echo "build:x:$user:$group:build:$tree:/bin/sh" > "$room/passwd"
+  echo "build:x:$user:$group:build:$seen:/bin/sh" > "$room/passwd"
   echo "build:x:$group:" > "$room/group"
   mkfifo "$room/started" "$room/go"
 
@@ -35,7 +37,7 @@ pkgs.writeShellScript "nidril-isolate" ''
     ${lib.concatMapStringsSep " " (name: "--dev-bind /dev/${name} /dev/${name}") [ "null" "zero" "full" "random" "urandom" ]} \
     --symlink /proc/self/fd /dev/fd --symlink /proc/self/fd/0 /dev/stdin \
     --symlink /proc/self/fd/1 /dev/stdout --symlink /proc/self/fd/2 /dev/stderr \
-    --bind "$tree" "$tree" --remount-ro / --chdir "$here" \
+    --unsetenv NIDRIL_SEEN --bind "$tree" "$seen" --remount-ro / --chdir "$here" \
     --info-fd 3 --block-fd 4 \
     -- "$@" 3> "$room/started" 4< "$room/go" &
   build=$!

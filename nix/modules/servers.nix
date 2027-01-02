@@ -110,7 +110,9 @@ let
     check = "127.0.0.1:${toString app.port}";
     check_host = app.domain;
     # An image is built by its own tool, in containers of its own.
-    isolate = lib.optional (cfg.isolateBuilds && !(building ? ${name})) "${isolate}";
+    isolate = if building ? ${name} then [ ]
+      else if cfg.buildsOn != null && cfg.buildsOn.for name then [ (cfg.buildsOn.command (ship name) app.output) ]
+      else lib.optional cfg.isolateBuilds "${isolate}";
     restart = [ "${config.systemd.package}/bin/systemctl" "restart" "${service name}.service" ];
     readiness = [ { type = "http"; path = app.healthPath; } ];
     builds = "${base name}/builds";

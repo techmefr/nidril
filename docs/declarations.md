@@ -80,6 +80,16 @@ on the host.
 Two applications never share an address, and an address already served by a host
 written by hand in the configuration is refused.
 
+### Other addresses
+
+    redirect shop example.org
+    unredirect shop example.org
+
+Visitors of `example.org` are sent to the address of the application, on the same page.
+Each address has a certificate of its own, asked like the one of the application, and its
+own DNS record. That of a private application answers 403 to who may not see it. Up to
+20 for each application; none can be the address of another.
+
 ## Visitors
 
     limit shop 120

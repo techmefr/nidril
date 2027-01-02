@@ -246,6 +246,9 @@ button.danger {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+td .actions {
+  min-width: 24rem;
+}
 .tools .actions {
   margin-inline-start: auto;
 }

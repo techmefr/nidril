@@ -232,6 +232,7 @@ impl FromStr for Action {
             | ["update", ..]
             | ["use", ..]
             | ["route", ..]
+            | ["redirect" | "unredirect", _, _]
             | ["open" | "close", ..]
             | ["join" | "leave", ..]
             | ["share" | "unshare", ..]
@@ -783,7 +784,7 @@ impl Executor {
         if self.declarations.is_some() {
             changes.extend([
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
-                "stages", "pages", "images", "copies", "share", "measure",
+                "stages", "pages", "images", "copies", "share", "measure", "redirect",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));

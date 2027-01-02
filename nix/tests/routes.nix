@@ -71,6 +71,13 @@ assert isRefused "already served" { blog = blog // at "admin.example.test" false
 assert refusals { inherit api; } [ ] == [ ];
 assert isRefused "already served" { inherit api; }
   [ { services.nginx.virtualHosts."api.example.test".locations."/admin".return = "204"; } ];
+assert refusals { blog = open // { redirects = [ "www.blog.example.test" ]; }; } [ allowed acme ] == [ ];
+assert isRefused "same address" { inherit web; blog = blog // { redirects = [ "web.lan.test" ]; }; } [ ];
+assert isRefused "same address" { web = web // { redirects = [ "a.test" ]; }; blog = blog // { redirects = [ "a.test" ]; }; } [ ];
+assert isRefused "already served" { blog = blog // { redirects = [ "admin.example.test" ]; }; }
+  [ { services.nginx.virtualHosts."admin.example.test".locations."/admin".return = "204"; } ];
+assert isRefused "not acceptable" { blog = blog // { redirects = [ "a.test; } server {" ]; }; } [ ];
+assert isRefused "allowPublic" { blog = blog // at "blog.lan.test" true // { redirects = [ "www.example.test" ]; }; } [ allowed covered ];
 assert isRefused "not acceptable" { blog = blog // at "a.test; } server {" false; } [ ];
 assert inside.certificate == "lan.test" && !inside.acme;
 assert deeper.certificate == null && deeper.acme;
@@ -94,9 +101,9 @@ pkgs.testers.runNixOSTest {
     virtualisation.memorySize = 2048;
     virtualisation.diskSize = 4096;
     specialisation.moved.configuration.services.nidril.declare.file =
-      lib.mkForce (declared { web = web // at "www.example.test" false; });
+      lib.mkForce (declared { web = web // at "www.example.test" false // { redirects = [ "example.test" ]; }; });
     specialisation.opened.configuration.services.nidril.declare.file =
-      lib.mkForce (declared { web = web // at "www.example.test" true; });
+      lib.mkForce (declared { web = web // at "www.example.test" true // { redirects = [ "example.test" ]; }; });
   };
 
   testScript = ''
@@ -124,12 +131,23 @@ pkgs.testers.runNixOSTest {
         assert answer(outside, "www.example.test") == "403"
         assert answer(host, "web.lan.test") == "404"
 
+    def sent(machine, scheme="http"):
+        port = {"http": 80, "https": 443}[scheme]
+        target = "127.0.0.1" if machine == host else "$(getent ahostsv4 host | head -1 | cut -d' ' -f1)"
+        return machine.succeed(f"curl -sk -m 10 -o /tmp/page -w '%{{http_code}} %{{redirect_url}}' --resolve example.test:{port}:{target} '{scheme}://example.test/a/b?c=1'").strip()
+
+    with subtest("its other address leads to it, and says nothing to who may not see it"):
+        assert sent(host) == "301 http://www.example.test/a/b?c=1", sent(host)
+        assert sent(outside) == "403", sent(outside)
+        assert "www.example.test" not in outside.succeed("cat /tmp/page")
+
     with subtest("made public, it is reached from outside, over TLS only"):
         status, told = switch("opened")
         assert status == 0, told
         assert answer(outside, "www.example.test", "https") == "200"
         assert "kept" in outside.succeed("cat /tmp/page")
         assert answer(outside, "www.example.test") in ("301", "308")
+        assert sent(outside, "https") == "301 https://www.example.test/a/b?c=1", sent(outside, "https")
 
     with subtest("a certificate that cannot be had is a visible failure, and TLS stays on"):
         renewal = host.succeed("systemctl show -p Unit --value acme-renew-www.example.test.timer").strip()

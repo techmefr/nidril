@@ -525,3 +525,9 @@ test('the speed seen by visitors is graded, and a day without visits stays unkno
   assert.ok(facts.measures('web', 'speed=on').some(({ action }) => action === 'speed'))
   assert.ok(facts.declared('shop node\nmeasured=shop').measured.has('shop'))
 })
+
+test('the other addresses of an application are read with what they lead to', () => {
+  const { redirects } = facts.declared('shop node\nblog site\nredirect=shop www.example.org\nredirect=shop example.com')
+  assert.deepEqual(redirects, [{ name: 'shop', address: 'www.example.org' }, { name: 'shop', address: 'example.com' }])
+  assert.deepEqual(facts.declared('shop node').redirects, [])
+})

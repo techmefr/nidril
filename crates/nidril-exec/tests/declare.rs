@@ -53,6 +53,8 @@ fn only_a_plain_declaration_is_an_action() {
         "unschedule shop clean-up",
         "previews shop off",
         "hold wiki",
+        "redirect blog www.example.org",
+        "unredirect blog www.example.org",
         "measure blog on",
         "measure blog off",
         "limit blog 60",
@@ -190,6 +192,10 @@ fn only_a_plain_declaration_is_an_action() {
         "schedule shop --help daily",
         "unschedule shop",
         "previews ../shop on",
+        "redirect blog",
+        "redirect blog example",
+        "redirect blog www.example.org public",
+        "redirect blog www.example.org;",
         "measure blog",
         "measure blog yes",
         "measure Blog on",
@@ -365,7 +371,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,public\n"
         ),
         "{told}"
     );
@@ -498,7 +504,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -876,4 +882,41 @@ fn a_group_of_variables_is_given_in_order_to_those_who_take_it() {
     run(&host, "remove company").unwrap();
     let written = fs::read_to_string(file).unwrap();
     assert!(written.contains("\"groups\":[\"staging\"]"), "{written}");
+}
+
+#[test]
+fn other_addresses_are_sent_to_the_one_of_the_application() {
+    let (file, host) = lab("redirect");
+    run(&host, "create site blog https://github.com/me/blog main").unwrap();
+    run(&host, "create site shop https://github.com/me/shop main").unwrap();
+    run(&host, "create database data").unwrap();
+    run(&host, "route blog example.org private").unwrap();
+    assert!(run(&host, "redirect data www.example.org").is_err());
+    assert!(run(&host, "redirect absent www.example.org").is_err());
+    assert!(run(&host, "unredirect blog www.example.org").is_err());
+
+    run(&host, "redirect blog www.example.org").unwrap();
+    for taken in [
+        "redirect blog www.example.org",
+        "redirect shop www.example.org",
+        "redirect shop example.org",
+        "redirect blog example.org",
+        "route shop www.example.org private",
+        "route blog www.example.org private",
+    ] {
+        assert!(run(&host, taken).is_err(), "{taken}");
+    }
+    assert!(run(&host, "declared")
+        .unwrap()
+        .contains("\nredirect=blog www.example.org"));
+
+    run(&host, "unredirect blog www.example.org").unwrap();
+    run(&host, "redirect shop www.example.org").unwrap();
+    for number in 1..20 {
+        run(&host, &format!("redirect shop a{number}.example.org")).unwrap();
+    }
+    assert!(run(&host, "redirect shop a20.example.org").is_err());
+    run(&host, "remove shop").unwrap();
+    run(&host, "redirect blog www.example.org").unwrap();
+    drop(file);
 }

@@ -21,7 +21,19 @@ let
   hasDatabases = nidril.databases != [ ] && cfg.dumps ? postgres;
   work = "/var/lib/nidril-backup";
   staging = "${work}/staging";
-  restic = "${pkgs.restic}/bin/restic -r ${lib.escapeShellArg cfg.repository} --password-file ${cfg.passwordFile}";
+  # To a server of one's own, by a key made here and a host known in advance.
+  away = cfg.sftp;
+  identity = "${work}/sftp";
+  way = pkgs.writeShellScript "nidril-backup-way" ''
+    exec ${config.programs.ssh.package}/bin/ssh -F /dev/null -i ${identity} -p ${toString away.port} \
+      -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+      -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o HostKeyAlias=nidril-backup \
+      -o UserKnownHostsFile=${pkgs.writeText "nidril-backup-host" "nidril-backup ${away.hostKey}\n"} \
+      ${away.user}@${away.host} -s sftp
+  '';
+  ways = lib.optional (away != null) "sftp.command=${way}";
+  reach = "${pkgs.restic}/bin/restic${lib.concatMapStrings (one: " -o ${one}") ways} -r ${lib.escapeShellArg cfg.repository}";
+  restic = "${reach} --password-file ${cfg.passwordFile}";
   credentials = lib.optionalString (cfg.environmentFile != null) "set -a; . ${cfg.environmentFile}; set +a";
 
   dump = name: command: ''
@@ -37,6 +49,7 @@ let
     else echo "last backup: $(date -d @$last -Is), $age h ago"; fi
     if [ -s ${work}/last-failure ]; then echo "last failure: $(cat ${work}/last-failure)"; late=1; fi
     echo "last restore drill: $(cat ${work}/last-restore 2>/dev/null || echo never)"
+    echo "key checked from a copy kept elsewhere: $(cat ${work}/last-key 2>/dev/null || echo never)"
     if stored=$(${restic} --no-cache stats --mode raw-data 2>/dev/null); then echo "$stored" | grep "Total Size"
     else echo "storage: unreadable"; late=1; fi
     ${lib.concatStrings (lib.mapAttrsToList (name: target: ''
@@ -44,6 +57,42 @@ let
       if [ "$last" = 0 ] || [ "$age" -ge ${toString target.rpoHours} ]; then echo "${name}: RPO missed"; late=1; fi
     '') cfg.objectives)}
     exit $late
+  '';
+
+  # Without the key, a backup is lost. It is written out to be kept elsewhere,
+  # then read back from there: only this proves that the copy is the right one.
+  key = pkgs.writeShellScriptBin "nidril-backup-key" ''
+    set -euo pipefail
+    export PATH=${lib.makeBinPath [ pkgs.coreutils config.systemd.package ]}
+    [ "$(id -u)" = 0 ] || { echo "only root may do this" >&2; exit 1; }
+    ${credentials}
+    case "$#-''${1:-}" in
+      1-show)
+        [ -s ${cfg.passwordFile} ] || { echo "there is no key yet: make a first backup" >&2; exit 1; }
+        echo "Backups of ${config.networking.hostName}. Keep this away from this machine."
+        echo
+        echo "repository: "${lib.escapeShellArg cfg.repository}
+        ${lib.optionalString (away != null) ''echo "port: ${toString away.port}"''}
+        echo "key: $(cat ${cfg.passwordFile})"
+        echo
+        echo "Read them anywhere with restic (https://restic.net), without Nidril:"
+        echo "  restic -r REPOSITORY restore latest --target NEW-DIRECTORY" ;;
+      1-check)
+        [ ! -t 0 ] || echo "the key, from the copy kept elsewhere:" >&2
+        IFS= read -rs copy || [ -n "$copy" ] || { echo "no key was given" >&2; exit 2; }
+        said=0
+        RESTIC_PASSWORD="$copy" ${reach} --no-cache --no-lock cat config >/dev/null 2>&1 || said=$?
+        case $said in
+          0) ;;
+          12) echo "this key does not open the backups: nothing was changed" >&2; exit 1 ;;
+          *) echo "the backups cannot be reached: nothing was checked" >&2; exit 1 ;;
+        esac
+        date -Is > ${work}/last-key
+        systemctl start --no-block nidril-backup-report.service
+        echo "this key opens the backups" ;;
+      ${lib.optionalString (away != null) ''1-access) cat ${identity}.pub ;;''}
+      *) echo "usage: nidril-backup-key show|check${lib.optionalString (away != null) "|access"}" >&2; exit 2 ;;
+    esac
   '';
 
   # To a phone, through ntfy or anything that takes a POST. The token stays off
@@ -458,6 +507,7 @@ let
       echo "next=$next"
       echo "storage=$storage"
       echo "place=${if lib.hasPrefix "/" cfg.repository then "here" else "elsewhere"}"
+      echo "key=$([ ! -s ${work}/last-key ] && echo - || date -d "$(cat ${work}/last-key)" +%s)"
       echo "size=$size"
       echo "copies=$copies"
       echo "trial=$(cat ${work}/last-trial 2>/dev/null || echo never)"
@@ -487,6 +537,23 @@ in
       type = lib.types.str;
       default = "/var/backup/nidril";
       description = "Where restic keeps the backups: a directory, or for example s3:https://host/bucket.";
+    };
+    sftp = lib.mkOption {
+      default = null;
+      description = "Keep the backups on another server, over SSH. Its key is given by `nidril-backup-key access`.";
+      type = lib.types.nullOr (lib.types.submodule {
+        options = {
+          host = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9.-]*"; example = "store.example.org"; };
+          port = lib.mkOption { type = lib.types.port; default = 22; };
+          user = lib.mkOption { type = lib.types.strMatching "[a-z_][a-z0-9_-]*"; default = "nidril"; };
+          directory = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9._/-]+"; example = "/backups/web-1"; description = "As this account sees it. One per host."; };
+          hostKey = lib.mkOption {
+            type = lib.types.strMatching "(ssh-ed25519|ecdsa-sha2-nistp[0-9]+|ssh-rsa) [A-Za-z0-9+/=]+";
+            example = "ssh-ed25519 AAAA...";
+            description = "Public key of this server, from its /etc/ssh/ssh_host_ed25519_key.pub. Any other is refused.";
+          };
+        };
+      });
     };
     passwordFile = lib.mkOption {
       type = lib.types.str;
@@ -542,7 +609,8 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ status drill restore pkgs.restic ];
+    environment.systemPackages = [ status drill restore key pkgs.restic ];
+    services.nidril.backup.repository = lib.mkIf (away != null) "sftp:${away.user}@${away.host}:${away.directory}";
     systemd.tmpfiles.rules = [
       "d ${work} 0700 root root -"
       "d ${told} 2750 root ${if nidril.executor.enable then "nidril-exec" else "root"} -"
@@ -574,6 +642,7 @@ in
     services.restic.backups.nidril = {
       inherit (cfg) repository passwordFile environmentFile;
       initialize = true;
+      extraOptions = ways;
       paths = cfg.paths ++ [ staging ];
       dynamicFilesFrom = lib.mkIf (folders != { }) existing;
       extraBackupArgs = [ wait ];
@@ -609,9 +678,14 @@ in
 
     systemd.services.nidril-backup-key = {
       serviceConfig.Type = "oneshot";
+      # The access is asked for before the first backup.
+      wantedBy = lib.mkIf (away != null) [ "multi-user.target" ];
       script = ''
         umask 077
         [ -s ${cfg.passwordFile} ] || head -c 32 /dev/urandom | base64 > ${cfg.passwordFile}
+        ${lib.optionalString (away != null) ''
+          [ -s ${identity} ] || ${config.programs.ssh.package}/bin/ssh-keygen -q -t ed25519 -N "" -C ${lib.escapeShellArg "nidril-backup@${config.networking.hostName}"} -f ${identity}
+        ''}
       '';
     };
     systemd.services.restic-backups-nidril = {

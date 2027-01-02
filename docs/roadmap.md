@@ -90,6 +90,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A vault for the secrets of applications, filled on the host
 - [ ] The vault from the console, for Compose files, and a second tool
 - [x] One application restored alone from a backup, or one file of it
+- [x] Backups on a server of one's own over SSH, readable without Nidril, their key checked from its copy
 - [x] The same from the console, with a way back
 - [x] Requests limited and addresses refused, application by application
 - [x] Newer images told, and taken at night after a backup

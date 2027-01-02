@@ -775,6 +775,8 @@ export function backups(output, now) {
     size: quantity(values.size),
     copies: quantity(values.copies),
     isElsewhere: values.place === 'elsewhere',
+    isKeyKnown: isSaid(values.key),
+    keyAt: quantity(values.key),
     trial: TRIAL_ENDS.includes(end) ? { isGood: end === 'ok', end, at: quantity(at) } : null,
     kept: words.filter(([kind, name]) => KEPT.includes(kind) && name).map(([kind, name]) => ({ kind, name })),
     missed,

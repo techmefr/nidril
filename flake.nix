@@ -50,6 +50,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      offsite = import ./nix/tests/offsite.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       declare = import ./nix/tests/declare.nix {
         inherit pkgs;
         module = self.nixosModules.default;

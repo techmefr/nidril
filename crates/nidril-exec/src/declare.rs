@@ -30,6 +30,24 @@ const MOST_REDIRECTS: usize = 20;
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_HEADERS: usize = 30;
 /// Megabytes a visitor may send at once.
+const MOST_KEYS: usize = 20;
+/// Written in place of an address: the code is pushed to the host itself.
+const PUSHED: &str = "push";
+/// Each kind of public key taken, how it starts and how long it is.
+const KEYS: [(&str, &str, usize); 3] = [
+    ("ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5AAAAI", 68),
+    (
+        "sk-ssh-ed25519@openssh.com",
+        "AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAI",
+        0,
+    ),
+    (
+        "ecdsa-sha2-nistp256",
+        "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABB",
+        140,
+    ),
+];
+const LONGEST_KEY: usize = 200;
 const BODIES: RangeInclusive<u32> = 1..=2048;
 /// Seconds an application may take to answer.
 const DELAYS: RangeInclusive<u32> = 1..=3600;
@@ -77,6 +95,7 @@ pub(crate) struct Allowed {
     pub(crate) ports: Vec<u16>,
     pub(crate) has_signin: bool,
     pub(crate) has_backup: bool,
+    pub(crate) can_push: bool,
 }
 
 /// The shares of the visitors a release goes through, and how it does.
@@ -312,6 +331,12 @@ pub enum Change {
         name: String,
         script: Option<String>,
     },
+    /// Let the holder of this public key push to it, or no longer.
+    Key {
+        name: String,
+        label: String,
+        key: Option<String>,
+    },
     /// The megabytes of a request and the seconds of an answer, at most.
     Proxy {
         name: String,
@@ -450,7 +475,22 @@ fn is_plain(text: &str) -> bool {
 }
 
 /// `https://host/owner/name`, without user, query or fragment.
+fn is_key(kind: &str, key: &str) -> bool {
+    let is_known = |(name, start, length): &(&str, &str, usize)| {
+        *name == kind && key.starts_with(start) && (*length == 0 || *length == key.len())
+    };
+    key.len() <= LONGEST_KEY
+        && KEYS.iter().any(is_known)
+        && key
+            .trim_end_matches('=')
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+}
+
 fn is_source(source: &str) -> bool {
+    if source == PUSHED {
+        return true;
+    }
     source.len() <= 200
         && source
             .strip_prefix("https://")
@@ -528,6 +568,14 @@ pub(crate) fn port_of(text: &str) -> Option<u16> {
 }
 
 /// `owner/name`, as the forge sends it.
+/// What the application is called after: its repository, or itself.
+fn named(source: &str, name: &str) -> String {
+    match source {
+        PUSHED => format!("{PUSHED}/{name}"),
+        _ => repository(source).into(),
+    }
+}
+
 fn repository(source: &str) -> &str {
     let path = source
         .strip_prefix("https://")
@@ -590,6 +638,20 @@ impl Change {
                     pace: None,
                 })
             }
+            ["key", name, label, kind, key]
+                if is_name(name) && is_script(label) && is_key(kind, key) =>
+            {
+                Some(Self::Key {
+                    name: (*name).into(),
+                    label: (*label).into(),
+                    key: Some(format!("{kind} {key}")),
+                })
+            }
+            ["unkey", name, label] if is_name(name) && is_script(label) => Some(Self::Key {
+                name: (*name).into(),
+                label: (*label).into(),
+                key: None,
+            }),
             ["proxy", name, "none"] if is_name(name) => Some(Self::Proxy {
                 name: (*name).into(),
                 bounds: None,
@@ -779,6 +841,7 @@ impl Change {
             | Self::Measure { name, .. }
             | Self::Before { name, .. }
             | Self::Proxy { name, .. }
+            | Self::Key { name, .. }
             | Self::Header { name, .. }
             | Self::Maintain { name, .. }
             | Self::Follow { name, .. }
@@ -805,9 +868,21 @@ impl Change {
         }
     }
 
+    fn source(&self) -> Option<&str> {
+        match self {
+            Self::Application { source, .. }
+            | Self::Dockerfile { source, .. }
+            | Self::Compose { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+
     /// Write the change into the declarations file, atomically.
     pub(crate) fn write(&self, file: &Path, allowed: &Allowed) -> Result<String, String> {
         let mut apps = read(file)?;
+        if self.source() == Some(PUSHED) && !allowed.can_push {
+            return Err("nothing can be pushed to this host".into());
+        }
         match self {
             Self::Remove(name) => {
                 if name == SIGNIN && apps.values().any(|app| app["signin"] == true) {
@@ -929,6 +1004,24 @@ impl Change {
                     return Err("too many tasks are scheduled already".into());
                 }
                 app["schedules"] = tasks.into();
+            }
+            Self::Key { name, label, key } => {
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["source"] == PUSHED)
+                    .ok_or("only an application created to be pushed to has keys")?;
+                let mut keys = app["keys"].as_object().cloned().unwrap_or_default();
+                let was = match key {
+                    Some(key) => keys.insert(label.clone(), json!(key)),
+                    None => keys.remove(label),
+                };
+                if was.as_ref().and_then(Value::as_str) == key.as_deref() {
+                    return Err("this is already so".into());
+                }
+                if keys.len() > MOST_KEYS {
+                    return Err("too many keys are allowed already".into());
+                }
+                app["keys"] = keys.into();
             }
             Self::Proxy { name, bounds } => {
                 let app = reached(&mut apps, name)?;
@@ -1170,7 +1263,7 @@ impl Change {
                 let app = json!({
                     "kind": "compose",
                     "source": source,
-                    "repository": repository(source),
+                    "repository": named(source, name),
                     "branch": branch,
                     "port": free_port(&apps),
                     "entry": entry,
@@ -1188,7 +1281,7 @@ impl Change {
                 let app = json!({
                     "kind": "dockerfile",
                     "source": source,
-                    "repository": repository(source),
+                    "repository": named(source, name),
                     "branch": branch,
                     "port": free_port(&apps),
                     "inner": port,
@@ -1223,7 +1316,7 @@ impl Change {
                 let app = json!({
                     "kind": kind.word(),
                     "source": source,
-                    "repository": repository(source),
+                    "repository": named(source, name),
                     "branch": branch,
                     "port": free_port(&apps),
                     "database": database,
@@ -1389,6 +1482,21 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             redirects(app).map(move |one| format!("redirect={name} {one}"))
         }),
     );
+    let pushed = || apps.iter().filter(|(_, app)| app["source"] == PUSHED);
+    lines.extend(pushed().filter_map(|(name, app)| {
+        let branch = app["branch"].as_str()?;
+        Some(format!("push={name} {branch}"))
+    }));
+    lines.extend(
+        pushed()
+            .filter_map(|(name, app)| Some((name, app["keys"].as_object()?)))
+            .flat_map(|(name, keys)| {
+                keys.iter().filter_map(move |(label, key)| {
+                    let (kind, _) = key.as_str()?.split_once(' ')?;
+                    Some(format!("key={name} {label} {kind}"))
+                })
+            }),
+    );
     lines.extend(apps.iter().filter_map(|(name, app)| {
         let (body, seconds) = (
             app["proxy"]["body"].as_u64()?,
@@ -1491,6 +1599,10 @@ impl fmt::Display for Change {
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })
             }
+            Self::Key { name, label, key } => match key {
+                Some(key) => write!(f, "key {name} {label} {key}"),
+                None => write!(f, "unkey {name} {label}"),
+            },
             Self::Proxy { name, bounds } => match bounds {
                 Some((body, seconds)) => write!(f, "proxy {name} {body} {seconds}"),
                 None => write!(f, "proxy {name} none"),

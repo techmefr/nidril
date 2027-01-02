@@ -1,0 +1,46 @@
+#!/bin/sh
+# Publish the folder one is in to a Nidril host, without a forge:
+#   nidril-deploy ssh://nidril-push@shop.example.org/shop [branch]
+# In a repository, what was changed since the last commit goes too. Your branch,
+# your index and your files are left as they are.
+set -eu
+
+[ $# -ge 1 ] && [ $# -le 2 ] || { echo "nidril-deploy <address> [branch]" >&2; exit 2; }
+address=$1
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT TERM
+
+# Secrets and dependencies never leave by mistake.
+printf '%s\n' .env '.env.*' '!.env.example' node_modules/ .git/ >"$work/ignored"
+mine=$(git config --path core.excludesFile || echo "${XDG_CONFIG_HOME:-${HOME:-}/.config}/git/ignore")
+[ ! -f "$mine" ] || cat "$mine" >>"$work/ignored"
+
+if top=$(git rev-parse --show-toplevel 2>/dev/null); then
+  cd "$top"
+  branch=${2:-$(git symbolic-ref --quiet --short HEAD || echo main)}
+  parent=$(git rev-parse --verify --quiet HEAD || true)
+  state=modified
+else
+  branch=${2:-main}
+  parent=
+  state=folder
+  GIT_DIR=$work/repository
+  GIT_WORK_TREE=$PWD
+  export GIT_DIR GIT_WORK_TREE
+  git init --quiet
+fi
+
+GIT_INDEX_FILE=$work/index
+export GIT_INDEX_FILE
+[ -z "$parent" ] || git read-tree "$parent"
+git -c core.excludesFile="$work/ignored" add --all .
+tree=$(git write-tree)
+
+if [ -n "$parent" ] && [ "$tree" = "$(git rev-parse "$parent^{tree}")" ]; then
+  commit=$parent
+else
+  message=$(printf 'Folder published as it is\n\nNidril-State: %s' "$state")
+  commit=$(git commit-tree "$tree" ${parent:+-p "$parent"} -m "$message")
+fi
+git push --force "$address" "$commit:refs/heads/$branch"

@@ -91,6 +91,19 @@ impl Event {
             .as_str()
             .and_then(|after| after.parse::<Revision>().ok())
             .ok_or(Rejected::Ignored)?;
+        Self::of_branch(config, branch, after, digest(body.as_bytes()))
+    }
+
+    /// What a branch that moved asks for. `seed` tells two deletions apart.
+    pub(crate) fn of_branch(
+        config: &Config,
+        branch: &str,
+        after: Revision,
+        seed: String,
+    ) -> Result<Self, Rejected> {
+        if !plain(branch) {
+            return Err(Rejected::Ignored);
+        }
         // A deleted branch is announced with a commit of zeros.
         let deleted = after.as_str().bytes().all(|b| b == b'0');
         if branch == config.branch {
@@ -104,10 +117,7 @@ impl Event {
         }
         let branch = branch.to_string();
         Ok(match deleted {
-            true => Self::Closed {
-                branch,
-                seed: digest(body.as_bytes()),
-            },
+            true => Self::Closed { branch, seed },
             false => Self::Preview {
                 branch,
                 commit: after,

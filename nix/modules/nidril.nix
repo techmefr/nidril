@@ -20,7 +20,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./signin.nix ./logs.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./updates.nix ];
+  imports = [ ./alerts.nix ./apps.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./signin.nix ./logs.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -170,6 +170,7 @@ in {
               ++ map (unit: "+${unit}") cfg.executor.managed
               ++ lib.optional cfg.declare.enable "%/var/lib/nidril-declare/declared.json"
               ++ lib.optional (cfg.declare.enable && cfg.declare.allowPublic) ":public"
+              ++ lib.optional (cfg.declare.enable && cfg.push.enable) ":push"
               ++ lib.optional cfg.vulnerabilities.enable "!/var/lib/nidril-scan/reports"
               ++ lib.optional cfg.vulnerabilities.enable ":decisions=/var/lib/nidril-decisions"
               ++ lib.optional cfg.explanations.enable "?/var/lib/nidril-explain/answers"

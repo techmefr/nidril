@@ -7,7 +7,7 @@ use crate::{
     config::{Config, Previews, Secrets},
     digest,
     events::Event,
-    Outcome,
+    pushed, Outcome,
 };
 use nidril_core::{
     job::{JobState, Observation},
@@ -146,6 +146,7 @@ impl Publisher {
         };
         store.set_output(job.id, &report)?;
         store.advance(job.id, state)?;
+        self.answer_push(&job, state, &report)?;
         Ok(Some(job.id))
     }
 
@@ -326,6 +327,8 @@ impl Publisher {
         prefix: &str,
     ) -> Outcome<String> {
         let is_halted = || store.cancel_requested(job.id).unwrap_or(false);
+        // Read first: once built, what git runs there is up to the code.
+        let state = pushed::state(tree, job).map(|state| format!("\nstate={state}"));
         let output = build::run(
             &self.config,
             &self.secrets.build,
@@ -353,10 +356,11 @@ impl Publisher {
             &self.config.secret_environment,
         ))?;
         let provenance = format!(
-            "{prefix}release={release}\n{prefix}commit={commit}\nsha256={sealed}\nrepository={}\nbuild={}\ninitiator={}",
+            "{prefix}release={release}\n{prefix}commit={commit}\nsha256={sealed}\nrepository={}\nbuild={}\ninitiator={}{}",
             self.config.repository,
             digest(how.as_bytes()),
             job.author,
+            state.unwrap_or_default(),
         );
         self.prepare(job.id, &output, release)?;
         if self.is_staged(release)? {

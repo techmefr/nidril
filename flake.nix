@@ -10,6 +10,7 @@
     packages = forAllSystems (pkgs: {
       default = pkgs.callPackage ./nix/package.nix {};
       nidril = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      nidril-deploy = pkgs.writeShellApplication { name = "nidril-deploy"; runtimeInputs = [ pkgs.git pkgs.openssh ]; text = builtins.readFile ./scripts/nidril-deploy; };
     });
     checks = forAllSystems (pkgs: {
       package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
@@ -126,6 +127,10 @@
         module = self.nixosModules.default;
       };
       dockerfile = import ./nix/tests/dockerfile.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      push = import ./nix/tests/push.nix {
         inherit pkgs;
         module = self.nixosModules.default;
       };

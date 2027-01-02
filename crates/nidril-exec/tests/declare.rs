@@ -60,6 +60,9 @@ fn only_a_plain_declaration_is_an_action() {
         "before shop none",
         "proxy shop 50 60",
         "proxy shop none",
+        "create site blog push main",
+        "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "unkey shop ana",
         "header shop Content-Security-Policy default-src 'self'; img-src *",
         "unheader shop X-Frame-Options",
         "redirect blog www.example.org",
@@ -204,6 +207,12 @@ fn only_a_plain_declaration_is_an_action() {
         "maintain blog",
         "before shop",
         "proxy shop 50",
+        "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "key shop ana ssh-rsa AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\"",
+        "key shop ana,command=x ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB command",
+        "create site blog pushed main",
         "proxy shop 0 60",
         "proxy shop 2049 60",
         "proxy shop 50 3601",
@@ -1013,5 +1022,39 @@ fn an_application_has_bounds_and_headers_of_its_own() {
         !told.contains("proxy=") && !told.contains("rame-"),
         "{told}"
     );
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn an_application_pushed_to_has_the_keys_it_was_given() {
+    const ANA: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+    let (file, host) = lab("push");
+    assert!(run(&host, "create site blog push main").is_err());
+    let host = host.pushing();
+    assert!(run(&host, "capabilities").unwrap().contains("push"));
+    run(&host, "create site blog push main").unwrap();
+    run(&host, "create site other https://forge.test/me/other main").unwrap();
+    assert!(run(&host, &format!("key other ana {ANA}")).is_err());
+    assert!(run(&host, "unkey blog ana").is_err());
+    run(&host, &format!("key blog ana {ANA}")).unwrap();
+    assert!(run(&host, &format!("key blog ana {ANA}")).is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("\npush=blog main\nkey=blog ana ssh-ed25519"),
+        "{told}"
+    );
+    assert!(!told.contains("push=other"));
+    let written = fs::read_to_string(&file).unwrap();
+    assert!(
+        written.contains("\"repository\":\"push/blog\""),
+        "{written}"
+    );
+    for number in 1..20 {
+        run(&host, &format!("key blog k{number} {ANA}")).unwrap();
+    }
+    assert!(run(&host, &format!("key blog k20 {ANA}")).is_err());
+    run(&host, "unkey blog ana").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains(" ana "));
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

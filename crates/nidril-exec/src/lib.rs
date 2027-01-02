@@ -243,7 +243,7 @@ impl FromStr for Action {
             | ["schedule" | "unschedule", ..]
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit" | "maintain" | "before" | "proxy" | "header"
-            | "unheader", ..]
+            | "unheader" | "key" | "unkey", ..]
             | ["measure", _, _]
             | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
@@ -484,6 +484,12 @@ impl Executor {
     /// Let an application be opened to anyone, which is refused otherwise.
     pub fn publishing(mut self) -> Self {
         self.allowed.is_public = true;
+        self
+    }
+
+    /// Let code be pushed to this host itself, by the holders of the keys declared.
+    pub fn pushing(mut self) -> Self {
+        self.allowed.can_push = true;
         self
     }
 
@@ -797,6 +803,7 @@ impl Executor {
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
+            changes.extend(self.allowed.can_push.then_some("push"));
             changes.extend(self.allowed.is_public.then_some("public"));
             changes.extend((!self.allowed.ports.is_empty()).then_some("open"));
         }

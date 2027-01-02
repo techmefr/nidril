@@ -2293,3 +2293,72 @@ fn a_release_is_served_only_once_its_task_before_succeeded() {
         assert!(!root.exists());
     }
 }
+
+#[test]
+fn what_is_pushed_to_the_host_is_published_and_its_author_told() {
+    let lab = Lab::new();
+    let mut config = lab.config();
+    let desk = lab.dir.join("desk");
+    for part in ["inbox", "done"] {
+        fs::create_dir_all(desk.join(part)).unwrap();
+    }
+    config.desk = Some(desk.clone());
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    let count = std::cell::Cell::new(0);
+    let push = |who: &str, branch: &str, commit: &str| {
+        count.set(count.get() + 1);
+        let id = count.get().to_string();
+        let text = format!("pushed site {who} {branch} {commit}\n");
+        fs::write(desk.join("inbox").join(&id), text).unwrap();
+        publisher.attend().unwrap();
+        fs::read_to_string(desk.join("done").join(id)).unwrap()
+    };
+    let job = |said: &str| -> i64 { said.trim().rsplit(' ').next().unwrap().parse().unwrap() };
+    let ended = |id: i64| fs::read_to_string(desk.join("done").join(format!("job-{id}"))).unwrap();
+
+    let commit = lab.commit("mkdir dist && cp page dist/index.html", "mine");
+    let said = push("ana", "main", &commit);
+    assert!(said.starts_with("ok\nasked, job "), "{said}");
+    publisher.run_next().unwrap();
+    assert_eq!(lab.live(), "mine");
+    assert_eq!(ended(job(&said)), "ok\n");
+    let report = publisher.job(job(&said)).unwrap().1;
+    assert!(
+        report.contains("initiator=push:ana\nstate=committed"),
+        "{report}"
+    );
+    assert!(push("ana", "main", &commit).contains("already"));
+
+    fs::write(lab.dir.join("repo/page"), "folder").unwrap();
+    lab.git(&["commit", "-qam", "As it is\n\nNidril-State: modified"]);
+    let said = push("ana", "main", &lab.git(&["rev-parse", "HEAD"]));
+    publisher.run_next().unwrap();
+    assert_eq!(lab.live(), "folder");
+    assert!(publisher
+        .job(job(&said))
+        .unwrap()
+        .1
+        .contains("state=modified"));
+
+    let broken = push("ana", "main", &lab.commit("exit 3", "broken"));
+    publisher.run_next().unwrap();
+    assert!(ended(job(&broken)).starts_with("failed\n"));
+    assert_eq!(lab.live(), "folder");
+
+    for (who, branch) in [("ana", "other"), ("Ana", "main"), ("ana", "../x")] {
+        assert!(
+            push(who, branch, &commit).starts_with("failed\n"),
+            "{branch}"
+        );
+    }
+    publisher.freeze(1, "sales week").unwrap();
+    let late = push(
+        "ana",
+        "main",
+        &lab.commit("mkdir dist && cp page dist/index.html", "late"),
+    );
+    assert!(
+        late.starts_with("failed\n") && late.contains("sales week"),
+        "{late}"
+    );
+}

@@ -29,6 +29,8 @@ let
     ++ map container (builtins.attrNames images)
     ++ lib.concatLists (lib.mapAttrsToList (name: app: map (script: "nidril-job-${name}-${script}") (builtins.attrNames (app.schedules or { }))) (of "node"));
 
+  sourceOf = name: app: if app.source == "push" then "/var/lib/nidril-push/${name}.git" else app.source;
+
   # Where it is reached. The certificate of the parent domain covers one level.
   domainOf = name: app: app.domain or "${name}.${cfg.domain}";
   isDomain = text: lib.isString text && builtins.match "([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?" text != null;
@@ -161,7 +163,7 @@ let
     say applied
 
     # A new application is published once without waiting for a push.
-    jq -r '.apps | to_entries[] | select(.value.kind == "site" or .value.kind == "node" or .value.kind == "dockerfile" or .value.kind == "compose") | "\(.key) \(.value.kind) \(.value.source) \(.value.branch)"' "$target" |
+    jq -r '.apps | to_entries[] | select(.value.source != "push") | select(.value.kind == "site" or .value.kind == "node" or .value.kind == "dockerfile" or .value.kind == "compose") | "\(.key) \(.value.kind) \(.value.source) \(.value.branch)"' "$target" |
       while read -r name kind source branch; do
         if [ "$kind" = site ]; then tool=nidril-site root=/var/lib/nidril-sites/$name; else tool=nidril-server root=/var/lib/nidril-servers/$name; fi
         [ -e "$root/root/current" ] && continue
@@ -327,14 +329,16 @@ in
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
         && (lib.elem app.kind [ "database" "image" "brick" "firewall" "group" ] || (
-          builtins.match "https://[A-Za-z0-9._/-]+" app.source != null
+          (builtins.match "https://[A-Za-z0-9._/-]+" app.source != null || (app.source == "push" && cfg.push.enable))
+          && lib.all (key: lib.isString key && builtins.match "[a-z0-9@.-]+ [A-Za-z0-9+/]+=*" key != null) (builtins.attrValues (app.keys or { }))
           && builtins.match "[A-Za-z0-9._/-]+" app.repository != null
           && builtins.match "[A-Za-z0-9._][A-Za-z0-9._/-]*" app.branch != null));
       message = "services.nidril.declare: the declaration of ${name} is not acceptable.";
     }) declared;
 
     services.nidril.sites = lib.mapAttrs (name: app: {
-      inherit (app) repository source branch;
+      source = sourceOf name app;
+      inherit (app) repository branch;
       hookPort = app.port;
       checkPort = app.port + 1;
       secretsDirectory = secrets name;
@@ -344,7 +348,8 @@ in
 
     services.nidril.servers = lib.mapAttrs (name: app: {
       runtime = "node";
-      inherit (app) repository source branch database cache;
+      source = sourceOf name app;
+      inherit (app) repository branch database cache;
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
@@ -358,7 +363,8 @@ in
       pages = { enable = true; inherit (app.pages) port minutes; };
     } // resized app // copied app // route name app) (of "node") // lib.mapAttrs (name: app: {
       runtime = "dockerfile";
-      inherit (app) repository source branch inner data;
+      source = sourceOf name app;
+      inherit (app) repository branch inner data;
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
@@ -366,7 +372,8 @@ in
       environmentFile = variablesOf name app;
     } // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
-      inherit (app) repository source branch entry inner;
+      source = sourceOf name app;
+      inherit (app) repository branch entry inner;
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
@@ -447,6 +454,7 @@ in
 
     # A role held by a tool that can be changed for another.
     services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; headers = app.headers or { }; }) guarded;
+    services.nidril.push.applications = lib.mapAttrs (_: app: { keys = app.keys or { }; }) (lib.filterAttrs (_: app: app.source == "push") published);
     services.nidril.requests.applications = lib.mapAttrs domainOf reached;
     services.nidril.requests.speed = lib.mapAttrs (_: app: { public = app.public or false; }) (lib.filterAttrs (_: app: app.measured or false == true) reached);
     services.nidril.vault = {

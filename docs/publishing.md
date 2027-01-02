@@ -82,6 +82,31 @@ a time limit. It can read that account's files, including the secrets and the se
 releases: publish only branches whose authors you trust, dependencies included. `isolate`
 in the configuration names a program of yours, given the checkout then the build command.
 
+## Pushing to the host itself
+
+    services.nidril.push.enable = true;
+    services.nidril.push.applications.blog.keys.ana = "ssh-ed25519 AAAA...";
+    services.nidril.sites.blog.source = "/var/lib/nidril-push/blog.git";
+
+No forge is needed: `git push ssh://nidril-push@blog.example.org/blog main` is received by
+the host, built, served, and the terminal shows how it ends. Another branch is a preview
+when the application has them. From the console, choose "Pushed from your computer", then
+allow a key.
+
+A key pushes to the applications it was given for, and nothing else: no shell, no
+forwarding, no reading. One without the right is refused before anything is written. The
+name of the key is the initiator of the publication. OpenSSH has to be enabled; if it is
+limited with `AllowUsers`, add `nidril-push`. A push sends 512 MB at most,
+`push.maxMegabytes`.
+
+[`nidril-deploy`](../scripts/nidril-deploy) publishes the folder one is in, whether it is
+a repository or not, with what was not committed:
+
+    nidril-deploy ssh://nidril-push@blog.example.org/blog
+
+`.env` files and `node_modules` stay out, like what Git ignores. The publication then says
+`state=modified` or `state=folder`, and `state=committed` for a commit.
+
 ## Freezing what goes live
 
 `nidril-publish freeze <config> <secrets> <hours> <reason>`, or the console, lets nothing

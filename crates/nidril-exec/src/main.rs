@@ -87,6 +87,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         .partition(|d| d.starts_with(COPIES));
     let (opened, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| *d == ":public");
+    let (pushes, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| *d == ":push");
     let (inbox, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with('%'));
     let (managed, rest): (Vec<&String>, Vec<&String>) =
@@ -179,6 +181,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if !opened.is_empty() {
         executor = executor.publishing();
+    }
+    if !pushes.is_empty() {
+        executor = executor.pushing();
     }
     if let Some(uid) = allowed {
         executor = executor.only_from(vec![uid]);

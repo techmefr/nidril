@@ -105,6 +105,16 @@ The application itself goes on: the webhook of the forge, its probes and the ren
 the certificate still work, and these answers are not counted as its errors, so no alert
 is sent about them.
 
+### Pushed from a computer
+
+    create site blog push main
+    key blog ana ssh-ed25519 AAAA...
+    unkey blog ana
+
+With `push` in place of the repository, the code comes by
+[`git push`](publishing.md#pushing-to-the-host-itself), from the keys allowed. The host
+has to enable `services.nidril.push` first.
+
 ### Requests and headers
 
     proxy shop 50 60

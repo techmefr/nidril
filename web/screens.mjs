@@ -878,16 +878,21 @@ export function screens({ t, element, button, when, soon, act }) {
 
   const answersPanel = (data, row) => {
     const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
-    const { proxied, headers } = facts.declared(read('declared'))
-    const canChange = ROUTED.includes(row.made?.kind) && facts.capabilities(read('capabilities')).changes.includes('proxy')
+    const { proxied, headers, moved } = facts.declared(read('declared'))
+    const { changes } = facts.capabilities(read('capabilities'))
+    const canChange = ROUTED.includes(row.made?.kind) && changes.includes('proxy')
+    const canMove = ROUTED.includes(row.made?.kind) && changes.includes('forward')
+    const away = moved.filter((one) => one.name === row.name)
     const bounds = proxied.get(row.name) ?? null
     const own = headers.filter((one) => one.name === row.name)
-    if (!canChange && !bounds && !own.length) return []
+    if (!canChange && !bounds && !own.length && !away.length) return []
     const target = { agent: row.agent, name: row.name }
     const forget = bounds && canChange ? [button(t('usualBounds'), () => act.change(row, `proxy ${row.name} none`, 'usualBounds'))] : []
     const limits = pairs([[t('bodySize'), bounds ? `${number(bounds.body)} ${t('megabytes')}` : t('usual')], [t('answerDelay'), bounds ? lasting(bounds.seconds) : t('usual')]])
     const rows = own.map(({ header, value }) => [element('b', header), element('code', value), canChange ? box('div', 'actions', button(t('configure'), () => act.header({ ...target, header, value })), button(t('unheader'), () => act.change(row, `unheader ${row.name} ${header}`, 'unheader'), 'danger')) : ''])
+    const moves = away.map((move) => [element('code', move.from), element('code', move.to), t(move.isPermanent ? 'movedForGood' : 'movedForNow'), canMove ? box('div', 'actions', button(t('configure'), () => act.movePath({ ...target, move })), button(t('removeVariable'), () => act.change(row, `unforward ${row.name} ${move.from}`, 'unforward'), 'danger')) : ''])
     return [
+      ...(canMove || away.length ? [panel(t('movedPaths'), table(t('movedPaths'), ['movedFrom', 'movedTo', 'movedFor', 'commands'], moves, 'noMove'), canMove ? button(t('forward'), () => act.movePath(target)) : null, t('movedPathsNote'))] : []),
       panel(t('proxy'), limits, canChange ? box('div', 'actions', button(t('configure'), () => act.proxy({ ...target, bounds })), ...forget) : null, t('proxyNote')),
       panel(t('headers'), table(t('headers'), ['headerName', 'headerValue', ''], rows, 'noHeader'), canChange ? button(t('header'), () => act.header(target)) : null, t('headersNote')),
     ]

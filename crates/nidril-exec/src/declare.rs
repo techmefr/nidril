@@ -29,9 +29,13 @@ const SIGNIN: &str = "signin";
 const MOST_REDIRECTS: usize = 20;
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_HEADERS: usize = 30;
+const MOST_MOVED: usize = 200;
+/// Everything under a path, and not this path alone.
+const BELOW: &str = "/*";
+/// What the host answers itself under the address of an application.
+const OWN_PATHS: [&str; 4] = ["hooks", "_nidril", ".well-known", "oauth2"];
 /// Minutes without a visitor before an application sleeps.
 const NAPS: RangeInclusive<u32> = 1..=1440;
-/// Megabytes a visitor may send at once.
 const MOST_KEYS: usize = 20;
 /// Versions of Node an application may ask for.
 const NODES: [&str; 3] = ["22", "24", "26"];
@@ -52,6 +56,7 @@ const KEYS: [(&str, &str, usize); 3] = [
     ),
 ];
 const LONGEST_KEY: usize = 200;
+/// Megabytes a visitor may send at once.
 const BODIES: RangeInclusive<u32> = 1..=2048;
 /// Seconds an application may take to answer.
 const DELAYS: RangeInclusive<u32> = 1..=3600;
@@ -401,6 +406,12 @@ pub enum Change {
         name: String,
         notice: Option<String>,
     },
+    /// Send a path elsewhere, for good or for now, or stop doing so.
+    Forward {
+        name: String,
+        from: String,
+        to: Option<(String, bool)>,
+    },
     /// Let the pages say that they were seen, or stop doing so.
     Audience {
         name: String,
@@ -455,6 +466,59 @@ fn is_header(text: &str) -> bool {
         && text.starts_with(|c: char| c.is_ascii_alphabetic())
         && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         && !OWN_HEADERS.contains(&text.to_ascii_lowercase().as_str())
+}
+
+/// A path as it is asked, which the web server does not read as anything more.
+fn is_path(text: &str) -> bool {
+    let is_plain = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._~%-".contains(&b))
+    };
+    let Some(inner) = text.strip_prefix('/') else {
+        return false;
+    };
+    let inner = inner.strip_suffix('/').unwrap_or(inner);
+    text.len() <= 200 && (text == "/" || inner.split('/').all(is_plain))
+}
+
+/// A path that is sent elsewhere, alone or with all there is below it.
+fn is_moved(text: &str) -> bool {
+    let path = text.strip_suffix(BELOW).unwrap_or(text);
+    let first = path.split('/').nth(1).unwrap_or_default();
+    path != "/" && is_path(path) && !path.ends_with('/') && !OWN_PATHS.contains(&first)
+}
+
+/// Where it is sent: another path, or one of another site.
+fn is_arrival(text: &str) -> bool {
+    let path = text.strip_suffix(BELOW).unwrap_or(text);
+    let path = match path.strip_prefix("https://") {
+        Some(rest) => {
+            let (domain, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            if !is_domain(domain) {
+                return false;
+            }
+            path
+        }
+        None if text == BELOW => return true,
+        None if path.is_empty() => return false,
+        None => path,
+    };
+    path.is_empty() || is_path(path)
+}
+
+/// Whether what is asked at this path is sent elsewhere by this rule.
+fn is_covered(path: &str, rule: &str) -> bool {
+    let path = path.strip_suffix(BELOW).unwrap_or(path);
+    match rule.strip_suffix(BELOW) {
+        Some(above) => path
+            .strip_prefix(above)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/')),
+        None => path == rule,
+    }
 }
 
 /// The web server would read more than text in "$" and "\\".
@@ -886,6 +950,23 @@ impl Change {
                     notice: Some(notice.join(" ")),
                 })
             }
+            ["forward", name, from, to, word @ ("permanent" | "temporary")]
+                if is_name(name)
+                    && is_moved(from)
+                    && is_arrival(to)
+                    && (from.ends_with(BELOW) || !to.ends_with(BELOW)) =>
+            {
+                Some(Self::Forward {
+                    name: (*name).into(),
+                    from: (*from).into(),
+                    to: Some(((*to).into(), *word == "permanent")),
+                })
+            }
+            ["unforward", name, from] if is_name(name) && is_moved(from) => Some(Self::Forward {
+                name: (*name).into(),
+                from: (*from).into(),
+                to: None,
+            }),
             ["audience", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Audience {
                 name: (*name).into(),
                 is_followed: *word == "on",
@@ -993,6 +1074,7 @@ impl Change {
             | Self::Limit { name, .. }
             | Self::Measure { name, .. }
             | Self::Audience { name, .. }
+            | Self::Forward { name, .. }
             | Self::Before { name, .. }
             | Self::Proxy { name, .. }
             | Self::Key { name, .. }
@@ -1504,6 +1586,30 @@ impl Change {
                 }
                 app["maintenance"] = json!(notice);
             }
+            Self::Forward { name, from, to } => {
+                let app = reached(&mut apps, name)?;
+                let mut moved = app["moved"].as_object().cloned().unwrap_or_default();
+                let wanted = to
+                    .as_ref()
+                    .map(|(to, is_kept)| json!({ "to": to, "permanent": is_kept }));
+                if moved.get(from) == wanted.as_ref() {
+                    return Err("this is already so".into());
+                }
+                match wanted {
+                    Some(wanted) => moved.insert(from.clone(), wanted),
+                    None => moved.remove(from),
+                };
+                if moved.len() > MOST_MOVED {
+                    return Err("too many paths are sent elsewhere already".into());
+                }
+                // Each is sent once: no chain, and so no circle.
+                let arrivals = moved.values().filter_map(|one| one["to"].as_str());
+                let mut local = arrivals.filter(|to| to.starts_with('/'));
+                if local.any(|to| moved.keys().any(|rule| is_covered(to, rule))) {
+                    return Err("this would be sent elsewhere again".into());
+                }
+                app["moved"] = moved.into();
+            }
             Self::Audience { name, is_followed } => {
                 let app = reached(&mut apps, name)?;
                 if (app["audience"] == true) == *is_followed {
@@ -1812,6 +1918,20 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["follow"] == true)
             .map(|(name, _)| format!("follow={name}")),
     );
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        let moved = app["moved"].as_object().cloned().unwrap_or_default();
+        moved.into_iter().filter_map(move |(from, one)| {
+            let word = if one["permanent"] == true {
+                "permanent"
+            } else {
+                "temporary"
+            };
+            Some(format!(
+                "moved={name} {from} {} {word}",
+                one["to"].as_str()?
+            ))
+        })
+    }));
     lines.extend(apps.iter().flat_map(|(page, app)| {
         let shown = app["shown"].as_array().cloned().unwrap_or_default();
         shown
@@ -2039,6 +2159,11 @@ impl fmt::Display for Change {
                 None => write!(f, "maintain {name} off"),
                 Some("") => write!(f, "maintain {name} on"),
                 Some(notice) => write!(f, "maintain {name} on {notice}"),
+            },
+            Self::Forward { name, from, to } => match to {
+                Some((to, true)) => write!(f, "forward {name} {from} {to} permanent"),
+                Some((to, false)) => write!(f, "forward {name} {from} {to} temporary"),
+                None => write!(f, "unforward {name} {from}"),
             },
             Self::Audience { name, is_followed } => {
                 let word = if *is_followed { "on" } else { "off" };

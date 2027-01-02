@@ -157,6 +157,24 @@ the usual bounds. `header` adds one to every answer, in place of the application
 to 30. Cookies and the headers the server writes itself are refused, like `$` and `\` in a
 value.
 
+### Paths sent elsewhere
+
+    forward shop /old /new permanent
+    forward shop /docs/* /guide/* permanent
+    forward shop /blog/* https://blog.example.org/* temporary
+    unforward shop /old
+
+From the configuration of a service too, up to 200 for each application. A path that ends
+with `/*` takes all there is below it, and the same end on the arrival keeps the rest of the
+path; the narrowest rule comes first. What follows `?` is kept. The answer is 308, which
+browsers remember, or 307.
+
+They are settled before the application and before the sign-in: someone who has not signed in
+can see where a path leads. Outside the private networks, a private application tells nothing.
+A path is sent once, so a rule that leads to another is refused, like one over what the host
+answers itself (`/hooks`, `/_nidril`, `/.well-known`, `/oauth2`). None applies during
+maintenance, nor to previews.
+
 ## Visitors
 
     limit shop 120

@@ -415,6 +415,11 @@ pub enum Change {
         label: String,
         digest: Option<String>,
     },
+    /// What bears the same label is published together.
+    Label {
+        name: String,
+        labels: Vec<String>,
+    },
     /// Give an application a database created apart, or take it back.
     Attach {
         name: String,
@@ -781,8 +786,17 @@ fn circles(text: &str) -> Option<Vec<String>> {
 }
 
 fn circles_of(app: &Value) -> Vec<String> {
-    let groups = app["among"].as_array().into_iter().flatten();
-    groups
+    words_of(&app["among"])
+}
+
+/// What is published together bears the same label, here or on other hosts.
+fn labels_of(app: &Value) -> Vec<String> {
+    words_of(&app["labels"])
+}
+
+fn words_of(list: &Value) -> Vec<String> {
+    let words = list.as_array().into_iter().flatten();
+    words
         .filter_map(|one| one.as_str().map(String::from))
         .collect()
 }
@@ -982,6 +996,14 @@ impl Change {
                 name: (*name).into(),
                 label: (*label).into(),
                 digest: None,
+            }),
+            ["label", name, "none"] if is_name(name) => Some(Self::Label {
+                name: (*name).into(),
+                labels: Vec::new(),
+            }),
+            ["label", name, labels] if is_name(name) => Some(Self::Label {
+                name: (*name).into(),
+                labels: circles(labels)?,
             }),
             ["attach", name, database] if is_name(name) && is_name(database) => {
                 Some(Self::Attach {
@@ -1220,6 +1242,7 @@ impl Change {
             | Self::Sleep { name, .. }
             | Self::Attach { name, .. }
             | Self::Hook { name, .. }
+            | Self::Label { name, .. }
             | Self::Recipe { name, .. }
             | Self::Header { name, .. }
             | Self::Maintain { name, .. }
@@ -1495,6 +1518,16 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["recipe"] = wanted;
+            }
+            Self::Label { name, labels } => {
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| PREVIEWED.iter().any(|kind| app["kind"] == *kind))
+                    .ok_or("only what is built from a repository is published with others")?;
+                if labels_of(app) == *labels {
+                    return Err("this is already so".into());
+                }
+                app["labels"] = json!(labels);
             }
             Self::Hook {
                 name,
@@ -2143,6 +2176,10 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         }),
     );
     lines.extend(apps.iter().filter_map(|(name, app)| {
+        let labels = labels_of(app);
+        (!labels.is_empty()).then(|| format!("labels={name} {}", labels.join(",")))
+    }));
+    lines.extend(apps.iter().filter_map(|(name, app)| {
         let minutes = app["sleep"]["minutes"].as_u64()?;
         Some(format!("sleep={name} {minutes}"))
     }));
@@ -2338,6 +2375,8 @@ impl fmt::Display for Change {
                 Some(digest) => write!(f, "hook {name} {label} {digest}"),
                 None => write!(f, "unhook {name} {label}"),
             },
+            Self::Label { name, labels } if labels.is_empty() => write!(f, "label {name} none"),
+            Self::Label { name, labels } => write!(f, "label {name} {}", labels.join(",")),
             Self::Attach { name, database } => match database {
                 Some(database) => write!(f, "attach {name} {database}"),
                 None => write!(f, "detach {name}"),

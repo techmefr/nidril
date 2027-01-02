@@ -496,7 +496,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,public\n"
         ),
         "{told}"
     );
@@ -633,7 +633,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1512,5 +1512,37 @@ fn an_image_built_here_has_tasks_too_and_a_compose_file_has_none() {
     assert!("before shop rm -rf".parse::<Action>().is_err());
     assert!(run(&host, "schedule stack clean daily").is_err());
     assert!(run(&host, "before stack migrate").is_err());
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn what_is_built_here_bears_labels_to_be_published_with_others() {
+    let (file, host) = lab("labels");
+    run(&host, "create node shop https://github.com/me/shop main").unwrap();
+    run(&host, "create image wiki docker.io/me/wiki:1 80").unwrap();
+    run(&host, "label shop night,front").unwrap();
+    assert!(run(&host, "label shop front,night").is_err());
+    assert!(run(&host, "declared")
+        .unwrap()
+        .contains("\nlabels=shop front,night"));
+    assert!(run(&host, "label wiki front").is_err());
+    assert!(run(&host, "label absent front").is_err());
+    for wrong in [
+        "label shop Front",
+        "label shop a,a",
+        "label shop",
+        "label shop a b",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    assert_eq!(
+        "label shop front,night"
+            .parse::<Action>()
+            .unwrap()
+            .to_string(),
+        "label shop front,night"
+    );
+    run(&host, "label shop none").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("labels="));
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

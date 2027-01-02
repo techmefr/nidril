@@ -106,6 +106,25 @@ for one, may hold text written to mislead it. So give it an operator of its own,
 rights it needs and no other, and protect the environments that matter: it can never approve
 what it asked for.
 
+## Publishing together
+
+    nidril-fleet publish <operator-dir> <controller-address> <label>
+
+Publishes the last commit of every application that bears the label, on all hosts, and
+follows each for half an hour at most. Each is an order of its own, as if it had been
+asked for alone: its right, its approval, its job and its outcome. One that fails stops
+nobody. The answer has a line for each, then the count:
+
+    shop lab succeeded
+    api lab failed
+    web edge succeeded
+    2 succeeded, 1 did not
+
+Other outcomes are `cancelled`, `frozen`, `refused`, `awaiting_approval`, `not_started`
+when no publication came out of the order, `unread` when the host did not say what it had
+built, and `unfinished` after the half hour. A host that does not answer is named, as it
+may hold some under this label. The command fails unless all of them succeeded.
+
 ## Inspection
 
 Reading actions, with the right to read the resource `host`:

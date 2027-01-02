@@ -125,6 +125,12 @@ It replaces what was said before, and `recipe shop usual` forgets it all.
 npm, pnpm or yarn is recognised by its lock file, the one of the folder or the one of the
 whole repository.
 
+`label shop front,night` gives an application built from a repository the labels it is
+published under, in place of those it had; `label shop none` takes them away. What bears
+the same label, on any host, then goes live in one go: from the Deployments page, with
+`nidril-fleet publish <operator-dir> <controller-address> front`, or through an assistant
+that may act, with `publish_together`. See [the API](api.md#publishing-together).
+
 `hook shop cms <SHA-256>` lets whoever calls
 `https://<address>/hooks/git?deploy=<secret>` publish the last commit of an application,
 under the name `cms`: the console draws the secret, shows the address once and sends the host

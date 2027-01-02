@@ -35,6 +35,7 @@ const USAGE: &str = "usage:
   nidril-fleet api <operator-dir> <controller-address> <call> [<json>]
   nidril-fleet console <operator-dir> <controller-address> [<port>]
   nidril-fleet mcp <operator-dir> <controller-address> [act]
+  nidril-fleet publish <operator-dir> <controller-address> <label>
   nidril-fleet doctor <controller-dir> [<controller-address>]
   nidril-fleet backup <controller-dir> <new-dir>
   nidril-fleet restore <backup-dir> <empty-controller-dir>
@@ -97,6 +98,7 @@ fn run(args: &[&str]) -> Outcome {
         ["mcp", dir, address, "act"] => operator::mcp(dir.as_ref(), address, true),
         ["api", dir, address, call] => operator::call(dir.as_ref(), address, call, "{}"),
         ["api", dir, address, call, body] => operator::call(dir.as_ref(), address, call, body),
+        ["publish", dir, address, label] => operator::publish(dir.as_ref(), address, label),
         ["console", dir, address] => operator::console(dir.as_ref(), address, 7480),
         ["console", dir, address, port] => operator::console(dir.as_ref(), address, port.parse()?),
         ["doctor", dir] => recovery::doctor(dir.as_ref(), None),

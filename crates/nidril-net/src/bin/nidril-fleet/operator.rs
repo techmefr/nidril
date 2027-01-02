@@ -7,7 +7,7 @@ use crate::{
     Outcome,
 };
 use aws_lc_rs::rand;
-use nidril_net::{serve_console, AgentError, Controller, Operator};
+use nidril_net::{serve_console, AgentError, Controller, Operator, Patience};
 use nidril_pki::{agent_tls, Keys, Role};
 use nidril_store::Store;
 use std::{
@@ -110,6 +110,22 @@ pub fn call(dir: &Path, address: &str, call: &str, body: &str) -> Outcome {
     };
     println!("{{\"error\":\"{error}\",\"status\":{status}}}");
     std::process::exit(code);
+}
+
+/// Publish what bears this label, on every host, and follow each to its end.
+pub fn publish(dir: &Path, address: &str, label: &str) -> Outcome {
+    let operator = connect(dir, address)?;
+    let mut call = |name: &str, body: &str| operator.call(name, body).map_err(|e| e.to_string());
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let key = format!("publish-{started}");
+    let (told, is_whole) = nidril_net::publish_together(label, &key, Patience::USUAL, &mut call)?;
+    println!("{told}");
+    if !is_whole {
+        return Err("not everything was published".into());
+    }
+    Ok(())
 }
 
 /// The web console on this machine, for this operator only.

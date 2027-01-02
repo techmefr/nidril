@@ -522,6 +522,52 @@ const USUAL_QUALITY = '75'
 
 const steerBuild = ({ agent, name, id, verb }) => askBuild(agent, name, verb, `${verb} ${name} ${id}`)
 const publishNow = ({ agent, name }) => askBuild(agent, name, 'publishNow', `publish ${name}`)
+const TOGETHER_EVERY = 5000
+const TOGETHER_TURNS = 360
+const TOGETHER_START = 12
+const BUILD_ENDS = ['succeeded', 'failed', 'cancelled', 'unknown']
+let together = null
+
+async function labelService({ agent, name, labels }) {
+  const values = await ask(`${t('labels')} · ${name}`, t('configure'), [{ name: 'labels', value: labels.join(', '), optional: true }], t('labelsHelp'))
+  if (!values) return
+  const wanted = facts.circles(values.labels)
+  if (wanted === null) return toast('failed', t('refused'), t('badLabels'))
+  await send(agent, `label ${name} ${wanted.join(',') || 'none'}`)
+}
+
+// One order for each: each has its own right, its own job and its own end.
+async function followPublication({ agent, name }) {
+  const before = await settle(agent, `builds ${name}`)
+  if (before?.state !== 'succeeded') return 'unread'
+  if (facts.freeze(before.output, Date.now() / 1000)) return 'frozenNow'
+  const last = facts.lastLive(before.output)
+  const asked = await settle(agent, `publish ${name}`)
+  if (asked?.state !== 'succeeded') return asked?.state ?? 'unconfirmed'
+  for (let turn = 0; turn < TOGETHER_TURNS; turn += 1) {
+    await pause(TOGETHER_EVERY)
+    const now = await settle(agent, `builds ${name}`)
+    const state = facts.answered(now?.output, last)
+    if (BUILD_ENDS.includes(state)) return state
+    if (state === null && now?.state === 'succeeded' && turn >= TOGETHER_START) return 'notStarted'
+  }
+  return 'unconfirmed'
+}
+
+async function publishTogether({ label, members }) {
+  const names = members.map(({ agent, name }) => `${name} · ${agent}`).join('\n')
+  if (!(await ask(`${t('together')} · ${label}`, t('publishNow'), [], `${names}\n\n${t('togetherHelp')}`))) return
+  const results = members.map((one) => ({ ...one, state: 'running' }))
+  together = { label, results }
+  render()
+  await Promise.all(results.map(async (one) => {
+    one.state = await followPublication(one).catch(() => 'refused')
+    render()
+  }))
+  const { done, rest } = facts.tally(results)
+  toast(rest ? 'failed' : 'succeeded', `${t('together')} · ${label}`, t('togetherDone').replace('{done}', done).replace('{rest}', rest))
+  await load()
+}
 const thawBuilds = ({ agent, name }) => askBuild(agent, name, 'thaw', `thaw ${name}`)
 
 async function askBuild(agent, name, verb, action) {
@@ -1146,6 +1192,9 @@ const drawn = screens({
     fill: fillDatabase,
     thaw: thawBuilds,
     publish: publishNow,
+    publishTogether,
+    label: labelService,
+    together: () => together,
     copies: changeCopies,
     refresh: refreshPage,
     schedule: scheduleTask,

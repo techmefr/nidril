@@ -416,7 +416,7 @@ export function screens({ t, element, button, when, soon, act }) {
       const target = { agent: row.agent, name: row.name }
       const freezing = freezesOf(data).some(isHere) ? null : box('div', 'actions', button(t('publishNow'), () => act.publish(target), 'primary'), button(t('freeze'), () => act.freeze(target)))
       const published = isBuilt ? [...freezesPanel(data, isHere), buildsPanel(data, buildsOf(data).filter(isHere), freezing), ...buildJournal(data, isHere)] : []
-      return [...pushPanel(data, row), ...forgeLinkPanel(data, row), ...published, ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
+      return [...pushPanel(data, row), ...forgeLinkPanel(data, row), ...published, ...labelsPanel(data, row), ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },
     logs: (row, data) => {
       if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
@@ -653,6 +653,28 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(`${t('journal')} · ${name} #${id}`, journal(reading.output), save, t('logsMasked'))]
   }
 
+  // What bears the same label goes live in one go, on whatever host it is.
+  const togetherPanel = (data) => {
+    const run = act.together()
+    const isRunning = run?.results.some((one) => one.state === 'running') ?? false
+    const rows = facts.labelled(data).map((group) => {
+      const names = element('span', group.members.map(({ name, agent }) => `${name} · ${agent}`).join(', '))
+      const ends = run?.label === group.label ? box('div', null, ...run.results.map((one) => box('p', null, element('span', `${one.name} `), element('span', t(one.state), `badge ${one.state}`)))) : '—'
+      return [element('b', group.label), names, ends, isRunning ? '' : button(t('publishNow'), () => act.publishTogether(group))]
+    })
+    return rows.length ? [panel(t('together'), table(t('together'), ['label', 'services', 'outcome', ''], rows), null, t('togetherNote'))] : []
+  }
+
+  const labelsPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const labels = facts.declared(read('declared')).labels.get(row.name) ?? []
+    const canChange = Boolean(row.made?.source) && facts.capabilities(read('capabilities')).changes.includes('label')
+    if (!canChange && !labels.length) return []
+    const choose = canChange ? button(t('configure'), () => act.label({ agent: row.agent, name: row.name, labels })) : null
+    const body = labels.length ? box('p', 'panel-body tags', ...labels.map((label) => element('span', label))) : nothing('noLabel')
+    return [panel(t('labels'), body, choose, t('labelsNote'))]
+  }
+
   const deploymentsPage = (data) => {
     const list = data.changes.filter((change) => act.matches([change.name, change.agent, t(change.verb), t(change.state)]))
     const total = (...states) => String(data.changes.filter((change) => states.includes(change.state)).length)
@@ -666,6 +688,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ...freezesPanel(data),
       buildsPanel(data, buildsOf(data).filter((one) => act.matches([one.name, one.agent, one.commit ?? '', one.preview ?? '', t(`build_${one.state}`)]))),
       ...buildJournal(data, () => true),
+      ...togetherPanel(data),
       rolloutsPanel(data),
       searchBar(t('search'), list.length),
       box('section', 'panel', changeTable(list)),

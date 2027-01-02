@@ -778,3 +778,24 @@ test('the hours and the reason of a silence are plain', () => {
   assert.ok(facts.isReason("été, à l'atelier"))
   for (const bad of ['', '  ', '$(id)', 'a\nb', 'é'.repeat(41)]) assert.ok(!facts.isReason(bad), bad)
 })
+
+test('what bears the same label is found on every host, and the answer to an order is the publication after it', () => {
+  const said = (output) => ({ output })
+  const readings = new Map([
+    [facts.readingKey('lab', 'declared'), said('shop node\nlabels=shop front,night\nlabels=api front')],
+    [facts.readingKey('edge', 'declared'), said('web site\nlabels=web front')],
+  ])
+  const agents = [{ agent: 'lab' }, { agent: 'edge' }, { agent: 'silent' }]
+  assert.deepEqual(facts.labelled({ agents, readings }), [
+    { label: 'front', members: [{ agent: 'lab', name: 'shop' }, { agent: 'lab', name: 'api' }, { agent: 'edge', name: 'web' }] },
+    { label: 'night', members: [{ agent: 'lab', name: 'shop' }] },
+  ])
+  const before = '9 failed beta - 1 1 1\n4 succeeded live - 1 1 1'
+  assert.equal(facts.lastLive(before), 4)
+  assert.equal(facts.lastLive(''), 0)
+  assert.equal(facts.answered(before, 4), null)
+  // A later one, pushed meanwhile, is not the answer.
+  assert.equal(facts.answered(`12 running live - 1 1 -\n10 failed live - 1 1 1\n${before}`, 4), 'failed')
+  assert.equal(facts.answered(`10 skipped live - 1 1 1\n${before}`, 4), 'succeeded')
+  assert.deepEqual(facts.tally([{ state: 'succeeded' }, { state: 'failed' }, { state: 'succeeded' }]), { done: 2, rest: 1 })
+})

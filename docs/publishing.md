@@ -252,6 +252,14 @@ journal of the publication shows what it said. It runs again with the next try, 
 to bear that. Going back to an older release does not undo it, and a preview never runs
 it.
 
+#### After a release
+
+    after.run = "npm run warm";
+
+It runs from the release once everyone is served by it, with the same variables. A failure,
+or more than `after.timeoutSeconds` (600), undoes nothing: the publication says
+`after=failed`, and its journal shows why. If the host stops meanwhile, it is not run again.
+
 Public variables go in `environment`, secret ones in `environmentFile`, a file
 kept on the host. The output must be self-contained and hold no symbolic link.
 The forge posts to `/hooks/git`, signed with the `webhook` secret.
@@ -358,6 +366,33 @@ for `dockerfile` and `compose`; a static site is replaced at once.
 
 From the console: **Steps** in the Deployments tab of a Node application. Going
 further takes the right to deploy it, giving up the right to roll it back.
+
+### A private repository
+
+With an SSH address, this host makes an Ed25519 key for that application alone:
+
+    services.nidril.sites.blog.source = "ssh://git@github.com/owner/blog.git";
+    services.nidril.readers.blog = { };
+
+It works the same for `services.nidril.servers`, and an application created from the console
+has it without these lines.
+
+- The public part is in `/var/lib/nidril-readers/blog.pub`, and in the Deployments tab of the
+  application. Add it to the repository as a deploy key, read only: Settings, Deploy keys
+  on GitHub, Gitea and Forgejo; Settings, Repository, Deploy keys on GitLab. Then publish.
+- The private part stays in `/var/lib/nidril-reader-keys`, readable by root and by the
+  publisher of that application. Without `isolateBuilds`, the build runs as that publisher and
+  can read it too: it opens nothing but the repository being built, provided the key is not
+  given to another one.
+- The keys of github.com, gitlab.com and codeberg.org come with Nidril, from the fingerprints
+  they publish. For any other forge, the host shows the key it was answered with, and reads
+  nothing until someone accepts it: compare the fingerprint with the one given by whoever
+  runs the forge, then accept it in the console or write it in `readers.blog.trusted`. A
+  forge that later answers with another key is refused.
+- `readers.blog.number = 2;` makes another key, and `made = false;` keeps none. A key that is
+  lost or erased is not found again: a change that is undone also needs the new key added.
+
+The repository is always read as `git`, and [recipes](apps.md) are only read over HTTPS.
 
 ### Pages already open
 
@@ -544,13 +579,64 @@ needs a wildcard DNS record, and `previews.certificate` a wildcard certificate.
 The build still runs as the publisher: enable previews only for a repository
 whose branch authors you trust. Forks are never built.
 
+### Put a preview online
+
+Once a preview is good, **Put this version online**, under Network or in the Deployments
+of the application, serves exactly what it shows: the same commit and the same bytes, with
+nothing built again. The release then goes live like any other, with the variables of
+production, its task before, its health check, its steps, and the way back if it does not
+answer.
+
+The order names the preview, its commit and the SHA-256 of its files, so what is approved
+is that version and no other. The host looks again when the order is given, then when its
+turn comes, and refuses it if:
+
+- the preview holds another commit or another digest, or a newer build of it was asked for;
+- its branch moved since, even if the preview does not show it yet;
+- what is live already holds this commit and more;
+- publications are [frozen](#freezing-what-goes-live).
+
+Nothing goes online by itself: merging, pushing or opening a preview never gives this order.
+
+What was built for a preview must be what production would have built. It is refused, and
+the console says why, when:
+
+- the build of production receives secret variables, which a preview never has. Merge the
+  branch: it is then built with them;
+- the settings or the public variables of the build changed since. Push a new commit to the
+  branch: its preview is built again;
+- the application is a Compose file, whose previews are built from variables of their own.
+
+It therefore covers a site, a Node application, a Dockerfile, and an application with a
+build of its own. What is online and not in the branch is no longer served, and the next
+push to the published branch takes the place of the promoted version: merge the branch.
+Merged without a new commit, it is not built again.
+
+On the host, with what `desk/previews` tells of each preview:
+
+    nidril-server <name> promote <preview> <commit> <sha256>
+
 ### Publications in the console
 
 Deployments lists the last fifteen publications of each application, whoever asked for
 them: commit, live or preview, state, and the time from the start of the build to the
 release being online. Journal shows the end of a build, a failed one included, and
-downloads it. What looks like a secret is masked, which lowers the risk and does not
-remove it: a build should never print one.
+downloads it.
+
+A build under way is followed there, and opens by itself after Publish now: its steps
+(fetch, install, build, check, switch, and the tasks around the release) with their time,
+then its lines, read every three seconds while the page is looked at and until it is
+over. They are filtered by a word or to the errors, and can be paused. A build that failed
+says at which step, a release its digest. Install is only told apart when the build command
+is found from the lock file, or when yours prints `-- install --` then `-- build --`, each
+alone on its line.
+
+The values of the build secrets, and those the publisher is called with, are hidden
+wherever a build prints them, from six characters on and line by line for those of several
+lines. A line is only shown once it is whole, so half of a secret never is. What else looks
+like a secret is masked from the word that announces it. This lowers the risk and does not
+remove it: a value the build encodes or cuts is not recognised, and a build should never
+print one. The last 16 KiB are kept.
 
 The publisher writes them in `/var/lib/nidril-servers/<name>/builds`, or `nidril-sites`,
 readable by the executor only. The list takes the right to read the application, a journal

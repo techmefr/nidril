@@ -8,6 +8,9 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 | `schema`, `me`, `health`, `agents`, `rules`, `members`, `boards` | `{}` |
 | `jobs` | `{}` or `before`, `limit` (at most 100), `state`, `agent`, `abandoned` |
 | `audit` | `{}` or `skip`, `limit` (at most 200), `actor`, `allowed` |
+| `projects` | `{}` or `search`, `tag`, `kind`, `organisation`, `project`, `environment` |
+| `rename` | `{"organisation","project","name"}` and optional `environment`, or `{"agent","service","name"}`; `tags` in both |
+| `quota` | `{"organisation","project","applications"}` and optional `environment`; `null` for no limit |
 | `job`, `cancel` | `{"id"}` |
 | `submit` | `{"agent","key","action"}` |
 | `approve` | `{"id","digest"}` |
@@ -19,11 +22,13 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 | `join`, `leave` | `{"organisation","team","principal"}` |
 | `board` | `{"version","name","panels"}`, each panel as the schema says |
 | `unboard` | `{"name"}` |
+| `flaws` | `{}` or `agent`, `application`, `state`, `person` |
+| `flaw` | `{"agent","application","flaw"}` and `state`, `person` or both, with `reason` for `not_applicable` |
 
 `schema` answers the OpenAPI description of every call.
 
 Answers: 200, 400 unreadable, 403 not allowed, 404 not found or not visible,
-409 not possible in this state, 500.
+409 not possible in this state or over a quota, 500.
 
 ## Teams
 
@@ -38,6 +43,49 @@ names it. `members` tells the teams one is in, and those of the organisations on
 
 `boards` gives one's own dashboards, `board` keeps one under its name, twenty at most, and
 `unboard` forgets it.
+
+## Following the flaws
+
+`flaws` lists the known flaws of the hosts where one may read `vulnerabilities`, with the state of
+their correction and the person in charge. `flaw` changes either, with the right to deploy
+`vulnerabilities`; an empty `person` means nobody. See
+[the states](vulnerabilities.md#following-the-corrections).
+
+    nidril-fleet api <operator-dir> <controller-address> flaw \
+      '{"agent":"web-1","application":"shop","flaw":"CVE-2021-44906","state":"progress","person":"Ana"}'
+
+`not_applicable` takes a `reason`: `protected`, `unused` or `mistaken`. The host keeps it, so the
+answer then names a `job`, and `state` is still the former one until that job succeeds. It is the
+same when a flaw leaves that state. Otherwise `job` is `null`.
+
+## Projects, names and quotas
+
+A project, an environment or a service has an identifier, which never changes, and may have a
+name and up to twelve tags. Rules, jobs, variables and secrets only know the identifier: a new
+name touches none of them. An empty `name` shows the identifier again, and `tags` left out stay.
+
+`projects` lists them, with both. `search` looks in names, identifiers and tags. Only what one
+may read comes out: a service with the right to read it, a place with the right to read a host
+or a service there, and how many applications it has with the right to read all its hosts.
+
+    nidril-fleet api <operator-dir> <controller-address> rename \
+      '{"organisation":"home","project":"site","name":"Online shop","tags":["client"]}'
+    nidril-fleet api <operator-dir> <controller-address> quota \
+      '{"organisation":"home","project":"site","environment":"test","applications":3}'
+
+`rename` and `quota` take the right to grant on the whole place, like `place`: a denial on one of
+its hosts is enough to refuse. For a service, it is the right to grant on that service.
+
+A quota counts the applications, those being created included: sites, Node applications,
+Dockerfiles, Compose files and images, adopted ones too. Databases, groups and bricks do not
+count, nor does what the configuration of a host declares. Both the quota of the project and the
+one of the environment apply. Beyond either, `submit` answers 409, queues nothing and the refusal
+is in the audit, whoever asks, the command line of the controller included. A creation that waited
+while the quota was lowered fails at its turn.
+
+What exists is never removed, and a host moved into a full project keeps its applications. The
+count comes from what each host answers to `declared`, which setting a quota asks again: a host
+that has not answered yet counts only for what was created from this controller.
 
 ## Jobs
 
@@ -202,6 +250,10 @@ clean-up would give back (`free <script> <days> <bytes>`). See [scripts](scripts
 `accounts`, with the same right, tells which accounts open a session and which SSH keys they accept:
 type, fingerprint, limits, origin and last use. See [the settings of a host](hardening.md#who-can-enter).
 
+`support`, with the same right, tells until when each system, language and framework receives security
+fixes: `item <state> <name> <version> <date> <application or host>`, where the state is `ended`, `ending`,
+`supported` or `unknown`. See [end of support](vulnerabilities.md#end-of-support).
+
 `uses <name>`, with the right on `vulnerabilities`, tells which applications hold a component whose
 name holds this text, 60 at most, after their total.
 
@@ -245,10 +297,18 @@ pages: `copies`, and `refresh`, which takes the right to deploy.
 `builds <application>` lists its last publications, with the right to read it: number,
 state, `live` or the preview, commit, then when it was asked, started and ended, in
 seconds. `build <application> <number>` gives the end of its journal, with the right to
-read `logs`. `halt <application> <number>` stops one that waits or is being built, and
+read `logs`. `build <application> <number> <line>` gives what follows that line, the
+first being 0: `state`, `from`, `next` and `last`, a `step` for each one begun (name,
+start, end and state), then an empty line and the lines. Ask again from `next` to follow
+a build; `from` is further than what was asked when older lines are no longer kept. The
+right is checked each time, and the audit notes it once a minute for the same person and
+build; such an answer is erased a few seconds later, once others are asked. `halt <application> <number>` stops one that waits or is being built, and
 `rebuild <application> <number>` tries again one that failed or was stopped; both take
 the right to deploy it. `publish <application>` builds and serves what its branch holds
-now; same right. `freeze <application> <hours> <reason>` refuses what would go
+now; same right. `promote <application> <preview> <commit> <sha256>` serves what a preview
+shows [as it is](publishing.md#put-a-preview-online), same right; it is refused if the
+preview no longer holds them. `previews` gives them, in lines `version <application>
+<preview> <commit> <sha256> <state>`, where only `ready` can be promoted. `freeze <application> <hours> <reason>` refuses what would go
 live for that long, a month at most, and `thaw <application>` ends it; same right. The
 list then starts with `frozen`, its end and the reason.
 

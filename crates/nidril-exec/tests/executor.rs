@@ -398,6 +398,21 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!(run("accounts").is_err());
     assert!("accounts root".parse::<Action>().is_err());
 
+    fs::write(
+        dir.join("status"),
+        "at=1\nitem ended node 20.1.0 2026-04-30 shop\n",
+    )
+    .unwrap();
+    let dated = Executor::new([]).unwrap().with_support(dir.clone());
+    let asked = |text: &str| dated.execute(&text.parse().unwrap());
+    assert_eq!(
+        asked("support").unwrap(),
+        "at=1\nitem ended node 20.1.0 2026-04-30 shop"
+    );
+    assert!(asked("capabilities").unwrap().ends_with("\nsupport=on"));
+    assert!(run("support").is_err());
+    assert!("support node".parse::<Action>().is_err());
+
     let walled = Executor::new([]).unwrap().walled(dir.clone());
     assert!(walled.execute(&"firewall".parse().unwrap()).is_ok());
     assert!(run("firewall").is_err());
@@ -607,13 +622,76 @@ fn publications_are_read_by_application_and_their_journals_are_masked() {
         "build shop",
         "build shop ../board",
         "build shop -1",
-        "build shop 1 2",
+        "build shop 1 -2",
+        "build shop 1 2 3",
     ] {
         assert!(bad.parse::<Action>().is_err(), "{bad}");
     }
     for bad in ["shop", "shop=relative", "../x=/tmp"] {
         assert!(Executor::new([]).unwrap().building(bad).is_err(), "{bad}");
     }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_journal_is_read_on_by_slices_and_no_line_number_shows_a_secret() {
+    const CANARY: &str = "canary-3f9b1c77d2";
+    let root = std::env::temp_dir().join(format!("nidril-slices-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    // Secrets on lines of every length, so that answers end everywhere around them.
+    let lines: Vec<String> = (0..400)
+        .map(|n| match n % 3 {
+            0 => format!("{n} FEED_TOKEN={CANARY}"),
+            1 => format!("{n} {} password: {CANARY}", "é".repeat(n)),
+            _ => format!("{n} compiled"),
+        })
+        .collect();
+    let head = "journal running 1000\nstep fetch 10 12 succeeded\nstep build 12 - running\n";
+    let file = format!("{head}\n{}\n", lines.join("\n"));
+    fs::write(root.join("log-4"), file).unwrap();
+    let executor = Executor::new([])
+        .unwrap()
+        .building(&format!("shop={}", root.display()))
+        .unwrap();
+    let read = |from: usize| {
+        let action: Action = format!("build shop 4 {from}").parse().unwrap();
+        assert_eq!(action.to_string(), format!("build shop 4 {from}"));
+        let told = executor.execute(&action).unwrap();
+        assert!(told.len() + "ok\n".len() < 4096, "{}", told.len());
+        assert!(!told.contains(CANARY) && !told.contains("3f9b"), "{told}");
+        let (head, text) = told.split_once("\n\n").unwrap();
+        let value = |name: &str| -> usize {
+            let line = head.lines().find_map(|line| line.strip_prefix(name));
+            line.unwrap().parse().unwrap()
+        };
+        assert!(head.starts_with("state=running\n"));
+        assert!(head.ends_with("step=fetch 10 12 succeeded\nstep=build 12 - running"));
+        assert_eq!(value("last="), 1400);
+        assert_eq!(text.lines().count(), value("next=") - value("from="));
+        let numbers: Vec<usize> = text
+            .lines()
+            .map(|line| line.split(' ').next().unwrap().parse().unwrap())
+            .collect();
+        (value("from="), value("next="), numbers)
+    };
+    let (mut from, mut seen) = (0, Vec::new());
+    loop {
+        let (begun, next, numbers) = read(from);
+        assert_eq!(begun, from.max(1000));
+        seen.extend(numbers);
+        if next == 1400 {
+            break;
+        }
+        assert!(next > from);
+        from = next;
+    }
+    assert_eq!(seen, (0..400).collect::<Vec<_>>());
+    for from in 1000..1400 {
+        read(from);
+    }
+    assert_eq!(read(usize::MAX), (1400, 1400, Vec::new()));
+    let end = executor.execute(&"build shop 4".parse().unwrap()).unwrap();
+    assert!(end.ends_with("399 FEED_TOKEN [hidden]") && !end.contains("journal running"));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -697,8 +775,19 @@ fn what_runs_already_is_listed_and_taken_over_only_where_a_service_does_it() {
     assert!(can.contains("\nfound=on") && !can.contains("adopt"));
     assert!(ask(&listed, "adopt docker old wiki").is_err());
     assert!(ask(&Executor::new([]).unwrap(), "found").is_err());
-    let taking = Executor::new([]).unwrap().with_found(dir, true);
+    let taking = Executor::new([]).unwrap().with_found(dir.clone(), true);
     assert!(ask(&taking, "capabilities").unwrap().contains("adopt"));
+
+    let file = dir.join("declared.json");
+    std::fs::write(
+        &file,
+        r#"{"apps":{"wiki":{"kind":"image","protected":true}}}"#,
+    )
+    .unwrap();
+    let guarded = taking.declaring(file);
+    let refused = ask(&guarded, "adopt docker old wiki").unwrap_err();
+    assert!(refused.contains("protected"), "{refused}");
+    assert!(!dir.join("inbox").exists());
 
     let asked = "adopt podman Old_wiki.1 wiki";
     assert_eq!(asked.parse::<Action>().unwrap().to_string(), asked);
@@ -714,4 +803,45 @@ fn what_runs_already_is_listed_and_taken_over_only_where_a_service_does_it() {
     ] {
         assert!(refused.parse::<Action>().is_err(), "{refused}");
     }
+}
+
+#[test]
+fn a_preview_goes_online_by_its_commit_and_its_digest() {
+    let root = std::env::temp_dir().join(format!("nidril-promote-{}", std::process::id()));
+    for name in ["previews/draft", "previews/other", "desk"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+    }
+    let (commit, sealed) = ("a".repeat(40), "b".repeat(64));
+    for name in ["draft", "other"] {
+        fs::write(root.join("previews").join(name).join("current"), "").unwrap();
+    }
+    let told = format!(
+        "draft {commit} {sealed} ready\ngone {commit} {sealed} ready\nother {commit} {sealed} <b>\n"
+    );
+    fs::write(root.join("desk/previews"), told).unwrap();
+    let text = format!("shop={}=https://*.test", root.join("previews").display());
+    let executor = Executor::new([]).unwrap().previewing(&text).unwrap();
+    let listed = executor.execute(&"previews".parse().unwrap()).unwrap();
+    assert_eq!(
+        listed,
+        format!("shop draft https://draft.test\nshop other https://other.test\nversion shop draft {commit} {sealed} ready")
+    );
+
+    let order = format!("promote shop draft {commit} {sealed}");
+    let action: Action = order.parse().unwrap();
+    assert_eq!(action.to_string(), order);
+    // Not on a host that publishes nothing of that name.
+    assert!(executor.execute(&action).is_err());
+    for wrong in [
+        "promote shop draft".to_string(),
+        format!("promote shop draft {commit}"),
+        format!("promote shop draft {commit} {commit}"),
+        format!("promote shop ../x {commit} {sealed}"),
+        format!("promote ../x draft {commit} {sealed}"),
+        format!("promote shop draft main {sealed}"),
+        format!("{order} now"),
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(root).unwrap();
 }

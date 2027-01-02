@@ -14,7 +14,7 @@ use std::{
     fmt, fs, io,
     net::{IpAddr, Ipv4Addr},
     ops::RangeInclusive,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// Stands for where the application answers, in place of one of its variables.
@@ -56,6 +56,10 @@ const MOST_MOVED: usize = 200;
 const MOST_RULES: usize = 10;
 const MOST_INDICATORS: usize = 4;
 const MOST_CACHED: usize = 20;
+const MOST_PATHS: usize = 20;
+/// Parts and characters of a path that another application answers.
+const MOST_PARTS: usize = 4;
+const LONGEST_PATH: usize = 100;
 const MOST_CACHED_SECONDS: u32 = 30 * 24 * 3600;
 /// Everything under a path, and not this path alone.
 const BELOW: &str = "/*";
@@ -92,6 +96,20 @@ const KEYS: [(&str, &str, usize); 3] = [
     ),
 ];
 const LONGEST_KEY: usize = 200;
+/// How a repository read with a key of its own is written.
+const SSH: &str = "ssh://git@";
+/// Forges whose keys come with Nidril, in `nix/forges.nix`.
+const KNOWN_FORGES: [&str; 3] = ["github.com", "gitlab.com", "codeberg.org"];
+/// The same as `KEYS`, for a forge.
+const FORGE_KEYS: [(&str, &str, RangeInclusive<usize>); 3] = [
+    ("ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5AAAAI", 68..=68),
+    (
+        "ecdsa-sha2-nistp256",
+        "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABB",
+        140..=140,
+    ),
+    ("ssh-rsa", "AAAAB3NzaC1yc2E", 360..=1500),
+];
 /// Megabytes a visitor may send at once.
 const BODIES: RangeInclusive<u32> = 1..=2048;
 /// Seconds an application may take to answer.
@@ -113,6 +131,8 @@ const OWN_HEADERS: [&str; 12] = [
 ];
 const MOST_REFUSED: usize = 200;
 const TASKED: [&str; 2] = ["node", "dockerfile"];
+/// What runs code or an image, as `declared` calls it.
+pub const APPLICATIONS: [&str; 5] = ["site", "node", "dockerfile", "compose", "image"];
 const PREVIEWED: [&str; 4] = ["site", "node", "dockerfile", "compose"];
 const MOST_SCHEDULES: usize = 20;
 const MOST_STEPS: usize = 10;
@@ -180,6 +200,8 @@ pub(crate) struct Allowed {
     pub(crate) has_authority: bool,
     pub(crate) has_terms: bool,
     pub(crate) shares: Vec<String>,
+    /// Where the host tells the public part of the keys it reads repositories with.
+    pub(crate) readers: Option<PathBuf>,
 }
 
 /// The shares of the visitors a release goes through, and how it does.
@@ -309,6 +331,15 @@ impl fmt::Display for Plan {
             .map_or(BY_HAND.into(), |minutes| minutes.to_string());
         write!(f, "{} {pace}", steps.join(","))
     }
+}
+
+/// Who answers a path. Without `is_stripped`, it sees the path whole. With
+/// `is_opened`, a private one is meant to be reached by a public address.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Answer {
+    target: String,
+    is_stripped: bool,
+    is_opened: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -484,6 +515,11 @@ pub enum Change {
         name: String,
         script: Option<String>,
     },
+    /// Run a script of each release once it is served, or none.
+    After {
+        name: String,
+        script: Option<String>,
+    },
     /// Let the holder of this public key push to it, or no longer.
     Key {
         name: String,
@@ -625,8 +661,25 @@ pub enum Change {
         path: String,
         seconds: Option<u32>,
     },
+    /// Let another application of the host answer a path of this address and all
+    /// there is below it, or no longer.
+    Path {
+        name: String,
+        path: String,
+        answer: Option<Answer>,
+    },
     /// Forget the answers kept so far: what is asked next is asked of the application.
     Purge(String),
+    /// Make another key to read the repository with, or keep none.
+    Reader {
+        name: String,
+        is_made: bool,
+    },
+    /// Accept the key of a forge, as someone compared it, or no longer.
+    Trust {
+        name: String,
+        key: Option<String>,
+    },
     /// Ask visitors for a certificate of the authority of the host, or stop doing so.
     Vouch {
         name: String,
@@ -712,6 +765,14 @@ fn is_moved(text: &str) -> bool {
     let path = text.strip_suffix(BELOW).unwrap_or(text);
     let first = path.split('/').nth(1).unwrap_or_default();
     path != "/" && is_path(path) && !path.ends_with('/') && !OWN_PATHS.contains(&first)
+}
+
+/// A path that another application answers. Nothing in it is read in two ways.
+fn is_answered(text: &str) -> bool {
+    is_moved(text)
+        && !text.contains(['%', '*'])
+        && text.len() <= LONGEST_PATH
+        && text.matches('/').count() <= MOST_PARTS
 }
 
 /// Where it is sent: another path, or one of another site.
@@ -890,17 +951,98 @@ fn is_key(kind: &str, key: &str) -> bool {
 
 /// A repository this host can go and read.
 pub(crate) fn is_fetched(source: &str) -> bool {
-    source != PUSHED && is_source(source)
-}
-
-fn is_source(source: &str) -> bool {
-    if source == PUSHED {
-        return true;
-    }
     source.len() <= 200
         && source
             .strip_prefix("https://")
             .is_some_and(|rest| is_plain(rest) && repository(source).contains('/'))
+}
+
+/// The host and the port of a forge, as they are in the address.
+fn is_forge(text: &str) -> bool {
+    let (host, port) = match text.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (text, None),
+    };
+    let is_label = |label: &str| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    host.split('.').all(is_label) && port.is_none_or(|port| port_of(port).is_some())
+}
+
+/// Where the code is, written in one way only: `git@host:owner/name` is the same
+/// as `ssh://git@host/owner/name`.
+fn address(source: &str) -> Option<String> {
+    if source == PUSHED || is_fetched(source) {
+        return Some(source.into());
+    }
+    let address = match source.strip_prefix("git@") {
+        Some(rest) => format!("{SSH}{}", rest.replacen(':', "/", 1)),
+        None => source.into(),
+    };
+    let (forge, path) = address.strip_prefix(SSH)?.split_once('/')?;
+    let is_right = address.len() <= 200
+        && is_forge(forge)
+        && is_plain(path)
+        && path.split('/').all(|part| !part.is_empty())
+        && repository(&address).contains('/');
+    is_right.then_some(address)
+}
+
+/// The forge of an application read with a key.
+fn forge_of(app: &Value) -> Option<&str> {
+    let (forge, _) = app["source"].as_str()?.strip_prefix(SSH)?.split_once('/')?;
+    Some(forge)
+}
+
+fn keyed<'a>(
+    apps: &'a mut Map<String, Value>,
+    name: &str,
+) -> Result<(&'a mut Value, String), String> {
+    let app = apps.get_mut(name).ok_or("no application under this name")?;
+    let forge = forge_of(app)
+        .ok_or("only an application whose source starts with ssh:// is read with a key")?
+        .to_string();
+    Ok((app, forge))
+}
+
+fn is_forge_key(kind: &str, key: &str) -> bool {
+    FORGE_KEYS.iter().any(|(name, start, lengths)| {
+        *name == kind && key.starts_with(start) && lengths.contains(&key.len())
+    }) && key
+        .trim_end_matches('=')
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+}
+
+/// What the host tells of the key it reads a repository with, and of its forge:
+/// only public parts, and only in the shape they have.
+fn told_reader(name: &str, app: &Value, readers: &Path) -> Option<[String; 2]> {
+    let forge = forge_of(app)?;
+    let told = |file: String| fs::read_to_string(readers.join(file)).unwrap_or_default();
+    let public = told(format!("{name}.pub"));
+    let key = match public.split_whitespace().collect::<Vec<_>>()[..] {
+        _ if app["unread"] == true => "none".into(),
+        [kind, key, ..] if is_key(kind, key) => format!("{kind} {key}"),
+        _ => "awaited".into(),
+    };
+    let seen = told(format!("seen/{name}"));
+    let state = match seen.split_whitespace().collect::<Vec<_>>()[..] {
+        _ if KNOWN_FORGES.contains(&forge) => "known".into(),
+        _ if app["trusted"].is_string() => format!("trusted {}", app["trusted"].as_str()?),
+        [from, kind, key] if from == forge && is_forge_key(kind, key) => {
+            format!("seen {kind} {key}")
+        }
+        _ => "unseen".into(),
+    };
+    Some([
+        format!("reader={name} {key}"),
+        format!("forge={name} {forge} {state}"),
+    ])
 }
 
 pub(crate) fn is_branch(branch: &str) -> bool {
@@ -1104,6 +1246,7 @@ fn named(source: &str, name: &str) -> String {
 fn repository(source: &str) -> &str {
     let path = source
         .strip_prefix("https://")
+        .or_else(|| source.strip_prefix(SSH))
         .and_then(|rest| rest.split_once('/'))
         .map_or("", |(_, path)| path);
     let path = path.trim_end_matches('/');
@@ -1417,6 +1560,14 @@ impl Change {
                 name: (*name).into(),
                 script: Some((*script).into()),
             }),
+            ["after", name, "none"] if is_name(name) => Some(Self::After {
+                name: (*name).into(),
+                script: None,
+            }),
+            ["after", name, script] if is_name(name) && is_script(script) => Some(Self::After {
+                name: (*name).into(),
+                script: Some((*script).into()),
+            }),
             ["previews", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Previews {
                 name: (*name).into(),
                 is_on: *word == "on",
@@ -1576,7 +1727,46 @@ impl Change {
                     (1..=MOST_CACHED_SECONDS).contains(number) && number.to_string() == *delay
                 })?),
             }),
+            ["unpath", name, path] if is_name(name) && is_answered(path) => Some(Self::Path {
+                name: (*name).into(),
+                path: (*path).into(),
+                answer: None,
+            }),
+            ["path", name, path, target, words @ ..]
+                if is_name(name) && is_answered(path) && is_name(target) && name != target =>
+            {
+                let (is_stripped, is_opened) = match words {
+                    [] => (false, false),
+                    ["strip"] => (true, false),
+                    ["public"] => (false, true),
+                    ["strip", "public"] => (true, true),
+                    _ => return None,
+                };
+                Some(Self::Path {
+                    name: (*name).into(),
+                    path: (*path).into(),
+                    answer: Some(Answer {
+                        target: (*target).into(),
+                        is_stripped,
+                        is_opened,
+                    }),
+                })
+            }
             ["purge", name] if is_name(name) => Some(Self::Purge((*name).into())),
+            ["reader", name, word @ ("new" | "none")] if is_name(name) => Some(Self::Reader {
+                name: (*name).into(),
+                is_made: *word == "new",
+            }),
+            ["trust", name, kind, key] if is_name(name) && is_forge_key(kind, key) => {
+                Some(Self::Trust {
+                    name: (*name).into(),
+                    key: Some(format!("{kind} {key}")),
+                })
+            }
+            ["distrust", name] if is_name(name) => Some(Self::Trust {
+                name: (*name).into(),
+                key: None,
+            }),
             ["vouch", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Vouch {
                 name: (*name).into(),
                 is_asked: *word == "on",
@@ -1629,29 +1819,29 @@ impl Change {
                 })
             }
             ["create", "compose", name, source, branch, entry, port]
-                if is_name(name) && is_source(source) && is_branch(branch) && is_entry(entry) =>
+                if is_name(name) && is_branch(branch) && is_entry(entry) =>
             {
                 Some(Self::Compose {
                     name: (*name).into(),
-                    source: (*source).into(),
+                    source: address(source)?,
                     branch: (*branch).into(),
                     entry: (*entry).into(),
                     port: port_of(port)?,
                 })
             }
             ["create", "dockerfile", name, source, branch, port, data @ ..]
-                if is_name(name) && is_source(source) && is_branch(branch) =>
+                if is_name(name) && is_branch(branch) =>
             {
                 Some(Self::Dockerfile {
                     name: (*name).into(),
-                    source: (*source).into(),
+                    source: address(source)?,
                     branch: (*branch).into(),
                     port: port_of(port)?,
                     data: kept(data)?,
                 })
             }
             ["create", kind, name, source, branch, options @ ..]
-                if is_name(name) && is_source(source) && is_branch(branch) =>
+                if is_name(name) && is_branch(branch) =>
             {
                 let kind = match *kind {
                     "site" => Kind::Site,
@@ -1665,7 +1855,7 @@ impl Change {
                 Some(Self::Application {
                     kind,
                     name: (*name).into(),
-                    source: (*source).into(),
+                    source: address(source)?,
                     branch: (*branch).into(),
                     database: options.contains(&"database"),
                     cache: options.contains(&"cache"),
@@ -1691,7 +1881,10 @@ impl Change {
             | Self::Measure { name, .. }
             | Self::Audience { name, .. }
             | Self::Vouch { name, .. }
+            | Self::Reader { name, .. }
+            | Self::Trust { name, .. }
             | Self::Cache { name, .. }
+            | Self::Path { name, .. }
             | Self::Purge(name)
             | Self::Connect { name, .. }
             | Self::Scrape { name, .. }
@@ -1700,6 +1893,7 @@ impl Change {
             | Self::Indicate { name, .. }
             | Self::Forward { name, .. }
             | Self::Before { name, .. }
+            | Self::After { name, .. }
             | Self::Proxy { name, .. }
             | Self::Key { name, .. }
             | Self::Sleep { name, .. }
@@ -1760,6 +1954,7 @@ impl Change {
                     | Self::Compose { .. }
                     | Self::Recipe { .. }
                     | Self::Before { .. }
+                    | Self::After { .. }
                     | Self::Schedule { .. }
                     | Self::Sleep { .. }
                     | Self::Attach {
@@ -1780,6 +1975,18 @@ impl Change {
         })
     }
 
+    /// Whether there is one more application once it is applied.
+    pub fn is_creation(&self) -> bool {
+        match self {
+            Self::Application { .. }
+            | Self::Dockerfile { .. }
+            | Self::Compose { .. }
+            | Self::Image { .. } => true,
+            Self::Together { changes, .. } => changes.iter().any(Self::is_creation),
+            _ => false,
+        }
+    }
+
     /// What else is given away by this change: it takes the same right.
     pub fn lender(&self) -> Option<&str> {
         match self {
@@ -1788,6 +1995,7 @@ impl Change {
             Self::Borrow { owner, names, .. } if !names.is_empty() => Some(owner),
             Self::Announce { page, .. } => Some(page),
             Self::Attach { database, .. } => database.as_deref(),
+            Self::Path { answer, .. } => answer.as_ref().map(|one| one.target.as_str()),
             Self::Connect {
                 share,
                 folder: Some(_),
@@ -1820,7 +2028,7 @@ impl Change {
             }
         }
         self.apply(&mut apps, allowed)?;
-        if let Some(reason) = unfit(&apps) {
+        if let Some(reason) = unfit(&apps).or_else(|| astray(&apps)) {
             return Err(reason.into());
         }
         let text = format!("{}\n", json!({ "apps": apps }));
@@ -1834,6 +2042,10 @@ impl Change {
     fn apply(&self, apps: &mut Map<String, Value>, allowed: &Allowed) -> Result<(), String> {
         if self.source() == Some(PUSHED) && !allowed.can_push {
             return Err("nothing can be pushed to this host".into());
+        }
+        if self.source().is_some_and(|source| source.starts_with(SSH)) && allowed.readers.is_none()
+        {
+            return Err("this host makes no key to read a repository with".into());
         }
         match self {
             Self::Together { changes, .. } => {
@@ -2018,6 +2230,9 @@ impl Change {
                 }
                 if apps.values().any(|app| app["mounted"][name].is_string()) {
                     return Err("applications still read the files of this one".into());
+                }
+                if apps.values().any(|app| leads_to(app, name)) {
+                    return Err("a path of another application still leads to this one".into());
                 }
                 apps.remove(name)
                     .ok_or("nothing declared under this name")?;
@@ -2423,6 +2638,18 @@ impl Change {
                 }
                 app["before"] = json!(script);
             }
+            Self::After { name, script } => {
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| TASKED.iter().any(|kind| app["kind"] == *kind))
+                    .ok_or(
+                        "only a Node application or a Dockerfile has a task after its releases",
+                    )?;
+                if app["after"].as_str() == script.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["after"] = json!(script);
+            }
             Self::Previews { name, is_on } => {
                 let port = free_port(apps);
                 let app = apps
@@ -2700,12 +2927,56 @@ impl Change {
                 };
                 app["cached"] = json!(kept);
             }
+            Self::Path { name, path, answer } => {
+                if let Some(answer) = answer {
+                    let target = reached(apps, &answer.target)?;
+                    if target["kind"] == "site" {
+                        return Err("a static site has no service to answer a path".into());
+                    }
+                }
+                let app = reached(apps, name)?;
+                let mut paths = app["paths"].as_object().cloned().unwrap_or_default();
+                let wanted = answer.as_ref().map(|one| {
+                    json!({ "to": one.target, "strip": one.is_stripped, "open": one.is_opened })
+                });
+                if paths.get(path) == wanted.as_ref() {
+                    return Err("this is already so".into());
+                }
+                match wanted {
+                    Some(_) if !paths.contains_key(path) && paths.len() >= MOST_PATHS => {
+                        return Err("too many paths of this address are answered by others".into());
+                    }
+                    Some(one) => paths.insert(path.clone(), one),
+                    None => paths.remove(path),
+                };
+                app["paths"] = json!(paths);
+            }
             Self::Purge(name) => {
                 let app = reached(apps, name)?;
                 if app["cached"].as_object().is_none_or(Map::is_empty) {
                     return Err("no path of this application is kept".into());
                 }
                 app["purged"] = json!(app["purged"].as_u64().unwrap_or(0) + 1);
+            }
+            Self::Reader { name, is_made } => {
+                let (app, _) = keyed(apps, name)?;
+                if !is_made && app["unread"] == true {
+                    return Err("this is already so".into());
+                }
+                if *is_made {
+                    app["reader"] = json!(app["reader"].as_u64().unwrap_or(1) + 1);
+                }
+                app["unread"] = json!(!is_made);
+            }
+            Self::Trust { name, key } => {
+                let (app, forge) = keyed(apps, name)?;
+                if KNOWN_FORGES.contains(&forge.as_str()) {
+                    return Err("the key of this forge comes with Nidril".into());
+                }
+                if app["trusted"] == json!(key) {
+                    return Err("this is already so".into());
+                }
+                app["trusted"] = json!(key);
             }
             Self::Vouch { name, is_asked } => {
                 if *is_asked && !allowed.has_authority {
@@ -3074,6 +3345,61 @@ fn unfit(apps: &Map<String, Value>) -> Option<&'static str> {
         .then_some("an application that sleeps cannot say which domains it knows")
 }
 
+/// The paths of an address that others answer, each with who does.
+fn answers(app: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    app["paths"].as_object().into_iter().flatten()
+}
+
+fn leads_to(app: &Value, name: &str) -> bool {
+    answers(app).any(|(_, one)| one["to"] == name)
+}
+
+/// Why a path could not be answered by another application any more. The rules of the
+/// address are the ones that hold there: whoever asks more by its own is not reached.
+fn astray(apps: &Map<String, Value>) -> Option<&'static str> {
+    apps.values().find_map(|app| {
+        answers(app).find_map(|(path, one)| {
+            let target = one["to"].as_str().and_then(|to| apps.get(to))?;
+            less_guarded(app, target, one["open"] == true).or_else(|| claimed(app, path))
+        })
+    })
+}
+
+fn less_guarded(app: &Value, target: &Value, is_opened: bool) -> Option<&'static str> {
+    if answers(target).next().is_some() {
+        return Some("an application that answers a path of another has no such path itself");
+    }
+    if app["public"] == true && target["public"] != true && !is_opened {
+        return Some("a private application would answer a path of a public address: say public at the end of this path, or remove it");
+    }
+    if target["signin"] == true && app["signin"] != true {
+        return Some("an application that asks for the sign-in answers only the paths of one that asks for it too");
+    }
+    let (asked, admitted) = (circles_of(target), circles_of(app));
+    if !asked.is_empty()
+        && (admitted.is_empty() || admitted.iter().any(|group| !asked.contains(group)))
+    {
+        return Some("this path would let in groups that the application behind it does not");
+    }
+    (target["vouched"] == true && app["vouched"] != true).then_some(
+        "an application that asks for a certificate answers only the paths of one that asks for it too",
+    )
+}
+
+/// Kept or copied by the host, this path would not reach the one that answers it.
+fn claimed(app: &Value, path: &str) -> Option<&'static str> {
+    let below = format!("{path}{BELOW}");
+    let copied = app["copies"]["paths"].as_array().into_iter().flatten();
+    app["cached"]
+        .as_object()
+        .into_iter()
+        .flat_map(Map::keys)
+        .map(String::as_str)
+        .chain(copied.filter_map(Value::as_str))
+        .any(|one| is_covered(one, &below))
+        .then_some("the answers of this path are already kept for the application itself")
+}
+
 /// The services of the host that are only looked at, by the name they were given.
 pub(crate) fn units(file: &Path) -> Result<Vec<(String, String)>, String> {
     Ok(read(file)?
@@ -3098,7 +3424,7 @@ fn quiet(apps: &Map<String, Value>) -> Vec<String> {
 }
 
 /// What is declared, and how the last application of it ended.
-pub(crate) fn list(file: &Path) -> Result<String, String> {
+pub(crate) fn list(file: &Path, readers: Option<&Path>) -> Result<String, String> {
     let apps = read(file)?;
     let mut lines: Vec<String> = apps
         .iter()
@@ -3196,6 +3522,16 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         let kept = app["cached"].as_object().cloned().unwrap_or_default();
         kept.into_iter()
             .map(move |(path, delay)| format!("cached={name} {path} {delay}"))
+    }));
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        answers(app).filter_map(move |(path, one)| {
+            let strip = if one["strip"] == true { " strip" } else { "" };
+            let open = if one["open"] == true { " public" } else { "" };
+            Some(format!(
+                "path={name} {path} {}{strip}{open}",
+                one["to"].as_str()?
+            ))
+        })
     }));
     lines.extend(
         apps.iter().filter_map(|(name, app)| {
@@ -3380,6 +3716,12 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter_map(|(setting, value)| Some(format!(" {setting}={}", value.as_str()?)));
         Some(format!("recipe={name}{}", told.collect::<String>()))
     }));
+    if let Some(readers) = readers {
+        let told = apps
+            .iter()
+            .filter_map(|(name, app)| told_reader(name, app, readers));
+        lines.extend(told.flatten());
+    }
     let pushed = || apps.iter().filter(|(_, app)| app["source"] == PUSHED);
     lines.extend(pushed().filter_map(|(name, app)| {
         let branch = app["branch"].as_str()?;
@@ -3411,10 +3753,12 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
                 })
             }),
     );
-    lines.extend(apps.iter().filter_map(|(name, app)| {
-        let script = app["before"].as_str()?;
-        Some(format!("before={name} {script}"))
-    }));
+    for when in ["before", "after"] {
+        lines.extend(apps.iter().filter_map(|(name, app)| {
+            let script = app[when].as_str()?;
+            Some(format!("{when}={name} {script}"))
+        }));
+    }
     lines.extend(apps.iter().filter_map(|(name, app)| {
         let notice = app["maintenance"].as_str()?;
         Some(format!("maintenance={name} {notice}").trim_end().into())
@@ -3664,6 +4008,9 @@ impl fmt::Display for Change {
             Self::Before { name, script } => {
                 write!(f, "before {name} {}", script.as_deref().unwrap_or("none"))
             }
+            Self::After { name, script } => {
+                write!(f, "after {name} {}", script.as_deref().unwrap_or("none"))
+            }
             Self::Maintain { name, notice } => match notice.as_deref() {
                 None => write!(f, "maintain {name} off"),
                 Some("") => write!(f, "maintain {name} on"),
@@ -3685,6 +4032,14 @@ impl fmt::Display for Change {
             } => match seconds {
                 Some(delay) => write!(f, "cache {name} {path} {delay}"),
                 None => write!(f, "uncache {name} {path}"),
+            },
+            Self::Path { name, path, answer } => match answer {
+                Some(one) => {
+                    let strip = if one.is_stripped { " strip" } else { "" };
+                    let open = if one.is_opened { " public" } else { "" };
+                    write!(f, "path {name} {path} {}{strip}{open}", one.target)
+                }
+                None => write!(f, "unpath {name} {path}"),
             },
             Self::Indicate {
                 name,
@@ -3715,6 +4070,13 @@ impl fmt::Display for Change {
                 None => write!(f, "disconnect {name} {share}"),
             },
             Self::Purge(name) => write!(f, "purge {name}"),
+            Self::Reader { name, is_made } => {
+                write!(f, "reader {name} {}", if *is_made { "new" } else { "none" })
+            }
+            Self::Trust { name, key } => match key {
+                Some(key) => write!(f, "trust {name} {key}"),
+                None => write!(f, "distrust {name}"),
+            },
             Self::Vouch { name, is_asked } => {
                 write!(f, "vouch {name} {}", if *is_asked { "on" } else { "off" })
             }

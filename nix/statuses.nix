@@ -2,7 +2,9 @@
 # address of the repository; one at home is taken for a Forgejo unless it says GitLab.
 { lib, config }:
 let
-  host = let found = builtins.match "https?://([^/@]+)/.*" config.source; in if found == null then null else builtins.head found;
+  # Over SSH the port is that of SSH: the forge is asked on the usual one.
+  found = lib.findFirst (one: one != null) null (map (shape: builtins.match shape config.source) [ "https?://([^/@]+)/.*" "ssh://git@([^/@:]+)(:[0-9]+)?/.*" ]);
+  host = if found == null then null else builtins.head found;
   forge =
     if host == null then null
     else if host == "github.com" then "github"

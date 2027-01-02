@@ -47,6 +47,7 @@ const LOOKS = {
   type: ['asap', 'space', 'manrope', 'plex'],
   mode: ['essential', 'expert'],
   graph: ['led', 'curve'],
+  flaws: ['columns', 'list'],
 }
 
 function look(name, wanted = localStorage.getItem(name)) {
@@ -166,6 +167,8 @@ async function change(name, body) {
 }
 
 function explain(error) {
+  const full = facts.overQuota(error.reason)
+  if (full) return t('overQuota').replace('{place}', full.place).replace('{most}', full.most)
   return t(`error${error.status}`) === `error${error.status}` ? t('error') : t(`error${error.status}`)
 }
 
@@ -183,6 +186,39 @@ async function place(agent, current) {
   const fields = [{ name: 'agent', value: agent }, ...PLACE.map((name) => ({ name, value: current?.[name] }))]
   const values = await ask(t('place'), t('place'), fields, t('placeHelp'))
   if (values) await change('place', values)
+}
+
+const titleFields = ({ name, tags }) => [
+  { name: 'calledName', value: name ?? '', optional: true },
+  { name: 'itsTags', value: tags.join(', '), optional: true },
+]
+
+// A project and its environments are named one at a time.
+async function namePlace(places) {
+  const labels = places.map((one) => [one.organisation, one.project, one.environment].filter(Boolean).join(' / '))
+  const chosen = await ask(t('placeEdit'), t('next'), [{ name: 'placeWhich', options: places.map((_, index) => String(index)), labels, value: '0' }], t('placeEditHelp'))
+  if (!chosen) return
+  const index = Number(chosen.placeWhich)
+  const one = places[index]
+  const fields = [...titleFields(one), { name: 'quotaLimit', type: 'number', value: one.quota ?? '', optional: true }]
+  const values = await ask(`${t('placeEdit')} · ${labels[index]}`, t('configure'), fields, `${t('renameHelp')}\n${t('quotaHelp')}`)
+  if (!values) return
+  const tags = facts.tagsOf(values.itsTags)
+  if (!tags) return toast('failed', t('refused'), t('badTags'))
+  const spot = { organisation: one.organisation, project: one.project, ...(one.environment ? { environment: one.environment } : {}) }
+  const quota = values.quotaLimit === '' ? null : Number(values.quotaLimit)
+  const isRenamed = values.calledName !== (one.name ?? '') || tags.join() !== one.tags.join()
+  if (isRenamed && !(await change('rename', { ...spot, name: values.calledName, tags }))) return
+  if (quota !== one.quota) await change('quota', { ...spot, applications: quota })
+}
+
+async function nameService({ agent, name, title, tags: former }) {
+  const fields = titleFields({ name: title === name ? '' : title, tags: former })
+  const values = await ask(`${t('serviceRename')} · ${name}`, t('configure'), fields, `${name} · ${agent}\n${t('renameHelp')}`)
+  if (!values) return
+  const tags = facts.tagsOf(values.itsTags)
+  if (!tags) return toast('failed', t('refused'), t('badTags'))
+  await change('rename', { agent, service: name, name: values.calledName, tags })
 }
 
 async function enrol() {
@@ -216,12 +252,13 @@ async function createApp(kind, template = null) {
   if (!call) return
   try {
     const agents = await call('agents')
+    const may = (agent, change) => facts.capabilities(data?.readings?.get(facts.readingKey(agent.agent, 'capabilities'))?.output).changes.includes(change)
     const closed = (agent) => {
       const known = data?.readings?.get(facts.readingKey(agent.agent, 'capabilities'))
       return known !== undefined && !facts.capabilities(known.output).changes.includes('create')
     }
-    const wanted = await wizard({ t, element, button, dialog: $('wizard'), agents: agents.filter((agent) => !closed(agent)), kind, template })
-    if (wanted) await send(wanted.agent, wanted.action)
+    const wanted = await wizard({ t, element, button, dialog: $('wizard'), agents: agents.filter((agent) => !closed(agent)), kind, template, opened: agents.filter((agent) => may(agent, 'public')).map((one) => one.agent) })
+    if (wanted && await send(wanted.agent, wanted.action) && wanted.route) await send(wanted.agent, wanted.route)
   } catch (error) {
     toast('failed', t('refused'), explain(error))
   }
@@ -276,6 +313,10 @@ const pause = (time) => new Promise((resolve) => setTimeout(resolve, time))
 
 async function settle(agent, action) {
   const { id } = await call('submit', { agent, key: crypto.randomUUID(), action })
+  return ended(id)
+}
+
+async function ended(id) {
   for (let turn = 0; turn < ASK_TIMES; turn += 1) {
     const job = await call('job', { id })
     if (JOB_ENDS.includes(job.state) || job.state === AWAITING) return job
@@ -335,6 +376,12 @@ async function readNow(agent, action) {
 
 async function changeService(row, action, verb) {
   if (await ask(t(verb), t(verb), [], `${row.name} · ${row.agent} — ${action}`)) await send(row.agent, action)
+}
+
+// Both releases are named whole, and what going back does not undo is said.
+async function goBack({ agent, name, current, previous }) {
+  const lines = [`${name} · ${agent}`, '', `${t('today')} : ${current}`, `${t('afterwards')} : ${previous}`, '', t('rollbackData')]
+  if (await ask(`${t('rollback')} · ${name}`, t('rollback'), [], lines.join('\n'))) await send(agent, `rollback ${name} ${current}`)
 }
 
 // What will change is shown before it is sent, with what is left to do by hand.
@@ -413,6 +460,18 @@ async function changeRecipe({ agent, name, settings, given }) {
   const recipe = facts.recipe(wanted)
   if (!recipe) return toast('failed', t('refused'), t('badRecipe'))
   await send(agent, `recipe ${name} ${recipe}`)
+}
+
+async function changeReader({ agent, name }, verb, action) {
+  if (await ask(`${t(verb)} · ${name}`, t(verb), [], t(`${verb}Help`))) await send(agent, action)
+}
+
+// What a forge answered with is accepted by someone who compared it, and only so.
+async function trustForge({ agent, name, forge }) {
+  const print = await facts.fingerprint(forge.key).catch(() => null)
+  if (!print) return toast('failed', t('refused'), t('forge_unseen'))
+  const text = [`${forge.host} · ${forge.key.split(' ')[0]}`, print, t('trustForgeHelp')].join('\n\n')
+  if (await ask(`${t('trustForge')} · ${name}`, t('trustForge'), [], text)) await send(agent, `trust ${name} ${forge.key}`)
 }
 
 const HOOK_BYTES = 32
@@ -654,6 +713,17 @@ async function cachePath({ agent, name, path, seconds }) {
   await send(agent, `cache ${name} ${wanted} ${delay}`)
 }
 
+async function answerPath({ agent, name, targets, closed }) {
+  const fields = [{ name: 'answeredPath', value: '/api' }, { name: 'answeredBy', options: targets, value: targets[0], isRaw: true }, { name: 'answeredSees', options: ['seesWhole', 'seesRest'], value: 'seesWhole' }]
+  const values = await ask(`${t('answeredPaths')} · ${name}`, t('path'), fields, t('pathHelp'))
+  if (!values) return
+  const [path, target] = [values.answeredPath.trim(), values.answeredBy]
+  if (!facts.isAnswered(path)) return toast('failed', t('refused'), t('badPath'))
+  const isOpening = closed.includes(target)
+  if (isOpening && !(await ask(`${t('path')} · ${name}${path}`, t('pathOpen'), [], t('pathOpenHelp').replace('{name}', target).replace('{path}', path)))) return
+  await send(agent, `path ${name} ${path} ${target}${values.answeredSees === 'seesRest' ? ' strip' : ''}${isOpening ? ' public' : ''}`)
+}
+
 async function addHeader({ agent, name, header, value }) {
   const values = await ask(`${t('header')} · ${name}`, t('header'), [{ name: 'headerName', value: header ?? '' }, { name: 'headerValue', value: value ?? '' }], t('headerHelp'))
   if (!values) return
@@ -720,6 +790,11 @@ const USUAL_QUALITY = '75'
 
 const steerBuild = ({ agent, name, id, verb }) => askBuild(agent, name, verb, `${verb} ${name} ${id}`)
 const publishNow = ({ agent, name }) => askBuild(agent, name, 'publishNow', `publish ${name}`)
+// The commit and the digest are in the order: what is approved is this version and no other.
+async function promotePreview({ agent, name, branch, commit, digest }) {
+  const lines = [`${name} · ${agent}`, '', `${t('preview_place')} : ${branch}`, `${t('version')} : ${commit}`, `${t('digest')} : ${digest}`, '', t('promoteHelp')]
+  if (await ask(`${t('promote')} · ${name}`, t('promote'), [], lines.join('\n'))) await orderRollout(agent, `promote ${name} ${branch} ${commit} ${digest}`, `builds ${name}`)
+}
 const TOGETHER_EVERY = 5000
 const TOGETHER_TURNS = 360
 const TOGETHER_START = 12
@@ -769,7 +844,47 @@ async function publishTogether({ label, members }) {
 const thawBuilds = ({ agent, name }) => askBuild(agent, name, 'thaw', `thaw ${name}`)
 
 async function askBuild(agent, name, verb, action) {
-  if (await ask(`${t(verb)} · ${name}`, t(verb), [], `${name} · ${agent}\n${t(`${verb}Help`)}`)) await orderRollout(agent, action, `builds ${name}`)
+  if (!(await ask(`${t(verb)} · ${name}`, t(verb), [], `${name} · ${agent}\n${t(`${verb}Help`)}`))) return
+  const listed = () => facts.builds(data?.readings?.get(facts.readingKey(agent, `builds ${name}`))?.output).map((one) => one.id)
+  const last = Math.max(0, ...listed())
+  const state = await orderRollout(agent, action, `builds ${name}`)
+  const id = Math.max(0, ...listed())
+  if (state === 'succeeded' && BUILDING.includes(verb) && id > last) await watchBuild({ agent, name, id })
+}
+
+const BUILDING = ['publishNow', 'rebuild']
+const WATCH_EVERY = 3000
+let watched = null
+
+// Read on from the last line, only while it is on a page that is looked at, and
+// until the build is over.
+async function watchBuild({ agent, name, id }) {
+  const run = { agent, name, id, state: 'queued', steps: [], lines: [], next: 0, last: 0, words: '', isErrorsOnly: false, isPaused: false, isAtEnd: true, top: 0, node: null, draw: null }
+  watched = run
+  render()
+  run.node?.scrollIntoView({ block: 'nearest' })
+  let isSeenRunning = false
+  while (watched === run && !(run.isRead && facts.isWatchOver(run))) {
+    if (document.hidden || run.isPaused || !run.node?.isConnected) {
+      await pause(ASK_EVERY)
+      continue
+    }
+    const job = await settle(agent, `build ${name} ${id} ${run.next}`).catch((error) => ({ state: 'refused', output: explain(error) }))
+    if (watched !== run) return
+    const slice = job?.state === 'succeeded' ? facts.buildSlice(job.output) : null
+    if (slice) {
+      Object.assign(run, facts.watchedNext(run, slice), { isRead: true })
+      isSeenRunning ||= !facts.isWatchOver({ ...run, next: run.last })
+    } else {
+      run.isPaused = true
+      toast('failed', t(job?.state === 'succeeded' ? 'unconfirmed' : (job?.state ?? 'unconfirmed')), job?.output || t('noOutput'))
+    }
+    run.draw()
+    if (run.next >= run.last && !facts.isWatchOver(run)) await pause(WATCH_EVERY)
+  }
+  if (watched !== run || !isSeenRunning) return
+  await settle(agent, `builds ${name}`).catch(() => null)
+  if (!run.node?.contains(document.activeElement)) await load()
 }
 
 // What is there now is set aside by the host: going back stays possible until it is erased.
@@ -920,11 +1035,13 @@ async function dropRelease({ agent, name, release }) {
   if (await ask(`${t('drop')} · ${name}`, t('drop'), [], `${name} · ${agent}\n${t('dropHelp')}`)) await orderRollout(agent, `drop ${name} ${release}`, 'pages')
 }
 
-async function chooseBefore({ agent, name, script, isImage }) {
-  const values = await ask(`${t('before')} · ${name}`, t('before'), [{ name: 'script', value: script ?? 'migrate' }], t(isImage ? 'imageTaskHelp' : 'beforeHelp'))
+const USUAL_TASKS = { before: 'migrate', after: 'warm' }
+
+async function chooseAround({ agent, name, when, script, isImage }) {
+  const values = await ask(`${t(`${when}Title`)} · ${name}`, t('before'), [{ name: 'script', value: script ?? USUAL_TASKS[when] }], t(isImage ? 'imageTaskHelp' : `${when}Help`))
   if (!values) return
   if (!facts.isScript(values.script)) return toast('failed', t('refused'), t('badScript'))
-  await send(agent, `before ${name} ${values.script}`)
+  await send(agent, `${when} ${name} ${values.script}`)
 }
 
 async function scheduleTask({ agent, name, isImage }) {
@@ -979,6 +1096,38 @@ async function decideFlaw({ agent, name, id, fixed }) {
 
 async function reopenFlaw({ agent, name, id }) {
   if (await ask(`${t('reopenFlaw')} · ${id}`, t('reopenFlaw'), [], `${name} · ${agent}\n${t('reopenHelp')}`)) await changeDecision(agent, `reopen ${name} ${id}`)
+}
+
+// What does not apply is kept by the host, which answers later than the controller.
+async function moveFlaw({ agent, name, id, state: former }, state, person) {
+  const body = { agent, application: name, flaw: id, ...(state === former ? {} : { state }), ...(person === undefined ? {} : { person }) }
+  if (state === facts.NOT_APPLICABLE && state !== former) {
+    const values = await ask(`${t('flaw_not_applicable')} · ${id}`, t('moveFlaw'), [{ name: 'reason', options: facts.reasonsNotApplicable.map((reason) => `reason_${reason}`) }], `${name} · ${agent}\n${t('dropFlawHelp')}`)
+    if (!values) return
+    body.reason = values.reason.slice('reason_'.length)
+  }
+  try {
+    const { job: asked } = await call('flaw', body)
+    const job = asked === null ? null : await ended(asked)
+    if (job?.state === 'succeeded') await settle(agent, 'decisions')
+    if (asked === null || job?.state === 'succeeded') toast('succeeded', t('flawMoved'), `${id} · ${t(`flaw_${state}`)}`)
+    else if (job?.state === AWAITING) toast('running', t(AWAITING), t('flawWaits'))
+    else toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    await load()
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+  $('screen').querySelector(`[data-flaw="${CSS.escape(`${agent} ${name} ${id}`)}"]`)?.focus()
+}
+
+async function followFlaw(one, states) {
+  const fields = [
+    { name: 'state', options: states, labels: Object.fromEntries(states.map((state) => [state, t(`flaw_${state}`)])), value: one.state },
+    { name: 'inCharge', value: one.person ?? '', optional: true },
+  ]
+  const values = await ask(`${t('moveFlaw')} · ${one.id}`, t('moveFlaw'), fields, `${one.name} · ${one.agent}\n${t('moveFlawHelp')}`)
+  const isSame = !values || (values.state === one.state && values.inCharge === (one.person ?? ''))
+  if (!isSame) await moveFlaw(one, values.state, values.inCharge)
 }
 
 async function changeVariable(host, action, done, after = 'variableRestart') {
@@ -1569,7 +1718,8 @@ const drawn = screens({
     isMeasuring: () => isMeasuring,
     measure,
     read: readNow,
-    readBuild: ({ agent, name, id }) => readNow(agent, `build ${name} ${id}`),
+    readBuild: watchBuild,
+    watched: () => watched,
     save: download,
     change: changeService,
     route: changeRoute,
@@ -1585,9 +1735,11 @@ const drawn = screens({
     mount: mountFiles,
     addHook,
     linkForge,
+    changeReader,
+    trustForge,
     recipe: changeRecipe,
     header: addHeader,
-    movePath, cachePath, connectShare, scrape, welcome, ruleMeasure, showFigure, newBoard, importBoard, removeBoard, newPanel, movePanel, removePanel, readBoard,
+    movePath, cachePath, path: answerPath, connectShare, scrape, welcome, ruleMeasure, showFigure, newBoard, importBoard, removeBoard, newPanel, movePanel, removePanel, readBoard,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,
@@ -1612,17 +1764,21 @@ const drawn = screens({
     fill: fillDatabase,
     thaw: thawBuilds,
     publish: publishNow,
+    promote: promotePreview,
     publishTogether,
     label: labelService,
     together: () => together,
     copies: changeCopies,
     refresh: refreshPage,
     schedule: scheduleTask,
-    before: chooseBefore,
+    around: chooseAround,
+    goBack,
     redirect: redirectAddress,
     refuse: refuseVisitor,
     decide: decideFlaw,
     reopen: reopenFlaw,
+    moveFlaw,
+    followFlaw,
     setVariable,
     setChannel,
     setDrain,
@@ -1658,6 +1814,8 @@ const drawn = screens({
     createFromRecipe,
     detail,
     place,
+    namePlace,
+    nameService,
     revoke,
   },
 })
@@ -1671,8 +1829,8 @@ function compose() {
   const names = new Set(agents.map((agent) => agent.agent))
   const jobs = environment ? data.jobs.filter((job) => names.has(job.agent)) : data.jobs
   const tiles = environment ? [] : data.services
-  const rows = facts.services({ agents, jobs, readings: data.readings, tiles })
-  return { ...data, agents, jobs, tiles, rows, projects: facts.projects({ agents, rows, tiles }), changes: facts.changes(jobs, data.audit), samples, principal }
+  const rows = facts.titled(facts.services({ agents, jobs, readings: data.readings, tiles }), data.named)
+  return { ...data, agents, jobs, tiles, rows, projects: facts.projects({ agents, rows, tiles, named: data.named }), changes: facts.changes(jobs, data.audit), samples, principal }
 }
 
 function renderScreen() {
@@ -1959,12 +2117,14 @@ async function gather(wanted) {
   const readings = new Map(latest.map(([key, id]) => [key, { id, output: outputs.get(id) }]))
   const rules = wanted === 'service' ? await call('rules') : []
   const boards = wanted === 'boards' ? await call('boards') : []
+  const flaws = ['service', 'security'].includes(wanted) ? await call('flaws') : []
+  const named = ['home', 'projects', 'services', 'service'].includes(wanted) ? await call('projects') : []
   // Only the sample has a release history: the controller does not collect it yet.
   const releases = sample ? deployments(await (await fetch('sample.json')).json()) : null
   const now = Date.now()
   if (now - (samples.at(-1)?.at ?? 0) >= REFRESH / 2) samples.push(facts.sample(agents, now))
   if (samples.length > SAMPLES_KEPT) samples.shift()
-  return { agents, jobs, services, audit, health, readings, rules, boards, releases }
+  return { agents, jobs, services, audit, health, readings, rules, boards, flaws, named, releases }
 }
 
 async function read(wanted) {

@@ -210,3 +210,33 @@ fn an_altered_or_shortened_audit_trail_is_seen() {
     assert_eq!(store.verify_trail(None).unwrap().broken, Some(2));
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn repeated_readings_are_forgotten_and_nothing_else_is() {
+    let lab = Lab::new();
+    let mut store = lab.open();
+    let mut ended = |target: &str, key: &str, action: &str| {
+        let id = store.submit_action(target, key, action).unwrap().job.id;
+        for state in [Planned, Queued, Running, Succeeded] {
+            store.advance(id, state).unwrap();
+        }
+        id
+    };
+    let read = ended("web", "a", "build shop 4 0");
+    let others = [
+        ended("web", "b", "build shop 4"),
+        ended("web", "c", "builds shop"),
+        ended("db", "d", "build shop 4 0"),
+    ];
+    let waiting = store
+        .submit_action("web", "e", "build shop 4 9")
+        .unwrap()
+        .job
+        .id;
+    assert_eq!(store.forget("web", "build * * *", 60).unwrap(), 0);
+    assert_eq!(store.forget("web", "build * * *", 0).unwrap(), 1);
+    assert!(store.job(read).is_err() && store.times(read).unwrap().is_empty());
+    for id in others.into_iter().chain([waiting]) {
+        assert!(store.job(id).is_ok(), "{id}");
+    }
+}

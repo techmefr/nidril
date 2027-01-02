@@ -2,9 +2,9 @@ import { PUSHED, wizardProblem } from './facts.mjs'
 import { CREATIONS, ENGINES, MEMORIES, creationText, fullImage } from './views.mjs'
 
 const LAST = 3
-const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', entry: 'web', innerPort: '80', dataPath: '', agent: '', engine: 'postgresql', memory: MEMORIES[0] }
+const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', entry: 'web', innerPort: '80', dataPath: '', agent: '', engine: 'postgresql', memory: MEMORIES[0], access: '', address: '' }
 
-export function wizard({ t, element, button, dialog, agents, kind, template = null }) {
+export function wizard({ t, element, button, dialog, agents, kind, template = null, opened = [] }) {
   const online = agents.filter((agent) => agent.online && agent.place)
   const values = { ...START, kind: CREATIONS.includes(kind) ? kind : START.kind, agent: online[0]?.agent ?? '' }
   if (template) Object.assign(values, { kind: 'image', name: template.name, imageName: template.image, innerPort: template.port, dataPath: template.data, memory: template.memory ?? MEMORIES[0] })
@@ -61,7 +61,7 @@ export function wizard({ t, element, button, dialog, agents, kind, template = nu
   const sourceFields = (draw) => {
     if (isDatabase()) return [element('p', t('databaseHelp'), 'muted'), select('engine', Object.entries(ENGINES))]
     if (isImage()) return [element('p', t('imageHelp'), 'muted'), text('imageName', null, 'nginx:1.27'), ...containerFields(), select('memory', MEMORIES.map((size) => [size, inMemory(size)]))]
-    const git = [originField(draw), isPushed() ? element('p', t('fromPushHelp'), 'muted') : text('source', null, 'https://'), text('branch')]
+    const git = [originField(draw), isPushed() ? element('p', t('fromPushHelp'), 'muted') : text('source', 'sourceHelp', 'https://'), text('branch')]
     if (isCompose()) return [element('p', t('composeHelp'), 'muted'), ...git, text('entry', 'entryHelp', 'web'), text('innerPort')]
     return isDockerfile() ? [element('p', t('dockerfileHelp'), 'muted'), ...git, ...containerFields()] : git
   }
@@ -87,8 +87,30 @@ export function wizard({ t, element, button, dialog, agents, kind, template = nu
     return [kinds, ...sourceFields(draw)]
   }
   const runtimeStep = () => [text('name', 'badName'), ...(values.kind === 'node' ? [select('database', either), select('cache', either)] : [])]
-  const hostStep = () =>
-    online.length ? [select('agent', online.map((agent) => [agent.agent, `${agent.agent} · ${agent.place.project} / ${agent.place.environment}`]))] : [element('p', t('noHost'), 'notice')]
+  const isAsked = () => !isDatabase() && opened.includes(values.agent)
+  const isPublic = () => isAsked() && values.access === 'reach_public'
+  // Nothing is chosen beforehand: who may open it is said each time.
+  const accessFields = (draw) => {
+    if (isDatabase() || !values.agent) return []
+    if (!isAsked()) return [element('p', t('publicOff'), 'notice calm')]
+    const ways = element('div', null, 'segmented')
+    ways.append(...['reach_private', 'reach_public'].map((one) => {
+      const node = button(t(one), () => {
+        values.access = one
+        problem = null
+        draw()
+      })
+      node.setAttribute('aria-pressed', String(one === values.access))
+      return node
+    }))
+    return [element('p', t('chooseAccess')), ways, ...(isPublic() ? [text('address', null, 'www.example.org'), element('p', t('routePublic'), 'notice')] : [])]
+  }
+  const hostStep = (draw) => {
+    if (!online.length) return [element('p', t('noHost'), 'notice')]
+    const host = select('agent', online.map((agent) => [agent.agent, `${agent.agent} · ${agent.place.project} / ${agent.place.environment}`]))
+    host.addEventListener('change', draw)
+    return [host, ...accessFields(draw)]
+  }
   const planStep = () => {
     const place = online.find((agent) => agent.agent === values.agent)?.place
     const lines = [
@@ -98,7 +120,7 @@ export function wizard({ t, element, button, dialog, agents, kind, template = nu
       ...(values.kind === 'node' ? [['database', t(values.database)], ['cache', t(values.cache)]] : []),
       ['agent', values.agent],
       ['environment', place?.environment ?? '—'],
-      ['reach', t('private')],
+      ['reach', isPublic() ? `${t('reach_public')} · ${values.address}` : t('private')],
     ]
     const list = element('dl', null, 'pairs')
     list.append(...lines.map(([label, value]) => {
@@ -107,7 +129,7 @@ export function wizard({ t, element, button, dialog, agents, kind, template = nu
       return line
     }))
     const isTemplate = template && values.kind === 'image' && fullImage(values.imageName) === template.image
-    return [list, isTemplate ? element('p', t(template.access), 'notice') : null, element('p', t('createHelp'), 'notice calm')].filter(Boolean)
+    return [list, isTemplate ? element('p', t(template.access), 'notice') : null, isPublic() ? element('p', t('routeDns').replace('{address}', values.address).replace('{agent}', values.agent), 'notice') : null, element('p', t('createHelp'), 'notice calm')].filter(Boolean)
   }
   const STEPS = [['kind', sourceStep], ['runtime', runtimeStep], ['environment', hostStep], ['plan', planStep]]
 
@@ -118,9 +140,9 @@ export function wizard({ t, element, button, dialog, agents, kind, template = nu
       resolve(answer)
     }
     const forward = () => {
-      problem = wizardProblem(step, values)
+      problem = wizardProblem(step, { ...values, isAsked: isAsked() })
       if (problem) return draw()
-      if (step === LAST) return finish({ agent: values.agent, action: creationText(values) })
+      if (step === LAST) return finish({ agent: values.agent, action: creationText(values), ...(isPublic() ? { route: `route ${values.name} ${values.address} public` } : {}) })
       step += 1
       return draw()
     }

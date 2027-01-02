@@ -25,6 +25,8 @@ let
       else lib.optional cfg.isolateBuilds "${isolate}";
     check = "127.0.0.1:${toString site.checkPort}";
     check_host = site.domain;
+  } // lib.optionalAttrs (cfg.readers ? ${name}) {
+    reader = cfg.readers.${name}.program;
   } // lib.optionalAttrs site.statuses.enable {
     statuses = "${base name}/statuses/board";
   } // lib.optionalAttrs site.previews.enable {

@@ -93,6 +93,11 @@ pkgs.testers.runNixOSTest {
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "create table if not exists moved(at timestamptz)" -c "insert into moved values (now())"
         ! test -e refuse
       '';
+      after.run = ''
+        echo "after $(readlink -f .)"
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "create table if not exists warmed(at timestamptz)" -c "insert into warmed values (now())"
+        ! test -e cold
+      '';
       schedules.stores = {
         every = "daily";
         run = ''
@@ -179,6 +184,9 @@ pkgs.testers.runNixOSTest {
         assert told.startswith("Succeeded"), told
         moved = "runuser -u postgres -- psql -tA -d api -c 'select count(*) from moved'"
         assert machine.succeed(moved).strip() == "1"
+        warmed = moved.replace("moved", "warmed")
+        assert machine.succeed(warmed).strip() == "1"
+        machine.succeed("grep -rq 'after /var/lib/nidril-servers/api/root/releases/' /var/lib/nidril-servers/api/state/*.log")
         # No authority is reachable here: the certificate is a temporary one,
         # and TLS stays on.
         assert machine.succeed("curl -fsSk https://api.test/") == "hello from node"
@@ -247,6 +255,21 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"grep -q 'before .version' /var/lib/nidril-servers/api/state/job-{number}.log")
         machine.fail("test -e /var/lib/nidril-servers/api/before")
         machine.fail("runuser -u nidril-ship-web -- systemctl start nidril-before-api.service")
+        machine.fail("runuser -u nidril-ship-web -- systemctl start nidril-after-api.service")
+        assert machine.succeed(warmed).strip() == machine.succeed("ls /var/lib/nidril-servers/api/state/job-*.log | xargs grep -l 'after the release' | wc -l").strip()
+
+    with subtest("a task that fails after a release is told, and the release stays"):
+        machine.succeed(api + "rm -q refuse")
+        machine.succeed("touch /var/lib/api-source/cold && chown nidril-ship-api: /var/lib/api-source/cold")
+        machine.succeed(api + "add -A")
+        machine.succeed(api + "commit -qm cold")
+        head = machine.succeed(api + "rev-parse HEAD").strip()
+        number = machine.succeed(f"nidril-server api publish {head}").split()[-1]
+        machine.wait_until_succeeds(f"nidril-server api job {number} | head -1 | grep -E 'Succeeded|Failed'", timeout=300)
+        told = machine.succeed(f"nidril-server api job {number}")
+        assert told.startswith("Succeeded") and "after=failed" in told, told
+        assert head in machine.succeed("readlink /var/lib/nidril-servers/api/root/current")
+        assert machine.succeed("curl -fsSk https://api.test/") == "hello from node"
 
     with subtest("a publisher restarts its application and nothing else"):
         machine.fail("runuser -u nidril-ship-web -- systemctl restart nginx.service")
@@ -338,6 +361,36 @@ pkgs.testers.runNixOSTest {
             assert value not in journal
             machine.fail(f"grep -rqF {value} /var/log /var/lib/nidril-servers")
             machine.fail(f"journalctl --no-pager | grep -qF {value}")
+
+    with subtest("what a preview shows goes online as it is, by its commit and its digest"):
+        def promote(name, commit, digest):
+            number = machine.succeed(f"nidril-server web promote {name} {commit} {digest}").split()[-1]
+            machine.wait_until_succeeds(f"nidril-server web job {number} | head -1 | grep -E 'Succeeded|Failed'", timeout=120)
+            told = machine.succeed(f"nidril-server web job {number}")
+            print(told)
+            return told
+
+        held = "/var/lib/nidril-servers/web/desk/previews"
+        machine.wait_until_succeeds(f"grep -q '^second .* ready$' {held}", timeout=30)
+        shown, digest = machine.succeed(f"grep '^second ' {held}").split()[1:3]
+        before = machine.succeed("readlink /var/lib/nidril-servers/web/root/current").strip().split("/")[-1]
+        machine.fail(f"nidril-server web promote second {shown} {'0' * 64}")
+        machine.fail(f"nidril-server web promote second {before} {digest}")
+        # Pushed to the branch, and not shown yet: nobody looked at it.
+        machine.succeed(git + "checkout -q second")
+        commit("unseen")
+        told = promote("second", shown, digest)
+        assert told.startswith("Failed") and "its branch has moved" in told, told
+        assert machine.succeed("curl -fsS http://web.test/") == "three salut"
+        machine.succeed(git + f"reset -q --hard {shown}")
+        told = promote("second", shown, digest)
+        assert told.startswith("Succeeded") and f"sha256={digest}" in told and "preview=second" in told, told
+        assert machine.succeed("curl -fsS http://web.test/") == "page-second salut"
+        assert shown in machine.succeed("readlink /var/lib/nidril-servers/web/root/current")
+        assert see("second") == "page-second "
+        machine.succeed(git + "checkout -q main")
+        assert publish(commit("three"), "Succeeded")
+        assert machine.succeed("curl -fsS http://web.test/") == "three salut"
 
     with subtest("a broken commit leaves the preview that worked"):
         told = branch("first", "broken")

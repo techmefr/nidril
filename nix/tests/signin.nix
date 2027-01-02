@@ -75,7 +75,7 @@ assert refusals covered == [ ];
 pkgs.testers.runNixOSTest {
   name = "nidril-signin";
   nodes.machine = {
-    imports = [ base covered (declared { web = asks web; api = asks api; desk = asks desk // { indicators = {
+    imports = [ base covered (declared { web = asks web // { paths."/given" = { to = "api"; strip = false; open = false; }; }; api = asks api; desk = asks desk // { indicators = {
       books = { path = "/stats"; field = "data.0.count"; header = "Authorization"; variable = "STATS_KEY"; };
       leaked = { path = "/stats"; field = "sent"; header = "Authorization"; variable = "STATS_KEY"; };
       refused = { path = "/stats"; field = "data.0.count"; header = null; variable = null; };
@@ -196,6 +196,15 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed(call) == "401"
         token = machine.succeed("cat /var/lib/nidril-secrets/api/refresh").strip()
         assert machine.succeed(f"{call} -H 'Authorization: Bearer {token}'") == "202"
+
+    with subtest("a path that another application answers asks for the sign-in of its address, and keeps the session"):
+        url = "https://web.home.test/given/a"
+        assert browse("nobody", url)[1].startswith("https://signin.home.test/")
+        machine.fail("grep -q got: /tmp/page")
+        assert browse("ana", url) == ["200", url]
+        ticket = next(line.split("\t")[6] for line in machine.succeed("cat /tmp/ana.jar").splitlines() if "web.home.test" in line and line.split("\t")[5] == "__Host-nidril")
+        sent = machine.succeed(f"curl -ks -H 'Cookie: __Host-nidril={ticket}; mine=1' {url}")
+        assert sent.startswith("got:") and "mine=1" in sent and ticket not in sent, sent
 
     with subtest("an application opens to the groups it names, and to nobody else"):
         machine.succeed("systemd-run --unit stand-in-desk ${pkgs.python3}/bin/python3 ${pages} 8630")

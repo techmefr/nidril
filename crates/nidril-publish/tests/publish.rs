@@ -1,8 +1,8 @@
 use aws_lc_rs::hmac;
 use nidril_core::job::JobState;
 use nidril_publish::{
-    serve, Access, Before, Config, Copies, Event, Previews, Probe, Publisher, Rejected, Secrets,
-    RELEASE_FILE,
+    serve, Access, After, Before, Config, Copies, Event, Previews, Probe, Publisher, Rejected,
+    Secrets, RELEASE_FILE,
 };
 use std::os::unix::fs::PermissionsExt;
 use std::{
@@ -2414,6 +2414,46 @@ fn a_release_is_served_only_once_its_task_before_succeeded() {
 }
 
 #[test]
+fn a_task_after_a_release_finds_it_served_and_its_failure_undoes_nothing() {
+    let lab = Lab::new();
+    let mut config = lab.config();
+    let (log, task) = (lab.dir.join("after.log"), lab.dir.join("task.sh"));
+    let script = format!(
+        "{{ echo \"served $(cat {}/current/index.html)\"; ! grep two {}/current/index.html; }} > {} 2>&1\n",
+        config.root.display(),
+        config.root.display(),
+        log.display()
+    );
+    fs::write(&task, script).unwrap();
+    config.after = Some(After {
+        run: vec!["sh".into(), task.to_str().unwrap().into()],
+        log: log.clone(),
+        seconds: 5,
+    });
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    let publish = |commit: &str| {
+        let event = Event::Git(commit.parse().unwrap());
+        let (id, _) = publisher.accept(&event).unwrap();
+        publisher.run_next().unwrap();
+        publisher.job(id).unwrap()
+    };
+    let build = "mkdir dist && cp page dist/index.html";
+    for (page, word) in [("one", "done"), ("two", "failed"), ("three", "done")] {
+        let (ended, report) = publish(&lab.commit(build, page));
+        assert_eq!(ended, JobState::Succeeded, "{report}");
+        assert!(report.ends_with(&format!("\nafter={word}")), "{report}");
+        assert_eq!(lab.live(), page);
+        let told = fs::read_to_string(&log).unwrap();
+        assert!(told.starts_with(&format!("served {page}")), "{told}");
+    }
+    fs::remove_file(&log).unwrap();
+    let (ended, report) = publish(&lab.commit("exit 1", "four"));
+    assert_eq!(ended, JobState::Failed);
+    assert!(!report.contains("after="), "{report}");
+    assert!(!log.exists());
+}
+
+#[test]
 fn what_is_pushed_to_the_host_is_published_and_its_author_told() {
     let lab = Lab::new();
     let mut config = lab.config();
@@ -2518,4 +2558,363 @@ fn a_build_reads_its_variables_and_a_preview_only_those_for_everyone() {
     assert_eq!(state, JobState::Failed);
     fs::write(secrets.join("build"), "#").unwrap();
     assert!(load().public.is_empty() && load().build.is_empty());
+}
+
+#[test]
+fn a_private_repository_is_read_by_its_own_program_or_not_at_all() {
+    use std::os::unix::fs::PermissionsExt;
+    let lab = Lab::new();
+    let commit = lab.git(&["rev-parse", "HEAD"]);
+    let program = lab.dir.join("read");
+    let source = format!("ssh://git@git.test{}", lab.dir.join("repo").display());
+    let publisher = |script: &str| {
+        fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = lab.config();
+        config.source = source.clone();
+        config.reader = Some(program.clone());
+        Publisher::new(config, lab.secrets()).unwrap()
+    };
+    let refused = publisher("echo 'Host key verification failed.' >&2; exit 255");
+    let (id, _) = refused
+        .accept(&Event::Git(commit.parse().unwrap()))
+        .unwrap();
+    refused.run_next().unwrap();
+    let (state, report) = refused.job(id).unwrap();
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("the repository was not read"), "{report}");
+    assert_eq!(lab.live(), "");
+
+    let allowed = publisher("for last; do :; done; eval \"$last\"");
+    let id = allowed.retry(id).unwrap();
+    allowed.run_next().unwrap();
+    let (state, report) = allowed.job(id).unwrap();
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert_eq!(lab.live(), "one");
+}
+
+/// A site with a preview of `draft`, whose builds receive no secret.
+struct Reviewed {
+    lab: Lab,
+    config: Config,
+    secrets: Secrets,
+}
+
+impl Reviewed {
+    fn new() -> Self {
+        let lab = Lab::new();
+        for directory in ["previews", "desk/inbox", "desk/done"] {
+            fs::create_dir_all(lab.dir.join(directory)).unwrap();
+        }
+        let mut config = lab.config();
+        config.desk = Some(lab.dir.join("desk"));
+        config.previews = Some(Previews {
+            build: Vec::new(),
+            root: lab.dir.join("previews"),
+            host: "preview.test".into(),
+            max: 2,
+            days: 30,
+            run: Vec::new(),
+            check: None,
+            secure: false,
+            separator: ".".into(),
+        });
+        let mut secrets = lab.secrets();
+        secrets.build.clear();
+        let reviewed = Self {
+            lab,
+            config,
+            secrets,
+        };
+        let main = reviewed.lab.git(&["rev-parse", "HEAD"]);
+        let (state, report) = reviewed.run(&Event::Git(main.parse().unwrap()));
+        assert_eq!(state, JobState::Succeeded, "{report}");
+        reviewed.lab.git(&["checkout", "--quiet", "-b", "draft"]);
+        reviewed
+    }
+
+    fn publisher(&self) -> Publisher {
+        Publisher::new(self.config.clone(), self.secrets.clone()).unwrap()
+    }
+
+    fn end(&self, id: i64) -> (JobState, String) {
+        let publisher = self.publisher();
+        assert_eq!(publisher.run_next().unwrap(), Some(id));
+        publisher.job(id).unwrap()
+    }
+
+    fn run(&self, event: &Event) -> (JobState, String) {
+        let (id, _) = self.publisher().accept(event).unwrap();
+        self.end(id)
+    }
+
+    fn show(&self, commit: &str) -> (JobState, String) {
+        self.run(&Event::Preview {
+            branch: "draft".into(),
+            commit: commit.parse().unwrap(),
+        })
+    }
+
+    /// Build a page that no other build would make, and return its commit.
+    fn page(&self, page: &str) -> String {
+        let build = "mkdir -p dist && cp page dist/index.html && date +%N > dist/built";
+        let commit = self.lab.commit(build, page);
+        let (state, report) = self.show(&commit);
+        assert_eq!(state, JobState::Succeeded, "{report}");
+        commit
+    }
+
+    /// The commit, the digest and the state the console is told.
+    fn told(&self) -> (String, String, String) {
+        self.publisher().tell().unwrap();
+        let told = fs::read_to_string(self.lab.dir.join("desk/previews")).unwrap();
+        let words: Vec<&str> = told.split_whitespace().collect();
+        assert_eq!((words.len(), words[0]), (4, "draft"), "{told}");
+        (words[1].into(), words[2].into(), words[3].into())
+    }
+
+    fn order(&self, commit: &str, sealed: &str) -> Result<i64, String> {
+        let (commit, sealed) = (commit.parse().unwrap(), sealed.parse().unwrap());
+        self.publisher()
+            .order_adoption("draft", &commit, &sealed, "ada")
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[test]
+fn what_a_preview_shows_goes_online_as_it_is() {
+    let reviewed = Reviewed::new();
+    let commit = reviewed.page("draft");
+    let (held, sealed, state) = reviewed.told();
+    assert_eq!((&held, state.as_str()), (&commit, "ready"));
+    // Nothing goes online until someone asks.
+    assert_eq!(reviewed.publisher().run_next().unwrap(), None);
+    assert_eq!(reviewed.lab.live(), "one");
+
+    let desk = reviewed.lab.dir.join("desk");
+    let asked = format!("promote site draft {commit} {sealed}\n");
+    fs::write(desk.join("inbox/1"), asked).unwrap();
+    reviewed.publisher().attend().unwrap();
+    let said = fs::read_to_string(desk.join("done/1")).unwrap();
+    let id = said.trim().strip_prefix("ok\nasked, job ").unwrap();
+    let (state, report) = reviewed.end(id.parse().unwrap());
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    for line in [
+        format!("commit={commit}"),
+        format!("sha256={sealed}"),
+        "preview=draft".into(),
+        "initiator=console".into(),
+    ] {
+        assert!(report.lines().any(|one| one == line), "{line} in {report}");
+    }
+    assert_eq!(reviewed.lab.live(), "draft");
+    let built = |root: &str| {
+        let root = reviewed.lab.dir.join(root);
+        fs::read_to_string(root.join("current/built")).unwrap()
+    };
+    assert_eq!(built("root"), built("previews/draft"));
+
+    assert_eq!(reviewed.told().2, "online");
+    let again = reviewed.order(&commit, &sealed).unwrap_err();
+    assert!(again.contains("online already"), "{again}");
+    // Merged without another commit: it is not built a second time.
+    reviewed.lab.git(&["checkout", "--quiet", "main"]);
+    reviewed
+        .lab
+        .git(&["merge", "--quiet", "--ff-only", "draft"]);
+    let (state, report) = reviewed.run(&Event::Git(commit.parse().unwrap()));
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert!(report.contains("skipped="), "{report}");
+    assert_eq!(built("root"), built("previews/draft"));
+}
+
+#[test]
+fn an_approval_falls_with_the_source_or_the_digest_it_was_given_for() {
+    let reviewed = Reviewed::new();
+    let commit = reviewed.page("draft");
+    let (_, sealed, _) = reviewed.told();
+    for (commit, sealed) in [(&"a".repeat(40), &sealed), (&commit, &"b".repeat(64))] {
+        let refused = reviewed.order(commit, sealed).unwrap_err();
+        assert!(refused.contains("no longer holds"), "{refused}");
+    }
+
+    // The bytes changed while the order waited its turn.
+    let id = reviewed.order(&commit, &sealed).unwrap();
+    let page = reviewed.lab.dir.join("previews/draft/current/index.html");
+    fs::write(&page, "other").unwrap();
+    let (state, report) = reviewed.end(id);
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("no longer holds"), "{report}");
+    fs::write(&page, "draft").unwrap();
+
+    // The branch moved, and its preview does not know yet.
+    let next = reviewed.lab.commit("exit 1", "next");
+    let id = reviewed.publisher().retry(id).unwrap();
+    let (state, report) = reviewed.end(id);
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("its branch has moved"), "{report}");
+
+    // Once it knows, the order is not even taken.
+    assert_eq!(reviewed.show(&next).0, JobState::Failed);
+    assert_eq!(reviewed.told().2, "moved");
+    assert!(reviewed.order(&commit, &sealed).is_err());
+    assert_eq!(reviewed.lab.live(), "one");
+}
+
+#[test]
+fn a_preview_built_otherwise_than_production_is_refused_with_the_reason() {
+    let mut reviewed = Reviewed::new();
+    let commit = reviewed.page("draft");
+    let (_, sealed, _) = reviewed.told();
+    let refused = |reviewed: &Reviewed, state: &str, why: &str| {
+        assert_eq!(reviewed.told().2, state);
+        let said = reviewed.order(&commit, &sealed).unwrap_err();
+        assert!(said.contains(why), "{said}");
+    };
+
+    let api = ("VITE_API".to_string(), "https://api.test".to_string());
+    reviewed.secrets.public.extend([api]);
+    refused(&reviewed, "settings", "public variables");
+    reviewed.secrets.public.clear();
+
+    let token = ("CMS_TOKEN".to_string(), READ.to_string());
+    reviewed.secrets.build.extend([token]);
+    refused(&reviewed, "variables", "that no preview has");
+    reviewed.secrets.build.clear();
+
+    reviewed.config.previews.as_mut().unwrap().build = vec!["true".into()];
+    refused(&reviewed, "apart", "not built like");
+    reviewed.config.previews.as_mut().unwrap().build.clear();
+
+    reviewed.publisher().freeze(1, "sales week").unwrap();
+    let said = reviewed.order(&commit, &sealed).unwrap_err();
+    assert!(said.contains("sales week"), "{said}");
+    reviewed.publisher().thaw().unwrap();
+    assert!(reviewed.order(&commit, &sealed).is_ok());
+}
+
+#[test]
+fn a_branch_merged_since_does_not_take_what_is_live_back() {
+    let reviewed = Reviewed::new();
+    let commit = reviewed.page("draft");
+    let (_, sealed, _) = reviewed.told();
+    let lab = &reviewed.lab;
+    lab.git(&["checkout", "--quiet", "main"]);
+    lab.git(&["merge", "--quiet", "--ff-only", "draft"]);
+    let newer = lab.commit("mkdir -p dist && cp page dist/index.html", "newer");
+    let (state, report) = reviewed.run(&Event::Git(newer.parse().unwrap()));
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    let id = reviewed.order(&commit, &sealed).unwrap();
+    let (state, report) = reviewed.end(id);
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("older than what is live"), "{report}");
+    assert_eq!(reviewed.lab.live(), "newer");
+}
+
+#[test]
+fn a_preview_that_does_not_answer_online_gives_its_place_back() {
+    let mut reviewed = Reviewed::new();
+    let commit = reviewed.page("draft");
+    let (_, sealed, _) = reviewed.told();
+    // What production expects of it, and its preview never had to give.
+    let page = reviewed.lab.dir.join("root/current/index.html");
+    let run = ["grep", "-q", "one", page.to_str().unwrap()];
+    reviewed.config.readiness = vec![Probe::Command {
+        run: run.map(String::from).to_vec(),
+    }];
+    let id = reviewed.order(&commit, &sealed).unwrap();
+    let (state, report) = reviewed.end(id);
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("is back and verified"), "{report}");
+    assert_eq!(reviewed.lab.live(), "one");
+}
+
+#[test]
+fn a_build_is_followed_step_by_step_and_its_secrets_never_reach_the_journal() {
+    const CANARY: &str = "canary-3f9b1c77d2-of-the-feed";
+    const KEY: &str = "-----BEGIN KEY-----\ncanary-of-several-lines\n-----END KEY-----";
+    let lab = Lab::new();
+    let board = lab.dir.join("builds");
+    fs::create_dir(&board).unwrap();
+    let mut secrets = lab.secrets();
+    secrets.build.insert("FEED".into(), CANARY.into());
+    secrets.build.insert("KEY".into(), KEY.into());
+    let mut config = lab.config();
+    config.timeout_seconds = 60;
+    let publisher = Arc::new(Publisher::new(config, secrets).unwrap());
+    let gate = |name: &str| lab.dir.join(name).display().to_string();
+    // Half of the secret is written, and the rest comes later.
+    let script = format!(
+        "echo '-- install --'; sleep 2; echo '-- build --'; echo \"$KEY\"
+         printf 'feed %s' \"$(printf %s \"$FEED\" | cut -c1-12)\"
+         touch {}; while ! test -e {}; do sleep 0.1; done
+         printf '%s\\n' \"$(printf %s \"$FEED\" | cut -c13-)\"
+         seq 1 20000 | sed \"s/\\$/ $FEED/\"; exit 1",
+        gate("half"),
+        gate("go")
+    );
+    let commit = lab.commit(&script, "two");
+    let (id, _) = publisher
+        .accept(&Event::Git(commit.parse().unwrap()))
+        .unwrap();
+    let builder = publisher.clone();
+    let build = thread::spawn(move || builder.run_next().unwrap());
+    let journal = || {
+        publisher
+            .note_builds(&board, &mut Default::default())
+            .unwrap();
+        let text = fs::read_to_string(board.join(format!("log-{id}"))).unwrap();
+        assert!(!text.contains("canary"), "{text}");
+        text
+    };
+    let started = Instant::now();
+    let mut seen = Vec::new();
+    while !lab.dir.join("half").exists() {
+        assert!(started.elapsed() < Duration::from_secs(30));
+        seen.push(journal());
+        thread::sleep(Duration::from_millis(50));
+    }
+    let is_installing = |text: &String| {
+        let last = text.split("\n\n").next().unwrap().lines().last();
+        last.is_some_and(|step| step.starts_with("step install ") && step.ends_with(" - running"))
+    };
+    assert!(seen.iter().any(is_installing), "{seen:?}");
+    let half = journal();
+    assert!(half.starts_with("journal running 0\nstep fetch "), "{half}");
+    assert!(
+        half.ends_with("-- build --\n[hidden]\n[hidden]\n[hidden]\n"),
+        "{half}"
+    );
+
+    fs::write(lab.dir.join("go"), "").unwrap();
+    build.join().unwrap();
+    let text = journal();
+    let (head, lines) = text.split_once("\n\n").unwrap();
+    let steps: Vec<Vec<&str>> = head
+        .lines()
+        .skip(1)
+        .map(|l| l.split(' ').collect())
+        .collect();
+    let names: Vec<&str> = steps.iter().map(|step| step[1]).collect();
+    assert_eq!(names, ["fetch", "install", "build"]);
+    let ends: Vec<&str> = steps.iter().map(|step| step[4]).collect();
+    assert_eq!(ends, ["succeeded", "succeeded", "failed"]);
+    assert!(
+        steps.iter().all(|step| step[3].parse::<i64>().is_ok()),
+        "{head}"
+    );
+    // What is left keeps the number its lines have in the whole.
+    let first: usize = head
+        .lines()
+        .next()
+        .unwrap()
+        .split(' ')
+        .next_back()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let number: usize = lines.split(' ').next().unwrap().parse().unwrap();
+    assert_eq!(first, 6 + number - 1);
+    assert!(lines.starts_with(&format!("{number} [hidden]\n")));
+    assert!(lines.contains("the build failed"));
 }

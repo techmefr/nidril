@@ -1,5 +1,7 @@
 //! The build command of a tree that declares none. Names are read, nothing runs.
 
+use crate::progress::{BUILDS, INSTALLS};
+
 /// Lock file to what installs and what runs a script. The lock makes the build
 /// repeatable.
 const LOCKS: &[(&str, &str, &str)] = &[
@@ -41,7 +43,8 @@ pub(crate) fn command_from(
                 Some(path) => format!("(cd {path} && {install})"),
                 None => (*install).into(),
             };
-            let line = format!("{install} && {run} {script}");
+            let line =
+                format!("echo '{INSTALLS}' && {install} && echo '{BUILDS}' && {run} {script}");
             Ok(["sh".into(), "-c".into(), line].to_vec())
         }
         [] => Err("package.json without a lock file: declare the build command".into()),

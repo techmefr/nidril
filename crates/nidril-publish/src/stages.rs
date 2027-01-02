@@ -365,7 +365,7 @@ impl Publisher {
         if let Err(e) = self.call_off(stages) {
             eprintln!("the copy beside was not removed: {e}");
         }
-        Ok(format!("{}\nshare={WHOLE}", rollout.report))
+        Ok(self.follow(job.id, format!("{}\nshare={WHOLE}", rollout.report)))
     }
 
     pub(crate) fn abandon(&self, release: &Revision) -> Outcome<String> {
@@ -547,6 +547,11 @@ impl Publisher {
                 self.freeze(hours.parse()?, &reason.join(" "))?;
                 return Ok("nothing new goes live".into());
             }
+            ["promote", _, preview, commit, sealed] => {
+                let (commit, sealed) = (commit.parse()?, sealed.parse()?);
+                let id = self.order_adoption(preview, &commit, &sealed, "console")?;
+                return Ok(format!("asked, job {id}"));
+            }
             ["publish", _] => {
                 let seed = format!("console-{}", seconds(SystemTime::now()));
                 let (id, _) = self.accept_by(&Event::Content(seed), "console")?;
@@ -611,6 +616,7 @@ impl Publisher {
         if self.config.stages.is_some() {
             put(&desk.join("status"), &format!("{}\n", self.rollout()?))?;
         }
+        self.tell_previews(desk)?;
         self.tell_pages()?;
         self.tell_copies()?;
         for entry in fs::read_dir(desk.join("done"))? {

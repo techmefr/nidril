@@ -13,6 +13,7 @@ const USAGE: &str = "usage:
   nidril-publish serve <config.json> <secrets-dir>
   nidril-publish publish <config.json> <secrets-dir> <commit>
   nidril-publish promote <config.json> <secrets-dir> <release>
+  nidril-publish promote <config.json> <secrets-dir> <preview> <commit> <digest>
   nidril-publish history <config.json> <secrets-dir>
   nidril-publish env <config.json> <secrets-dir> <file.env> [--apply]
   nidril-publish health <config.json> <secrets-dir>
@@ -79,6 +80,12 @@ fn run() -> Outcome<()> {
             let (id, _) = load(config, secrets)?.accept_by(&event, "operator")?;
             say(&format!("job {id}"))?;
             Ok(())
+        }
+        ["promote", config, secrets, preview, commit, sealed] => {
+            let (commit, sealed) = (commit.parse()?, sealed.parse()?);
+            let publisher = load(config, secrets)?;
+            let id = publisher.order_adoption(preview, &commit, &sealed, &operator())?;
+            say(&format!("job {id}"))
         }
         ["history", config, secrets] => {
             let mut lines = Vec::new();

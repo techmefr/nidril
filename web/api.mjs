@@ -11,6 +11,14 @@ export function takeToken(location, history, storage) {
   return storage.getItem(KEY)
 }
 
+async function reasonOf(answer) {
+  try {
+    return (await answer.json()).error ?? null
+  } catch {
+    return null
+  }
+}
+
 export function client(token, fetch) {
   return async (name, body = {}) => {
     const answer = await fetch(`/api/${name}`, {
@@ -19,7 +27,7 @@ export function client(token, fetch) {
       headers: { 'Content-Type': 'application/json', 'X-Nidril-Token': token },
       body: JSON.stringify(body),
     })
-    if (!answer.ok) throw Object.assign(new Error(String(answer.status)), { status: answer.status })
+    if (!answer.ok) throw Object.assign(new Error(String(answer.status)), { status: answer.status, reason: await reasonOf(answer) })
     return answer.json()
   }
 }

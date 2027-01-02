@@ -2,8 +2,8 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['found', 'mesh', 'draw', 'nas', 'uplink', 'domains', 'devices', 'capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['adopt', 'peer', 'part', 'serve', 'unserve', 'reach', 'unreach', 'borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const READINGS = ['found', 'mesh', 'draw', 'nas', 'uplink', 'domains', 'devices', 'capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'support', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
+const CHANGES = ['reader', 'trust', 'distrust', 'after', 'adopt', 'peer', 'part', 'serve', 'unserve', 'reach', 'unreach', 'borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'path', 'unpath', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'promote', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -14,11 +14,14 @@ export function shortName(unit) {
 
 const newestFirst = (jobs) => [...jobs].sort((a, b) => b.id - a.id)
 
+// A part of a journal being watched: it is read once, by whoever asked.
+const SLICE = /^build \S+ \d+ \d+$/
+
 export function latestReadings(jobs) {
   const found = new Map()
   for (const job of newestFirst(jobs)) {
     const key = readingKey(job.agent, job.action)
-    if (job.state !== 'succeeded' || !READINGS.includes(job.action.split(' ')[0]) || found.has(key)) continue
+    if (job.state !== 'succeeded' || SLICE.test(job.action) || !READINGS.includes(job.action.split(' ')[0]) || found.has(key)) continue
     found.set(key, job.id)
   }
   return found
@@ -40,7 +43,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { shares: names(values.shares), applications: names(values.applications), services: names(values.services).filter((unit) => !unit.startsWith(SCRIPT_UNIT)), hasScripts: values.scripts === 'on', canDraw: values.draws === 'on', hasDevices: values.devices === 'on', hasUplink: values.uplink === 'on', hasMesh: values.mesh === 'on', nas: names(values.nas), hasDomains: values.domains === 'on', hasFound: values.found === 'on', hasEvents: values.events === 'on', hasSilences: values.silences === 'on', hasSignals: values.signals === 'on', canForesee: values.rules === 'on', managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasSpace: values.space === 'on', hasAccounts: values.accounts === 'on', hasSystem: values.system === 'on', hasComponents: values.components === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
+  return { shares: names(values.shares), applications: names(values.applications), services: names(values.services).filter((unit) => !unit.startsWith(SCRIPT_UNIT)), hasScripts: values.scripts === 'on', canDraw: values.draws === 'on', hasDevices: values.devices === 'on', hasUplink: values.uplink === 'on', hasMesh: values.mesh === 'on', nas: names(values.nas), hasDomains: values.domains === 'on', hasFound: values.found === 'on', hasEvents: values.events === 'on', hasSilences: values.silences === 'on', hasSignals: values.signals === 'on', canForesee: values.rules === 'on', managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasSpace: values.space === 'on', hasAccounts: values.accounts === 'on', hasSupport: values.support === 'on', hasSystem: values.system === 'on', hasComponents: values.components === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
 }
 
 export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly', 'never', 'always']
@@ -72,6 +75,53 @@ export function builds(output, now) {
       const until = ended ?? (state === 'running' ? now : null)
       return { id: Number(id), state, preview: place === LIVE ? null : place, commit: commit === '-' ? null : commit, asked, seconds: started === null || until === null ? null : Math.max(0, Math.round(until - started)) }
     })
+}
+
+const STEPS = ['fetch', 'install', 'build', 'before', 'check', 'switch', 'after']
+const ENDLESS = ['queued', 'running']
+const MOST_LINES = 5000
+const FAULT = /\b(errors?|err!|fail(ed|ure|s)?|fatal|panic(ked)?|exception|denied|cannot|not found)\b|ERR_|✖|✘/i
+
+// What a journal says from a line on, with the steps and where to go on.
+export function buildSlice(output) {
+  const [head, ...rest] = (output ?? '').split('\n\n')
+  const values = pairs(head)
+  const [from, next, last] = [values.from, values.next, values.last].map(quantity)
+  if (!BUILD_STATES.includes(values.state) || [from, next, last].includes(null)) return null
+  const steps = head
+    .split('\n')
+    .filter((line) => line.startsWith('step='))
+    .map((line) => line.slice('step='.length).split(' '))
+    .filter(([name, begun]) => STEPS.includes(name) && quantity(begun) !== null)
+    .map(([name, begun, over, state]) => ({ name, begun: quantity(begun), over: quantity(over), state: BUILD_STATES.includes(state) ? state : 'unknown' }))
+  return { state: values.state, from, next, last, steps, lines: rest.join('\n\n').split('\n').slice(0, next - from) }
+}
+
+// A build being watched, once this slice came. Lines that went before they were
+// read are counted, not passed over in silence.
+export function watchedNext(run, slice) {
+  const missed = slice.from - run.next
+  const lines = [...run.lines, ...(missed > 0 ? [{ missed }] : []), ...slice.lines].slice(-MOST_LINES)
+  return { lines, steps: slice.steps, state: slice.state, next: slice.next, last: slice.last }
+}
+
+export const isWatchOver = (run) => !ENDLESS.includes(run.state) && run.next >= run.last
+export const isFault = (line) => FAULT.test(line)
+
+export function watchedLines({ lines, words, isErrorsOnly }) {
+  const wanted = words.trim().toLowerCase()
+  if (!wanted && !isErrorsOnly) return lines
+  return lines.filter((line) => typeof line === 'string' && line.toLowerCase().includes(wanted) && (!isErrorsOnly || isFault(line)))
+}
+
+// Where it stopped, for one that did not go to its end.
+export const stoppedAt = ({ state, steps }) => (['failed', 'cancelled'].includes(state) ? (steps.at(-1)?.name ?? null) : null)
+
+// The report comes last: what the build itself wrote never takes its place.
+export function buildDigest({ state, lines }) {
+  if (state !== 'succeeded') return null
+  const line = lines.findLast((one) => typeof one === 'string' && /^sha256=[0-9a-f]{64}$/.test(one))
+  return line?.slice('sha256='.length) ?? null
 }
 
 // The publication that answers an order is the first newer than what there was.
@@ -198,14 +248,18 @@ export function declared(output) {
   const ruled = lines.map((line) => /^rule=(\S+) (\S+) (.+)$/.exec(line)).filter(Boolean).map(([, name, label, text]) => ({ name, label, rule: ruleOf(text) })).filter(({ rule }) => rule)
   const scraped = new Map(lines.filter((line) => line.startsWith('scraped=')).map((line) => line.slice('scraped='.length).split(' ')))
   const cached = lines.map((line) => /^cached=(\S+) (\S+) (\d+)$/.exec(line)).filter(Boolean).map(([, name, path, seconds]) => ({ name, path, seconds: Number(seconds) }))
+  const answered = lines.map((line) => /^path=(\S+) (\S+) (\S+?)( strip)?( public)?$/.exec(line)).filter(Boolean).map(([, name, path, to, strip, open]) => ({ name, path, to, isStripped: Boolean(strip), isOpened: Boolean(open) }))
   const vouched = new Set(lines.filter((line) => line.startsWith('vouched=')).map((line) => line.slice('vouched='.length)))
   const audience = new Set(lines.filter((line) => line.startsWith('audience=')).map((line) => line.slice('audience='.length)))
   const before = new Map(lines.filter((line) => line.startsWith('before=')).map((line) => line.slice('before='.length).split(' ')))
+  const after = new Map(lines.filter((line) => line.startsWith('after=')).map((line) => line.slice('after='.length).split(' ')))
   const proxied = new Map(lines.map((line) => /^proxy=(\S+) (\d+) (\d+)$/.exec(line)).filter(Boolean).map(([, name, body, seconds]) => [name, { body: Number(body), seconds: Number(seconds) }]))
   const moved = lines.map((line) => /^moved=(\S+) (\S+) (\S+) (permanent|temporary)$/.exec(line)).filter(Boolean).map(([, name, from, to, word]) => ({ name, from, to, isPermanent: word === 'permanent' }))
   const headers = lines.map((line) => /^header=(\S+) (\S+) (.+)$/.exec(line)).filter(Boolean).map(([, name, header, value]) => ({ name, header, value }))
   const pushed = new Map(lines.filter((line) => line.startsWith('push=')).map((line) => line.slice('push='.length).split(' ')))
   const keys = lines.map((line) => /^key=(\S+) (\S+) (\S+)$/.exec(line)).filter(Boolean).map(([, name, label, kind]) => ({ name, label, kind }))
+  const forges = new Map(lines.map((line) => /^forge=(\S+) (\S+) (known|trusted|seen|unseen)(?: (\S+ \S+))?$/.exec(line)).filter(Boolean).map(([, name, host, state, key = null]) => [name, { host, state, key }]))
+  const readers = new Map(lines.map((line) => /^reader=(\S+) (none|awaited|\S+ \S+)$/.exec(line)).filter(Boolean).filter(([, name]) => forges.has(name)).map(([, name, key]) => [name, { key: key.includes(' ') ? key : null, isNone: key === 'none', forge: forges.get(name) }]))
   const recipes = new Map(lines.filter((line) => line.startsWith('recipe=')).map((line) => line.slice('recipe='.length).split(' ')).map(([name, ...given]) => [name, Object.fromEntries(given.map((one) => one.split('=')))]))
   const labels = new Map(lines.filter((line) => line.startsWith('labels=')).map((line) => line.slice('labels='.length).split(' ')).filter(([name, all]) => name && all).map(([name, all]) => [name, all.split(',')]))
   const guarded = new Set(lines.filter((line) => line.startsWith('protected=')).map((line) => line.slice('protected='.length)))
@@ -245,7 +299,7 @@ export function declared(output) {
   const portals = items.filter(isPortal).map(({ name }) => name)
   const shown = lines.filter((line) => line.startsWith('shown=')).map((line) => line.slice('shown='.length).split(' '))
   const statusPages = items.filter(isPage).map(({ name }) => ({ name, applications: shown.filter(([page]) => page === name).map(([, application]) => application) }))
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isDevice(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), mesh, labels, guarded, borrowed, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, mounted, vouched, cached, connected, scraped, ruled, indicated, relayed, uplink, numbered, admitted, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isDevice(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), mesh, labels, guarded, borrowed, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, after, proxied, headers, pushed, keys, readers, recipes, hooks, attached, mounted, vouched, cached, answered, connected, scraped, ruled, indicated, relayed, uplink, numbered, admitted, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {
@@ -320,15 +374,36 @@ export function creation(jobs, agent, name) {
   const [, kind, , source = null, branch = null, ...options] = job.action.split(' ')
   if (kind === 'image') return { kind, image: source, source: null, branch: null, database: false, cache: false }
   if (kind === 'database') return { kind, engine: source ?? 'postgresql', source: null, branch: null, database: true, cache: false }
-  return { kind, source, branch, database: options.includes('database'), cache: options.includes('cache') }
+  return { kind, source: source && sourceOf(source), branch, database: options.includes('database'), cache: options.includes('cache') }
 }
 
 // Stopped for want of visitors, and not by someone.
 const isAsleep = (row, inspected, sleeping) => sleeping.has(row.name) && pairs(inspected?.output).ActiveState === 'inactive'
 
+// `git@host:owner/name` says the same as `ssh://git@host/owner/name`.
+export const sourceOf = (text) => text.replace(/^git@([^:/]+):/, 'ssh://git@$1/')
+
+// The page of a repository, whichever way it is read.
+export const repositoryPage = (source) => source.replace(/^ssh:\/\/git@([^:/]+)(:\d+)?\//, 'https://$1/').replace(/(\.git)?\/?$/, '')
+
+// Where a forge takes the keys that only read one repository.
+export function deployKeys(source) {
+  const address = repositoryPage(source)
+  const { hostname } = new URL(address)
+  if (hostname === 'github.com') return `${address}/settings/keys/new`
+  return hostname.includes('gitlab') ? `${address}/-/settings/repository` : `${address}/settings/keys`
+}
+
+// As forges print it, to be compared by eye.
+export async function fingerprint(key) {
+  const bytes = Uint8Array.from(atob(key.split(' ')[1]), (one) => one.charCodeAt(0))
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return `SHA256:${btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/=+$/, '')}`
+}
+
 // Where a forge lists the webhooks of a repository.
 export function webhookSettings(source) {
-  const address = source.replace(/(\.git)?\/?$/, '')
+  const address = repositoryPage(source)
   const { hostname } = new URL(address)
   if (hostname === 'github.com') return `${address}/settings/hooks/new`
   return hostname.includes('gitlab') ? `${address}/-/hooks` : `${address}/settings/hooks`
@@ -393,10 +468,34 @@ export function services({ agents, jobs, readings, tiles }) {
   return rows
 }
 
-export function projects({ agents, rows, tiles }) {
+// The identifier is what everything else names; the title is only for reading.
+export const titled = (rows, named) =>
+  rows.map((row) => {
+    const one = named.find(({ kind, agent, service }) => kind === 'service' && agent === row.agent && service === row.name)
+    return { ...row, title: one?.name ?? row.name, tags: one?.tags ?? [], isNamed: one !== undefined }
+  })
+
+const MOST_TAGS = 12
+const TAG = /^[a-z0-9-]{1,40}$/
+export function tagsOf(text) {
+  const tags = [...new Set(text.toLowerCase().split(/[\s,]+/).filter(Boolean))]
+  return tags.length <= MOST_TAGS && tags.every((tag) => TAG.test(tag)) ? tags : null
+}
+
+// What the controller answers when nothing was created for want of room.
+export function overQuota(reason) {
+  const match = /^over the quota of (.+), limited to (\d+)$/.exec(reason ?? '')
+  return match ? { place: match[1], most: match[2] } : null
+}
+
+export function projects({ agents, rows, tiles, named = [] }) {
   const groups = new Map()
   const at = (name) => {
-    if (!groups.has(name)) groups.set(name, { name, environments: [], services: [], links: [] })
+    if (!groups.has(name)) {
+      const places = named.filter((one) => one.project === name && one.kind !== 'service')
+      const whole = places.find((one) => one.kind === 'project')
+      groups.set(name, { name, title: whole?.name ?? name, tags: [...new Set(places.flatMap((one) => one.tags))], places, environments: [], services: [], links: [] })
+    }
     return groups.get(name)
   }
   for (const agent of agents) {
@@ -431,7 +530,7 @@ export function reaches(rule, row, agent) {
 const NAME = /^[a-z][a-z0-9-]{0,18}$/
 export const isName = (text) => NAME.test(text)
 const BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$/
-const SOURCE = /^https:\/\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+$/
+const SOURCE = /^(https:\/\/[A-Za-z0-9._-]+\/|ssh:\/\/git@[a-z0-9][a-z0-9.-]*(:[1-9]\d{0,4})?\/)[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+$/
 const SOURCE_MAX = 200
 export const PUSHED = 'push'
 
@@ -459,7 +558,7 @@ function imageProblem(values) {
 export function wizardProblem(step, values) {
   if (step === 0 && values.kind === 'image') return imageProblem(values)
   if (step === 0 && values.kind !== 'database') {
-    if (values.source !== PUSHED && (!SOURCE.test(values.source) || values.source.includes('..') || values.source.length > SOURCE_MAX)) return 'badSource'
+    if (values.source !== PUSHED && (!SOURCE.test(sourceOf(values.source)) || values.source.includes('..') || values.source.length > SOURCE_MAX)) return 'badSource'
     if (!BRANCH.test(values.branch || 'main') || values.branch.includes('..')) return 'badBranch'
     if (values.kind === 'compose' && !ENTRY.test(values.entry)) return 'badEntry'
     if (values.kind === 'compose') return containerProblem({ innerPort: values.innerPort })
@@ -467,13 +566,15 @@ export function wizardProblem(step, values) {
   }
   if (step === 1 && !NAME.test(values.name)) return 'badName'
   if (step === 2 && !values.agent) return 'noHost'
+  if (step === 2 && values.isAsked && !values.access) return 'chooseAccess'
+  if (step === 2 && values.isAsked && values.access === 'reach_public' && !isDomain(values.address)) return 'badAddress'
   return null
 }
 
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...can.built.map((name) => `builds ${name}`), ...can.followed.map((name) => `visits ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCounted ? ['requests'] : []), ...(can.isTimed ? ['speed'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.isAudited ? ['audit'] : []), ...(can.hasDisks ? ['disks'] : []), ...(can.hasSpace ? ['space'] : []), ...(can.hasSilences ? ['silences'] : []), ...(can.hasDevices ? ['devices'] : []), ...(can.hasUplink ? ['uplink'] : []), ...(can.hasMesh ? ['mesh'] : []), ...can.nas.map((name) => `nas ${name}`), ...(can.hasDomains ? ['domains'] : []), ...(can.hasFound ? ['found'] : []), ...(can.hasSignals ? ['signals'] : []), ...(can.changes.includes('mount') ? ['units'] : []), ...(can.hasAccounts ? ['accounts'] : []), ...(can.hasSystem ? ['system'] : []), ...(can.hasScripts ? ['scripts'] : []), ...(can.hasEvents ? ['events'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.isLending ? ['databases'] : []), ...(can.isPointing ? ['dns'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : []), ...(can.hasCopies ? ['copies'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...can.built.map((name) => `builds ${name}`), ...can.followed.map((name) => `visits ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCounted ? ['requests'] : []), ...(can.isTimed ? ['speed'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.isAudited ? ['audit'] : []), ...(can.hasDisks ? ['disks'] : []), ...(can.hasSpace ? ['space'] : []), ...(can.hasSilences ? ['silences'] : []), ...(can.hasDevices ? ['devices'] : []), ...(can.hasUplink ? ['uplink'] : []), ...(can.hasMesh ? ['mesh'] : []), ...can.nas.map((name) => `nas ${name}`), ...(can.hasDomains ? ['domains'] : []), ...(can.hasFound ? ['found'] : []), ...(can.hasSignals ? ['signals'] : []), ...(can.changes.includes('mount') ? ['units'] : []), ...(can.hasAccounts ? ['accounts'] : []), ...(can.hasSupport ? ['support'] : []), ...(can.hasSystem ? ['system'] : []), ...(can.hasScripts ? ['scripts'] : []), ...(can.hasEvents ? ['events'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.isLending ? ['databases'] : []), ...(can.isPointing ? ['dns'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : []), ...(can.hasCopies ? ['copies'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -612,6 +713,9 @@ const OWN_PATHS = /^\/(?:hooks|_nidril|\.well-known|oauth2)(?:\/|$)/
 // What is below a path is kept only when all of it is sent.
 export const isMove = (from, to) => MOVED.test(from) && !OWN_PATHS.test(from) && to !== '' && ARRIVAL.test(to) && (from.endsWith('/*') || !to.endsWith('/*'))
 
+// A path that another application answers, with all there is below it.
+export const isAnswered = (path) => path.length <= 100 && /^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._~-]+){1,4}$/.test(path) && !OWN_PATHS.test(path)
+
 const MOST_CACHED_SECONDS = 2592000
 export const isCached = (path, seconds) => MOVED.test(path) && !OWN_PATHS.test(path) && /^[1-9][0-9]{0,6}$/.test(seconds) && Number(seconds) <= MOST_CACHED_SECONDS
 
@@ -645,8 +749,15 @@ export function updates(output) {
 
 const PREVIEW_URL = /^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/
 
+const FITNESS = ['ready', 'moved', 'online', 'apart', 'variables', 'settings']
+const SHA256 = /^[0-9a-f]{64}$/
+
+// What each preview holds comes apart: a host that does not say it offers nothing to put online.
 export function previews(output) {
-  return (output ?? '').split('\n').map((line) => line.split(' ')).filter(([name, branch, url, ...rest]) => name && branch && PREVIEW_URL.test(url ?? '') && !rest.length).map(([name, branch, url]) => ({ name, branch, url }))
+  const lines = (output ?? '').split('\n').map((line) => line.split(' '))
+  const isVersion = ([word, , , commit, digest, fitness, ...rest]) => word === 'version' && REVISION.test(commit ?? '') && SHA256.test(digest ?? '') && FITNESS.includes(fitness) && !rest.length
+  const held = new Map(lines.filter(isVersion).map(([, name, branch, commit, digest, fitness]) => [`${name} ${branch}`, { commit, digest, fitness }]))
+  return lines.filter(([name, branch, url, ...rest]) => name && branch && PREVIEW_URL.test(url ?? '') && !rest.length).map(([name, branch, url]) => ({ name, branch, url, held: held.get(`${name} ${branch}`) ?? null }))
 }
 
 const WHOLE = 100
@@ -1212,6 +1323,29 @@ export function disks(output, now) {
   return { at, found: found.sort((a, b) => HEALTHS.indexOf(a.state) - HEALTHS.indexOf(b.state)) }
 }
 
+const SUPPORTS = ['ended', 'ending', 'unknown', 'supported']
+const PRODUCTS = {
+  nixos: 'NixOS', debian: 'Debian', ubuntu: 'Ubuntu', alpine: 'Alpine Linux', fedora: 'Fedora', rocky: 'Rocky Linux', almalinux: 'AlmaLinux', rhel: 'Red Hat Enterprise Linux', centos: 'CentOS', ol: 'Oracle Linux', amzn: 'Amazon Linux', 'opensuse-leap': 'openSUSE Leap',
+  node: 'Node.js', python: 'Python', php: 'PHP', ruby: 'Ruby', postgresql: 'PostgreSQL', mariadb: 'MariaDB', mysql: 'MySQL', redis: 'Redis', valkey: 'Valkey',
+  nextjs: 'Next.js', nuxt: 'Nuxt', angular: 'Angular', laravel: 'Laravel', symfony: 'Symfony', django: 'Django', rails: 'Ruby on Rails',
+}
+
+// Until when each thing receives security fixes, the most urgent first. What was
+// read long ago no longer says that a version still does.
+export function support(output, now) {
+  const values = pairs(output)
+  const at = quantity(values.at)
+  if (at === null) return null
+  const isOld = now - at > DAY
+  const items = output.split('\n').map((line) => line.split(' ')).filter((words) => words[0] === 'item' && words.length === 6).map(([, state, name, version, until, holder]) => {
+    const known = SUPPORTS.includes(state) ? state : 'unknown'
+    const day = Date.parse(`${until}T00:00:00Z`) / 1000
+    return { state: isOld && known === 'supported' ? 'unknown' : known, name: name === 'system' ? null : (PRODUCTS[name] ?? name), version: orNull(version), until: Number.isNaN(day) ? null : day, holder }
+  })
+  const table = quantity(values.table)
+  return { at, table, isTableOld: values.old === 'yes', unread: names(values.unread), left: Math.max(0, (quantity(values.total) ?? 0) - items.length), items: items.sort((a, b) => SUPPORTS.indexOf(a.state) - SUPPORTS.indexOf(b.state)) }
+}
+
 // Each line says whose it is: ">" was sent, "<" is the answer, "+" goes on.
 export function explanation(output) {
   const lines = (output ?? '').split('\n').filter(Boolean)
@@ -1236,6 +1370,8 @@ const KINDS = ['postponed', 'accepted']
 const BACK = ['ended', 'exploited', 'exposed', 'fixable']
 
 export const choices = Object.keys(CHOICES)
+// What is planned, or waits for a fix, still applies.
+export const reasonsNotApplicable = ['protected', 'unused', 'mistaken']
 export const reasonsFor = (isFixed) => REASONS.filter((reason) => reason !== 'nofix' || !isFixed)
 
 export function decisionAction({ application, flaw, choice, reason }) {
@@ -1280,6 +1416,38 @@ export function weaknesses(agents, readings, now = Date.now() / 1000) {
     place(SEVERITIES, a.severity) - place(SEVERITIES, b.severity) ||
     Number(b.score ?? 0) - Number(a.score ?? 0)
   return { reports, items: items.sort(order), aside: decided.filter((one) => one.isHeld) }
+}
+
+// Where the correction of a flaw stands, in the order of the board.
+export const FLAW_STATES = ['new', 'todo', 'progress', 'partial', 'fixed', 'not_applicable']
+export const NOT_APPLICABLE = 'not_applicable'
+export const NOBODY = '-'
+const SETTLED = ['fixed', NOT_APPLICABLE]
+export const isOpenFlaw = ({ state }) => !SETTLED.includes(state)
+
+// The most urgent first. Nobody in charge is asked for like anyone else.
+export function followed(flaws, { application = '', person = '' } = {}) {
+  return flaws
+    .filter((one) => FLAW_STATES.includes(one.state))
+    .map(({ flaw, application: name, exploited, fixed_version: fixed, changed_at: changedAt, changed_by: changedBy, ...one }) => {
+      const item = { ...one, id: flaw, name, isExploited: exploited, fixed, changedAt, changedBy }
+      return { ...item, urgency: urgency(item, one.exposure) }
+    })
+    .filter((one) => (!application || one.name === application) && (!person || (one.person ?? NOBODY) === person))
+    .sort((a, b) => place(URGENCIES, a.urgency) - place(URGENCIES, b.urgency) || Number(b.score ?? 0) - Number(a.score ?? 0) || a.id.localeCompare(b.id))
+}
+
+// The next column on that side, or none. What does not apply is taken up again as new.
+export function besideFlaw(state, side) {
+  if (state === NOT_APPLICABLE) return side < 0 ? FLAW_STATES[0] : null
+  return FLAW_STATES[FLAW_STATES.indexOf(state) + side] ?? null
+}
+
+// Who may change an application, as far as the rules one may read tell it.
+export function keepers(rules, row, agent) {
+  const named = (effect) => rules.filter((rule) => rule.effect === effect && rule.verb === 'deploy' && reaches(rule, row, agent)).map(({ principal }) => principal)
+  const denied = named('deny')
+  return [...new Set(named('allow'))].filter((one) => !denied.includes(one)).sort()
 }
 
 const DOMAIN = /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?!\d+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/

@@ -387,6 +387,16 @@ test('a Dockerfile needs a repository, a port, and an acceptable folder', () => 
   assert.equal(facts.wizardProblem(0, { ...values, dataPath: '/a:/b' }), 'badDataPath')
 })
 
+test('a preview goes online by the commit and the digest it holds, or says why not', () => {
+  const [commit, digest] = ['a'.repeat(40), 'b'.repeat(64)]
+  const heldOf = (line) => facts.previews(`shop feat-x https://feat-x--shop.example.org\n${line}`).map((one) => one.held)
+  assert.deepEqual(heldOf(`version shop feat-x ${commit} ${digest} ready`), [{ commit, digest, fitness: 'ready' }])
+  assert.deepEqual(heldOf(`version shop feat-x ${commit} ${digest} variables`), [{ commit, digest, fitness: 'variables' }])
+  for (const wrong of [`version shop feat-x ${commit} ${commit} ready`, `version shop feat-x main ${digest} ready`, `version shop feat-x ${commit} ${digest} maybe`, `version blog feat-x ${commit} ${digest} ready`]) assert.deepEqual(heldOf(wrong), [null])
+  const [made] = facts.changes([{ id: 1, agent: 'web-1', action: `promote shop feat-x ${commit} ${digest}`, state: 'succeeded', key: 'k' }], [])
+  assert.deepEqual([made.verb, made.name], ['promote', 'shop'])
+})
+
 test('a declared container is one service that can be updated', () => {
   const jobs = [{ id: 2, agent: 'web-1', action: 'create image wiki docker.io/me/wiki:2 3000 /data', state: 'succeeded' }]
   const can = 'services=podman-wiki\nmanaged=podman-wiki\nchanges=rollback,create,update,remove'
@@ -398,7 +408,7 @@ test('a declared container is one service that can be updated', () => {
 
 test('a branch shown beside an application is told with its address, and nothing else is a link', () => {
   const shown = facts.previews('shop feat-x https://feat-x--shop.example.org\nshop odd javascript:alert(1)\nshop more https://a.example.org/x\nbroken')
-  assert.deepEqual(shown, [{ name: 'shop', branch: 'feat-x', url: 'https://feat-x--shop.example.org' }])
+  assert.deepEqual(shown, [{ name: 'shop', branch: 'feat-x', url: 'https://feat-x--shop.example.org', held: null }])
   assert.deepEqual([...facts.declared('shop node\npreviews=shop').previewed], ['shop'])
   assert.deepEqual(facts.previews(null), [])
 })
@@ -574,6 +584,7 @@ test('an application under maintenance is told, with its words or none', () => {
 test('the task before the releases of an application is told', () => {
   assert.equal(facts.declared('shop node\nbefore=shop migrate').before.get('shop'), 'migrate')
   assert.equal(facts.declared('shop node').before.size, 0)
+  assert.equal(facts.declared('shop node\nafter=shop warm').after.get('shop'), 'warm')
 })
 
 test('the bounds and headers of an application are told, and only what the host takes is sent', () => {
@@ -670,6 +681,18 @@ test('the worst disk comes first, and an old reading vouches for none', () => {
   assert.deepEqual([found[4].heat, found[4].hours, found[4].used, found[4].model], [34, 100, null, 'Maker One'])
   assert.deepEqual(facts.disks(output, 1000 + 86401).found.map((one) => one.state), ['bad', 'worn', 'unknown', 'unknown', 'unknown'])
   assert.equal(facts.disks(undefined, 1), null)
+})
+
+test('what no longer receives fixes comes first, and nothing unknown is said to be fine', () => {
+  const output = 'at=1000\ntable=900\nold=yes\ntotal=7\nunread=wiki,stock\nitem supported nuxt 4.2.1 - blog\nitem supported debian 12 2028-06-30 shop\nitem unknown system - - box\nitem ending nextjs 15.1.2 2027-01-31 shop\nitem ended node 20.19.1 2026-04-30 shop\nitem odd thing 1 - shop\nitem short'
+  const read = facts.support(output, 1060)
+  assert.deepEqual([read.at, read.table, read.isTableOld, read.unread, read.left], [1000, 900, true, ['wiki', 'stock'], 1])
+  assert.deepEqual(read.items.map((one) => [one.name, one.version, one.state]), [['Node.js', '20.19.1', 'ended'], ['Next.js', '15.1.2', 'ending'], [null, null, 'unknown'], ['thing', '1', 'unknown'], ['Nuxt', '4.2.1', 'supported'], ['Debian', '12', 'supported']])
+  assert.deepEqual([read.items[0].until, read.items[4].until], [Date.UTC(2026, 3, 30) / 1000, null])
+  assert.deepEqual(facts.support(output, 1000 + 86401).items.map((one) => one.state), ['ended', 'ending', 'unknown', 'unknown', 'unknown', 'unknown'])
+  assert.equal(facts.support(undefined, 1), null)
+  assert.ok(facts.measures('web-1', 'support=on').some(({ action }) => action === 'support'))
+  assert.ok(!facts.measures('web-1', 'audit=on').some(({ action }) => action === 'support'))
 })
 
 test('each key is told with its account, and what makes it doubtful', () => {
@@ -1039,4 +1062,112 @@ test('hosts linked together say their lines, what they lend and what they use', 
     reached: [{ name: 'shop', variable: 'STOCK_URL', service: 'stock', host: 'far', port: 28602 }],
   })
   assert.equal(facts.freeMeshAddress(['10.91.0.1', '10.91.0.3']), '10.91.0.2')
+})
+
+const followed = (flaw, state, more = {}) => ({ agent: 'web-1', application: 'shop', flaw, state, person: null, reason: null, until: null, severity: 'high', score: '7.5', exploited: false, package: 'a', version: '1', fixed_version: '2', exposure: 'public', scanned_at: 1, changed_at: 1, changed_by: null, ...more })
+
+test('the follow-up puts the most urgent first and narrows to an application or a person', () => {
+  const all = [followed('CVE-1', 'new', { severity: 'low' }), followed('CVE-2', 'todo', { exploited: true, person: 'Ana' }), followed('CVE-3', 'fixed', { application: 'wiki' }), followed('CVE-4', 'strange')]
+  const ids = (wanted) => facts.followed(all, wanted).map((one) => one.id)
+  assert.deepEqual(ids(), ['CVE-2', 'CVE-3', 'CVE-1'])
+  assert.deepEqual([ids({ application: 'wiki' }), ids({ person: 'Ana' }), ids({ person: facts.NOBODY })], [['CVE-3'], ['CVE-2'], ['CVE-3', 'CVE-1']])
+  assert.deepEqual(facts.followed(all).filter(facts.isOpenFlaw).map((one) => one.urgency), ['now', 'watch'])
+})
+
+test('a flaw moves one column at a time and never out of the board', () => {
+  assert.deepEqual(facts.FLAW_STATES.map((state) => facts.besideFlaw(state, 1)), ['todo', 'progress', 'partial', 'fixed', 'not_applicable', null])
+  assert.deepEqual(facts.FLAW_STATES.map((state) => facts.besideFlaw(state, -1)), [null, 'new', 'todo', 'progress', 'partial', 'new'])
+  assert.ok(!facts.reasonsNotApplicable.includes('nofix'))
+})
+
+test('whoever may deploy an application takes care of it, unless it is denied', () => {
+  const agent = { agent: 'web-1', place: { organisation: 'home', project: 'site', environment: 'production' } }
+  const rule = (principal, more) => ({ principal, effect: 'allow', verb: 'deploy', organisation: 'home', ...more })
+  const rules = [rule('@web'), rule('bob', { verb: 'read' }), rule('eve', { resource: 'wiki' }), rule('max'), rule('max', { effect: 'deny' }), rule('ana', { resource: 'shop' })]
+  assert.deepEqual(facts.keepers(rules, { name: 'shop', unit: null }, agent), ['@web', 'ana'])
+})
+
+test('the paths of an address that other applications answer', () => {
+  const told = facts.declared('shop node\napi node\npath=shop /api api strip public\npath=shop /v2 api\npath=shop /odd').answered
+  assert.deepEqual(told, [
+    { name: 'shop', path: '/api', to: 'api', isStripped: true, isOpened: true },
+    { name: 'shop', path: '/v2', to: 'api', isStripped: false, isOpened: false },
+  ])
+  for (const path of ['/api', '/a.b/c~d', '/a/b/c/d']) assert.ok(facts.isAnswered(path), path)
+  for (const path of ['/', 'api', '/api/', '/api/*', '/a/../b', '/%61', '/a;b', '/a/b/c/d/e', '/hooks/git', '/_nidril', '/oauth2', '/.well-known/a']) assert.ok(!facts.isAnswered(path), path)
+})
+
+test('a private repository is read with a key, from a forge someone accepted', async () => {
+  const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
+  const { readers } = facts.declared(`shop node\nblog site\nreader=shop ${KEY}\nforge=shop git.test:2222 seen ${KEY}\nreader=blog none\nforge=blog github.com known\nreader=wiki awaited`)
+  assert.deepEqual(readers.get('shop'), { key: KEY, isNone: false, forge: { host: 'git.test:2222', state: 'seen', key: KEY } })
+  assert.deepEqual(readers.get('blog'), { key: null, isNone: true, forge: { host: 'github.com', state: 'known', key: null } })
+  assert.equal(readers.has('wiki'), false)
+  assert.equal(await facts.fingerprint(KEY), 'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU')
+  assert.equal(facts.sourceOf('git@github.com:me/shop.git'), 'ssh://git@github.com/me/shop.git')
+  assert.equal(facts.deployKeys('ssh://git@github.com/me/shop.git'), 'https://github.com/me/shop/settings/keys/new')
+  assert.equal(facts.deployKeys('ssh://git@gitlab.com/me/shop'), 'https://gitlab.com/me/shop/-/settings/repository')
+  assert.equal(facts.deployKeys('ssh://git@git.test:2222/me/shop'), 'https://git.test/me/shop/settings/keys')
+  assert.equal(facts.webhookSettings('ssh://git@git.test:2222/me/shop.git'), 'https://git.test/me/shop/settings/hooks')
+  const values = { kind: 'site', branch: 'main' }
+  for (const source of ['git@github.com:me/shop.git', 'ssh://git@git.test:2222/me/shop']) assert.equal(facts.wizardProblem(0, { ...values, source }), null, source)
+  for (const source of ['ssh://root@git.test/me/shop', 'ssh://git.test/me/shop', 'ssh://git@-x/me/shop', 'git@git.test:shop']) assert.equal(facts.wizardProblem(0, { ...values, source }), 'badSource', source)
+})
+
+test('a name given to a project or a service hides no identifier', () => {
+  const entry = (more) => ({ kind: 'project', organisation: 'home', project: 'site', environment: null, agent: null, service: null, name: null, tags: [], quota: null, used: null, ...more })
+  const named = [
+    entry({ name: 'Boutique', tags: ['client'], quota: 2, used: 2 }),
+    entry({ kind: 'environment', environment: 'production', tags: ['client', 'public'] }),
+    entry({ kind: 'service', agent: 'web-1', service: 'shop', name: 'Vitrine', tags: ['public'] }),
+  ]
+  const [shop, blog] = facts.titled([{ agent: 'web-1', name: 'shop', project: 'site' }, { agent: 'web-2', name: 'shop', project: 'site' }], named)
+  assert.deepEqual([shop.name, shop.title, shop.tags, shop.isNamed], ['shop', 'Vitrine', ['public'], true])
+  assert.deepEqual([blog.title, blog.tags, blog.isNamed], ['shop', [], false])
+  const [site] = facts.projects({ agents: [], rows: [shop, blog], tiles: [], named })
+  assert.deepEqual([site.name, site.title, site.tags], ['site', 'Boutique', ['client', 'public']])
+  assert.equal(site.places.length, 2)
+  const [plain] = facts.projects({ agents: [], rows: [shop], tiles: [] })
+  assert.deepEqual([plain.title, plain.places], ['site', []])
+})
+
+test('tags are plain words, and a full quota says which one', () => {
+  assert.deepEqual(facts.tagsOf(' Client, public client '), ['client', 'public'])
+  assert.deepEqual(facts.tagsOf(''), [])
+  assert.equal(facts.tagsOf('à-part'), null)
+  assert.equal(facts.tagsOf([...Array(13).keys()].map((n) => `t${n}`).join(' ')), null)
+  assert.deepEqual(facts.overQuota('over the quota of home/site/test, limited to 3'), { place: 'home/site/test', most: '3' })
+  assert.equal(facts.overQuota('not possible in this state'), null)
+  assert.equal(facts.overQuota(undefined), null)
+})
+
+test('a watched build gathers its lines, its steps and where it stopped', () => {
+  const answer = (state, from, next, last, lines) =>
+    `state=${state}\nfrom=${from}\nnext=${next}\nlast=${last}\nstep=fetch 10 12 succeeded\nstep=build 12 ${state === 'running' ? '-' : '20'} ${state}\nstep=mystery 1 2 succeeded\n\n${lines.join('\n')}\n`
+  const start = { state: 'queued', steps: [], lines: [], next: 0, last: 0, words: '', isErrorsOnly: false }
+  const first = facts.buildSlice(answer('running', 0, 3, 5, ['one', '', 'src/a.ts: error TS1']))
+  assert.deepEqual(first.lines, ['one', '', 'src/a.ts: error TS1'])
+  assert.deepEqual(first.steps.map(({ name, over, state }) => [name, over, state]), [['fetch', 12, 'succeeded'], ['build', null, 'running']])
+  let run = { ...start, ...facts.watchedNext(start, first) }
+  assert.equal(facts.isWatchOver(run), false)
+  assert.equal(facts.stoppedAt(run), null)
+  run = { ...run, ...facts.watchedNext(run, facts.buildSlice(answer('failed', 7, 8, 9, ['later']))) }
+  assert.deepEqual(run.lines.slice(-2), [{ missed: 4 }, 'later'])
+  assert.equal(facts.isWatchOver(run), false)
+  run = { ...run, ...facts.watchedNext(run, facts.buildSlice(answer('failed', 8, 9, 9, ['the build failed']))) }
+  assert.equal(facts.isWatchOver(run), true)
+  assert.equal(facts.stoppedAt(run), 'build')
+  assert.deepEqual(facts.watchedLines({ ...run, isErrorsOnly: true }), ['src/a.ts: error TS1', 'the build failed'])
+  assert.deepEqual(facts.watchedLines({ ...run, words: ' LATER ' }), ['later'])
+  assert.equal(facts.watchedLines(run).length, run.lines.length)
+  assert.deepEqual(facts.buildSlice('state=running\nfrom=3\nnext=3\nlast=3').lines, [])
+  for (const wrong of [undefined, '', 'nothing', 'state=odd\nfrom=0\nnext=0\nlast=0\n\n', 'state=running\nfrom=x\nnext=0\nlast=0\n\n']) assert.equal(facts.buildSlice(wrong), null)
+  const [own, forged] = ['a', 'b'].map((one) => `sha256=${one.repeat(64)}`)
+  assert.equal(facts.buildDigest({ state: 'succeeded', lines: [forged, { missed: 2 }, own, 'initiator=x'] }), 'a'.repeat(64))
+  assert.equal(facts.buildDigest({ state: 'failed', lines: [own] }), null)
+})
+
+test('the slices of a watched build take the place of no reading', () => {
+  const jobs = [{ id: 1, agent: 'web', action: 'build shop 4', state: 'succeeded' }, { id: 2, agent: 'web', action: 'build shop 4 12', state: 'succeeded' }]
+  assert.deepEqual([...facts.latestReadings(jobs)], [['web build shop 4', 1]])
 })

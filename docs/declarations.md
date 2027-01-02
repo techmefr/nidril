@@ -15,6 +15,10 @@ and restarted from there. The result is in `/var/lib/nidril-declare/status` and 
 job `declared`. A service that
 was already down before a change does not undo it: only one that falls with it does.
 
+On a host where `services.nidril.declare.allowPublic` is set, the console asks each time
+who may open the application: the private network, or anyone at the address given. Nothing
+is chosen beforehand. Elsewhere it is private, and the console says so.
+
 `previews shop on` runs the other branches of a site, a Node application, a Dockerfile or a Compose file
 [beside it](publishing.md#previews-of-its-branches), `previews shop off` removes
 them, and `previews` lists those shown with their address.
@@ -53,12 +57,26 @@ declare is refused.
 
 `before shop migrate` runs `npm run migrate` from each release of a Node application
 before it is served, see [publishing](publishing.md#before-a-release). `before shop none`
-stops.
+stops. `after shop warm` runs `npm run warm` once the release is served to everyone: when
+it fails the release stays, and the [alerts](alerts.md) tell it.
 
 An application is reached at `<name>.<services.nidril.domain>`, privately. Its
 webhook secret is made on the host, in `/var/lib/nidril-secrets/<name>/webhook`. The console
 replaces it with one it shows once, to [link the forge](variables.md).
 `remove <name>` stops serving it; its files and database stay.
+
+A private repository is created from its SSH address, `ssh://git@forge/owner/name` or
+`git@forge:owner/name`, and read [with a key of its own](publishing.md#a-private-repository):
+
+    reader shop new
+    reader shop none
+    trust shop ssh-ed25519 AAAA...
+    distrust shop
+
+`reader shop new` makes another key in place of the one before, and `none` erases it. `trust`
+accepts the key of a forge that Nidril does not know, once it was compared, and `distrust`
+takes that back. `declared` tells the public key of each application, with the state of its
+forge. No verb answers with the private key. Removing the application erases it.
 
 Whoever may deploy from the console can have the code of any repository built
 and run on the host, under an account of its own. Give that right accordingly.
@@ -196,6 +214,40 @@ can see where a path leads. Outside the private networks, a private application 
 A path is sent once, so a rule that leads to another is refused, like one over what the host
 answers itself (`/hooks`, `/_nidril`, `/.well-known`, `/oauth2`). None applies during
 maintenance, nor to previews.
+
+### Paths answered by another application
+
+    path shop /api api strip
+    path shop /api/v2 next
+    unpath shop /api
+
+At the address of `shop`, `/api` and all there is below it are then answered by `api`, an
+application of the same host, and the rest by `shop`. The longest path wins. Without
+`strip`, `api` is asked for `/api/list`; with it, for `/list`, and it reads `/api` in
+`X-Forwarded-Prefix`. Connections that stay open, like WebSocket, go through. A slash
+written `%2F` reaches a stripped application as a plain slash, and the redirections it
+answers are not rewritten.
+
+The rules of the address hold on the path: who may come, sign-in, certificate, refusals,
+limits, headers, redirections, maintenance. What the application behind it refuses, hides
+or closes at its own address, it does there too; its own limits, headers, redirections and
+kept answers are not applied. One that asks for more than the address is not reached:
+
+- it asks for the sign-in or a certificate, and the address does not;
+- it opens to some groups, and the address lets in others;
+- it is private, and the address public. Here `public` at the end of the line opens it,
+  knowingly: `path shop /api api strip public`.
+
+This is checked at each change: a change of `shop` or `api` that would break it is refused
+until the path is removed, or opened.
+
+Both applications are then one site for a browser, which sends each the cookies of the
+other: only join those that trust each other. A path has one to four parts, of letters,
+digits and `. _ ~ -`, never what the host answers itself (`/hooks`, `/_nidril`,
+`/.well-known`, `/oauth2`) nor a path whose answers are kept for `shop`. Up to 20 for an
+address. A static site can have such paths but answers none, and an application that
+answers one has none itself. It is not removed while a path leads to it. Its live release
+answers, never one shown by steps, and previews do not have these paths.
 
 ## Visitors
 

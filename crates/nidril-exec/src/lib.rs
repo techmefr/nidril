@@ -51,6 +51,7 @@ mod declare;
 mod dns;
 mod figures;
 mod inbox;
+mod journal;
 pub mod procfile;
 pub mod proposal;
 mod rules;
@@ -61,8 +62,9 @@ mod upgrade;
 mod variables;
 pub use databases::Database;
 pub use decisions::Decision;
-pub use declare::{Change, Kind, Plan};
+pub use declare::{Change, Kind, Plan, APPLICATIONS};
 pub use dns::Dns;
+use journal::Journal;
 pub use script::Script;
 pub use silence::Silence;
 pub use stages::Step;
@@ -131,6 +133,8 @@ pub enum Action {
     Space,
     /// Who can open a session on this host, and with which keys.
     Accounts,
+    /// Until when what runs here receives security fixes.
+    Support,
     /// What the firewall lets in.
     Firewall,
     /// What is backed up, when, and whether it was restored.
@@ -211,6 +215,8 @@ pub enum Action {
     Build {
         name: String,
         id: u32,
+        /// The line to read on from, while it is being written.
+        from: Option<usize>,
     },
     Previews,
     /// How far each release shown by steps has gone, beside the live one.
@@ -358,6 +364,7 @@ impl FromStr for Action {
             ["disks"] => Ok(Self::Disks),
             ["space"] => Ok(Self::Space),
             ["accounts"] => Ok(Self::Accounts),
+            ["support"] => Ok(Self::Support),
             ["firewall"] => Ok(Self::Firewall),
             ["backups"] => Ok(Self::Backups),
             ["restore", name, what] if is_name(name) && is_restorable(what) => Ok(Self::Restore {
@@ -418,13 +425,21 @@ impl FromStr for Action {
             ["build", name, id] if is_name(name) => Ok(Self::Build {
                 name: (*name).into(),
                 id: id.parse().map_err(|_| Refused)?,
+                from: None,
+            }),
+            ["build", name, id, from] if is_name(name) => Ok(Self::Build {
+                name: (*name).into(),
+                id: id.parse().map_err(|_| Refused)?,
+                from: Some(from.parse().map_err(|_| Refused)?),
             }),
             ["previews"] => Ok(Self::Previews),
             ["stages"] => Ok(Self::Stages),
             ["pages"] => Ok(Self::Pages),
             ["copies"] => Ok(Self::Copies),
             words @ ["advance" | "abandon" | "drop" | "refresh" | "halt" | "rebuild" | "freeze"
-            | "thaw" | "publish", ..] => Step::parse(words).map(Self::Step).ok_or(Refused),
+            | "thaw" | "publish" | "promote", ..] => {
+                Step::parse(words).map(Self::Step).ok_or(Refused)
+            }
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
             ["variables"] => Ok(Self::Variables),
             words @ ["set" | "unset" | "import", ..] => {
@@ -448,7 +463,8 @@ impl FromStr for Action {
             | ["redirect" | "unredirect", _, _]
             | ["open" | "close" | "warn" | "mount" | "unmount" | "vouch" | "cache"
             | "uncache" | "purge" | "connect" | "disconnect" | "scrape" | "unscrape"
-            | "welcome" | "unwelcome" | "rule" | "unrule" | "indicate" | "unindicate", ..]
+            | "welcome" | "unwelcome" | "rule" | "unrule" | "indicate" | "unindicate"
+            | "path" | "unpath", ..]
             | ["join" | "leave", ..]
             | ["share" | "unshare" | "announce" | "withdraw", ..]
             | ["previews", _, _]
@@ -458,11 +474,11 @@ impl FromStr for Action {
             | ["copies", _, _, ..]
             | ["schedule" | "unschedule" | "suspend" | "resume", ..]
             | ["follow" | "hold", ..]
-            | ["limit" | "refuse" | "admit" | "maintain" | "before" | "proxy" | "header"
-            | "unheader" | "key" | "unkey" | "sleep" | "attach" | "detach" | "hook"
-            | "unhook" | "recipe" | "label" | "protect" | "unprotect" | "borrow"
-            | "unborrow" | "peer" | "part" | "serve" | "unserve" | "reach" | "unreach"
-            | "forward" | "unforward", ..]
+            | ["limit" | "refuse" | "admit" | "maintain" | "before" | "after" | "proxy"
+            | "header" | "unheader" | "key" | "unkey" | "sleep" | "attach" | "detach"
+            | "hook" | "unhook" | "recipe" | "label" | "protect" | "unprotect"
+            | "borrow" | "unborrow" | "peer" | "part" | "serve" | "unserve" | "reach"
+            | "unreach" | "forward" | "unforward" | "reader" | "trust" | "distrust", ..]
             | ["measure" | "audience", _, _]
             | ["remove" | "together", ..]) => {
                 Change::parse(words).map(Self::Declare).ok_or(Refused)
@@ -506,6 +522,7 @@ impl fmt::Display for Action {
             Self::Disks => f.write_str("disks"),
             Self::Space => f.write_str("space"),
             Self::Accounts => f.write_str("accounts"),
+            Self::Support => f.write_str("support"),
             Self::Firewall => f.write_str("firewall"),
             Self::Backups => f.write_str("backups"),
             Self::Restore { name, what } => write!(f, "restore {name} {what}"),
@@ -545,7 +562,10 @@ impl fmt::Display for Action {
             Self::Updates => f.write_str("updates"),
             Self::Visits(name) => write!(f, "visits {name}"),
             Self::Builds(name) => write!(f, "builds {name}"),
-            Self::Build { name, id } => write!(f, "build {name} {id}"),
+            Self::Build { name, id, from } => {
+                write!(f, "build {name} {id}")?;
+                from.map_or(Ok(()), |from| write!(f, " {from}"))
+            }
             Self::Previews => f.write_str("previews"),
             Self::Stages => f.write_str("stages"),
             Self::Pages => f.write_str("pages"),
@@ -600,6 +620,7 @@ pub struct Executor {
     disks: Option<PathBuf>,
     space: Option<PathBuf>,
     accounts: Option<PathBuf>,
+    support: Option<PathBuf>,
     firewall: Option<PathBuf>,
     backups: Option<PathBuf>,
     databases: Option<PathBuf>,
@@ -666,6 +687,7 @@ impl Executor {
             disks: None,
             space: None,
             accounts: None,
+            support: None,
             firewall: None,
             backups: None,
             databases: None,
@@ -820,6 +842,12 @@ impl Executor {
         self
     }
 
+    /// Show until when what runs here receives security fixes, kept in this directory.
+    pub fn with_support(mut self, results: PathBuf) -> Self {
+        self.support = Some(results);
+        self
+    }
+
     /// Let containers be given these folders of other machines, and no other.
     pub fn sharing(mut self, names: Vec<String>) -> Self {
         self.allowed.shares = names;
@@ -847,6 +875,12 @@ impl Executor {
     /// Let code be pushed to this host itself, by the holders of the keys declared.
     pub fn pushing(mut self) -> Self {
         self.allowed.can_push = true;
+        self
+    }
+
+    /// Read repositories with keys of this host, whose public parts are told there.
+    pub fn with_readers(mut self, directory: PathBuf) -> Self {
+        self.allowed.readers = Some(directory);
         self
     }
 
@@ -1241,13 +1275,7 @@ impl Executor {
     }
 
     fn previews(&self) -> Result<String, String> {
-        let is_label = |name: &String| {
-            !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        };
-        let mut lines = Vec::new();
+        let (mut lines, mut versions) = (Vec::new(), Vec::new());
         for (name, (directory, address)) in &self.previews {
             let listed =
                 fs::read_dir(directory).map_err(|e| format!("previews unreadable: {e}"))?;
@@ -1255,13 +1283,22 @@ impl Executor {
                 .filter_map(Result::ok)
                 .filter(|entry| entry.path().join("current").exists())
                 .filter_map(|entry| entry.file_name().into_string().ok())
-                .filter(is_label)
+                .filter(|one| stages::is_preview(one))
                 .collect();
             shown.sort();
             let line = |one: String| format!("{name} {one} {}", address.replace('*', &one));
+            // What each one holds, for an order to name it.
+            let held = fs::read_to_string(directory.with_file_name("desk").join("previews"));
+            let held = held.unwrap_or_default();
+            let held = held.lines().filter(|one| {
+                let preview = one.split(' ').next().unwrap_or_default();
+                stages::is_version(one) && shown.iter().any(|name| name == preview)
+            });
+            versions.extend(held.map(|one| format!("version {name} {one}")));
             lines.extend(shown.into_iter().map(line));
         }
-        Ok(lines.join("\n"))
+        lines.extend(versions);
+        Ok(first_lines(&lines.join("\n")))
     }
 
     fn inspect(&self, name: &str) -> Result<String, String> {
@@ -1324,13 +1361,14 @@ impl Executor {
             changes.extend([
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
-                "before", "proxy", "sleep", "attach", "hook", "recipe", "suspend", "audience",
-                "announce", "forward", "label", "warn", "mount", "cache", "scrape", "rule",
-                "indicate", "protect", "borrow", "reach",
+                "before", "after", "proxy", "sleep", "attach", "hook", "recipe", "suspend",
+                "audience", "announce", "forward", "label", "warn", "mount", "cache", "scrape",
+                "rule", "indicate", "protect", "borrow", "reach", "path",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
             changes.extend(self.allowed.can_push.then_some("push"));
+            changes.extend(self.allowed.readers.is_some().then_some("reader"));
             changes.extend(self.allowed.has_authority.then_some("vouch"));
             changes.extend(self.allowed.has_terms.then_some("welcome"));
             changes.extend((!self.allowed.shares.is_empty()).then_some("connect"));
@@ -1408,6 +1446,7 @@ impl Executor {
             + self.found.as_ref().map_or("", |_| "\nfound=on")
             + self.rules.as_ref().map_or("", |_| "\nrules=on\ndraws=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
+            + self.support.as_ref().map_or("", |_| "\nsupport=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
             + self.databases.as_ref().map_or("", |_| "\ndatabases=on")
@@ -1475,7 +1514,8 @@ impl Executor {
             Action::Nas(name) => return Self::report(self.nas.as_deref(), name),
             Action::Domains => return Self::report(self.domains.as_deref(), STATUS),
             Action::Found => return Self::report(self.found.as_deref(), STATUS),
-            Action::Adopt { .. } => {
+            Action::Adopt { name, .. } => {
+                self.overwritable(name)?;
                 let directory = self.found.as_deref().filter(|_| self.takes);
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&action.to_string(), directory);
@@ -1487,6 +1527,7 @@ impl Executor {
             }
             Action::Space => return Self::report(self.space.as_deref(), STATUS),
             Action::Accounts => return Self::report(self.accounts.as_deref(), STATUS),
+            Action::Support => return Self::report(self.support.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
             Action::Backups => return Self::report(self.backups.as_deref(), STATUS),
             Action::Restore { name, .. } => {
@@ -1562,10 +1603,13 @@ impl Executor {
                     .published(name, "board")
                     .map(|text| text.trim_end().into())
             }
-            Action::Build { name, id } => {
-                return self
-                    .published(name, &format!("log-{id}"))
-                    .map(|text| newest(text.trim_end()))
+            Action::Build { name, id, from } => {
+                let file = self.published(name, &format!("log-{id}"))?;
+                let journal = Journal::parse(&file);
+                return Ok(match from {
+                    Some(from) => journal.after(*from, masked),
+                    None => newest(journal.text.trim_end()),
+                });
             }
             Action::Previews => return self.previews(),
             Action::Stages => return stages::list(&self.desks, "status"),
@@ -1578,7 +1622,8 @@ impl Executor {
                 | Step::Rebuild { .. }
                 | Step::Freeze { .. }
                 | Step::Thaw { .. }
-                | Step::Publish { .. }),
+                | Step::Publish { .. }
+                | Step::Promote { .. }),
             ) => return step.pass(&self.publishers()),
             Action::Step(step) => return step.pass(&self.desks),
             Action::Ports => return self.ports(),
@@ -1588,7 +1633,9 @@ impl Executor {
                 return Ok(declare::not_linked(host));
             }
             Action::Declare(change) => return change.write(self.declarations()?, &self.allowed),
-            Action::Declared => return declare::list(self.declarations()?),
+            Action::Declared => {
+                return declare::list(self.declarations()?, self.allowed.readers.as_deref())
+            }
             Action::Units => return self.units(),
             Action::Service { verb, name } => return self.manage(*verb, name),
             Action::Status(name) => name,
@@ -1631,6 +1678,7 @@ impl Executor {
             | Action::Adopt { .. }
             | Action::Silence(_)
             | Action::Accounts
+            | Action::Support
             | Action::Firewall
             | Action::Backups
             | Action::Restore { .. }

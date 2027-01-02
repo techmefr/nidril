@@ -82,6 +82,12 @@ fn only_a_plain_declaration_is_an_action() {
         "create site blog push main",
         "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
         "unkey shop ana",
+        "create site blog ssh://git@github.com/me/blog.git main",
+        "create node api ssh://git@forge.example:2222/me/team/api main database",
+        "reader shop new",
+        "reader shop none",
+        "trust shop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "distrust shop",
         "header shop Content-Security-Policy default-src 'self'; img-src *",
         "unheader shop X-Frame-Options",
         "redirect blog www.example.org",
@@ -126,6 +132,25 @@ fn only_a_plain_declaration_is_an_action() {
         "create site blog http://github.com/me/blog main",
         "create site blog https://user@github.com/me/blog main",
         "create site blog https://github.com/me main",
+        "create site blog ssh://github.com/me/blog main",
+        "create site blog ssh://root@github.com/me/blog main",
+        "create site blog ssh://git@-oProxyCommand=x/me/blog main",
+        "create site blog ssh://git@forge.example:0/me/blog main",
+        "create site blog ssh://git@forge.example:22:22/me/blog main",
+        "create site blog ssh://git@forge.example/blog main",
+        "create site blog ssh://git@forge.example//me/blog main",
+        "create site blog ssh://git@forge.example/me/../blog main",
+        "create site blog git@forge.example main",
+        "create site blog root@forge.example:me/blog main",
+        "create site blog git@forge.example:me/blog;reboot main",
+        "reader shop",
+        "reader shop again",
+        "reader ../shop new",
+        "trust shop",
+        "trust shop ssh-dss AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "trust shop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBB",
+        "trust shop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\nB",
+        "distrust shop now",
         "create site blog https://github.com/me/blog;reboot main",
         "create site blog https://github.com/me/blog -main",
         "create site blog https://github.com/me/blog main database",
@@ -497,7 +522,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,after,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach,path,public\n"
         ),
         "{told}"
     );
@@ -634,7 +659,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,after,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach,path\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1152,7 +1177,7 @@ fn an_application_is_closed_for_a_while_with_a_few_words() {
 }
 
 #[test]
-fn a_node_application_has_one_task_before_its_releases() {
+fn a_node_application_has_one_task_before_its_releases_and_one_after() {
     let (file, host) = lab("before");
     run(&host, "create site blog https://forge.test/me/blog main").unwrap();
     run(&host, "create node shop https://forge.test/me/shop main").unwrap();
@@ -1165,6 +1190,15 @@ fn a_node_application_has_one_task_before_its_releases() {
         .contains("\nbefore=shop migrate"));
     run(&host, "before shop none").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("before="));
+    assert!(run(&host, "after blog warm").is_err());
+    assert!(run(&host, "after shop none").is_err());
+    assert!("after shop warm; id".parse::<Action>().is_err());
+    run(&host, "after shop warm").unwrap();
+    assert!(run(&host, "after shop warm").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("\nafter=shop warm") && !told.contains("before="));
+    run(&host, "after shop none").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("after="));
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
 
@@ -2238,4 +2272,182 @@ fn a_host_that_declares_nothing_has_no_line_to_cut() {
     ] {
         assert!(bad.parse::<Action>().is_err(), "{bad}");
     }
+}
+
+#[test]
+fn a_path_of_an_address_is_answered_by_another_application() {
+    let (file, host) = lab("paths");
+    for name in ["shop", "api", "deep"] {
+        run(
+            &host,
+            &format!("create image {name} ghcr.io/me/{name}:1 80"),
+        )
+        .unwrap();
+    }
+    run(
+        &host,
+        "create site blog https://github.com/me/blog.git main",
+    )
+    .unwrap();
+    run(&host, "create database notes").unwrap();
+    run(&host, "path shop /api api").unwrap();
+    assert!(run(&host, "path shop /api api").is_err());
+    run(&host, "path shop /api api strip").unwrap();
+    run(&host, "path shop /api/v2 deep").unwrap();
+    run(&host, "path blog /api api").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("path=shop /api api strip\n"), "{told}");
+    assert!(told.ends_with("path=shop /api/v2 deep"), "{told}");
+    for refused in [
+        "path shop /a absent",
+        "path shop /a notes",
+        "path shop /a blog",
+        "path notes /a api",
+        "path api /a deep",
+        "path deep /a shop",
+        "unpath shop /a",
+        "remove api",
+        "cache shop /api/* 60",
+        "cache shop /api/v1/list 60",
+    ] {
+        assert!(run(&host, refused).is_err(), "{refused}");
+    }
+    run(&host, "cache shop /assets/* 60").unwrap();
+    assert!(run(&host, "path shop /assets api").is_err());
+    run(&host, "path shop /assets/live api").unwrap();
+    for number in 0..17 {
+        run(&host, &format!("path shop /{number} api")).unwrap();
+    }
+    assert!(run(&host, "path shop /more api").is_err());
+    run(&host, "remove shop").unwrap();
+    assert!(run(&host, "remove api").is_err());
+    run(&host, "unpath blog /api").unwrap();
+    run(&host, "remove api").unwrap();
+
+    let change: Action = "path shop /api api strip public".parse().unwrap();
+    assert_eq!(change.to_string(), "path shop /api api strip public");
+    assert!(matches!(change, Action::Declare(change) if change.lender() == Some("api")));
+    for wrong in [
+        "path shop / api",
+        "path shop /* api",
+        "path shop /api/ api",
+        "path shop /api/* api",
+        "path shop api api",
+        "path shop //api api",
+        "path shop /a/../b api",
+        "path shop /%61pi api",
+        "path shop /a;b api",
+        "path shop /(a|b) api",
+        "path shop /a/b/c/d/e api",
+        "path shop /_nidril api",
+        "path shop /hooks/git api",
+        "path shop /oauth2 api",
+        "path shop /.well-known/acme-challenge api",
+        "path shop /api shop",
+        "path shop /api",
+        "path shop /api api public strip",
+        "path shop /api api whole",
+        "unpath shop",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_path_never_opens_more_than_the_application_behind_it() {
+    let (file, host) = lab("guarded-paths");
+    let host = host.publishing().vouching().joined(file.clone());
+    run(&host, "create image shop ghcr.io/me/shop:1 80").unwrap();
+    run(&host, "create image api ghcr.io/me/api:1 80").unwrap();
+    run(&host, "path shop /api api").unwrap();
+    assert!(run(&host, "route shop www.example.org public").is_err());
+    run(&host, "path shop /api api public").unwrap();
+    run(&host, "route shop www.example.org public").unwrap();
+    assert!(run(&host, "path shop /api api").is_err());
+    run(&host, "route api api.example.org public").unwrap();
+    run(&host, "path shop /api api").unwrap();
+    assert!(run(&host, "route api api.example.org private").is_err());
+
+    assert!(run(&host, "join api").is_err());
+    run(&host, "join shop").unwrap();
+    run(&host, "join api").unwrap();
+    assert!(run(&host, "leave shop").is_err());
+    assert!(run(&host, "join api for editors,writers").is_err());
+    run(&host, "join shop for editors").unwrap();
+    run(&host, "join api for editors,writers").unwrap();
+    assert!(run(&host, "join shop for editors,guests").is_err());
+    assert!(run(&host, "vouch api on").is_err());
+    run(&host, "vouch shop on").unwrap();
+    run(&host, "vouch api on").unwrap();
+    assert!(run(&host, "vouch shop off").is_err());
+    run(&host, "unpath shop /api").unwrap();
+    run(&host, "vouch shop off").unwrap();
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_private_repository_is_read_with_a_key_of_its_own_and_only_its_public_part_is_told() {
+    const KEY: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+    const OTHER: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
+    let (file, host) = lab("reader");
+    assert!(run(&host, "create site blog git@github.com:me/blog.git main").is_err());
+    let readers = file.with_file_name("readers");
+    fs::create_dir_all(readers.join("seen")).unwrap();
+    let host = host.with_readers(readers.clone());
+    let told = |host: &Executor| run(host, "declared").unwrap();
+    assert!(run(&host, "capabilities").unwrap().contains(",reader"));
+
+    run(&host, "create site blog git@github.com:me/blog.git main").unwrap();
+    run(
+        &host,
+        "create site shop ssh://git@git.test:2222/me/shop main",
+    )
+    .unwrap();
+    run(&host, "create site open https://github.com/me/open main").unwrap();
+    let written = fs::read_to_string(&file).unwrap();
+    assert!(written.contains("\"source\":\"ssh://git@github.com/me/blog.git\""));
+    assert!(written.contains("\"repository\":\"me/blog\""));
+    assert!(written.contains("\"repository\":\"me/shop\""));
+    let first = told(&host);
+    assert!(first.contains("\nreader=blog awaited\nforge=blog github.com known"));
+    assert!(first.contains("\nreader=shop awaited\nforge=shop git.test:2222 unseen"));
+    assert!(!first.contains("reader=open"));
+
+    fs::write(readers.join("shop.pub"), format!("{KEY} nidril-shop\n")).unwrap();
+    // Something else than a public key is never repeated.
+    let private = "-----BEGIN OPENSSH PRIVATE KEY----- canary-private";
+    fs::write(readers.join("blog.pub"), private).unwrap();
+    fs::write(readers.join("seen/shop"), format!("other.test {OTHER}\n")).unwrap();
+    let second = told(&host);
+    assert!(second.contains(&format!("\nreader=shop {KEY}\n")));
+    assert!(second.contains("forge=shop git.test:2222 unseen"));
+    assert!(!second.contains("canary-private") && second.contains("reader=blog awaited"));
+    fs::write(
+        readers.join("seen/shop"),
+        format!("git.test:2222 {OTHER}\n"),
+    )
+    .unwrap();
+    assert!(told(&host).contains(&format!("forge=shop git.test:2222 seen {OTHER}")));
+
+    assert!(run(&host, &format!("trust blog {OTHER}")).is_err());
+    assert!(run(&host, &format!("trust open {OTHER}")).is_err());
+    assert!(run(&host, "distrust shop").is_err());
+    run(&host, &format!("trust shop {OTHER}")).unwrap();
+    assert!(run(&host, &format!("trust shop {OTHER}")).is_err());
+    assert!(told(&host).contains(&format!("forge=shop git.test:2222 trusted {OTHER}")));
+    run(&host, "distrust shop").unwrap();
+
+    assert!(run(&host, "reader open new").is_err());
+    run(&host, "reader shop none").unwrap();
+    assert!(run(&host, "reader shop none").is_err());
+    assert!(told(&host).contains("\nreader=shop none\n"));
+    run(&host, "reader shop new").unwrap();
+    assert!(fs::read_to_string(&file).unwrap().contains("\"reader\":2"));
+    assert!(!told(&host).contains("reader=shop none"));
+    run(&host, "remove shop").unwrap();
+    assert!(!told(&host).contains("reader=shop"));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

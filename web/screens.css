@@ -558,6 +558,10 @@ tbody tr:hover {
   color: var(--muted);
   font-size: 0.78rem;
 }
+.tags .full {
+  border-color: var(--bad);
+  color: var(--text);
+}
 .usage {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -840,6 +844,26 @@ pre.terminal {
   font: 0.85rem/1.6 Inconsolata, ui-monospace, monospace;
   direction: ltr;
   text-align: left;
+}
+.panel-head button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.build-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.4rem;
+  margin: 0;
+  padding: 0.8rem 1.1rem;
+  list-style: none;
+}
+.build-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.build-steps[hidden] {
+  display: none;
 }
 .note {
   padding: 0.6rem 1.1rem;
@@ -1147,4 +1171,90 @@ textarea.masked {
   justify-content: space-between;
   gap: 0.75rem;
   padding: 1rem;
+}
+
+.flaw-board {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(10rem, 1fr));
+  gap: 0.6rem;
+  overflow-x: auto;
+  padding: 1rem;
+}
+.flaw-column {
+  min-width: 0;
+  padding: 0.6rem;
+  border-radius: 0.5rem;
+  background: var(--bg);
+}
+.flaw-column h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.95rem;
+}
+.flaw-column ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.flaw-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.flaw-card:focus-within {
+  border-color: var(--accent);
+}
+.flaw-card p {
+  margin: 0;
+}
+.flaw-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.flaw-foot .badge {
+  white-space: normal;
+}
+.flaw-foot button {
+  margin-inline-start: auto;
+}
+.flaw-tools {
+  align-items: center;
+}
+/* One column after the other: nothing to scroll sideways on a phone. */
+@media (max-width: 48rem) {
+  .flaw-board {
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+}
+.questions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 1.25rem;
+  margin: 0;
+  padding: 1rem;
+}
+.questions dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.questions dd {
+  margin: 0.35rem 0 0;
+  overflow-wrap: anywhere;
+}
+.questions p {
+  margin: 0 0 0.25rem;
 }

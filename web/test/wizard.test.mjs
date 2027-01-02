@@ -22,9 +22,9 @@ const element = (tag, text) => new MockElement(tag, text)
 const button = (text, press) => Object.assign(new MockElement('button', text), { press })
 const mockAgents = [{ agent: 'web-1', online: true, place: { project: 'shop', environment: 'production' } }]
 
-function open(kind, template) {
+function open(kind, template, opened) {
   const dialog = new MockElement('dialog')
-  const answer = wizard({ t: (word) => word, element, button, dialog, agents: mockAgents, kind, template })
+  const answer = wizard({ t: (word) => word, element, button, dialog, agents: mockAgents, kind, template, opened })
   const names = () => dialog.all().map((one) => one.name).filter(Boolean)
   const press = (text) => dialog.all().find((one) => one.press && one.text === text).press()
   const fill = (values) => {
@@ -142,4 +142,37 @@ test('an application that needs more memory asks for it, the others do not', asy
   submit()
   submit()
   assert.ok(shows('1024 MiB'))
+})
+
+test('who may open an application is asked, and never chosen beforehand', async () => {
+  const until = ({ fill, submit }) => {
+    fill({ source: 'https://forge.example/me/blog' })
+    submit()
+    fill({ name: 'blog' })
+    submit()
+  }
+  const first = open('site', null, ['web-1'])
+  until(first)
+  first.submit()
+  assert.ok(first.names().includes('agent') && !first.names().includes('address'))
+  first.press('reach_public')
+  first.fill({ address: 'nowhere' })
+  first.submit()
+  assert.ok(first.shows('badAddress'))
+  first.fill({ address: 'www.example.org' })
+  first.submit()
+  assert.ok(first.shows('reach_public · www.example.org'))
+  first.submit()
+  assert.deepEqual(await first.answer, { agent: 'web-1', action: 'create site blog https://forge.example/me/blog main', route: 'route blog www.example.org public' })
+
+  const second = open('site', null, ['web-1'])
+  until(second)
+  second.press('reach_private')
+  second.submit()
+  second.submit()
+  assert.equal((await second.answer).route, undefined)
+
+  const closed = open('site', null, [])
+  until(closed)
+  assert.ok(closed.shows('publicOff') && !closed.shows('reach_public'))
 })

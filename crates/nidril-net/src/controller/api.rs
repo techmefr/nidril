@@ -3,7 +3,12 @@
 //! removed on the controller's host only, so the API cannot mint an identity
 //! that speaks for someone else.
 
-use super::{boards::Board, fingerprint, held, need, now, Caller, Controller, ControllerError};
+use super::{
+    boards::Board,
+    fingerprint, flaws,
+    flaws::{FlawChange, FlawPage},
+    held, need, now, Caller, Controller, ControllerError,
+};
 use crate::{networks::hold, wire};
 use nidril_core::{
     access::{decide, Effect, Object, Rule, Scope, Verb},
@@ -32,11 +37,13 @@ const MOST_BOARDS: usize = 20;
 /// How long the same refusal is not written again.
 const QUIET: u64 = 60;
 
-enum Failure {
+pub(super) enum Failure {
     Bad,
     Missing,
     Refused,
     Conflict,
+    /// A quota leaves no room: which one.
+    Full(String),
     Unavailable,
 }
 
@@ -47,6 +54,7 @@ impl Failure {
             Self::Missing => ("404 Not Found", "not found"),
             Self::Refused => ("403 Forbidden", "not allowed"),
             Self::Conflict => ("409 Conflict", "not possible in this state"),
+            Self::Full(reason) => ("409 Conflict", reason.as_str()),
             Self::Unavailable => ("500 Internal Server Error", "the controller failed"),
         };
         (status, json!({ "error": error }))
@@ -61,6 +69,7 @@ impl From<StoreError> for Failure {
                 Self::Conflict
             }
             StoreError::EmptyField => Self::Bad,
+            e @ StoreError::OverQuota(_) => Self::Full(e.to_string()),
             e => {
                 eprintln!("api: {e}");
                 Self::Unavailable
@@ -321,7 +330,7 @@ fn parse<'a, T: Deserialize<'a>>(body: &'a str) -> Result<T, Failure> {
     serde_json::from_str(body).map_err(|_| Failure::Bad)
 }
 
-fn object(place: &Place, agent: &str, resource: &str) -> Object {
+pub(super) fn object(place: &Place, agent: &str, resource: &str) -> Object {
     Object {
         organisation: place.organisation.clone(),
         project: place.project.clone(),
@@ -493,6 +502,11 @@ impl Controller {
                 let is_gone = self.state().store.drop_board(caller.principal, &name)?;
                 is_gone.then(|| json!({})).ok_or(Failure::Missing)
             }
+            "flaws" => self.api_flaws(caller, parse(body)?),
+            "flaw" => self.api_flaw(caller, parse(body)?),
+            "projects" => self.api_projects(caller, parse(body)?),
+            "rename" => self.api_rename(caller, parse(body)?),
+            "quota" => self.api_quota(caller, parse(body)?),
             "audit" => self.api_audit(caller, parse(body)?),
             _ => Err(Failure::Missing),
         }
@@ -760,6 +774,52 @@ impl Controller {
             })
             .collect();
         Ok(list.into())
+    }
+
+    /// Where the correction of each flaw stands, where one may read the reports.
+    fn api_flaws(&self, caller: Caller<'_>, page: FlawPage) -> Result<Value, Failure> {
+        if !page.is_right() {
+            return Err(Failure::Bad);
+        }
+        let rules = self.all_rules()?;
+        let flaws = self.state().store.flaws()?;
+        Ok(flaws
+            .iter()
+            .filter(|one| page.holds(one))
+            .filter(|one| self.sees(&rules, caller, &one.agent, flaws::RESOURCE))
+            .map(flaws::told)
+            .collect())
+    }
+
+    /// Not applicable is for the host to keep, with its reason: it is asked as a
+    /// job, like any other way to live with a flaw.
+    fn api_flaw(&self, caller: Caller<'_>, change: FlawChange) -> Result<Value, Failure> {
+        if !change.is_right() {
+            return Err(Failure::Bad);
+        }
+        let FlawChange {
+            agent,
+            application,
+            flaw,
+            ..
+        } = &change;
+        let found = self.state().store.flaw(agent, application, flaw)?;
+        let reference = change.reference(found.as_ref());
+        let job = match found.as_ref().and_then(|found| change.action(found)) {
+            Some(action) => {
+                let key = format!("{reference} at {}", caller.now);
+                Some(self.submit_as(caller, agent, &key, &action)?)
+            }
+            None => {
+                self.authorise(caller, Verb::Deploy, agent, flaws::RESOURCE, &reference)?;
+                None
+            }
+        };
+        let next = change.applied(found.ok_or(Failure::Missing)?, caller);
+        if !self.state().store.follow_flaw(&next)? {
+            return Err(Failure::Missing);
+        }
+        Ok(json!({ "state": flaws::state_of(&next), "job": job }))
     }
 
     /// One's own decisions, and those on what one may read. Newest first.

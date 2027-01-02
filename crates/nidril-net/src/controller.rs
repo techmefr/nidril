@@ -1,5 +1,7 @@
 mod api;
 mod boards;
+mod flaws;
+mod places;
 
 use crate::{inventory, wire};
 use aws_lc_rs::digest::{digest, SHA256};
@@ -16,6 +18,7 @@ use nidril_store::{Decision, Job, Store, StoreError};
 pub use nidril_store::{Place, Seen};
 use rustls::{pki_types::CertificateDer, ServerConfig, ServerConnection, StreamOwned};
 use std::{
+    collections::BTreeMap,
     fmt, io,
     net::{IpAddr, TcpListener, TcpStream},
     sync::{
@@ -179,6 +182,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Found
             | Action::Units
             | Action::Accounts
+            | Action::Support
             | Action::System
             | Action::Firewall
             | Action::Backups
@@ -220,6 +224,26 @@ struct State {
     store: Store,
     /// Who was last refused for calling from elsewhere, from where and when.
     elsewhere: Option<(String, IpAddr, u64)>,
+    /// Who watches which build, and when it was last written in the audit.
+    watched: BTreeMap<(String, String), u64>,
+}
+
+/// A journal is asked for every few seconds while it is watched: once a minute is
+/// written in the audit, and an answer is only kept until the next ones came.
+const WATCHED: u64 = 60;
+const SLICES: &str = "build * * *";
+const SLICE_KEPT: u64 = 15;
+
+/// The build a reading follows, for one that goes on from a line.
+fn followed(action: &str) -> Option<String> {
+    match action.parse() {
+        Ok(Action::Build {
+            name,
+            id,
+            from: Some(_),
+        }) => Some(format!("{name} {id}")),
+        _ => None,
+    }
 }
 
 const STALE: &str = "the plan changed, or was never approved";
@@ -291,6 +315,7 @@ impl Controller {
             state: Mutex::new(State {
                 store,
                 elsewhere: None,
+                watched: BTreeMap::new(),
             }),
             open: AtomicUsize::new(0),
             polling: AtomicUsize::new(0),
@@ -483,7 +508,7 @@ impl Controller {
     ) -> Result<i64, ControllerError> {
         let (verb, _) = need(action)?;
         let mut state = self.state();
-        let mut job = state.store.submit_by(agent, key, action, author)?.job;
+        let mut job = Self::submit_counted(&mut state.store, agent, key, action, author)?;
         if job.state == JobState::Requested {
             job = state.store.advance(job.id, JobState::Planned)?;
         }
@@ -636,6 +661,20 @@ impl Controller {
         resource: &str,
         reference: &str,
     ) -> Result<(), ControllerError> {
+        self.decide_on(caller, verb, agent, resource, reference, None)
+    }
+
+    /// The same. Decided each time, but not written again when the same person was
+    /// let watch the same build less than a minute ago; a refusal always is.
+    fn decide_on(
+        &self,
+        caller: Caller<'_>,
+        verb: Verb,
+        agent: &str,
+        resource: &str,
+        reference: &str,
+        build: Option<&str>,
+    ) -> Result<(), ControllerError> {
         let mut state = self.state();
         let rules = held(&state.store)?;
         let allowed = state.store.place_of(agent)?.is_some_and(|place| {
@@ -648,6 +687,15 @@ impl Controller {
             };
             decide(&rules, caller.principal, verb, &object, caller.now)
         });
+        if let Some(build) = build.filter(|_| allowed) {
+            let recent = |at: &u64| caller.now.saturating_sub(*at) < WATCHED;
+            state.watched.retain(|_, at| recent(at));
+            let key = (caller.principal.into(), format!("{agent} {build}"));
+            if state.watched.contains_key(&key) {
+                return Ok(());
+            }
+            state.watched.insert(key, caller.now);
+        }
         state.store.record_decision(&Decision {
             actor: caller.principal.into(),
             verb: format!("{verb:?}").to_lowercase(),
@@ -669,7 +717,11 @@ impl Controller {
         action: &str,
     ) -> Result<i64, ControllerError> {
         let (verb, resource) = need(action)?;
-        self.authorise(caller, verb, agent, &resource, key)?;
+        let build = followed(action);
+        self.decide_on(caller, verb, agent, &resource, key, build.as_deref())?;
+        if build.is_some() {
+            self.state().store.forget(agent, SLICES, SLICE_KEPT)?;
+        }
         if let Some(lender) = lender(action) {
             self.authorise(caller, verb, agent, &lender, key)?;
         }
@@ -788,7 +840,9 @@ impl Controller {
 
     /// Settle a job in doubt after an operator looked at the target.
     pub fn reconcile(&self, id: i64, observed: Observation) -> Result<(), ControllerError> {
-        self.state().store.reconcile(id, observed)?;
+        let mut state = self.state();
+        let job = state.store.reconcile(id, observed)?;
+        places::settle(&mut state.store, &job, observed)?;
         Ok(())
     }
 
@@ -833,7 +887,11 @@ impl Controller {
                 return Ok(None);
             };
             if !stale(&state.store, &job)? {
-                break job;
+                let Some(refused) = places::excess(&state.store, &job)? else {
+                    break job;
+                };
+                Self::give_up(&mut state.store, &job, &refused)?;
+                continue;
             }
             state.store.set_output(job.id, STALE)?;
             state.store.advance(job.id, JobState::Failed)?;
@@ -881,6 +939,15 @@ impl Controller {
             _ => return Err(ControllerError::NotExpected),
         }
         state.store.set_output(id, output)?;
+        if next == JobState::Succeeded {
+            // The job is done either way: the next reading tells the same again.
+            if let Err(e) = flaws::learn(&mut state.store, &job, output, now()) {
+                eprintln!("the follow-up of the flaws was not written: {e}");
+            }
+            if let Err(e) = places::learn(&mut state.store, &job, output) {
+                eprintln!("the applications of {agent} were not counted: {e}");
+            }
+        }
         Ok(())
     }
 
@@ -1088,6 +1155,10 @@ mod tests {
             need("share company shop").unwrap(),
             (Verb::Deploy, "shop".to_string())
         );
+        let sealed = "b".repeat(64);
+        let promotion = format!("promote shop draft {} {sealed}", "a".repeat(40));
+        assert_eq!(need(&promotion).unwrap(), deploy);
+        assert!(need("promote shop draft").is_err());
         assert_eq!(need("restore shop 1a2b3c4d").unwrap(), deploy);
         assert!(need("restore shop latest").is_err());
         assert_eq!(need("recall shop").unwrap(), deploy);
@@ -1117,6 +1188,7 @@ mod tests {
         assert_eq!(need("script stop clean-store").unwrap(), clean);
         assert!(need("script run clean-store days=$(id)").is_err());
         assert_eq!(need("accounts").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("support").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("disks").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(
             need("files photos").unwrap(),
@@ -1344,6 +1416,47 @@ mod authorization {
                 line("ana", "grant", false),
             ]
         );
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_watched_build_is_decided_each_time_and_written_once_a_minute() {
+        let path = std::env::temp_dir().join(format!("nidril-watched-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let controller = Controller::new(Store::open(&path).unwrap());
+        controller.add_rule(&rule(Verb::Read, "logs")).unwrap();
+        let place = Place {
+            organisation: "home".into(),
+            project: "site".into(),
+            environment: "production".into(),
+        };
+        controller.place("lab", place).unwrap();
+        let ask = |principal: &str, now: u64, action: &str| {
+            let caller = Caller { principal, now };
+            controller.submit_as(
+                caller,
+                "lab",
+                &format!("{principal} {now} {action}"),
+                action,
+            )
+        };
+        let written = || controller.decisions().unwrap().len();
+        for now in 100..130 {
+            ask("ana", now, &format!("build shop 4 {now}")).unwrap();
+        }
+        assert_eq!(written(), 1);
+        ask("ana", 130, "build shop 5 0").unwrap();
+        ask("ana", 160, "build shop 4 200").unwrap();
+        assert_eq!(written(), 3);
+        // Read whole, it is written each time, like any other reading.
+        ask("ana", 161, "build shop 4").unwrap();
+        ask("ana", 162, "build shop 4").unwrap();
+        assert_eq!(written(), 5);
+        for now in 170..173 {
+            let refused = ask("bob", now, "build shop 4 0");
+            assert!(matches!(refused, Err(ControllerError::Refused)));
+        }
+        assert_eq!(written(), 8);
         std::fs::remove_file(&path).unwrap();
     }
 

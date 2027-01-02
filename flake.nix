@@ -16,6 +16,7 @@
       package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
       secrets = import ./nix/tests/secrets.nix { inherit pkgs; source = self; };
       static-analysis = import ./nix/tests/static-analysis.nix { inherit pkgs; source = self; };
+      web-scan = import ./nix/tests/web-scan.nix { inherit pkgs; package = self.packages.${pkgs.stdenv.hostPlatform.system}.default; };
       fleet = import ./nix/tests/fleet.nix {
         inherit pkgs;
         module = self.nixosModules.default;
@@ -172,6 +173,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      paths = import ./nix/tests/paths.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       traffic = import ./nix/tests/traffic.nix {
         inherit pkgs;
         module = self.nixosModules.default;
@@ -209,6 +214,10 @@
         module = self.nixosModules.default;
       };
       accounts = import ./nix/tests/accounts.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      support = import ./nix/tests/support.nix {
         inherit pkgs;
         module = self.nixosModules.default;
       };
@@ -257,6 +266,10 @@
         module = self.nixosModules.default;
       };
       push = import ./nix/tests/push.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      readers = import ./nix/tests/readers.nix {
         inherit pkgs;
         module = self.nixosModules.default;
       };

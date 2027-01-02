@@ -4,6 +4,13 @@ const place = { organisation: 'exemple', project: 'site', environment: 'producti
 
 const NOW = Math.floor(Date.now() / 1000)
 
+const flaw = (application, id, state, words, more = {}) => {
+  const [severity, score, name, version, fixed] = words.split(' ')
+  return { agent: 'web-1', application, flaw: id, state, person: null, reason: null, until: null, severity, score, exploited: false, package: name, version, fixed_version: fixed, exposure: 'public', scanned_at: 1767225600, changed_at: 1767225600, changed_by: null, ...more }
+}
+
+const named = (kind, more) => ({ kind, organisation: 'exemple', project: 'site', environment: null, agent: null, service: null, name: null, tags: [], quota: null, used: null, ...more })
+
 const DATA = {
   services: [
     { name: 'Blog', url: 'https://blog.example', project: 'Publication' },
@@ -42,6 +49,7 @@ const DATA = {
     { id: 43, agent: 'web-1', action: 'disks', key: 'aq', state: 'succeeded' },
     { id: 57, agent: 'web-1', action: 'nas grenier', key: 'nas', state: 'succeeded' },
     { id: 44, agent: 'web-1', action: 'accounts', key: 'ar', state: 'succeeded' },
+    { id: 70, agent: 'web-1', action: 'support', key: 'support', state: 'succeeded' },
     { id: 45, agent: 'web-1', action: 'system', key: 'as', state: 'succeeded' },
     { id: 46, agent: 'web-1', action: 'uses openssl', key: 'at', state: 'succeeded' },
     { id: 47, agent: 'web-1', action: 'scripts', key: 'au', state: 'succeeded' },
@@ -117,6 +125,21 @@ const DATA = {
       ],
     },
   ],
+  flaws: [
+    flaw('shop', 'CVE-2021-44906', 'todo', 'critical 9.8 minimist 1.2.0 1.2.6', { person: 'Ana', changed_by: 'demo', changed_at: NOW - 7200 }),
+    flaw('shop', 'CVE-2020-8203', 'progress', 'high 7.4 lodash 4.17.15 4.17.19', { person: 'Karim', changed_by: 'demo', changed_at: NOW - 90000 }),
+    flaw('shop', 'CVE-2020-28500', 'not_applicable', 'medium 5.3 lodash 4.17.15 4.17.21', { reason: 'unused', until: NOW + 31000000, changed_by: 'demo', changed_at: NOW - 400000 }),
+    flaw('shop', 'CVE-2022-46175', 'fixed', 'high 8.8 json5 1.0.1 1.0.2', { person: 'Ana' }),
+    flaw('wiki', 'CVE-2023-44487', 'partial', 'high 7.5 nghttp2 1.52.0 1.57.0', { exploited: true, exposure: 'private', person: 'Karim', changed_by: 'demo', changed_at: NOW - 200000 }),
+    flaw('wiki', 'CVE-2021-44906', 'new', 'critical 9.8 minimist 1.2.0 -', { exposure: 'private', fixed_version: null }),
+  ],
+  projects: [
+    named('project', { name: 'Boutique en ligne', tags: ['client'], quota: 8, used: 5 }),
+    named('environment', { environment: 'preview', name: 'Essais', quota: 1, used: 1 }),
+    named('environment', { environment: 'production', used: 4 }),
+    ...['shop', 'wiki', 'blog'].map((service) => named('service', { environment: 'production', agent: 'web-1', service, ...(service === 'shop' ? { name: 'Vitrine', tags: ['public'] } : {}) })),
+    named('service', { environment: 'preview', agent: 'web-2', service: 'stock' }),
+  ],
   members: [
     { organisation: 'exemple', team: 'web', principal: 'ana' },
     { organisation: 'exemple', team: 'web', principal: 'demo' },
@@ -130,6 +153,7 @@ const DATA = {
 }
 
 const OUTPUTS = {
+  70: `at=${NOW - 900}\ntable=${NOW - 30 * 86400}\nold=no\ntotal=7\nunread=\nitem ended node 20.19.1 2026-04-30 shop\nitem ending nextjs 15.1.2 ${new Date((NOW + 40 * 86400) * 1000).toISOString().slice(0, 10)} shop\nitem unknown wolfi 20230201 - wiki\nitem supported nuxt 4.2.1 - blog\nitem supported nixos 26.11 2027-06-30 host\nitem supported debian 12 2028-06-30 wiki\nitem supported postgresql 17.7 2029-11-08 host`,
   63: 'stock node\nmesh mesh\nmeshed=10.91.0.2\npeer=web-1 10.91.0.1\nserved=stock 28600 web-1',
   61: `key=aGVsbG8gZnJvbSB0aGUgc2FtcGxlIGhvc3Qga2V5ISE=\nendpoint=example.org:51821\naddress=10.91.0.1\npeer web-2 10.91.0.2 ${NOW - 40}`,
   62: `key=aGVsbG8gZnJvbSB0aGUgb3RoZXIgaG9zdCBrZXkgISE=\nendpoint=two.example.org:51821\naddress=10.91.0.2\npeer web-1 10.91.0.1 ${NOW - 40}`,
@@ -146,8 +170,8 @@ const OUTPUTS = {
   37: `12 succeeded live ${'a'.repeat(40)} ${NOW - 86400} ${NOW - 86399} ${NOW - 86371}\n11 skipped live ${'d'.repeat(40)} ${NOW - 90000} ${NOW - 89999} ${NOW - 89998}`,
   36: `frozen ${NOW + 172800} Semaine des soldes\n42 running live ${'c'.repeat(40)} ${NOW - 40} ${NOW - 38} -\n41 failed feat-basket-3fa91c ${'e'.repeat(40)} ${NOW - 900} ${NOW - 898} ${NOW - 861}\n40 succeeded redesign ${'f'.repeat(40)} ${NOW - 5400} ${NOW - 5398} ${NOW - 5307}\n39 succeeded live ${'b'.repeat(40)} ${NOW - 9000} ${NOW - 8998} ${NOW - 8924}`,
   7: 'applications=\nservices=nginx\nreads=status,logs,inspect,ports\nchanges=rollback,create,remove,peer,part,serve,unserve,reach,unreach\nmesh=on\nmanaged=',
-  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=reach,serve,peer,part,adopt,propose,label,welcome,files,warn,mount,rule,indicate,protect,borrow,scrape,connect,cache,vouch,silence,mail,resend,rollback,restore,lend,load,point,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,push,join,follow,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\ndecisions=on\nprobes=on\nfind=on\nsignin=on\nguard=on\nupdates=on\npreviews=on\nstages=on\npages=on\ncopies=on\nbuilds=shop,blog\nmetrics=on\nrules=on\ndraws=on\ndevices=on\nuplink=on\nmesh=on\nnas=grenier\ndomains=on\nrequests=on\nspeed=on\ncertificates=on\naudit=on\nfirewall=on\nbackups=on\ndatabases=on\ndns=on\nvariables=on\ncomponents=on\nscripts=on\nevents=on\nshares=nas,films',
-  9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nmetrics brick prometheus\nnetwork brick wireguard\ntelephone-ana device\nportable device\nadmitted=shop /domains/known\nmaison device\nmesh mesh\nmeshed=10.91.0.1\npeer=web-2 10.91.0.2\nreached=shop STOCK_URL stock web-2 28600\nnumbered=maison 4\nphotos relay\nrelayed=photos photos.example.org maison https\nnumbered=telephone-ana 2\nnumbered=portable 3\nlogs brick victorialogs\ncompany group\nopen status\npartenaire watch\ncourrier unit\nsauvegarde unit\ncopie-nas signal\nrapport signal\npurge signal\ngalerie image\nvouched=wiki\nindicator=wiki commandes /api/stats data.orders Authorization STATS_KEY\nscraped=shop /metrics\nrule=shop erreurs share requests_total{code=5*} of requests_total 5m above 2\nrule=shop commandes rate orders_total 60m below 1\nconnected=wiki nas /bibliotheque\ncached=wiki /assets/* 86400\nmounted=galerie wiki /srv/wiki\nquiet=load\nprotected=notes\nlabels=shop vitrine\nwatch=partenaire https://partner.example.org/health\naccueil portal\nroute=accueil home.example.org private\ndocumentation link\nlink=documentation https://docs.example.org\namong=documentation editors,writers\nshown=open wiki\nmoved=shop /docs/* /guide/* permanent\nmoved=shop /soldes /collections/hiver temporary\nroute=open status.example.org public\nshare=shop company\nsignin brick pocket-id\nguard brick fail2ban\nroute=shop shop.example.org public\njoin=wiki\namong=wiki editors,writers\nfollow=wiki\npreviews=shop\nstages=shop 10,50,100 60\npages=shop 60\ncopies=shop 600 / /blog /docs\nimages=shop 640,1200,1920 75 images.example.com\nbefore=shop migrate\npush=shop main\nkey=shop ana ssh-ed25519\nattached=shop notes\nhook=shop cms\naudience=shop\nsuspended=shop clean\nrecipe=shop folder=apps/web script=build:web watch=apps/web,packages\nsleep=shop 15\nproxy=shop 50 30\nheader=shop X-Frame-Options DENY\nheader=shop Referrer-Policy no-referrer\nschedule=shop clean daily\nschedule=shop digest weekly\nmeasured=shop\nredirect=shop shop.example.com\nlimit=shop 120\nmaintenance=wiki De retour à 18 h\nrefused=shop 203.0.113.9\nstatus=applied\nborrowed=shop wiki address=NUXT_PUBLIC_API_URL,ANON_KEY=NUXT_PUBLIC_ANON_KEY',
+  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=after,reader,reach,serve,peer,part,adopt,propose,label,welcome,files,warn,mount,rule,indicate,protect,borrow,scrape,connect,cache,path,vouch,silence,mail,resend,rollback,restore,lend,load,point,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,push,join,follow,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\ndecisions=on\nprobes=on\nfind=on\nsignin=on\nguard=on\nupdates=on\npreviews=on\nstages=on\npages=on\ncopies=on\nbuilds=shop,blog\nmetrics=on\nrules=on\ndraws=on\ndevices=on\nuplink=on\nmesh=on\nnas=grenier\ndomains=on\nrequests=on\nspeed=on\ncertificates=on\naudit=on\nfirewall=on\nbackups=on\ndatabases=on\ndns=on\nvariables=on\ncomponents=on\nscripts=on\nevents=on\nshares=nas,films',
+  9: 'shop node\nreader=shop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\nforge=shop git.example.org seen ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC\nwiki image\nnotes database\nprobes brick gatus\nmetrics brick prometheus\nnetwork brick wireguard\ntelephone-ana device\nportable device\nadmitted=shop /domains/known\nmaison device\nmesh mesh\nmeshed=10.91.0.1\npeer=web-2 10.91.0.2\nreached=shop STOCK_URL stock web-2 28600\nnumbered=maison 4\nphotos relay\nrelayed=photos photos.example.org maison https\nnumbered=telephone-ana 2\nnumbered=portable 3\nlogs brick victorialogs\ncompany group\nopen status\npartenaire watch\ncourrier unit\nsauvegarde unit\ncopie-nas signal\nrapport signal\npurge signal\ngalerie image\nvouched=wiki\nindicator=wiki commandes /api/stats data.orders Authorization STATS_KEY\nscraped=shop /metrics\nrule=shop erreurs share requests_total{code=5*} of requests_total 5m above 2\nrule=shop commandes rate orders_total 60m below 1\nconnected=wiki nas /bibliotheque\ncached=wiki /assets/* 86400\npath=shop /photos galerie strip public\nmounted=galerie wiki /srv/wiki\nquiet=load\nprotected=notes\nlabels=shop vitrine\nwatch=partenaire https://partner.example.org/health\naccueil portal\nroute=accueil home.example.org private\ndocumentation link\nlink=documentation https://docs.example.org\namong=documentation editors,writers\nshown=open wiki\nmoved=shop /docs/* /guide/* permanent\nmoved=shop /soldes /collections/hiver temporary\nroute=open status.example.org public\nshare=shop company\nsignin brick pocket-id\nguard brick fail2ban\nroute=shop shop.example.org public\njoin=wiki\namong=wiki editors,writers\nfollow=wiki\npreviews=shop\nstages=shop 10,50,100 60\npages=shop 60\ncopies=shop 600 / /blog /docs\nimages=shop 640,1200,1920 75 images.example.com\nbefore=shop migrate\npush=shop main\nkey=shop ana ssh-ed25519\nattached=shop notes\nhook=shop cms\naudience=shop\nsuspended=shop clean\nrecipe=shop folder=apps/web script=build:web watch=apps/web,packages\nsleep=shop 15\nproxy=shop 50 30\nheader=shop X-Frame-Options DENY\nheader=shop Referrer-Policy no-referrer\nschedule=shop clean daily\nschedule=shop digest weekly\nmeasured=shop\nredirect=shop shop.example.com\nlimit=shop 120\nmaintenance=wiki De retour à 18 h\nrefused=shop 203.0.113.9\nstatus=applied\nborrowed=shop wiki address=NUXT_PUBLIC_API_URL,ANON_KEY=NUXT_PUBLIC_ANON_KEY',
   52: `courrier postfix active ${NOW - 900000}\nsauvegarde restic-nas failed ${NOW - 5400}`,
   51: `address=https://signals.example.org\nsignal copie-nas 86400 ${NOW - 30000} ok ${NOW + 65040}\nsignal rapport 604800 ${NOW - 700000} ok ${NOW - 34720}\nsignal purge 3600 - ok ${NOW + 3900}`,
   50: `until wiki ${NOW + 7200} changement de disque\neach shop mon,tue,wed,thu,fri 22:30-01:00 Europe/Paris import de nuit`,
@@ -166,7 +190,7 @@ const OUTPUTS = {
   31: `shop state=open release=${'c'.repeat(40)} previous=${'b'.repeat(40)} share=10 then=50 since=${NOW - 1200} held=none live=1840,3,42,180 next=207,0,38,165 steps=10,50,100 minutes=60 at=${NOW}`,
   30: `shop CVE-2020-28500 accepted unused ${NOW + 31000000} held\nwiki CVE-2023-44487 postponed planned ${NOW - 86400} ended`,
   29: `ActiveState=inactive\nResult=success\nExecMainExitTimestamp=@${NOW - 7200}`,
-  28: 'shop feat-basket-3fa91c https://feat-basket-3fa91c--shop.example.org\nshop redesign https://redesign--shop.example.org',
+  28: `shop feat-basket-3fa91c https://feat-basket-3fa91c--shop.example.org\nshop redesign https://redesign--shop.example.org\nversion shop feat-basket-3fa91c ${'d'.repeat(40)} ${'1c'.repeat(32)} moved\nversion shop redesign ${'f'.repeat(40)} ${'7e'.repeat(32)} ready`,
   10: '22 one address\n80 all addresses\n443 all addresses\n5432 one address\nheld 443 nginx\nformer 127.0.0.1:8443',
   11: `current=${'a'.repeat(40)} previous=${'b'.repeat(40)}`,
   12: 'ActiveState=active\nNRestarts=0\nMemoryCurrent=18874368',
@@ -187,7 +211,29 @@ const OUTPUTS = {
   14: '2026-01-01T10:00:00 web-1 shop[812]: listening on 8602\n2026-01-01T10:00:04 web-1 shop[812]: GET / 200\n2026-01-01T10:01:12 web-1 shop[812]: token [hidden]',
 }
 
+// A build under way, whose lines come as time passes.
+const WRITTEN = ['-- install --', 'added 412 packages in 9s', '-- build --', 'vite v7 building for production...', 'FEED_TOKEN [hidden]', 'transforming...', '✓ 318 modules transformed.', 'rendering chunks...', 'dist/assets/index.js 184.20 kB', '✓ built in 6.12s']
+const FAILED = ['-- install --', 'added 412 packages in 9s', '-- build --', 'src/basket.ts(14,7): error TS2322: Type string is not assignable to type number.', '', 'preview=feat-basket-3fa91c', 'the build failed']
+const SECONDS_A_LINE = 3
+const WATCHED = /^build shop (\d+) (\d+)$/
+const slices = new Map()
+
+function slice(action) {
+  const [, id, from] = WATCHED.exec(action).map(Number)
+  const isLive = id === 42
+  const begun = isLive ? NOW - 38 : NOW - 898
+  const lines = isLive ? WRITTEN.slice(0, 1 + Math.floor((Date.now() / 1000 - NOW) / SECONDS_A_LINE)) : FAILED
+  const end = isLive ? '- running' : `${begun + 37} failed`
+  return `state=${isLive ? 'running' : 'failed'}\nfrom=${from}\nnext=${lines.length}\nlast=${lines.length}\nstep=fetch ${begun} ${begun + 2} succeeded\nstep=install ${begun + 2} ${begun + 13} succeeded\nstep=build ${begun + 13} ${end}\n\n${lines.slice(from).join('\n')}\n`
+}
+
 export async function demo(name, body) {
+  if (name === 'submit' && WATCHED.test(body?.action)) {
+    const id = 1000 + slices.size
+    slices.set(id, slice(body.action))
+    return { id }
+  }
+  if (name === 'job' && slices.has(body?.id)) return { id: body.id, state: 'succeeded', output: slices.get(body.id) }
   if (name === 'job' && OUTPUTS[body?.id]) return { ...DATA.jobs.find((job) => job.id === body.id), output: OUTPUTS[body.id] }
   if (name in DATA) return structuredClone(DATA[name])
   throw Object.assign(new Error('403'), { status: 403 })

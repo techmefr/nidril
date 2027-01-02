@@ -17,9 +17,11 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Variables shared by several applications, by groups given one by one
 - [x] Speed seen by visitors, without their address or a cookie
 - [x] Publications with their time and journal, a failed build included
+- [x] A build followed while it runs: its steps, its lines, and where it stopped
 - [x] A build stopped, or tried again, from the console
 - [x] Alerts sent to Slack, Discord, ntfy, Telegram, Gotify, by mail or to a webhook chosen from the console
 - [x] Paths of an application sent elsewhere, for good or for now
+- [x] Paths of an address answered by another application of the host
 - [x] Pages that tell anyone whether chosen applications answer, with their last thirty days
 - [x] Pages seen and sites visitors came from, without cookie nor address
 - [x] Journals sent as they are written to a collector chosen from the console
@@ -54,6 +56,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] MariaDB beside PostgreSQL, for what needs MySQL
 - [x] A database opened for a while through SSH, and filled from a dump, from the console
 - [x] A Node application stopped without visitors, and started by the next one
+- [x] Private repositories, each read with a key made on the host, from a forge whose key was checked
 - [x] Publish by `git push` to the host, or a folder as it is, without a forge
 - [x] Publish the branch from the console, without a push
 - [x] An operator limited to addresses or networks, and told before their access ends
@@ -70,6 +73,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Publish in one go what bears the same label, on every host, with the outcome of each
 - [x] Size of the requests, delay of the answers and HTTP headers of each application
 - [x] A task run before each release of a Node application, which a failure stops
+- [x] Another after it, whose failure is told and undoes nothing
 - [x] Applications put under maintenance, with a page of a few words
 - [x] Publications frozen for a while, with the reason told to whoever asks
 - [x] A preview shown to someone by a link that expires, or to a machine by a token
@@ -81,6 +85,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Images resized and converted on request, for declared widths, qualities and origins
 - [x] Previews of an application built from a Dockerfile, in a container without network
 - [x] Previews of a Compose file, with all its services and variables of their own
+- [x] A preview put online as it is, by its commit and its digest, except for a Compose file
 - [x] Builds without the files, the processes or the loopback of the host
 - [x] Time and memory limits of a build, which gives way to what is served
 - [x] A build stopped from the console, or asked again
@@ -112,6 +117,9 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Known vulnerabilities of applications and images, ordered by exposure
 - [x] Flaws explained by a local model or a provider
 - [x] A flaw put off or accepted, and told again when what was known changes
+- [x] The correction of each flaw followed on a board, with a person in charge
+- [x] Names and tags for projects, environments and services, whose identifiers never change
+- [x] How many applications a project or an environment may have
 - [x] Security settings of each host, read and scored
 - [x] Health of the disks, arrays and volumes of each host, with an alert
 - [x] What takes the disk of each host, and what each clean-up gives back
@@ -121,6 +129,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Newer packages for NixOS prepared, shown, applied and taken back from the console
 - [x] Accounts and SSH keys that open a session on each host, and an alert on a new one
 - [x] Vulnerabilities of the packages of the system
+- [x] End of security fixes of each system, language and framework, told before it comes
 - [x] Availability of applications, by a tool that can be changed
 - [x] Alerts silenced for a while or at the same hours of each week, with a reason
 - [x] A portal where each person finds the applications and links open to them

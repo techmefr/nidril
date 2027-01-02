@@ -173,7 +173,7 @@ pub fn publish_together(
         patience,
     };
     let hosts = asker.api("agents", &json!({}))?;
-    let hosts = hosts["agents"].as_array().cloned().unwrap_or_default();
+    let hosts = hosts.as_array().cloned().unwrap_or_default();
     let mut silent = Vec::new();
     let mut found = Vec::new();
     for host in &hosts {

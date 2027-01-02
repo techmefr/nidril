@@ -16,6 +16,8 @@ const BUILD_BADGES = { queued: 'queued', running: 'running', succeeded: 'succeed
 const SHOWN_RECENT = 5
 const SHORT_REVISION = 7
 const MILLISECONDS = 1000
+// Close enough to the last line to stay with it.
+const AT_END = 8
 const SPEED_LINE = '<script defer src="/_nidril/speed.js"></script>'
 const VISITS_LINE = '<script defer src="/_nidril/visits.js"></script>'
 const MINUTE = 60
@@ -24,7 +26,7 @@ const NEEDS_ATTENTION = ['failed', 'offline']
 
 export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'tasks', 'network', 'data', 'permissions']
 export const COPY_DELAYS = { copy_60: '60', copy_600: '600', copy_3600: '3600', copy_86400: '86400' }
-export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions', 'stages', 'pages', 'copies']
+export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'flaws', 'projects', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions', 'stages', 'pages', 'copies']
 const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
   { kind: 'node', letter: 'N', help: 'nodeHelp' },
@@ -58,6 +60,7 @@ const SCAN = 'nidril-scan'
 const SAVE = 'restic-backups-nidril'
 const TRIAL = 'nidril-backup-trial'
 const SHOWN_WEAKNESSES = 200
+const SHOWN_IN_COLUMN = 30
 const URGENCY_BADGES = { now: 'failed', soon: 'awaiting_approval', plan: 'cancelled', watch: '' }
 
 const STATES = {
@@ -223,9 +226,14 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('resources'), data.agents.length ? graphs : nothing(), graphChoice(), t('sinceOpen'))
   }
 
+  const limitOf = ({ environment, name, used, quota }) => {
+    const words = used === null ? t('quotaMost') : t('quotaUsed').replace('{used}', String(used))
+    const text = words.replace('{most}', String(quota))
+    return element('span', environment ? `${name ?? environment} : ${text}` : text, used !== null && used >= quota ? 'full' : undefined)
+  }
   const projectCard = (project) => {
     const lines = [
-      ...project.services.map((row) => [link(row.name, serviceHref(row)), t(row.kind), row.state]),
+      ...project.services.map((row) => [link(row.title, serviceHref(row)), t(row.kind), row.state]),
       ...project.links.map((tile) => [outside(tile.name, tile.url), t('tool'), 'unmeasured']),
     ]
     const online = project.services.filter((row) => row.state === 'online').length
@@ -240,16 +248,22 @@ export function screens({ t, element, button, when, soon, act }) {
     const watched = project.services.length
     if (total) foot = element('span', t('levelUnknown'), 'badge')
     if (watched) foot = element('span', `${online}/${watched} ${t('online').toLowerCase()}`, `badge ${online === watched ? 'online' : broken ? 'failed' : 'unknown'}`)
-    const title = box('h3', null, link(project.name, `#services/${encodeURIComponent(project.name)}`))
-    const names = box('div', null, title, element('p', project.environments.join(' · ') || t('links'), 'muted'))
+    const title = box('h3', null, link(project.title, `#services/${encodeURIComponent(project.name)}`))
+    const called = (name) => project.places.find((one) => one.kind === 'environment' && one.environment === name)?.name ?? name
+    const about = [project.title === project.name ? null : project.name, ...project.environments.map(called)].filter(Boolean)
+    const names = box('div', null, title, element('p', about.join(' · ') || t('links'), 'muted'))
+    const limits = project.places.filter((one) => one.quota !== null).map((one) => limitOf(one))
+    const marks = [...project.tags.map((tag) => element('span', tag)), ...limits]
+    const edit = project.places.length ? button(t('placeEdit'), () => act.namePlace(project.places), 'quiet') : null
     const body = total ? list : element('p', t('readyForService'), 'project-empty')
-    return box('article', 'project-card', box('div', 'project-top', initial(project.name), names, icon('arrow')), body, box('div', 'project-foot', element('span', count('serviceCount', total), 'muted'), foot))
+    return box('article', 'project-card', box('div', 'project-top', initial(project.name), names, icon('arrow')), marks.length ? box('p', 'tags', ...marks) : null, body, box('div', 'project-foot', element('span', count('serviceCount', total), 'muted'), edit, foot))
   }
 
   const serviceCard = (row) => {
-    const title = box('h3', null, link(row.name, serviceHref(row)))
-    const head = box('div', 'project-top', initial(row.name), box('div', null, title, element('p', shown(row.project), 'muted')), stateBadge(row.state))
-    const tags = box('p', 'tags', element('span', t(row.kind)), row.environment ? element('span', row.environment) : null)
+    const title = box('h3', null, link(row.title, serviceHref(row)))
+    const about = [row.title === row.name ? null : row.name, shown(row.project)].filter(Boolean).join(' · ')
+    const head = box('div', 'project-top', initial(row.title), box('div', null, title, element('p', about, 'muted')), stateBadge(row.state))
+    const tags = box('p', 'tags', element('span', t(row.kind)), row.environment ? element('span', row.environment) : null, ...row.tags.map((tag) => element('span', tag)))
     const use = box('dl', 'usage', box('div', null, element('dt', t('memory')), element('dd', size(row.memory))), box('div', null, element('dt', t('restarts')), element('dd', String(shown(row.restarts)))))
     const revision = row.release.current ? element('code', row.release.current.slice(0, SHORT_REVISION)) : element('span', '—')
     return box('article', 'project-card service-card', head, tags, use, box('div', 'project-foot', element('span', row.agent, 'muted'), revision))
@@ -315,7 +329,6 @@ export function screens({ t, element, button, when, soon, act }) {
     ]
   }
 
-  const projectsPage = (data) => [data.projects.length ? box('div', 'card-grid', ...data.projects.map(projectCard)) : nothing('noProject')]
 
   const searchBar = (label, total, ...extra) => {
     const input = element('input')
@@ -340,6 +353,16 @@ export function screens({ t, element, button, when, soon, act }) {
     select.value = value
     select.addEventListener('change', () => onChange(select.value))
     return select
+  }
+
+  const projectsPage = (data, [wanted = '']) => {
+    if (!data.projects.length) return [nothing('noProject')]
+    const fits = (one) => !wanted || one.tags.includes(wanted) || one.services.some((row) => row.tags.includes(wanted))
+    const texts = (one) => [one.name, one.title, ...one.tags, ...one.places.flatMap(({ environment, name }) => [environment, name]), ...one.environments, ...one.services.flatMap((row) => [row.name, row.title, ...row.tags]), ...one.links.map((tile) => tile.name)]
+    const cards = data.projects.filter((one) => fits(one) && act.matches(texts(one))).map(projectCard)
+    const tags = [...new Set(data.projects.flatMap((one) => [...one.tags, ...one.services.flatMap((row) => row.tags)]))].sort()
+    const filter = choice(t('itsTags'), [['', t('allTags')], ...tags.map((tag) => [tag, tag])], wanted, (tag) => act.go(tag ? `projects/${encodeURIComponent(tag)}` : 'projects'))
+    return [searchBar(t('search'), cards.length, ...(tags.length ? [filter] : [])), cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch')]
   }
 
   const versionsPanel = (data) => {
@@ -387,9 +410,9 @@ export function screens({ t, element, button, when, soon, act }) {
   const servicesPage = (data, [wanted = '']) => {
     const fits = (texts, owner) => act.matches(texts) && (!wanted || owner === wanted)
     const known = new Set(data.rows.map((row) => row.name.toLowerCase()))
-    const rows = data.rows.filter((row) => fits([row.name, row.project, row.agent, row.kind, t(row.kind)], row.project))
+    const rows = data.rows.filter((row) => fits([row.name, row.title, ...row.tags, row.project, row.agent, row.kind, t(row.kind)], row.project))
     const tiles = serviceTiles(data.tiles).filter((tile) => !known.has(tile.name.toLowerCase()) && fits([tile.name, tile.project, tile.address], tile.project))
-    const options = [['', t('allProjects')], ...data.projects.map((one) => [one.name, one.name])]
+    const options = [['', t('allProjects')], ...data.projects.map((one) => [one.name, one.title])]
     const filter = choice(t('project'), options, wanted, (name) => act.go(name ? `services/${encodeURIComponent(name)}` : 'services'))
     const cards = [...rows.map(serviceCard), ...tiles.map(linkCard)]
     return [
@@ -412,10 +435,39 @@ export function screens({ t, element, button, when, soon, act }) {
     return lines.length ? log : nothing(text ? 'noMatch' : 'noJournal')
   }
 
+  // The four questions anyone may ask about an application, without opening anything.
+  const inShortPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const text = (...lines) => box('div', null, ...lines.filter(Boolean).map((line) => (typeof line === 'string' ? element('p', line) : line)))
+    const scanned = read(`vulnerabilities ${row.name}`)
+    const report = scanned === undefined ? null : facts.report(scanned)
+    const isJoined = facts.signin(read('signin')).items.some((one) => one.name === row.name && one.join !== 'none')
+    const reach = report ? t({ public: 'whyPublic', private: 'whyPrivate', none: 'whyNone', unknown: 'whyUnknown' }[report.exposure]) : t('reachUnread')
+    const { made } = row
+    const origin = made?.image ? element('code', made.image) : made?.source ? outside(made.source, made.source) : null
+    const parts = [t(row.kind), made?.database ? t('ownDatabase') : null, made?.cache ? t('cache') : null].filter(Boolean).join(' · ')
+    const own = facts.followed(data.flaws, { application: row.name }).filter((one) => one.agent === row.agent)
+    const open = own.filter(facts.isOpenFlaw)
+    const people = [...new Set(open.map((one) => one.person).filter(Boolean))].sort()
+    const keepers = facts.keepers(data.rules, row, data.agents.find((one) => one.agent === row.agent))
+    const care = [keepers.length ? t('careRights').replace('{names}', keepers.join(', ')) : null, people.length ? t('careFlaws').replace('{names}', people.join(', ')) : null].filter(Boolean)
+    const none = !report ? t('flawsUnread') : report.total ? t('flawsSettled') : t('flawsNone')
+    const told = open.length ? `${count('flawsOpen', open.length)} ${t('flawsWorst').replace('{urgency}', t(`urgency_${open[0].urgency}`).toLocaleLowerCase(act.language()))}` : none
+    const more = own.length ? link(t('followUp'), `#security/${encodeURIComponent(row.name)}`, 'quiet') : null
+    const answers = [
+      [t('askReach'), text(reach, isJoined ? t('withSignin') : null)],
+      [t('askBuilt'), text(parts, origin)],
+      [t('askCare'), text(...(care.length ? care : [t('careNobody')]))],
+      [t('askFlaws'), text(told, report?.scanned ? `${t('lastScan')} ${when(report.scanned)}` : null, more)],
+    ]
+    return panel(t('inShort'), box('dl', 'questions', ...answers.map(([question, answer]) => box('div', null, element('dt', question), box('dd', null, answer)))))
+  }
+
   const serviceBody = {
     summary: (row, data) => {
       const history = data.changes.filter((change) => change.agent === row.agent && change.name === row.name)
       return [
+        inShortPanel(data, row),
         stats(
           stat('check', t('state'), stateBadge(row.state), t('measuredState')),
           stat('data', t('memory'), size(row.memory), t('usageNote')),
@@ -431,7 +483,7 @@ export function screens({ t, element, button, when, soon, act }) {
     deployments: (row, data) => {
       const history = data.changes.filter((change) => change.agent === row.agent && change.name === row.name)
       const { current, previous } = row.release
-      const back = row.application && current && previous ? button(t('rollback'), () => act.change(row, `rollback ${row.name} ${current}`, 'rollback')) : null
+      const back = row.application && current && previous ? button(t('rollback'), () => act.goBack({ agent: row.agent, name: row.name, current, previous })) : null
       const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
       const plan = facts.declared(read('declared')).staged.get(row.name) ?? null
       const canStage = row.made?.kind === 'node' && facts.capabilities(read('capabilities')).changes.includes('stages')
@@ -445,7 +497,9 @@ export function screens({ t, element, button, when, soon, act }) {
       const target = { agent: row.agent, name: row.name }
       const freezing = freezesOf(data).some(isHere) ? null : box('div', 'actions', button(t('publishNow'), () => act.publish(target), 'primary'), button(t('freeze'), () => act.freeze(target)))
       const published = isBuilt ? [...freezesPanel(data, isHere), buildsPanel(data, buildsOf(data).filter(isHere), freezing), ...buildJournal(data, isHere)] : []
-      return [...pushPanel(data, row), ...forgeLinkPanel(data, row), ...published, ...labelsPanel(data, row), ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
+      const shownBeside = previewsOf(data).filter(isHere)
+      const besides = shownBeside.length ? [previewsPanel(data, shownBeside)] : []
+      return [...pushPanel(data, row), ...readerPanel(data, row), ...forgeLinkPanel(data, row), ...published, ...besides, ...labelsPanel(data, row), ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },
     logs: (row, data) => {
       if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
@@ -483,14 +537,18 @@ export function screens({ t, element, button, when, soon, act }) {
       })
       const isImage = row.made?.kind === 'dockerfile'
       const add = changes.includes('schedule') ? button(t('schedule'), () => act.schedule({ agent: row.agent, name: row.name, isImage })) : null
-      const script = facts.declared(read('declared')).before.get(row.name) ?? null
-      const canPrepare = facts.hasTasks(row.made?.kind) && changes.includes('before')
-      const choose = canPrepare ? button(t(script ? 'configure' : 'before'), () => act.before({ agent: row.agent, name: row.name, script, isImage })) : ''
-      const forget = canPrepare && script ? button(t('unschedule'), () => act.change(row, `before ${row.name} none`, 'unschedule'), 'danger') : ''
-      const first = canPrepare || script ? [panel(t('beforeTitle'), script ? box('p', 'panel-body', element('code', isImage ? `nidril.task.${script}` : `npm run ${script}`)) : nothing('noBefore'), box('div', 'actions', choose, forget), t('beforeNote'))] : []
-      return [...first, panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t(isImage ? 'imageTasksNote' : 'tasksNote'))]
+      const around = (when, none) => {
+        const script = facts.declared(read('declared'))[when].get(row.name) ?? null
+        const canChoose = facts.hasTasks(row.made?.kind) && changes.includes(when)
+        if (!canChoose && !script) return []
+        const choose = canChoose ? button(t(script ? 'configure' : 'before'), () => act.around({ agent: row.agent, name: row.name, when, script, isImage })) : ''
+        const forget = canChoose && script ? button(t('unschedule'), () => act.change(row, `${when} ${row.name} none`, 'unschedule'), 'danger') : ''
+        const shown = script ? box('p', 'panel-body', element('code', isImage ? `nidril.task.${script}` : `npm run ${script}`)) : nothing(none)
+        return [panel(t(`${when}Title`), shown, box('div', 'actions', choose, forget), t(`${when}Note`))]
+      }
+      return [...around('before', 'noBefore'), ...around('after', 'noAfter'), panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t(isImage ? 'imageTasksNote' : 'tasksNote'))]
     },
-    network: (row, data) => [...broughtPanel(data, row), ...vouchedPanel(data, row), panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
+    network: (row, data) => [...answeredPanel(data, row), ...broughtPanel(data, row), ...vouchedPanel(data, row), panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row, data) => [
       ...attachedPanel(data, row),
       ...mountedPanel(data, row), ...sharesPanel(data, row),
@@ -507,7 +565,7 @@ export function screens({ t, element, button, when, soon, act }) {
   const originOf = (made) => {
     if (made?.kind === 'image') return [[t('imageName'), made.image ? element('code', made.image) : '—']]
     return [
-      [t('source'), made?.source ? outside(made.source, made.source) : '—'],
+      [t('source'), made?.source ? outside(made.source, facts.repositoryPage(made.source)) : '—'],
       [t('branch'), shown(made?.branch)],
     ]
   }
@@ -536,7 +594,7 @@ export function screens({ t, element, button, when, soon, act }) {
     if (!row) return missing()
     const tabs = SERVICE_TABS.filter((one) => one !== 'tasks' || row.kind === 'node')
     const active = tabs.includes(tab) ? tab : 'summary'
-    const about = [row.project, row.environment, t(row.kind)].filter(Boolean).join(' · ')
+    const about = [row.title === row.name ? null : row.name, row.project, row.environment, t(row.kind), ...row.tags].filter(Boolean).join(' · ')
     const commands = row.managed ? ['restart', ['stopped', 'asleep'].includes(row.state) ? 'start' : 'stop'].map((verb) => button(t(verb), () => act.change(row, `${verb} ${row.unit}`, verb), verb === 'stop' ? 'danger' : '')) : []
     if (row.declared && row.kind === 'image') commands.push(button(t('update'), () => act.change(row, `update ${row.name}`, 'update')))
     const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
@@ -544,7 +602,8 @@ export function screens({ t, element, button, when, soon, act }) {
     const guard = isGuarded ? 'unprotect' : 'protect'
     if (row.declared && facts.capabilities(read('capabilities')).changes.includes('protect')) commands.push(button(t(guard), () => act.change(row, `${guard} ${row.name}`, guard)))
     if (row.declared && !isGuarded) commands.push(button(t('remove'), () => act.change(row, `remove ${row.name}`, 'remove'), 'danger'))
-    const head = box('div', 'service-head', initial(row.name), box('div', 'grow-text', box('p', 'service-title', element('strong', row.name), stateBadge(row.state), isGuarded ? element('span', t('guarded'), 'badge succeeded') : ''), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
+    if (row.isNamed) commands.unshift(button(t('serviceRename'), () => act.nameService(row)))
+    const head = box('div', 'service-head', initial(row.title), box('div', 'grow-text', box('p', 'service-title', element('strong', row.title), stateBadge(row.state), isGuarded ? element('span', t('guarded'), 'badge succeeded') : ''), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
     const bar = box('nav', 'tabs shown', ...tabs.map((one) => {
       const node = link(t(one), serviceHref(row, one))
       if (one === active) node.setAttribute('aria-current', 'page')
@@ -685,7 +744,69 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('publications'), table(t('publications'), ['service', 'version', 'destination', 'state', 'duration', 'date', ''], rows, 'noPublication'), extra, t('publicationsNote'))
   }
 
+  // It is drawn again by itself as lines come, so that the rest of the page, and
+  // what is being typed in it, stays as it is.
+  const watchPanel = (run) => {
+    const state = element('span')
+    state.setAttribute('role', 'status')
+    const steps = box('ol', 'build-steps')
+    const end = element('p', null, 'note')
+    const log = element('pre', null, 'terminal')
+    log.tabIndex = 0
+    log.setAttribute('aria-label', t('journal'))
+    log.addEventListener('scroll', () => {
+      run.top = log.scrollTop
+      run.isAtEnd = log.scrollHeight - log.scrollTop - log.clientHeight < AT_END
+    })
+    const filter = element('input')
+    filter.type = 'search'
+    filter.autocomplete = 'off'
+    filter.placeholder = t('search')
+    filter.setAttribute('aria-label', `${t('search')} · ${t('journal')}`)
+    filter.value = run.words
+    filter.addEventListener('input', () => {
+      run.words = filter.value
+      run.draw()
+    })
+    const turn = (node, key) => node.addEventListener('click', () => {
+      run[key] = !run[key]
+      run.draw()
+    })
+    const errors = button(t('errorsOnly'), () => {})
+    const hold = button('', () => {})
+    turn(errors, 'isErrorsOnly')
+    turn(hold, 'isPaused')
+    const said = (line) => (typeof line === 'string' ? line : t('linesMissed').replace('{n}', String(line.missed)))
+    const save = button(t('download'), () => act.save(`${run.name}-${run.id}.log`, run.lines.map(said).join('\n')))
+    run.draw = () => {
+      const now = Math.floor(Date.now() / MILLISECONDS)
+      const isOver = facts.isWatchOver(run)
+      const shown = facts.watchedLines(run)
+      const stopped = facts.stoppedAt(run)
+      const digest = facts.buildDigest(run)
+      state.className = `badge ${BUILD_BADGES[run.state]}`
+      state.textContent = t(`build_${run.state}`)
+      steps.replaceChildren(...run.steps.map((one) => box('li', null, element('span', t(`step_${one.name}`)), element('span', t(one.state), `badge ${one.state}`), element('small', lasting(Math.max(0, (one.over ?? now) - one.begun)), 'muted'))))
+      steps.hidden = !run.steps.length
+      end.textContent = stopped ? t('stoppedAt').replace('{step}', t(`step_${stopped}`)) : digest ? `${t('buildDigest')} : ${digest}` : ''
+      end.hidden = !end.textContent
+      errors.setAttribute('aria-pressed', String(run.isErrorsOnly))
+      hold.textContent = t(run.isPaused ? 'resumeWatch' : 'pauseWatch')
+      hold.hidden = isOver
+      save.hidden = !run.lines.length
+      log.textContent = shown.map(said).join('\n') || t(run.lines.length ? 'noMatch' : 'noJournal')
+      log.scrollTop = run.isAtEnd ? log.scrollHeight : run.top
+    }
+    run.draw()
+    // It has no height until it is on the page.
+    requestAnimationFrame(() => run.draw())
+    run.node = panel(`${t('journal')} · ${run.name} #${run.id}`, box('div', null, steps, end, log), box('div', 'actions', state, filter, errors, hold, save), t('logsMasked'))
+    return run.node
+  }
+
   const buildJournal = (data, isHere) => {
+    const run = act.watched()
+    if (run) return isHere(run) ? [watchPanel(run)] : []
     const found = [...data.readings]
       .filter(([key]) => / build [a-z][a-z0-9-]* \d+$/.test(key))
       .map(([key, reading]) => { const [agent, , name, id] = key.split(' '); return { agent, name, id, reading } })
@@ -962,6 +1083,28 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('pushed'), ways, null, t('pushedNote')), panel(t('pushKeys'), table(t('pushKeys'), ['keyLabel', 'kind', ''], rows, 'noKey'), allow, t('pushKeysNote'))]
   }
 
+  // How a private repository is read: a key the forge has to know, and a forge the
+  // host has to know.
+  const FORGE_BADGES = { known: 'succeeded', trusted: 'succeeded', seen: 'failed', unseen: 'unknown' }
+  const readerPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const reader = facts.declared(read('declared')).readers.get(row.name)
+    if (!reader) return []
+    const { key, isNone, forge } = reader
+    const canChange = facts.capabilities(read('capabilities')).changes.includes('reader')
+    const target = { agent: row.agent, name: row.name }
+    const shown = key ? element('code', `${key} nidril-${row.name}`) : t(isNone ? 'readerNone' : 'readerAwaited')
+    const place = key && row.made?.source ? [[t('readerPlace'), outside(t('readerAdd'), facts.deployKeys(row.made.source))]] : []
+    const state = pairs([[t('readerKey'), shown], ...place, [t('readerForge'), box('span', null, `${forge.host} `, element('span', t(`forge_${forge.state}`), `badge ${FORGE_BADGES[forge.state]}`))]])
+    const changes = [
+      forge.state === 'seen' ? button(t('trustForge'), () => act.trustForge({ ...target, forge }), 'primary') : null,
+      forge.state === 'trusted' ? button(t('distrustForge'), () => act.changeReader(target, 'distrustForge', `distrust ${row.name}`)) : null,
+      button(t(isNone ? 'readerMake' : 'readerReplace'), () => act.changeReader(target, isNone ? 'readerMake' : 'readerReplace', `reader ${row.name} new`)),
+      isNone ? null : button(t('readerRemove'), () => act.changeReader(target, 'readerRemove', `reader ${row.name} none`), 'danger'),
+    ]
+    return [panel(t('readerTitle'), state, canChange ? box('div', 'actions', ...changes.filter(Boolean)) : null, t('readerNote'))]
+  }
+
   // What makes a push publish: the forge calls an address, with a secret both know.
   const forgeLinkPanel = (data, row) => {
     const one = variablesOf(data).find((found) => found.agent === row.agent && found.application === `${row.name}${OF_WEBHOOK}`)
@@ -971,7 +1114,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const isLinked = one.variables.includes(WEBHOOK_SECRET)
     const settings = facts.webhookSettings(row.made.source)
     const join = one.key && host ? button(t(isLinked ? 'forgeRelink' : 'forgeLink'), () => act.linkForge({ agent: row.agent, key: one.key, application: one.application, name: row.name, host, settings })) : null
-    const state = pairs([[t('state'), element('span', t(isLinked ? 'forgeLinked' : 'forgeUnlinked'), `badge ${isLinked ? 'succeeded' : ''}`)], [t('source'), outside(row.made.source, row.made.source)]])
+    const state = pairs([[t('state'), element('span', t(isLinked ? 'forgeLinked' : 'forgeUnlinked'), `badge ${isLinked ? 'succeeded' : ''}`)], [t('source'), outside(row.made.source, facts.repositoryPage(row.made.source))]])
     return [panel(t('forgeLinkTitle'), state, join, t(host ? 'forgeLinkNote' : 'hookNeedsAddress'))]
   }
 
@@ -1107,6 +1250,23 @@ export function screens({ t, element, button, when, soon, act }) {
     const choose = button(t('configure'), () => act.sleep({ agent: row.agent, name: row.name, minutes }))
     const state = pairs([[t('sleepAfter'), minutes ? lasting(minutes * 60) : t('neverSleeps')]])
     return [panel(t('sleep'), state, canChange ? choose : null, t('sleepNote'))]
+  }
+
+  const answeredPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { items, answered, routes } = facts.declared(read('declared'))
+    const canChange = ROUTED.includes(row.made?.kind) && facts.capabilities(read('capabilities')).changes.includes('path')
+    const own = answered.filter((one) => one.name === row.name)
+    const others = answered.filter((one) => one.to === row.name)
+    const isFree = (item) => ROUTED.includes(item.kind) && item.kind !== 'site' && item.name !== row.name && !answered.some((one) => one.name === item.name)
+    const targets = others.length ? [] : items.filter(isFree).map((item) => item.name)
+    const isPublic = (name) => routes.get(name)?.isPublic ?? false
+    const closed = isPublic(row.name) ? targets.filter((name) => !isPublic(name)) : []
+    if (!own.length && !others.length && !(canChange && targets.length)) return []
+    const end = (one) => (canChange ? button(t('removeVariable'), () => act.change({ name: one.name, agent: row.agent }, `unpath ${one.name} ${one.path}`, 'unpath'), 'danger') : '')
+    const rows = [...own, ...others].map((one) => [element('b', one.name), element('code', one.path), element('b', one.to), t(one.isStripped ? 'seesRest' : 'seesWhole'), end(one)])
+    const add = canChange && targets.length ? button(t('path'), () => act.path({ agent: row.agent, name: row.name, targets, closed })) : null
+    return [panel(t('answeredPaths'), table(t('answeredPaths'), ['name', 'answeredPath', 'answeredBy', 'answeredSees', 'commands'], rows, 'noAnswered'), add, t('answeredNote'))]
   }
 
   const answersPanel = (data, row) => {
@@ -1303,9 +1463,16 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('addresses'), table(t('addresses'), ['service', 'address', 'access', 'agent', ''], rows, 'noAddress'), null, t('addressesNote'))
   }
 
-  const previewsPanel = (data) => {
-    const rows = data.agents.flatMap(({ agent }) => facts.previews(data.readings.get(facts.readingKey(agent, 'previews'))?.output).map(({ name, branch, url }) => [outside(branch, url), name, agent]))
-    return panel(t('previews'), table(t('previews'), ['branch', 'service', 'agent'], rows, 'noPreview'), null, t('previewsNote'))
+  // What cannot go online as it is says why in place of the button.
+  const promotion = ({ agent, name, branch, held }) => {
+    if (!held) return ''
+    if (held.fitness !== 'ready') return element('small', t(`unfit_${held.fitness}`), 'muted')
+    return button(t('promote'), () => act.promote({ agent, name, branch, ...held }))
+  }
+  const previewsOf = (data) => data.agents.flatMap(({ agent }) => facts.previews(data.readings.get(facts.readingKey(agent, 'previews'))?.output).map((one) => ({ ...one, agent })))
+  const previewsPanel = (data, list = previewsOf(data)) => {
+    const rows = list.map((one) => [outside(one.branch, one.url), one.name, one.agent, one.held ? element('code', one.held.commit.slice(0, SHORT_REVISION)) : '—', promotion(one)])
+    return panel(t('previews'), table(t('previews'), ['branch', 'service', 'agent', 'version', ''], rows, 'noPreview'), null, t('previewsNote'))
   }
 
   // Nothing is written in a zone unless it is asked here, one address at a time.
@@ -1876,6 +2043,35 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('hostAccounts'), box('div', null, table(t('hostAccounts'), ['account', 'accountPassword', 'accountKeys', 'seen', 'agent'], people, 'noAccount'), table(t('accountKeys'), ['accountKey', 'account', 'keyType', 'keyReach', 'keyLast', 'agent'], keys, 'hostNoKey')), null, t('hostAccountsNote'))]
   }
 
+  const SUPPORT_BADGES = { ended: 'failed', ending: 'awaiting_approval', unknown: 'unknown', supported: 'succeeded' }
+  const supportPanel = (data) => {
+    const now = Date.now() / 1000
+    const day = (at) => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'medium', timeZone: 'UTC' }).format(at * 1000)
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const read = facts.support(data.readings.get(facts.readingKey(agent, 'support'))?.output, now)
+      return read ? [{ agent, ...read }] : []
+    })
+    if (!hosts.length) return []
+    const untilOf = (one) => {
+      if (one.until !== null) return day(one.until)
+      return one.state === 'supported' ? t('supportUndated') : '—'
+    }
+    const rows = hosts.flatMap(({ agent, at, items }) => items.map((one) => [
+      element('span', t(`support_${one.state}`), `badge ${SUPPORT_BADGES[one.state]}`),
+      box('div', null, element('b', one.name ?? t('hostSystem')), element('small', shown(one.version), 'muted block-text')),
+      untilOf(one),
+      one.holder === 'host' ? t('hostSystem') : one.holder,
+      when(at),
+      agent,
+    ]))
+    const told = hosts.flatMap(({ agent, table, isTableOld, unread, left }) => [
+      ...(isTableOld && table !== null ? [element('p', `${agent} : ${t('supportOld').replace('{date}', day(table))}`, 'notice')] : []),
+      ...(unread.length ? [element('p', `${agent} : ${t('supportUnread').replace('{names}', unread.join(', '))}`, 'notice calm')] : []),
+      ...(left > 0 ? [element('p', `${agent} : ${t('sysMore').replace('{count}', String(left))}`, 'notice calm')] : []),
+    ])
+    return [panel(t('support'), box('div', null, ...told, table(t('support'), ['state', 'supportWhat', 'untilDate', 'service', 'seen', 'agent'], rows, 'noMatch')), null, t('supportNote'))]
+  }
+
   const spacePanels = (data) => {
     const hosts = data.agents.flatMap(({ agent }) => {
       const one = facts.space(data.readings.get(facts.readingKey(agent, 'space'))?.output)
@@ -1956,12 +2152,80 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('usesTitle'), body, look, t('usesNote'))]
   }
 
-  const securityPage = (data) => {
+  const FLAW_BADGES = { new: 'failed', todo: 'awaiting_approval', progress: 'running', partial: 'awaiting_approval', fixed: 'succeeded', not_applicable: 'cancelled' }
+  const canDecide = (data, agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).canDecide
+
+  // Left and right move a flaw from its button; the button alone asks for the rest.
+  const moveButton = (data, one) => {
+    const states = facts.FLAW_STATES.filter((state) => state !== facts.NOT_APPLICABLE || canDecide(data, one.agent) || one.state === state)
+    const node = button(t('moveFlaw'), () => act.followFlaw(one, states), 'quiet')
+    node.dataset.flaw = `${one.agent} ${one.name} ${one.id}`
+    node.setAttribute('aria-label', `${t('moveFlaw')} · ${one.id} · ${one.name} · ${t(`flaw_${one.state}`)}`)
+    node.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight')
+    node.addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return
+      event.preventDefault()
+      const isForward = (event.key === 'ArrowRight') !== (document.documentElement.dir === 'rtl')
+      const state = facts.besideFlaw(one.state, isForward ? 1 : -1)
+      if (states.includes(state)) act.moveFlaw(one, state)
+    })
+    return node
+  }
+
+  const flawFacts = (one) => {
+    const where = one.name === 'host' ? t('hostSystem') : one.name
+    const why = one.reason ? `${t(`reason_${one.reason}`)} · ${t('untilDate')} ${when(one.until)}` : one.state === 'fixed' && !one.changedBy ? t('scanGone') : null
+    return {
+      title: box('div', null, outside(one.id, `https://osv.dev/vulnerability/${encodeURIComponent(one.id)}`), element('small', [`${one.package} ${one.version ?? ''}`.trim(), t(`severity_${one.severity}`)].join(' · '), 'muted block-text')),
+      place: box('div', null, element('b', where), element('small', one.agent, 'muted block-text')),
+      person: element('span', one.person ?? t('nobodyInCharge'), one.person ? null : 'muted'),
+      urgency: facts.isOpenFlaw(one) ? element('span', t(`urgency_${one.urgency}`), `badge ${URGENCY_BADGES[one.urgency]}`) : null,
+      why: why ? element('small', why, 'muted block-text') : null,
+    }
+  }
+
+  const followPanel = (data, [application = '', person = '']) => {
+    const names = [...new Set(data.flaws.map((one) => one.application))].sort()
+    const people = [...new Set(data.flaws.map((one) => one.person).filter(Boolean))].sort()
+    const found = facts.followed(data.flaws, { application, person }).filter((one) => act.matches([one.id, one.package, one.name, one.agent, one.person ?? '']))
+    const isList = act.look('flaws') === 'list'
+    const go = (name, who) => act.go(`security/${encodeURIComponent(name)}/${encodeURIComponent(who)}`)
+    const views = box('div', 'segmented', ...['columns', 'list'].map((view) => {
+      const node = button(t(`flaws_${view}`), () => act.prefer('flaws', view))
+      node.setAttribute('aria-pressed', String(act.look('flaws') === view))
+      return node
+    }))
+    views.setAttribute('role', 'group')
+    views.setAttribute('aria-label', t('followUp'))
+    const tools = box('div', 'actions flaw-tools',
+      choice(t('service'), [['', t('allApplications')], ...names.map((name) => [name, name === 'host' ? t('hostSystem') : name])], application, (name) => go(name, person)),
+      choice(t('inCharge'), [['', t('allPeople')], [facts.NOBODY, t('nobodyInCharge')], ...people.map((name) => [name, name])], person, (who) => go(application, who)),
+      views)
+    const column = (state) => {
+      const ones = found.filter((one) => one.state === state)
+      const cards = ones.slice(0, SHOWN_IN_COLUMN).map((one) => {
+        const { title, place, person: who, urgency, why } = flawFacts(one)
+        return box('li', 'flaw-card', title, place, box('p', null, element('small', `${t('inCharge')} : `, 'muted'), who), why, box('div', 'flaw-foot', urgency, moveButton(data, one)))
+      })
+      const more = ones.length > cards.length ? element('p', t('sysMore').replace('{count}', String(ones.length - cards.length)), 'muted note') : null
+      return box('section', 'flaw-column', box('h3', null, element('span', t(`flaw_${state}`)), element('small', String(ones.length), 'muted')), cards.length ? box('ul', null, ...cards) : null, more)
+    }
+    const rows = () => found.slice(0, SHOWN_WEAKNESSES).map((one) => {
+      const { title, place, person: who, urgency, why } = flawFacts(one)
+      return [box('div', null, element('span', t(`flaw_${one.state}`), `badge ${FLAW_BADGES[one.state]}`), why), title, place, urgency ?? '—', who, moveButton(data, one)]
+    })
+    const list = () => box('div', 'prose', table(t('followUp'), ['state', 'flaw', 'service', 'urgency', 'inCharge', ''], rows()))
+    const content = () => (isList ? list() : box('div', 'flaw-board', ...facts.FLAW_STATES.map(column)))
+    const body = found.length ? content() : nothing(data.flaws.length ? 'noMatch' : 'noFollowUp')
+    return [panel(t('followUp'), body, data.flaws.length ? tools : null, t('followUpNote'))]
+  }
+
+  const securityPage = (data, params = []) => {
     const { reports, items, aside } = facts.weaknesses(data.agents, data.readings)
     const mayDecide = (agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).canDecide
     const scanners = data.rows.filter((row) => row.unit === SCAN && row.managed)
     const scan = scanners.map((row) => button(scanners.length > 1 ? `${t('scanNow')} · ${row.agent}` : t('scanNow'), () => act.change(row, `start ${SCAN}`, 'scanNow'), 'primary'))
-    if (!reports.length) return [...hardeningPanel(data), ...accountsPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan), ...assistantPanel(data)]
+    if (!reports.length) return [...hardeningPanel(data), ...supportPanel(data), ...accountsPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan), ...(data.flaws.length ? followPanel(data, params) : []), ...assistantPanel(data)]
     const isImage = (item) => data.rows.some((row) => row.agent === item.agent && row.name === item.name && row.kind === 'image')
     const many = (level) => String(items.filter((item) => item.urgency === level).length)
     const matching = items.filter((item) => act.matches([item.id, item.package, item.name, item.agent]))
@@ -1990,9 +2254,11 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('warning', t('urgency_now'), many('now'), t('urgencyNowNote')), stat('bell', t('urgency_soon'), many('soon'), t('urgencySoonNote')), stat('shield', t('exploited'), String(items.filter((item) => item.isExploited).length), t('whyExploited'))),
       ...hardeningPanel(data),
+      ...supportPanel(data),
       ...accountsPanel(data),
       ...(reports.some((one) => one.hidesExploited) ? [element('p', t('hidesExploited'), 'notice')] : []),
       searchBar(t('search'), matching.length, ...scan),
+      ...followPanel(data, params),
       ...componentsPanel(data),
       flaws('flawsToTreat', matching.filter(facts.isActionable), emptyOf(items.length ? 'noFlawToTreat' : 'noFlaw'), 'flawsToTreatNote'),
       flaws('flawsWaiting', matching.filter((item) => !facts.isActionable(item)), emptyOf('noFlawWaiting'), 'flawsWaitingNote'),

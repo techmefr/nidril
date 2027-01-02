@@ -84,9 +84,18 @@ fn git(config: &Config, tree: &Path, args: &[&str]) -> Outcome<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    if let Some(reader) = &config.reader {
+        command
+            .env_remove("GIT_SSH_COMMAND")
+            .env("GIT_SSH", reader)
+            .env("GIT_SSH_VARIANT", "ssh");
+    }
     let limit = Duration::from_secs(config.timeout_seconds);
     match bounded(&mut command, limit)? {
         Some(status) if status.success() => Ok(()),
+        _ if config.reader.is_some() && args[0] == "fetch" => {
+            Err("the repository was not read: look at its key, its forge and its branch".into())
+        }
         _ => Err(format!("git {} failed", args[0]).into()),
     }
 }
@@ -144,6 +153,26 @@ pub fn checkout(
         return Err("submodules are not allowed".into());
     }
     Ok(commit)
+}
+
+/// Whether `live`, on the approved branch, already holds `commit` and more.
+pub fn is_behind(
+    config: &Config,
+    tree: &Path,
+    commit: &Revision,
+    live: &Revision,
+) -> Outcome<bool> {
+    if live == commit {
+        return Ok(false);
+    }
+    checkout(config, tree, None, None)?;
+    let asked = [
+        "merge-base",
+        "--is-ancestor",
+        commit.as_str(),
+        live.as_str(),
+    ];
+    Ok(git(config, tree, &asked).is_ok())
 }
 
 /// Whether something watched changed between the two commits. When git cannot

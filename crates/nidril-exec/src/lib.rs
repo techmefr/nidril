@@ -106,6 +106,8 @@ pub enum Action {
     Audit,
     /// How the disks and the arrays of this host are.
     Disks,
+    /// What takes the disk of this host, and what can be freed.
+    Space,
     /// Who can open a session on this host, and with which keys.
     Accounts,
     /// What the firewall lets in.
@@ -253,6 +255,7 @@ impl FromStr for Action {
             ["certificates"] => Ok(Self::Certificates),
             ["audit"] => Ok(Self::Audit),
             ["disks"] => Ok(Self::Disks),
+            ["space"] => Ok(Self::Space),
             ["accounts"] => Ok(Self::Accounts),
             ["firewall"] => Ok(Self::Firewall),
             ["backups"] => Ok(Self::Backups),
@@ -357,6 +360,7 @@ impl fmt::Display for Action {
             Self::Certificates => f.write_str("certificates"),
             Self::Audit => f.write_str("audit"),
             Self::Disks => f.write_str("disks"),
+            Self::Space => f.write_str("space"),
             Self::Accounts => f.write_str("accounts"),
             Self::Firewall => f.write_str("firewall"),
             Self::Backups => f.write_str("backups"),
@@ -425,6 +429,7 @@ pub struct Executor {
     certificates: Option<PathBuf>,
     audit: Option<PathBuf>,
     disks: Option<PathBuf>,
+    space: Option<PathBuf>,
     accounts: Option<PathBuf>,
     firewall: Option<PathBuf>,
     backups: Option<PathBuf>,
@@ -476,6 +481,7 @@ impl Executor {
             certificates: None,
             audit: None,
             disks: None,
+            space: None,
             accounts: None,
             firewall: None,
             backups: None,
@@ -586,6 +592,12 @@ impl Executor {
     /// Show the security settings read on this host, kept in this directory.
     pub fn audited(mut self, results: PathBuf) -> Self {
         self.audit = Some(results);
+        self
+    }
+
+    /// Show what takes the disk of this host, measured in this directory.
+    pub fn with_space(mut self, results: PathBuf) -> Self {
+        self.space = Some(results);
         self
     }
 
@@ -1013,6 +1025,7 @@ impl Executor {
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
             + self.audit.as_ref().map_or("", |_| "\naudit=on")
             + self.disks.as_ref().map_or("", |_| "\ndisks=on")
+            + self.space.as_ref().map_or("", |_| "\nspace=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
@@ -1066,6 +1079,7 @@ impl Executor {
             Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
             Action::Audit => return Self::report(self.audit.as_deref(), STATUS),
             Action::Disks => return Self::report(self.disks.as_deref(), STATUS),
+            Action::Space => return Self::report(self.space.as_deref(), STATUS),
             Action::Accounts => return Self::report(self.accounts.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
             Action::Backups => return Self::report(self.backups.as_deref(), STATUS),
@@ -1173,6 +1187,7 @@ impl Executor {
             | Action::Certificates
             | Action::Audit
             | Action::Disks
+            | Action::Space
             | Action::Accounts
             | Action::Firewall
             | Action::Backups

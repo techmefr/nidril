@@ -372,6 +372,10 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!(asked("capabilities").unwrap().ends_with("\ndisks=on"));
     assert!(run("disks").is_err());
     assert!("disks sda".parse::<Action>().is_err());
+    let measured = Executor::new([]).unwrap().with_space(dir.clone());
+    assert!(measured.execute(&"space".parse().unwrap()).is_ok());
+    assert!(run("space").is_err());
+    assert!("space /".parse::<Action>().is_err());
 
     fs::write(dir.join("status"), "at=1\naccount root 0 locked root yes\n").unwrap();
     let opened = Executor::new([]).unwrap().with_accounts(dir.clone());

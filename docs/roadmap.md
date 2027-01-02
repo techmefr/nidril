@@ -79,6 +79,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A flaw put off or accepted, and told again when what was known changes
 - [x] Security settings of each host, read and scored
 - [x] Health of the disks, arrays and volumes of each host, with an alert
+- [x] What takes the disk of each host, and what each clean-up gives back
 - [x] A second tool to look for vulnerabilities
 - [x] What each application is made of, searched on every host (SBOM)
 - [x] Images refused unless signed by who they should be

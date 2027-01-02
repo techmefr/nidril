@@ -1381,6 +1381,7 @@ export function screens({ t, element, button, when, soon, act }) {
       metricsPanel(data),
       loadsPanel(data),
       ...disksPanel(data),
+      ...spacePanels(data),
       resources(data),
       everything(data),
     ]
@@ -1443,6 +1444,29 @@ export function screens({ t, element, button, when, soon, act }) {
       agent,
     ])))
     return [panel(t('hostAccounts'), box('div', null, table(t('hostAccounts'), ['account', 'accountPassword', 'accountKeys', 'seen', 'agent'], people, 'noAccount'), table(t('accountKeys'), ['accountKey', 'account', 'keyType', 'keyReach', 'keyLast', 'agent'], keys, 'hostNoKey')), null, t('hostAccountsNote'))]
+  }
+
+  const spacePanels = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const one = facts.space(data.readings.get(facts.readingKey(agent, 'space'))?.output)
+      return one ? [{ agent, one }] : []
+    })
+    if (!hosts.length) return []
+    const taken = hosts.flatMap(({ agent, one }) => one.parts.map((part) => [box('div', null, element('b', t(`part_${part.kind}`)), element('small', part.kind === 'others' ? '' : (part.name ?? ''), 'muted block-text')), size(part.size), when(one.at), agent]))
+    const left = hosts.flatMap(({ agent, one }) => one.places.map((place) => `${agent} ${place.name} : ${t('spaceLeft').replace('{left}', size(place.left)).replace('{size}', size(place.size))}`))
+    const freed = hosts.flatMap(({ agent, one }) => {
+      const scripts = facts.scripts(data.readings.get(facts.readingKey(agent, 'scripts'))?.output)
+      return one.freed.map((each) => {
+        const item = scripts?.items.find(({ name }) => name === each.script) ?? null
+        const go = item && item.since === null ? button(t('runNow'), () => act.runScript({ agent, item })) : element('span', t(item ? 'running' : each.isOffered ? 'unmeasured' : 'spaceNotOffered'), 'muted')
+        return [box('div', null, element('b', t(`free_${each.script}`)), element('small', t('spaceOlder').replace('{n}', String(each.days ?? '?')), 'muted block-text')), size(each.size), agent, go]
+      })
+    })
+    const missed = hosts.filter(({ one }) => one.missed.length).map(({ agent, one }) => element('p', `${agent} : ${t('spaceMissed').replace('{parts}', one.missed.map((kind) => t(`part_${kind}`)).join(', '))}`, 'notice'))
+    return [
+      panel(t('space'), box('div', null, ...missed, element('p', left.join(' · '), 'muted note'), table(t('space'), ['name', 'spaceTaken', 'seen', 'agent'], taken, 'noMatch')), null, t('spaceNote')),
+      panel(t('spaceFree'), table(t('spaceFree'), ['name', 'spaceBack', 'agent', 'commands'], freed, 'noMatch'), null, t('spaceFreeNote')),
+    ]
   }
 
   const DISK_BADGES = { bad: 'failed', worn: 'awaiting_approval', unknown: 'unknown', good: 'succeeded' }

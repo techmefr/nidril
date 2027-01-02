@@ -32,7 +32,18 @@ services.nidril.scripts = {
   journal, which the console shows: a script must not print them.
 
 `ready` offers the scripts that come with Nidril: `clean-store` frees the former systems, `clean-images`
-the container images nothing uses.
+the container images nothing uses, `clean-journals` the old journals. None of them touches the data of an
+application, its releases, nor a backup.
+
+## What takes the disk
+
+Every day, and after each of these three, the host measures what takes its disk: the system, the images, the
+journals, the releases and the data of each application, the databases. Under Monitoring, the console shows
+it with what each clean-up would give back with its usual age, before it is started. Other folders are
+weighed with `services.nidril.space.folders`.
+
+What is announced for the system is a little more than what is freed when identical files are stored once
+(`nix.settings.auto-optimise-store`).
 
 ## On a calendar, or after another one
 

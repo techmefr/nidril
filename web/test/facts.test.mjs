@@ -729,3 +729,13 @@ test('who is told what happens is read with what was sent', () => {
   assert.deepEqual(seen.sent, [{ id: '0123456789ab', receiver: 'chat', kind: 'alert_over', subject: 'web-1', state: 'waiting', attempts: 1, at: 8, code: null }])
   assert.equal(facts.events('refused'), null)
 })
+
+test('what takes the disk is told by size, with what can be given back', () => {
+  const read = facts.space('at=9\nmissed=images,odd\noffered=clean-store\ndisk / 100 60 40\nfree clean-store 30 7\nfree clean-images 7 5\npart store nix 50\npart strange x 1\npart others - 3')
+  assert.equal(read.at, 9)
+  assert.deepEqual(read.missed, ['images'])
+  assert.deepEqual(read.places, [{ name: '/', size: 100, used: 60, left: 40 }])
+  assert.deepEqual(read.parts, [{ kind: 'store', name: 'nix', size: 50 }, { kind: 'others', name: null, size: 3 }])
+  assert.deepEqual(read.freed.map((one) => [one.script, one.days, one.size, one.isOffered]), [['clean-store', 30, 7, true], ['clean-images', 7, 5, false]])
+  assert.equal(facts.space(undefined), null)
+})

@@ -151,6 +151,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Certificates
             | Action::Audit
             | Action::Disks
+            | Action::Space
             | Action::Accounts
             | Action::System
             | Action::Firewall
@@ -1062,6 +1063,7 @@ mod tests {
         assert!(need("script run clean-store days=$(id)").is_err());
         assert_eq!(need("accounts").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("disks").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("space").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("databases").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(lender("share company shop").as_deref(), Some("company"));
         assert_eq!(lender("announce open shop").as_deref(), Some("open"));

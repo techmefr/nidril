@@ -25,6 +25,13 @@ let
       packages = [ config.virtualisation.podman.package ];
       text = ''podman image prune --all --force --filter "until=$((days * 24))h"'';
     };
+    clean-journals = {
+      description = "Free the disk of the old journals of the host";
+      parameters.days = { type = "number"; min = 1; max = 365; default = "30"; };
+      user = "root";
+      packages = [ config.systemd.package ];
+      text = ''journalctl --vacuum-time="''${days}d"'';
+    };
   };
 
   catalogue = pkgs.writeText "nidril-scripts.json" (builtins.toJSON (lib.mapAttrs (_: one: {

@@ -120,6 +120,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      space = import ./nix/tests/space.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       events = import ./nix/tests/events.nix {
         inherit pkgs;
         module = self.nixosModules.default;

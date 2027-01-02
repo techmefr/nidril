@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:disks=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:disks=<directory>|:space=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const BACKUP: &str = ":backup=";
@@ -18,6 +18,7 @@ const METRICS: &str = ":metrics=";
 const REQUESTS: &str = ":requests=";
 const AUDIT: &str = ":audit=";
 const DISKS: &str = ":disks=";
+const SPACE: &str = ":space=";
 const ACCOUNTS: &str = ":accounts=";
 const VARIABLES: &str = ":variables=";
 const GUARD: &str = ":guard=";
@@ -68,6 +69,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         .partition(|d| d.starts_with(REQUESTS));
     let (audit, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with(AUDIT));
+    let (space, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with(SPACE));
     let (disks, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with(DISKS));
     let (accounts, declarations): (Vec<&String>, Vec<&String>) = declarations
@@ -199,6 +202,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = audit.first().and_then(|d| d.strip_prefix(AUDIT)) {
         executor = executor.audited(PathBuf::from(directory));
+    }
+    if let Some(directory) = space.first().and_then(|d| d.strip_prefix(SPACE)) {
+        executor = executor.with_space(PathBuf::from(directory));
     }
     if let Some(directory) = disks.first().and_then(|d| d.strip_prefix(DISKS)) {
         executor = executor.with_disks(PathBuf::from(directory));

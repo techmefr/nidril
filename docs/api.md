@@ -152,6 +152,9 @@ and its end.
 line: `good`, `bad` or `unknown`, and what was seen. See
 [the settings of a host](hardening.md).
 
+`space`, with the same right, tells what takes the disk of the host (`part <kind> <name> <bytes>`) and what each
+clean-up would give back (`free <script> <days> <bytes>`). See [scripts](scripts.md#what-takes-the-disk).
+
 `disks`, with the same right, tells how each disk, array and volume is: `good`, `worn`, `bad` or
 `unknown`, and the signs seen. See [alerts](alerts.md#disks).
 

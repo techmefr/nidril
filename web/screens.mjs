@@ -463,7 +463,7 @@ export function screens({ t, element, button, when, soon, act }) {
     data: (row, data) => [
       ...attachedPanel(data, row),
       ...mountedPanel(data, row),
-      ...(row.kind === 'database' ? [] : [panel(t('data'), row.made ? pairs([[t('ownDatabase'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole'))]),
+      ...(row.kind === 'database' ? [] : [panel(t('data'), typeof row.made?.database === 'boolean' ? pairs([[t('ownDatabase'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole'))]),
     ],
     permissions: (row, data) => {
       const agent = data.agents.find((one) => one.agent === row.agent)
@@ -474,7 +474,7 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const originOf = (made) => {
-    if (made?.kind === 'image') return [[t('imageName'), element('code', made.image)]]
+    if (made?.kind === 'image') return [[t('imageName'), made.image ? element('code', made.image) : '—']]
     return [
       [t('source'), made?.source ? outside(made.source, made.source) : '—'],
       [t('branch'), shown(made?.branch)],

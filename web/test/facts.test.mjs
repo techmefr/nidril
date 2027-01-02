@@ -842,3 +842,12 @@ test('the paths whose answers are kept are told and checked', () => {
   assert.ok(facts.isCached('/assets/*', '2592000') && facts.isCached('/logo.svg', '1'))
   for (const [path, seconds] of [['/*', '5'], ['/', '5'], ['/a', '0'], ['/a', '2592001'], ['/hooks/*', '5'], ['a', '5']]) assert.ok(!facts.isCached(path, seconds), path)
 })
+
+test('an application whose creation is no longer known is still what its host says', () => {
+  const read = readings([['web-1 capabilities', 1, CAPABILITIES], ['web-1 declared', 3, 'shop node\nwiki image']])
+  const rows = rowsOf({ readings: read })
+  const made = (name) => rows.find((row) => row.name === name).made
+  assert.deepEqual(made('shop'), { kind: 'node', source: null, branch: null, database: null, cache: null })
+  assert.equal(made('wiki').kind, 'image')
+  assert.equal(rows.find((row) => row.name === 'nginx').made, null)
+})

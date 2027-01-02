@@ -333,7 +333,8 @@ export function services({ agents, jobs, readings, tiles }) {
     for (const row of found.values()) {
       const inspected = row.unit ? read(`inspect ${row.unit}`) : null
       const facts = pairs(inspected?.output)
-      const made = creation(jobs, agent.agent, row.name)
+      // The job that created it may be too old, or the change made elsewhere: the host still says what it is.
+      const made = creation(jobs, agent.agent, row.name) ?? (row.declared ? { kind: row.kind, source: null, branch: null, database: null, cache: null } : null)
       rows.push({
         ...row,
         agent: agent.agent,

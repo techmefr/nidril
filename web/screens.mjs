@@ -1216,7 +1216,11 @@ export function screens({ t, element, button, when, soon, act }) {
       const state = isEnding ? element('span', t('certificate_ending'), 'badge unknown') : element('span', t(`certificate_${one.state}`), `badge ${CERTIFICATE_BADGES[one.state]}`)
       return [element('b', one.name), state, one.until === null ? '—' : when(one.until), one.agent]
     })
-    return panel(t('certificates'), table(t('certificates'), ['address', 'state', 'validUntil', 'agent'], rows, 'noCertificate'), null, t('certificatesHelp'))
+    const owned = data.agents.map(({ agent }) => ({ agent, given: facts.authority(data.readings.get(facts.readingKey(agent, 'certificates'))?.output) })).filter(({ given }) => given)
+    const take = ({ agent, given }) => [element('b', agent), button(t('authorityTake'), () => act.save(`nidril-${agent}.crt`, Uint8Array.from(atob(given), (one) => one.charCodeAt(0))))]
+    return box('div', 'stack',
+      panel(t('certificates'), table(t('certificates'), ['address', 'state', 'validUntil', 'agent'], rows, 'noCertificate'), null, t('certificatesHelp')),
+      ...(owned.length ? [panel(t('ownAuthority'), table(t('ownAuthority'), ['agent', ''], owned.map(take), 'noCertificate'), null, t('ownAuthorityNote'))] : []))
   }
 
   const firewallPanel = (data) => {

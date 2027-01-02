@@ -2,6 +2,7 @@
 # when it went well. The one that stops calling is a problem.
 { config, lib, pkgs, ... }:
 let
+  inherit (import ../certificate.nix) overTls;
   cfg = config.services.nidril;
   own = cfg.signals;
   state = "/var/lib/nidril-signals";
@@ -58,7 +59,7 @@ in
           '';
         };
       } // lib.optionalAttrs own.acme { forceSSL = true; enableACME = true; }
-        // lib.optionalAttrs (!own.acme && own.certificate != null) { forceSSL = true; useACMEHost = own.certificate; };
+        // lib.optionalAttrs (!own.acme && own.certificate != null) (overTls own.certificate);
     };
     users.users.nidril-signals = { isSystemUser = true; group = "nidril-signals"; };
     users.groups.nidril-signals = { };

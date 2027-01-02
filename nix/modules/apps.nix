@@ -2,6 +2,7 @@
 # one on, give it a domain, and it is served privately. Databases likewise.
 { config, lib, pkgs, ... }:
 let
+  inherit (import ../certificate.nix) overTls;
   cfg = config.services.nidril;
 
   # Name, where it comes from, the loopback port it is reached on.
@@ -114,10 +115,7 @@ in
             ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}
             deny all;
           '';
-        } // lib.optionalAttrs (own.certificate != null) {
-          forceSSL = true;
-          useACMEHost = own.certificate;
-        })) enabled;
+        } // lib.optionalAttrs (own.certificate != null) (overTls own.certificate))) enabled;
     })
     (lib.mkIf cfg.apps.uptime-kuma.enable {
       services.uptime-kuma = {

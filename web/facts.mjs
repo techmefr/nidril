@@ -965,6 +965,9 @@ const DAY = 86400
 const CERTIFICATE_STATES = ['valid', 'expired', 'untrusted', 'absent']
 export const RENEWAL_DAYS = 14
 
+// The public part of the authority of a host, when it has one of its own.
+export const authority = (output) => /^authority ([A-Za-z0-9+/]+={0,2})$/m.exec(output ?? '')?.[1] ?? null
+
 export function certificates(output, now) {
   return (output ?? '')
     .split('\n')

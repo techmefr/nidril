@@ -2,6 +2,7 @@
 # minute from what the probes saw: nothing behind them is asked by a visitor.
 { config, lib, pkgs, ... }:
 let
+  inherit (import ../certificate.nix) overTls;
   cfg = config.services.nidril;
   own = cfg.statusPages;
   state = "/var/lib/nidril-standing";
@@ -70,7 +71,7 @@ in
           '';
         };
       } // lib.optionalAttrs page.acme { forceSSL = true; enableACME = true; }
-        // lib.optionalAttrs (!page.acme && page.certificate != null) { forceSSL = true; useACMEHost = page.certificate; })) own;
+        // lib.optionalAttrs (!page.acme && page.certificate != null) (overTls page.certificate))) own;
     };
 
     users.users.nidril-standing = { isSystemUser = true; group = "nidril-standing"; };

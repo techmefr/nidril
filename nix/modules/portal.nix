@@ -2,6 +2,7 @@
 # leaves out the tiles of the groups a person is not in before anything is sent.
 { config, lib, pkgs, ... }:
 let
+  inherit (import ../certificate.nix) overTls;
   cfg = config.services.nidril;
   own = cfg.portals;
   public = "/var/lib/nidril-portal";
@@ -104,7 +105,7 @@ in
           '';
         }) { "portal.css" = ./portal.css; "portal.js" = ./portal.js; };
       } // lib.optionalAttrs one.acme { forceSSL = true; enableACME = true; }
-        // lib.optionalAttrs (!one.acme && one.certificate != null) { forceSSL = true; useACMEHost = one.certificate; })) own;
+        // lib.optionalAttrs (!one.acme && one.certificate != null) (overTls one.certificate))) own;
     };
 
     users.users.nidril-portal = { isSystemUser = true; group = "nidril-portal"; };

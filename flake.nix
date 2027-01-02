@@ -56,6 +56,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      authority = import ./nix/tests/authority.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       signals = import ./nix/tests/signals.nix {
         inherit pkgs;
         module = self.nixosModules.default;

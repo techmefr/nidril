@@ -3,6 +3,7 @@
 # back if the system does not hold.
 { config, options, lib, pkgs, ... }:
 let
+  inherit (import ../certificate.nix) overTls;
   cfg = config.services.nidril;
   own = cfg.declare;
 
@@ -494,10 +495,7 @@ in
           ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}
           deny all;
         '';
-      } // lib.optionalAttrs (isCovered (domainOf name app)) {
-        forceSSL = true;
-        useACMEHost = cfg.certificate;
-      } // lib.optionalAttrs (asksOne name app) {
+      } // lib.optionalAttrs (isCovered (domainOf name app)) (overTls cfg.certificate) // lib.optionalAttrs (asksOne name app) {
         forceSSL = true;
         enableACME = true;
       })) images // lib.listToAttrs (map ({ name, app, from }: lib.nameValuePair from ({
@@ -510,10 +508,7 @@ in
           '';
         };
         locations."@nidril_sent".return = "301 ${if isSecure name app then "https" else "http"}://${domainOf name app}$request_uri";
-      } // lib.optionalAttrs (isCovered from) {
-        forceSSL = true;
-        useACMEHost = cfg.certificate;
-      } // lib.optionalAttrs (isPublic app && !isCovered from) {
+      } // lib.optionalAttrs (isCovered from) (overTls cfg.certificate) // lib.optionalAttrs (isPublic app && !isCovered from) {
         forceSSL = true;
         enableACME = true;
       })) sent);

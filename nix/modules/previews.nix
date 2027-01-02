@@ -3,6 +3,7 @@
 # Visitors reach it through a socket that only nginx may open.
 { config, lib, pkgs, ... }:
 let
+  inherit (import ../certificate.nix) overTls;
   cfg = config.services.nidril;
   apps = lib.filterAttrs (_: app: app.previews.enable) cfg.servers;
 
@@ -281,10 +282,7 @@ in
             '';
           };
         };
-      } // lib.optionalAttrs (app.previews.certificate != null) {
-        forceSSL = true;
-        useACMEHost = app.previews.certificate;
-      };
+      } // lib.optionalAttrs (app.previews.certificate != null) (overTls app.previews.certificate);
       # How the publisher asks what a preview really answers.
       "previews-check-${name}" = {
         serverName = host app;

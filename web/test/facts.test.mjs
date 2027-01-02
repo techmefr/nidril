@@ -857,3 +857,10 @@ test('the shares of a host, and who is given them, are told', () => {
   assert.deepEqual(facts.capabilities('changes=').shares, [])
   assert.deepEqual(facts.declared('wiki image\nconnected=wiki nas /library').connected, [{ name: 'wiki', share: 'nas', folder: '/library' }])
 })
+
+test('the authority of a host is told apart from the certificates', () => {
+  const output = 'at=1\nauthority MIIBq+/=\nnotes.home.lan valid 100'
+  assert.equal(facts.authority(output), 'MIIBq+/=')
+  assert.equal(facts.authority('at=1\nauthority.home.lan valid 100'), null)
+  assert.deepEqual(facts.certificates(output, 0).map(({ name }) => name), ['notes.home.lan'])
+})

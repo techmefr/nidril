@@ -2,6 +2,7 @@
 # service, restarted on each release and put back if they stop answering.
 { config, lib, pkgs, ... }:
 let
+  inherit (import ../certificate.nix) overTls;
   cfg = config.services.nidril;
   apps = cfg.servers;
 
@@ -477,7 +478,7 @@ let
   # Its own certificate from the authority, or one the host already has.
   tls = app:
     lib.optionalAttrs app.acme { forceSSL = true; enableACME = true; }
-    // lib.optionalAttrs (!app.acme && app.certificate != null) { forceSSL = true; useACMEHost = app.certificate; };
+    // lib.optionalAttrs (!app.acme && app.certificate != null) (overTls app.certificate);
 
   ports = lib.concatMap (app: [ app.port app.hookPort ]
     ++ lib.optional (app.previews.enable && app.previews.checkPort != null) app.previews.checkPort

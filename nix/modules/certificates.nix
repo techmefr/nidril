@@ -13,11 +13,17 @@ let
   read = pkgs.writeShellScript "nidril-certificates" ''
     set -euo pipefail
     umask 0027
+    trusted=/etc/ssl/certs/ca-bundle.crt
+    ${lib.optionalString cfg.authority.enable ''
+      trusted=${state}/trusted
+      cat /etc/ssl/certs/ca-bundle.crt /var/lib/nidril-authority/ca.crt >"$trusted"
+    ''}
     {
       echo "at=$(date +%s)"
+      ${lib.optionalString cfg.authority.enable ''echo "authority $(openssl x509 -in /var/lib/nidril-authority/ca.crt -outform DER | base64 -w0)"''}
       for name in ${lib.escapeShellArgs names}; do
         told=$(timeout 10 openssl s_client -connect 127.0.0.1:443 -servername "$name" \
-          -verify_hostname "$name" -CAfile /etc/ssl/certs/ca-bundle.crt </dev/null 2>/dev/null) || true
+          -verify_hostname "$name" -CAfile "$trusted" </dev/null 2>/dev/null) || true
         end=$(openssl x509 -noout -enddate 2>/dev/null <<<"$told") || end=
         if [ -z "$end" ]; then
           echo "$name absent -"

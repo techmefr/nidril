@@ -54,6 +54,22 @@ good signature nothing changes, and the application keeps running as it was.
 Three things are not checked: the `FROM` of a Dockerfile, a container written by hand in the
 configuration, and, with a key, the public log of signatures, which a private key does not need.
 
+## A domain nobody else can check
+
+`home.lan`, or any name that no public authority can verify, has no certificate of its own
+to ask for. The host can then sign it:
+
+    services.nidril = { domain = "home.lan"; authority.enable = true; };
+
+Its addresses are served over HTTPS, with a certificate made again in time. Each device
+warns until it trusts the authority of the host: the console gives its public certificate,
+beside the certificates served. Install it as an authority on the devices that visit.
+
+The key stays on the host, for root alone, and no reading, export or backup of Nidril takes
+it. It can sign names of this domain only. A host made again from nothing has another
+authority, to install again. The sign-in of Nidril does not work with it: for a private
+domain you own, prefer `security.acme` with a check over DNS.
+
 ## Who can enter
 
 Every fifteen minutes, the host reads which accounts open a session, whether they have a

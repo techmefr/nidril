@@ -12,6 +12,14 @@ pub enum Event {
     Content(String),
     /// An operator brings a release over from another environment.
     Promote(Revision),
+    /// An operator puts online what a preview shows, named by its commit and its
+    /// digest. `seed` tells two orders apart.
+    Adopt {
+        preview: String,
+        commit: Revision,
+        sealed: Revision,
+        seed: u128,
+    },
     /// A commit of another branch, published beside the live site.
     Preview { branch: String, commit: Revision },
     /// A branch was deleted: its preview goes. `seed` tells deliveries apart.
@@ -39,6 +47,12 @@ impl Event {
             Self::Git(commit) => format!("git {commit}"),
             Self::Content(seed) => format!("content {seed}"),
             Self::Promote(release) => format!("promote {release}"),
+            Self::Adopt {
+                preview,
+                commit,
+                sealed,
+                seed,
+            } => format!("adopt {seed} {commit} {sealed} {preview}"),
             Self::Preview { branch, commit } => format!("preview {commit} {branch}"),
             Self::Closed { branch, seed } => format!("close {seed} {branch}"),
             Self::Expired { preview, seed } => format!("expire {seed} {preview}"),

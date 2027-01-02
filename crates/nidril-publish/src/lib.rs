@@ -3,6 +3,7 @@
 //! as expected is rolled back.
 
 mod access;
+mod adopt;
 mod artifact;
 mod build;
 mod builds;

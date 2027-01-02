@@ -155,6 +155,26 @@ pub fn checkout(
     Ok(commit)
 }
 
+/// Whether `live`, on the approved branch, already holds `commit` and more.
+pub fn is_behind(
+    config: &Config,
+    tree: &Path,
+    commit: &Revision,
+    live: &Revision,
+) -> Outcome<bool> {
+    if live == commit {
+        return Ok(false);
+    }
+    checkout(config, tree, None, None)?;
+    let asked = [
+        "merge-base",
+        "--is-ancestor",
+        commit.as_str(),
+        live.as_str(),
+    ];
+    Ok(git(config, tree, &asked).is_ok())
+}
+
 /// Whether something watched changed between the two commits. When git cannot
 /// tell, it did.
 pub fn touched(config: &Config, tree: &Path, live: &Revision, commit: &Revision) -> bool {

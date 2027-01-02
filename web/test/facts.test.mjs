@@ -387,6 +387,16 @@ test('a Dockerfile needs a repository, a port, and an acceptable folder', () => 
   assert.equal(facts.wizardProblem(0, { ...values, dataPath: '/a:/b' }), 'badDataPath')
 })
 
+test('a preview goes online by the commit and the digest it holds, or says why not', () => {
+  const [commit, digest] = ['a'.repeat(40), 'b'.repeat(64)]
+  const heldOf = (line) => facts.previews(`shop feat-x https://feat-x--shop.example.org\n${line}`).map((one) => one.held)
+  assert.deepEqual(heldOf(`version shop feat-x ${commit} ${digest} ready`), [{ commit, digest, fitness: 'ready' }])
+  assert.deepEqual(heldOf(`version shop feat-x ${commit} ${digest} variables`), [{ commit, digest, fitness: 'variables' }])
+  for (const wrong of [`version shop feat-x ${commit} ${commit} ready`, `version shop feat-x main ${digest} ready`, `version shop feat-x ${commit} ${digest} maybe`, `version blog feat-x ${commit} ${digest} ready`]) assert.deepEqual(heldOf(wrong), [null])
+  const [made] = facts.changes([{ id: 1, agent: 'web-1', action: `promote shop feat-x ${commit} ${digest}`, state: 'succeeded', key: 'k' }], [])
+  assert.deepEqual([made.verb, made.name], ['promote', 'shop'])
+})
+
 test('a declared container is one service that can be updated', () => {
   const jobs = [{ id: 2, agent: 'web-1', action: 'create image wiki docker.io/me/wiki:2 3000 /data', state: 'succeeded' }]
   const can = 'services=podman-wiki\nmanaged=podman-wiki\nchanges=rollback,create,update,remove'
@@ -398,7 +408,7 @@ test('a declared container is one service that can be updated', () => {
 
 test('a branch shown beside an application is told with its address, and nothing else is a link', () => {
   const shown = facts.previews('shop feat-x https://feat-x--shop.example.org\nshop odd javascript:alert(1)\nshop more https://a.example.org/x\nbroken')
-  assert.deepEqual(shown, [{ name: 'shop', branch: 'feat-x', url: 'https://feat-x--shop.example.org' }])
+  assert.deepEqual(shown, [{ name: 'shop', branch: 'feat-x', url: 'https://feat-x--shop.example.org', held: null }])
   assert.deepEqual([...facts.declared('shop node\npreviews=shop').previewed], ['shop'])
   assert.deepEqual(facts.previews(null), [])
 })

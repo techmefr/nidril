@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['found', 'mesh', 'draw', 'nas', 'uplink', 'domains', 'devices', 'capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'support', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['reader', 'trust', 'distrust', 'after', 'adopt', 'peer', 'part', 'serve', 'unserve', 'reach', 'unreach', 'borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'path', 'unpath', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['reader', 'trust', 'distrust', 'after', 'adopt', 'peer', 'part', 'serve', 'unserve', 'reach', 'unreach', 'borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'path', 'unpath', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'promote', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -673,8 +673,15 @@ export function updates(output) {
 
 const PREVIEW_URL = /^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/
 
+const FITNESS = ['ready', 'moved', 'online', 'apart', 'variables', 'settings']
+const SHA256 = /^[0-9a-f]{64}$/
+
+// What each preview holds comes apart: a host that does not say it offers nothing to put online.
 export function previews(output) {
-  return (output ?? '').split('\n').map((line) => line.split(' ')).filter(([name, branch, url, ...rest]) => name && branch && PREVIEW_URL.test(url ?? '') && !rest.length).map(([name, branch, url]) => ({ name, branch, url }))
+  const lines = (output ?? '').split('\n').map((line) => line.split(' '))
+  const isVersion = ([word, , , commit, digest, fitness, ...rest]) => word === 'version' && REVISION.test(commit ?? '') && SHA256.test(digest ?? '') && FITNESS.includes(fitness) && !rest.length
+  const held = new Map(lines.filter(isVersion).map(([, name, branch, commit, digest, fitness]) => [`${name} ${branch}`, { commit, digest, fitness }]))
+  return lines.filter(([name, branch, url, ...rest]) => name && branch && PREVIEW_URL.test(url ?? '') && !rest.length).map(([name, branch, url]) => ({ name, branch, url, held: held.get(`${name} ${branch}`) ?? null }))
 }
 
 const WHOLE = 100

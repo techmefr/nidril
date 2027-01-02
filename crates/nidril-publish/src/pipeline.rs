@@ -33,7 +33,7 @@ pub struct Publisher {
 /// The same as for the event this job comes from.
 fn is_live(job: &Job) -> bool {
     let kind = job.action.split(' ').next().unwrap_or_default();
-    matches!(kind, "git" | "content" | "promote" | "advance")
+    matches!(kind, "git" | "content" | "promote" | "adopt" | "advance")
 }
 
 impl Publisher {
@@ -167,6 +167,14 @@ impl Publisher {
         Ok(None)
     }
 
+    /// The same, or the one visitors are being moved to.
+    pub(crate) fn served_commit(&self, store: &Store) -> Outcome<Option<Revision>> {
+        match self.staged_commit() {
+            Some(commit) => Ok(Some(commit)),
+            None => self.live_commit(store),
+        }
+    }
+
     fn publish(&self, store: &mut Store, job: &Job) -> Outcome<String> {
         let (kind, value) = job.action.split_once(' ').ok_or("unknown job")?;
         // It waited its turn while someone froze what goes live.
@@ -175,6 +183,9 @@ impl Publisher {
         }
         if kind == "promote" {
             return self.promotion(store, job, &value.parse()?);
+        }
+        if kind == "adopt" {
+            return self.adopt(store, job, value);
         }
         if kind == "advance" {
             let (from, release) = value.split_once(' ').ok_or("unknown job")?;
@@ -200,11 +211,15 @@ impl Publisher {
             _ => return Err("unknown job".into()),
         };
         let tree = self.config.state.join("tree");
-        let live = match self.staged_commit() {
-            Some(commit) => Some(commit),
-            None => self.live_commit(store)?,
-        };
+        let live = self.served_commit(store)?;
         let commit = build::checkout(&self.config, &tree, commit.as_ref(), live.as_ref())?;
+        // Merged as it was after its preview was put online: it is there.
+        let current = nidril_static::status(&self.config.root)?.current;
+        if kind == "git" && current.as_ref() == Some(&commit) {
+            return Ok(format!(
+                "commit={commit}\nskipped=this commit is online already"
+            ));
+        }
         if let Some(live) = live.as_ref().filter(|_| kind == "git") {
             if !build::touched(&self.config, &tree, live, &commit) {
                 return Ok(format!(
@@ -349,6 +364,18 @@ impl Publisher {
             fs::write(&page, format!("{release}\n"))?;
         }
         let sealed = self.seal(&output)?;
+        let provenance = format!(
+            "{prefix}release={release}\n{prefix}commit={commit}\nsha256={sealed}\nrepository={}\nbuild={}\ninitiator={}{}",
+            self.config.repository,
+            self.recipe()?,
+            job.author,
+            state.unwrap_or_default(),
+        );
+        self.put_online(store, job, &output, release, provenance)
+    }
+
+    /// The digest of what a build is given and runs.
+    pub(crate) fn recipe(&self) -> Outcome<String> {
         // Names of secrets, never their values.
         let how = serde_json::to_string(&(
             &self.config.build,
@@ -363,20 +390,25 @@ impl Publisher {
             true => how,
             false => how + &serde_json::to_string(&self.secrets.public)?,
         };
-        let provenance = format!(
-            "{prefix}release={release}\n{prefix}commit={commit}\nsha256={sealed}\nrepository={}\nbuild={}\ninitiator={}{}",
-            self.config.repository,
-            digest(how.as_bytes()),
-            job.author,
-            state.unwrap_or_default(),
-        );
-        self.prepare(job.id, &output, release)?;
+        Ok(digest(how.as_bytes()))
+    }
+
+    /// Serve a sealed artifact: to some of the visitors first if it goes by steps.
+    pub(crate) fn put_online(
+        &self,
+        store: &mut Store,
+        job: &Job,
+        artifact: &std::path::Path,
+        release: &Revision,
+        provenance: String,
+    ) -> Outcome<String> {
+        self.prepare(job.id, artifact, release)?;
         if self.is_staged(release)? {
-            return self.roll_out(store, job, &output, release, &provenance);
+            return self.roll_out(store, job, artifact, release, &provenance);
         }
         // Kept before activating: a restart needs to know what was being done.
         store.set_output(job.id, &provenance)?;
-        self.activate(&output, release)?;
+        self.activate(artifact, release)?;
         Ok(self.follow(job.id, provenance))
     }
 
@@ -394,17 +426,11 @@ impl Publisher {
             from.display(),
             job.author,
         );
-        self.prepare(job.id, &artifact, release)?;
-        if self.is_staged(release)? {
-            return self.roll_out(store, job, &artifact, release, &provenance);
-        }
-        store.set_output(job.id, &provenance)?;
-        self.activate(&artifact, release)?;
-        Ok(self.follow(job.id, provenance))
+        self.put_online(store, job, &artifact, release, provenance)
     }
 
     /// The digest of an artifact, refused if it holds a secret.
-    fn seal(&self, artifact: &std::path::Path) -> Outcome<String> {
+    pub(crate) fn seal(&self, artifact: &std::path::Path) -> Outcome<String> {
         let mut secrets = vec![self.secrets.webhook.as_slice()];
         secrets.extend(self.secrets.cms.as_deref());
         secrets.extend(self.secrets.refresh.as_deref());

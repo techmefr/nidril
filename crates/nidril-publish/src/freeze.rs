@@ -29,7 +29,11 @@ impl Event {
     fn goes_live(&self) -> bool {
         matches!(
             self,
-            Self::Git(_) | Self::Content(_) | Self::Promote(_) | Self::Advance { .. }
+            Self::Git(_)
+                | Self::Content(_)
+                | Self::Promote(_)
+                | Self::Adopt { .. }
+                | Self::Advance { .. }
         )
     }
 }

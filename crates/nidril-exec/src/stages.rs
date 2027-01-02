@@ -50,6 +50,14 @@ pub enum Step {
     Publish {
         application: String,
     },
+    /// Serve what a preview shows, as it is. Both are named, so that an approval
+    /// holds for this commit and these bytes only.
+    Promote {
+        application: String,
+        preview: String,
+        commit: Revision,
+        sealed: Revision,
+    },
     /// Try again one that failed or was stopped.
     Rebuild {
         application: String,
@@ -88,6 +96,16 @@ impl Step {
             ["publish", name] if is_name(name) => Some(Self::Publish {
                 application: (*name).into(),
             }),
+            ["promote", name, preview, commit, sealed]
+                if is_name(name) && is_preview(preview) && sealed.len() == DIGEST =>
+            {
+                Some(Self::Promote {
+                    application: (*name).into(),
+                    preview: (*preview).into(),
+                    commit: commit.parse().ok()?,
+                    sealed: sealed.parse().ok()?,
+                })
+            }
             ["thaw", name] if is_name(name) => Some(Self::Thaw {
                 application: (*name).into(),
             }),
@@ -121,6 +139,7 @@ impl Step {
             | Self::Freeze { application, .. }
             | Self::Thaw { application }
             | Self::Publish { application }
+            | Self::Promote { application, .. }
             | Self::Refresh { application, .. } => application,
         }
     }
@@ -155,12 +174,42 @@ impl fmt::Display for Step {
                 reason,
             } => write!(f, "freeze {application} {hours} {reason}"),
             Self::Publish { application } => write!(f, "publish {application}"),
+            Self::Promote {
+                application,
+                preview,
+                commit,
+                sealed,
+            } => write!(f, "promote {application} {preview} {commit} {sealed}"),
             Self::Thaw { application } => write!(f, "thaw {application}"),
             Self::Halt { application, build } => write!(f, "halt {application} {build}"),
             Self::Rebuild { application, build } => write!(f, "rebuild {application} {build}"),
             Self::Refresh { application, path } => write!(f, "refresh {application} {path}"),
         }
     }
+}
+
+const DIGEST: usize = 64;
+const LONGEST_PREVIEW: usize = 63;
+
+pub(crate) fn is_preview(name: &str) -> bool {
+    (1..=LONGEST_PREVIEW).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// `<preview> <commit> <digest> <state>`, as the publisher last told it.
+pub(crate) fn is_version(line: &str) -> bool {
+    const STATES: [&str; 6] = ["ready", "moved", "online", "apart", "variables", "settings"];
+    let words: Vec<&str> = line.split(' ').collect();
+    let [preview, commit, sealed, state] = words.as_slice() else {
+        return false;
+    };
+    is_preview(preview)
+        && commit.parse::<Revision>().is_ok()
+        && sealed.len() == DIGEST
+        && sealed.parse::<Revision>().is_ok()
+        && STATES.contains(state)
 }
 
 /// Hours, a month at most.

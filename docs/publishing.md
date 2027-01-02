@@ -579,6 +579,43 @@ needs a wildcard DNS record, and `previews.certificate` a wildcard certificate.
 The build still runs as the publisher: enable previews only for a repository
 whose branch authors you trust. Forks are never built.
 
+### Put a preview online
+
+Once a preview is good, **Put this version online**, under Network or in the Deployments
+of the application, serves exactly what it shows: the same commit and the same bytes, with
+nothing built again. The release then goes live like any other, with the variables of
+production, its task before, its health check, its steps, and the way back if it does not
+answer.
+
+The order names the preview, its commit and the SHA-256 of its files, so what is approved
+is that version and no other. The host looks again when the order is given, then when its
+turn comes, and refuses it if:
+
+- the preview holds another commit or another digest, or a newer build of it was asked for;
+- its branch moved since, even if the preview does not show it yet;
+- what is live already holds this commit and more;
+- publications are [frozen](#freezing-what-goes-live).
+
+Nothing goes online by itself: merging, pushing or opening a preview never gives this order.
+
+What was built for a preview must be what production would have built. It is refused, and
+the console says why, when:
+
+- the build of production receives secret variables, which a preview never has. Merge the
+  branch: it is then built with them;
+- the settings or the public variables of the build changed since. Push a new commit to the
+  branch: its preview is built again;
+- the application is a Compose file, whose previews are built from variables of their own.
+
+It therefore covers a site, a Node application, a Dockerfile, and an application with a
+build of its own. What is online and not in the branch is no longer served, and the next
+push to the published branch takes the place of the promoted version: merge the branch.
+Merged without a new commit, it is not built again.
+
+On the host, with what `desk/previews` tells of each preview:
+
+    nidril-server <name> promote <preview> <commit> <sha256>
+
 ### Publications in the console
 
 Deployments lists the last fifteen publications of each application, whoever asked for

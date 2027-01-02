@@ -741,3 +741,44 @@ fn what_runs_already_is_listed_and_taken_over_only_where_a_service_does_it() {
         assert!(refused.parse::<Action>().is_err(), "{refused}");
     }
 }
+
+#[test]
+fn a_preview_goes_online_by_its_commit_and_its_digest() {
+    let root = std::env::temp_dir().join(format!("nidril-promote-{}", std::process::id()));
+    for name in ["previews/draft", "previews/other", "desk"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+    }
+    let (commit, sealed) = ("a".repeat(40), "b".repeat(64));
+    for name in ["draft", "other"] {
+        fs::write(root.join("previews").join(name).join("current"), "").unwrap();
+    }
+    let told = format!(
+        "draft {commit} {sealed} ready\ngone {commit} {sealed} ready\nother {commit} {sealed} <b>\n"
+    );
+    fs::write(root.join("desk/previews"), told).unwrap();
+    let text = format!("shop={}=https://*.test", root.join("previews").display());
+    let executor = Executor::new([]).unwrap().previewing(&text).unwrap();
+    let listed = executor.execute(&"previews".parse().unwrap()).unwrap();
+    assert_eq!(
+        listed,
+        format!("shop draft https://draft.test\nshop other https://other.test\nversion shop draft {commit} {sealed} ready")
+    );
+
+    let order = format!("promote shop draft {commit} {sealed}");
+    let action: Action = order.parse().unwrap();
+    assert_eq!(action.to_string(), order);
+    // Not on a host that publishes nothing of that name.
+    assert!(executor.execute(&action).is_err());
+    for wrong in [
+        "promote shop draft".to_string(),
+        format!("promote shop draft {commit}"),
+        format!("promote shop draft {commit} {commit}"),
+        format!("promote shop ../x {commit} {sealed}"),
+        format!("promote ../x draft {commit} {sealed}"),
+        format!("promote shop draft main {sealed}"),
+        format!("{order} now"),
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

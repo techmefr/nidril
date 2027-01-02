@@ -84,6 +84,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Images resized and converted on request, for declared widths, qualities and origins
 - [x] Previews of an application built from a Dockerfile, in a container without network
 - [x] Previews of a Compose file, with all its services and variables of their own
+- [x] A preview put online as it is, by its commit and its digest, except for a Compose file
 - [x] Builds without the files, the processes or the loopback of the host
 - [x] Time and memory limits of a build, which gives way to what is served
 - [x] A build stopped from the console, or asked again

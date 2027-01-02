@@ -754,6 +754,11 @@ const USUAL_QUALITY = '75'
 
 const steerBuild = ({ agent, name, id, verb }) => askBuild(agent, name, verb, `${verb} ${name} ${id}`)
 const publishNow = ({ agent, name }) => askBuild(agent, name, 'publishNow', `publish ${name}`)
+// The commit and the digest are in the order: what is approved is this version and no other.
+async function promotePreview({ agent, name, branch, commit, digest }) {
+  const lines = [`${name} · ${agent}`, '', `${t('preview_place')} : ${branch}`, `${t('version')} : ${commit}`, `${t('digest')} : ${digest}`, '', t('promoteHelp')]
+  if (await ask(`${t('promote')} · ${name}`, t('promote'), [], lines.join('\n'))) await orderRollout(agent, `promote ${name} ${branch} ${commit} ${digest}`, `builds ${name}`)
+}
 const TOGETHER_EVERY = 5000
 const TOGETHER_TURNS = 360
 const TOGETHER_START = 12
@@ -1682,6 +1687,7 @@ const drawn = screens({
     fill: fillDatabase,
     thaw: thawBuilds,
     publish: publishNow,
+    promote: promotePreview,
     publishTogether,
     label: labelService,
     together: () => together,

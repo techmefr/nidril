@@ -427,7 +427,9 @@ impl FromStr for Action {
             ["pages"] => Ok(Self::Pages),
             ["copies"] => Ok(Self::Copies),
             words @ ["advance" | "abandon" | "drop" | "refresh" | "halt" | "rebuild" | "freeze"
-            | "thaw" | "publish", ..] => Step::parse(words).map(Self::Step).ok_or(Refused),
+            | "thaw" | "publish" | "promote", ..] => {
+                Step::parse(words).map(Self::Step).ok_or(Refused)
+            }
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
             ["variables"] => Ok(Self::Variables),
             words @ ["set" | "unset" | "import", ..] => {
@@ -1260,13 +1262,7 @@ impl Executor {
     }
 
     fn previews(&self) -> Result<String, String> {
-        let is_label = |name: &String| {
-            !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        };
-        let mut lines = Vec::new();
+        let (mut lines, mut versions) = (Vec::new(), Vec::new());
         for (name, (directory, address)) in &self.previews {
             let listed =
                 fs::read_dir(directory).map_err(|e| format!("previews unreadable: {e}"))?;
@@ -1274,13 +1270,22 @@ impl Executor {
                 .filter_map(Result::ok)
                 .filter(|entry| entry.path().join("current").exists())
                 .filter_map(|entry| entry.file_name().into_string().ok())
-                .filter(is_label)
+                .filter(|one| stages::is_preview(one))
                 .collect();
             shown.sort();
             let line = |one: String| format!("{name} {one} {}", address.replace('*', &one));
+            // What each one holds, for an order to name it.
+            let held = fs::read_to_string(directory.with_file_name("desk").join("previews"));
+            let held = held.unwrap_or_default();
+            let held = held.lines().filter(|one| {
+                let preview = one.split(' ').next().unwrap_or_default();
+                stages::is_version(one) && shown.iter().any(|name| name == preview)
+            });
+            versions.extend(held.map(|one| format!("version {name} {one}")));
             lines.extend(shown.into_iter().map(line));
         }
-        Ok(lines.join("\n"))
+        lines.extend(versions);
+        Ok(first_lines(&lines.join("\n")))
     }
 
     fn inspect(&self, name: &str) -> Result<String, String> {
@@ -1601,7 +1606,8 @@ impl Executor {
                 | Step::Rebuild { .. }
                 | Step::Freeze { .. }
                 | Step::Thaw { .. }
-                | Step::Publish { .. }),
+                | Step::Publish { .. }
+                | Step::Promote { .. }),
             ) => return step.pass(&self.publishers()),
             Action::Step(step) => return step.pass(&self.desks),
             Action::Ports => return self.ports(),

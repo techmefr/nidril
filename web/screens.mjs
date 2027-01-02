@@ -475,7 +475,9 @@ export function screens({ t, element, button, when, soon, act }) {
       const target = { agent: row.agent, name: row.name }
       const freezing = freezesOf(data).some(isHere) ? null : box('div', 'actions', button(t('publishNow'), () => act.publish(target), 'primary'), button(t('freeze'), () => act.freeze(target)))
       const published = isBuilt ? [...freezesPanel(data, isHere), buildsPanel(data, buildsOf(data).filter(isHere), freezing), ...buildJournal(data, isHere)] : []
-      return [...pushPanel(data, row), ...readerPanel(data, row), ...forgeLinkPanel(data, row), ...published, ...labelsPanel(data, row), ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
+      const shownBeside = previewsOf(data).filter(isHere)
+      const besides = shownBeside.length ? [previewsPanel(data, shownBeside)] : []
+      return [...pushPanel(data, row), ...readerPanel(data, row), ...forgeLinkPanel(data, row), ...published, ...besides, ...labelsPanel(data, row), ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },
     logs: (row, data) => {
       if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
@@ -1376,9 +1378,16 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('addresses'), table(t('addresses'), ['service', 'address', 'access', 'agent', ''], rows, 'noAddress'), null, t('addressesNote'))
   }
 
-  const previewsPanel = (data) => {
-    const rows = data.agents.flatMap(({ agent }) => facts.previews(data.readings.get(facts.readingKey(agent, 'previews'))?.output).map(({ name, branch, url }) => [outside(branch, url), name, agent]))
-    return panel(t('previews'), table(t('previews'), ['branch', 'service', 'agent'], rows, 'noPreview'), null, t('previewsNote'))
+  // What cannot go online as it is says why in place of the button.
+  const promotion = ({ agent, name, branch, held }) => {
+    if (!held) return ''
+    if (held.fitness !== 'ready') return element('small', t(`unfit_${held.fitness}`), 'muted')
+    return button(t('promote'), () => act.promote({ agent, name, branch, ...held }))
+  }
+  const previewsOf = (data) => data.agents.flatMap(({ agent }) => facts.previews(data.readings.get(facts.readingKey(agent, 'previews'))?.output).map((one) => ({ ...one, agent })))
+  const previewsPanel = (data, list = previewsOf(data)) => {
+    const rows = list.map((one) => [outside(one.branch, one.url), one.name, one.agent, one.held ? element('code', one.held.commit.slice(0, SHORT_REVISION)) : '—', promotion(one)])
+    return panel(t('previews'), table(t('previews'), ['branch', 'service', 'agent', 'version', ''], rows, 'noPreview'), null, t('previewsNote'))
   }
 
   // Nothing is written in a zone unless it is asked here, one address at a time.

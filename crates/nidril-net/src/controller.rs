@@ -1096,6 +1096,10 @@ mod tests {
             need("share company shop").unwrap(),
             (Verb::Deploy, "shop".to_string())
         );
+        let sealed = "b".repeat(64);
+        let promotion = format!("promote shop draft {} {sealed}", "a".repeat(40));
+        assert_eq!(need(&promotion).unwrap(), deploy);
+        assert!(need("promote shop draft").is_err());
         assert_eq!(need("restore shop 1a2b3c4d").unwrap(), deploy);
         assert!(need("restore shop latest").is_err());
         assert_eq!(need("recall shop").unwrap(), deploy);

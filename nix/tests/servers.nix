@@ -362,6 +362,36 @@ pkgs.testers.runNixOSTest {
             machine.fail(f"grep -rqF {value} /var/log /var/lib/nidril-servers")
             machine.fail(f"journalctl --no-pager | grep -qF {value}")
 
+    with subtest("what a preview shows goes online as it is, by its commit and its digest"):
+        def promote(name, commit, digest):
+            number = machine.succeed(f"nidril-server web promote {name} {commit} {digest}").split()[-1]
+            machine.wait_until_succeeds(f"nidril-server web job {number} | head -1 | grep -E 'Succeeded|Failed'", timeout=120)
+            told = machine.succeed(f"nidril-server web job {number}")
+            print(told)
+            return told
+
+        held = "/var/lib/nidril-servers/web/desk/previews"
+        machine.wait_until_succeeds(f"grep -q '^second .* ready$' {held}", timeout=30)
+        shown, digest = machine.succeed(f"grep '^second ' {held}").split()[1:3]
+        before = machine.succeed("readlink /var/lib/nidril-servers/web/root/current").strip().split("/")[-1]
+        machine.fail(f"nidril-server web promote second {shown} {'0' * 64}")
+        machine.fail(f"nidril-server web promote second {before} {digest}")
+        # Pushed to the branch, and not shown yet: nobody looked at it.
+        machine.succeed(git + "checkout -q second")
+        commit("unseen")
+        told = promote("second", shown, digest)
+        assert told.startswith("Failed") and "its branch has moved" in told, told
+        assert machine.succeed("curl -fsS http://web.test/") == "three salut"
+        machine.succeed(git + f"reset -q --hard {shown}")
+        told = promote("second", shown, digest)
+        assert told.startswith("Succeeded") and f"sha256={digest}" in told and "preview=second" in told, told
+        assert machine.succeed("curl -fsS http://web.test/") == "page-second salut"
+        assert shown in machine.succeed("readlink /var/lib/nidril-servers/web/root/current")
+        assert see("second") == "page-second "
+        machine.succeed(git + "checkout -q main")
+        assert publish(commit("three"), "Succeeded")
+        assert machine.succeed("curl -fsS http://web.test/") == "three salut"
+
     with subtest("a broken commit leaves the preview that worked"):
         told = branch("first", "broken")
         assert told.startswith("Failed") and "is back and verified" in told, told

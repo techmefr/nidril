@@ -76,6 +76,7 @@ impl Publisher {
         match kind {
             "git" => Some(("live".into(), value.parse().ok())),
             "content" => Some(("live".into(), field(report, "commit="))),
+            "adopt" => Some(("live".into(), value.split(' ').nth(1)?.parse().ok())),
             "preview" => {
                 let (commit, branch) = value.split_once(' ')?;
                 Some((preview_name(branch), commit.parse().ok()))

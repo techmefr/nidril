@@ -268,7 +268,10 @@ seconds. `build <application> <number>` gives the end of its journal, with the r
 read `logs`. `halt <application> <number>` stops one that waits or is being built, and
 `rebuild <application> <number>` tries again one that failed or was stopped; both take
 the right to deploy it. `publish <application>` builds and serves what its branch holds
-now; same right. `freeze <application> <hours> <reason>` refuses what would go
+now; same right. `promote <application> <preview> <commit> <sha256>` serves what a preview
+shows [as it is](publishing.md#put-a-preview-online), same right; it is refused if the
+preview no longer holds them. `previews` gives them, in lines `version <application>
+<preview> <commit> <sha256> <state>`, where only `ready` can be promoted. `freeze <application> <hours> <reason>` refuses what would go
 live for that long, a month at most, and `thaw <application>` ends it; same right. The
 list then starts with `frozen`, its end and the reason.
 

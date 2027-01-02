@@ -73,7 +73,8 @@ let
     title = name;
     home = "${base name}/app";
     runtime = service name;
-    variables = "/run/credentials/${service name}.service/env";
+    # Read last, what is in the vault prevails here too.
+    variables = map (one: "/run/credentials/${service name}.service/${one}") [ "env" "vault" ];
     grace = 10;
   };
 
@@ -208,7 +209,7 @@ let
   ships = lib.mapAttrs' (name: app: lib.nameValuePair (ship name) {
     description = "Publisher of ${name}";
     wantedBy = [ "multi-user.target" ];
-    after = [ "network.target" ];
+    after = [ "network.target" ] ++ lib.optional (composed ? ${name} && fromVault name != [ ]) "nidril-vault-${name}.service";
     path = [ pkgs.git pkgs.bash pkgs.coreutils ] ++ app.packages;
     environment.HOME = "${base name}/state";
     serviceConfig = {
@@ -219,9 +220,11 @@ let
       LoadCredential = [ "webhook:${app.secretsDirectory}/webhook" "forge:${app.secretsDirectory}/given-webhook" ]
         ++ lib.optional app.copies.enable "refresh:${app.secretsDirectory}/refresh"
         ++ lib.optional (composed ? ${name} && app.environmentFile != null) "env:${app.environmentFile}"
-        ++ lib.optional (hasOwnVariables name app) "previews:${app.previews.environmentFile}";
+        ++ lib.optional (hasOwnVariables name app) "previews:${app.previews.environmentFile}"
+        ++ lib.optionals (composed ? ${name}) (map (file: "vault:${file}") (fromVault name));
       # Taken when these files do not exist yet: a comment, so no variable.
-      SetCredential = [ "forge:#" ] ++ lib.optional (hasOwnVariables name app) "previews:#";
+      SetCredential = [ "forge:#" ] ++ lib.optional (hasOwnVariables name app) "previews:#"
+        ++ lib.optional (composed ? ${name} && fromVault name != [ ]) "vault:#";
       # A build is the only thing heavy there: it gives way to what is served.
       MemoryMax = cfg.buildMemory;
       MemorySwapMax = 0;
@@ -275,7 +278,8 @@ let
       WorkingDirectory = "-${root}/current";
       ExecStart = compose.start name app (composing name);
       ExecStop = compose.stop (composing name);
-      LoadCredential = lib.optional (app.environmentFile != null) "env:${app.environmentFile}";
+      LoadCredential = lib.optional (app.environmentFile != null) "env:${app.environmentFile}"
+        ++ map (file: "vault:${file}") (fromVault name);
       RuntimeDirectory = service name;
       RuntimeDirectoryMode = "0700";
       # Emptied at each stop, Podman would believe that the host restarted.

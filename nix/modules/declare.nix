@@ -536,8 +536,7 @@ in
     services.nidril.vault = {
       enable = lib.mkIf (of "brick" ? vault) true;
       tool = lib.mkIf (of "brick" ? vault) (of "brick").vault.tool;
-      # A Compose file names the variables it takes, and its publisher reads them too.
-      applications = lib.mapAttrs (name: _: { inherit (cfg.variables.applications.${name}) style unit; }) (of "node" // boxed // images);
+      applications = lib.mapAttrs (name: _: { inherit (cfg.variables.applications.${name}) style unit publisher; }) (of "node" // boxed // composed // images);
     };
     services.nidril.registry = {
       enable = lib.mkIf (of "brick" ? registry) true;

@@ -62,6 +62,10 @@ pkgs.testers.runNixOSTest {
       domain = "shop.test";
       previews = { enable = true; checkPort = 8302; max = 2; environmentFile = "/var/lib/shop-secrets/previews.env"; };
     };
+    services.nidril.vault = {
+      enable = true;
+      applications.shop = { style = "quoted"; unit = "nidril-app-shop.service"; publisher = "nidril-ship-shop.service"; };
+    };
     environment.systemPackages = [ pkgs.git pkgs.openssl ];
     networking.hosts."127.0.0.1" = [ "shop.test" ];
     systemd.tmpfiles.rules = [
@@ -131,12 +135,25 @@ pkgs.testers.runNixOSTest {
         page = machine.succeed("curl -fsS http://shop.test/").split()
         assert page[0] == "three" and len(page) > 5, page
 
+    with subtest("what is in the vault prevails, for what runs and for what is built"):
+        publisher = machine.succeed("systemctl show -p MainPID --value nidril-ship-shop").strip()
+        machine.succeed("printf %s canary-vault | nidril-vault put shop WORD")
+        machine.wait_until_succeeds("curl -fsS http://shop.test/ | grep -q '^three canary-vault '", timeout=90)
+        machine.wait_until_succeeds(f"test $(systemctl show -p MainPID --value nidril-ship-shop) -ne {publisher} -a $(systemctl is-active nidril-ship-shop) = active", timeout=60)
+        machine.succeed("grep -q canary-vault /run/credentials/nidril-ship-shop.service/vault")
+        machine.fail("grep -rqs canary-vault /var/lib/nidril-servers/shop/root /var/lib/shop-secrets")
+        # Without the file in clear, the vault alone is enough to publish.
+        machine.succeed("echo '#' > /var/lib/shop-secrets/env; systemctl restart nidril-ship-shop")
+        publish(commit("four"), "Succeeded")
+        machine.succeed("curl -fsS http://shop.test/ | grep -q '^four canary-vault '")
+        machine.fail("journalctl --no-pager | grep canary-vault")
+
     with subtest("it can be stopped and started again"):
         machine.succeed("systemctl stop nidril-app-shop")
         machine.fail("curl -fsS http://127.0.0.1:8300/")
         machine.fail("pgrep -u nidril-app-shop")
         machine.succeed("systemctl start nidril-app-shop")
-        machine.wait_until_succeeds("curl -fsS http://shop.test/ | grep -q '^three'", timeout=60)
+        machine.wait_until_succeeds("curl -fsS http://shop.test/ | grep -q '^four'", timeout=60)
 
     def push(branch, after, expected="Succeeded"):
         body = json.dumps({"ref": f"refs/heads/{branch}", "after": after, "repository": {"full_name": "me/shop"}})
@@ -165,7 +182,7 @@ pkgs.testers.runNixOSTest {
     with subtest("it gets all its services, with its own variables and data"):
         push("first", branch("first", "draft"))
         assert shown("first") == ["draft", "trial", "from-the-repository", "x"], shown("first")
-        machine.succeed("curl -fsS http://shop.test/ | grep -q '^three confidential'")
+        machine.succeed("curl -fsS http://shop.test/ | grep -q '^four canary-vault '")
 
     with subtest("two branches run at once, and reach nothing of the host"):
         push("second", branch("second", "other"))
@@ -174,7 +191,7 @@ pkgs.testers.runNixOSTest {
             pid = machine.succeed(f"systemctl show -P MainPID nidril-preview-shop@{name}").strip()
             links = machine.succeed(f"nsenter -t {pid} -n ip -o link").strip().splitlines()
             assert len(links) == 1 and " lo:" in links[0], links
-            machine.fail(f"tr '\\0' '\\n' < /proc/{pid}/environ | grep confidential")
+            machine.fail(f"tr '\\0' '\\n' < /proc/{pid}/environ | grep -E 'confidential|canary-vault'")
         machine.fail("ps -eo user,args | grep '[b]usybox' | grep '^root'")
         machine.succeed("test \"$(systemctl show -p MemoryMax --value nidril-preview-shop@first)\" = 536870912")
         machine.fail("runuser -u nobody -- ls /var/lib/nidril-servers/shop/views/first")
@@ -190,6 +207,6 @@ pkgs.testers.runNixOSTest {
         assert left == ["second"], left
         machine.succeed("test \"$(systemctl show -P Result nidril-preview-shop@first)\" = success")
         assert shown("second")[0] == "other"
-        machine.succeed("curl -fsS http://shop.test/ | grep -q '^three'")
+        machine.succeed("curl -fsS http://shop.test/ | grep -q '^four'")
   '';
 }

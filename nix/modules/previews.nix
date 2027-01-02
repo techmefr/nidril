@@ -32,7 +32,7 @@ let
     home = "${views name}/$1";
     runtime = "${unit name}-$1";
     # Given by the environment: nothing of the live one is within reach.
-    variables = "/dev/null";
+    variables = [ ];
     # Nothing it holds is kept.
     grace = 2;
   };

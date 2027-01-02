@@ -9,12 +9,13 @@ let
   keys = "/var/lib/nidril-variables-key";
   kept = lib.intersectAttrs own.applications own.vaults;
   hasVault = kept != { };
-  applications = pkgs.writeText "nidril-variables.json" (builtins.toJSON (lib.mapAttrs (name: app: app // { vault = kept.${name} or null; }) own.applications));
+  applications = pkgs.writeText "nidril-variables.json" (builtins.toJSON (lib.mapAttrs (name: app: app // { vault = kept.${name} or null; outside = own.outside.${name} or null; }) own.applications));
 in
 {
   options.services.nidril.variables = {
     enable = lib.mkEnableOption "variables set from the console";
     vaults = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; internal = true; description = "For some applications, the command that keeps their variables instead of the file."; };
+    outside = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; internal = true; description = "For some applications, where the names they are given from another store are told."; };
     applications = lib.mkOption {
       default = { };
       description = "Applications whose variables may be set, never read, from the console.";

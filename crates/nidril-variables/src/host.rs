@@ -46,6 +46,9 @@ pub struct App {
     /// in the file stay there until they are set again.
     #[serde(default)]
     vault: Option<PathBuf>,
+    /// Where the names it is given by a store of another place are told.
+    #[serde(default)]
+    outside: Option<PathBuf>,
 }
 
 pub type Apps = BTreeMap<String, App>;
@@ -385,6 +388,9 @@ impl Host {
             if app.together.is_some() && self.joined(app).is_err() {
                 lines.push(format!("apart {name}"));
             }
+            if let Some(told) = &app.outside {
+                lines.extend(Self::given_outside(name, told));
+            }
             let Ok(content) = Self::current(app) else {
                 lines.push(format!("unreadable {name}"));
                 continue;
@@ -413,6 +419,24 @@ impl Host {
             (lines.join("\n") + "\n").as_bytes(),
             SHARED,
         )
+    }
+
+    /// Which store, whether it was read the last time, and the names it gave.
+    fn given_outside(name: &str, told: &Path) -> Vec<String> {
+        let text = fs::read_to_string(told).unwrap_or_default();
+        text.lines()
+            .filter_map(
+                |line| match line.split(' ').collect::<Vec<_>>().as_slice() {
+                    ["store", store, tool, state] => {
+                        Some(format!("outside {name} {store} {tool} {state}"))
+                    }
+                    ["name", variable] if file::is_name(variable) => {
+                        Some(format!("given {name} {variable}"))
+                    }
+                    _ => None,
+                },
+            )
+            .collect()
     }
 
     fn answer(&self, id: &str, outcome: Result<&str, &str>) -> io::Result<()> {

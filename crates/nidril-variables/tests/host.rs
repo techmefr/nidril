@@ -55,7 +55,7 @@ impl Lab {
             "wiki": { "file": self.0.join("wiki/env"), "style": "quoted", "unit": "wiki.service",
                 "groups": ["company", "staging"], "together": self.0.join("wiki/together.env") },
             "till": { "file": self.0.join("shop/till.env"), "style": "quoted", "unit": "till.service", "vault": self.0.join("vault") },
-            "yard": { "file": self.0.join("shop/yard.env"), "style": "quoted", "unit": "yard.service", "vault": self.0.join("vault"),
+            "yard": { "file": self.0.join("shop/yard.env"), "style": "quoted", "unit": "yard.service", "vault": self.0.join("vault"), "outside": self.0.join("outside-names"),
                 "groups": ["company"], "together": self.0.join("shop/yard-together.env") },
             "shop@previews": { "file": self.0.join("shop/previews.env"), "style": "quoted", "unit": "nidril-preview-shop@*.service" },
         });
@@ -401,6 +401,25 @@ fn a_variable_goes_to_the_vault_and_leaves_the_file() {
         "{status}"
     );
     assert!(!status.contains("vault shop"), "{status}");
+}
+
+#[test]
+fn names_given_by_another_store_are_told_apart() {
+    let lab = Lab::new("outside");
+    fs::write(lab.0.join("shop/yard.env"), "OWN=1\n").unwrap();
+    fs::write(
+        lab.0.join("outside-names"),
+        "store team vault read\nname KEY\nname not-a-name\nodd\n",
+    )
+    .unwrap();
+    lab.host().run().unwrap();
+    let status = lab.read("base/status");
+    assert!(
+        status.contains("outside yard team vault read\ngiven yard KEY\n")
+            && status.contains("set yard OWN\n"),
+        "{status}"
+    );
+    assert!(!status.contains("not-a-name"), "{status}");
 }
 
 #[test]

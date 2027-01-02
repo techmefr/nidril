@@ -639,6 +639,8 @@ export default {
   variableValue: "القيمة",
   hiddenValue: "مخفية",
   noVariable: "لا متغيرات",
+  fromStore: "من {store}",
+  storeUnread: "لم يستجب {store} كما ينبغي: تبقى آخر القيم المقروءة",
   admitted: "من يُسمح لهم بالدخول",
   circles: "المجموعات المسموح لها",
   circlesHelp: "اتركه فارغًا للسماح لكل من سجّل الدخول. وإلا فلا يدخل إلا أعضاء إحدى هذه المجموعات ويُرفض الآخرون. على المضيف: nidril-signin group <الاسم> <المجموعة>.",

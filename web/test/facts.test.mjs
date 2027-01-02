@@ -334,8 +334,16 @@ test('what a group gives is told with its origin, and its own variable hides it'
   assert.deepEqual(facts.declared('shop node\ncompany group\nshare=shop company').items.map((item) => item.name), ['shop'])
 })
 
+test('what another store gives is told with its name, and whether it was read', () => {
+  const output = 'key=k\napp shop\nset shop A\noutside shop team vault failed\ngiven shop B\napp wiki\noutside wiki other infisical read'
+  const [shop, wiki] = facts.variables({ id: 1, output }, 'web', []).applications
+  assert.deepEqual(shop.outside, { store: 'team', tool: 'vault', isRead: false, names: ['B'] })
+  assert.deepEqual(shop.variables, ['A'])
+  assert.deepEqual(wiki.outside, { store: 'other', tool: 'infisical', isRead: true, names: [] })
+})
+
 test('names of variables are those of the host, then what changed since', () => {
-  const alone = { isGroup: false, isApart: false, isKept: false, groups: [], inherited: [] }
+  const alone = { isGroup: false, isApart: false, isKept: false, groups: [], inherited: [], outside: null }
   const reading = { id: 5, output: 'key=abc-_\napp shop\nset shop A\nset shop B\napp wiki' }
   const job = (id, action, state = 'succeeded', agent = 'web') => ({ id, agent, action, state })
   const jobs = [job(9, 'unset shop C'), job(8, 'set shop C …'), job(7, 'unset shop A'), job(6, 'set wiki D …'), job(4, 'set shop OLD …'), job(10, 'set shop E …', 'failed'), job(11, 'set shop F …', 'succeeded', 'other')]

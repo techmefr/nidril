@@ -91,6 +91,35 @@ A value sealed for one does not open for the other, so that none goes from produ
 to a preview. The right to deploy the application is needed for both. Previews that run
 are restarted. Those of a Compose file are also built with these variables.
 
+## Secrets kept somewhere else
+
+A team that already keeps its secrets in HashiCorp Vault, OpenBao or Infisical leaves them
+there. In the configuration of the host:
+
+    services.nidril.stores.team = {
+      tool = "vault";
+      url = "https://vault.example.org";
+      credentialsFile = "/var/lib/secrets/team.env";
+    };
+    services.nidril.outside.shop = { store = "team"; path = "kv/shop"; };
+
+- `vault`, for HashiCorp Vault and OpenBao: an engine of version 2, whose name starts the
+  path. The file holds `VAULT_ROLE_ID` and `VAULT_SECRET_ID`, or `VAULT_TOKEN`, which the
+  host does not renew.
+- `infisical`, in its cloud or on a server of yours: `INFISICAL_CLIENT_ID` and
+  `INFISICAL_CLIENT_SECRET` of a machine identity, then `project`, `environment` and `path`.
+
+Give this key the right to read, and only these folders: nothing is ever written there.
+
+The secrets are read before the application starts, then every five minutes (`every`), and
+it restarts when one changed. They are held in memory on the host, as those of its
+[vault](bricks.md#vault), whose values prevail over them; they prevail over the variables
+of the console. The Secrets screen shows their names and where they come from.
+
+If the store does not answer, or gives a value the application could not read, the last
+ones read stay and the screen says so. After a restart of the host they have to be read
+again: until then the application waits. Previews never receive them.
+
 ## Importing a .env file
 
 `import <application> <NAME>,<NAME>... <sealed values>` sets several variables at once,

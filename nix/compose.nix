@@ -48,7 +48,7 @@ in
   # The live branch and the others are not given the same variables.
   build = name: app: variables: pkgs.writeShellScript "nidril-compose-build-${variables}-${name}" ''
     ${environment "${base name}/state" (ship name)}
-    ${read name app (map (one: "/run/credentials/${ship name}.service/${one}") ([ variables ] ++ lib.optional (variables == "env") "vault"))}
+    ${read name app (map (one: "/run/credentials/${ship name}.service/${one}") ([ variables ] ++ lib.optionals (variables == "env") [ "outside" "vault" ]))}
     names=()
     for service in $(jq -r '.services | keys[]' "$plan"); do
       of() { jq -r --arg service "$service" ".services[\$service]$1" "$plan"; }

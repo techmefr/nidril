@@ -1996,3 +1996,43 @@ fn one_public_application_answers_the_domains_of_its_customers() {
     }
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn a_hidden_host_calls_a_gateway_that_serves_its_addresses() {
+    let (file, _) = lab("relay");
+    let host = Executor::new([]).unwrap().declaring(file.clone());
+    let host = host.with_network(file.with_file_name("network"));
+    let key = format!("{}8=", "a".repeat(42));
+    run(&host, "use network wireguard").unwrap();
+    run(&host, &format!("create device home {key}")).unwrap();
+    let relay = "create relay shop shop.example.org home https";
+    assert!(run(&host, relay).is_err(), "nothing public here");
+    let host = host.publishing();
+    assert!(run(&host, "create relay shop shop.example.org none https").is_err());
+    run(&host, relay).unwrap();
+    assert!(run(&host, "create relay two shop.example.org home http").is_err());
+    assert!(
+        run(&host, "remove home").is_err(),
+        "an address is served by it"
+    );
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("relayed=shop shop.example.org home https"),
+        "{told}"
+    );
+    run(&host, "remove shop").unwrap();
+    run(&host, "remove home").unwrap();
+    let uplink = format!("create uplink gateway gateway.example.org:51820 {key} 10.90.7.2");
+    run(&host, &uplink).unwrap();
+    assert!(run(&host, &uplink.replace("uplink gateway", "uplink other")).is_err());
+    for wrong in [
+        uplink.replace("10.90.7.2", "203.0.113.2"),
+        uplink.replace(":51820", ""),
+        uplink.replace("8=", "9="),
+        relay.replace("https", "tcp"),
+        relay.replace("shop.example.org", "shop"),
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}

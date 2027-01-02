@@ -165,6 +165,8 @@ pub enum Action {
     Signals,
     /// The devices of the private network, and when each last came.
     Devices,
+    /// The key of this host, and the line to its gateway.
+    Uplink,
     /// The domains brought by the customers of an application.
     Domains,
     /// Keep quiet about something, or tell it again.
@@ -343,6 +345,7 @@ impl FromStr for Action {
             ["silences"] => Ok(Self::Silences),
             ["signals"] => Ok(Self::Signals),
             ["devices"] => Ok(Self::Devices),
+            ["uplink"] => Ok(Self::Uplink),
             ["domains"] => Ok(Self::Domains),
             ["units"] => Ok(Self::Units),
             words @ ["silence" | "unsilence", ..] => {
@@ -459,6 +462,7 @@ impl fmt::Display for Action {
             Self::Silences => f.write_str("silences"),
             Self::Signals => f.write_str("signals"),
             Self::Devices => f.write_str("devices"),
+            Self::Uplink => f.write_str("uplink"),
             Self::Domains => f.write_str("domains"),
             Self::Units => f.write_str("units"),
             Self::Silence(asked) => asked.fmt(f),
@@ -536,6 +540,7 @@ pub struct Executor {
     silences: Option<PathBuf>,
     signals: Option<PathBuf>,
     network: Option<PathBuf>,
+    uplink: Option<PathBuf>,
     domains: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
@@ -595,6 +600,7 @@ impl Executor {
             silences: None,
             signals: None,
             network: None,
+            uplink: None,
             domains: None,
             variables: None,
             guard: None,
@@ -792,6 +798,13 @@ impl Executor {
     /// Keep quiet about what is asked, through this directory.
     pub fn with_silences(mut self, directory: PathBuf) -> Self {
         self.silences = Some(directory);
+        self
+    }
+
+    /// Show the line to the gateway, kept in this directory.
+    #[must_use]
+    pub fn with_uplink(mut self, directory: PathBuf) -> Self {
+        self.uplink = Some(directory);
         self
     }
 
@@ -1245,6 +1258,7 @@ impl Executor {
             + self.silences.as_ref().map_or("", |_| "\nsilences=on")
             + self.signals.as_ref().map_or("", |_| "\nsignals=on")
             + self.network.as_ref().map_or("", |_| "\ndevices=on")
+            + self.uplink.as_ref().map_or("", |_| "\nuplink=on")
             + self.domains.as_ref().map_or("", |_| "\ndomains=on")
             + self.rules.as_ref().map_or("", |_| "\nrules=on\ndraws=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
@@ -1310,6 +1324,7 @@ impl Executor {
             Action::Silences => return Self::report(self.silences.as_deref(), STATUS),
             Action::Signals => return Self::report(self.signals.as_deref(), STATUS),
             Action::Devices => return Self::report(self.network.as_deref(), STATUS),
+            Action::Uplink => return Self::report(self.uplink.as_deref(), STATUS),
             Action::Domains => return Self::report(self.domains.as_deref(), STATUS),
             Action::Silence(asked) => {
                 let directory = self.silences.as_deref();
@@ -1441,6 +1456,7 @@ impl Executor {
             | Action::Silences
             | Action::Signals
             | Action::Devices
+            | Action::Uplink
             | Action::Domains
             | Action::Silence(_)
             | Action::Accounts

@@ -1151,6 +1151,43 @@ async function drawTunnelKey() {
   return { secret: inText(secret), key: inText(await crypto.subtle.exportKey('raw', pair.publicKey)) }
 }
 
+// Said on both sides: the gateway is told who calls, then the host whom to call.
+async function linkHost(gateways, hidden) {
+  const values = await ask(t('tunnelLink'), t('tunnelLink'), [
+    { name: 'tunnelHidden', options: hidden.map(({ agent }) => agent), isRaw: true, value: hidden[0].agent },
+    { name: 'tunnelGateway', options: gateways.map(({ agent }) => agent), isRaw: true, value: gateways[0].agent },
+  ], t('tunnelHelp'))
+  if (!values) return
+  const host = hidden.find(({ agent }) => agent === values.tunnelHidden)
+  const gateway = gateways.find(({ agent }) => agent === values.tunnelGateway)
+  if (host.agent === gateway.agent) return toast('failed', t('refused'), t('tunnelSame'))
+  if (!facts.isName(host.agent)) return toast('failed', t('refused'), t('badName'))
+  try {
+    const steps = [[gateway.agent, () => `create device ${host.agent} ${host.key}`], [gateway.agent, () => 'declared'], [host.agent, (number) => `create uplink gateway ${gateway.endpoint} ${gateway.key} ${gateway.range.replace(/\d+\/24$/, String(number))}`]]
+    let number = null
+    for (const [agent, action] of steps) {
+      const job = await settle(agent, action(number))
+      if (job?.state !== 'succeeded') return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+      number = facts.declared(job.output).numbered.get(host.agent) ?? number
+    }
+    toast('succeeded', t('sent'), t('sentHelp'))
+  } catch (error) {
+    return toast('failed', t('refused'), explain(error))
+  }
+  await load()
+}
+
+async function publishThrough(gateways) {
+  const among = gateways.flatMap(({ agent, devices }) => devices.map(({ name }) => `${agent} → ${name}`))
+  const values = await ask(t('tunnelPublish'), t('tunnelPublish'), [{ name: 'name' }, { name: 'address' }, { name: 'tunnelBy', options: among, isRaw: true, value: among[0] }, { name: 'tunnelHow', options: ['https', 'http'], isRaw: true, value: 'https' }], t('tunnelPublishHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  const domain = values.address.trim().toLowerCase()
+  if (!facts.isDomain(domain)) return toast('failed', t('refused'), t('badAddress'))
+  const [agent, device] = values.tunnelBy.split(' → ')
+  await send(agent, `create relay ${values.name} ${domain} ${device} ${values.tunnelHow}`)
+}
+
 async function newDevice(hosts) {
   const agents = hosts.map(({ agent }) => agent)
   const values = await ask(t('deviceNew'), t('deviceNew'), [{ name: 'name' }, { name: 'agent', options: agents, isRaw: true, value: agents[0] }, { name: 'deviceKey', optional: true }], t('deviceHelp'))
@@ -1450,6 +1487,8 @@ const drawn = screens({
     expectSignal,
     followUnit,
     newDevice,
+    linkHost,
+    publishThrough,
     announce,
     takeGroup,
     create: createApp,

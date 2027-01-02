@@ -110,6 +110,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      uplink = import ./nix/tests/uplink.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       network = import ./nix/tests/network.nix {
         inherit pkgs;
         module = self.nixosModules.default;

@@ -20,7 +20,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./ondemand.nix ./network.nix ./indicators.nix ./authority.nix ./shares.nix ./signals.nix ./portal.nix ./silences.nix ./alerts.nix ./signatures.nix ./events.nix ./files.nix ./mail.nix ./scripts.nix ./upgrade.nix ./disks.nix ./space.nix ./accounts.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
+  imports = [ ./uplink.nix ./ondemand.nix ./network.nix ./indicators.nix ./authority.nix ./shares.nix ./signals.nix ./portal.nix ./silences.nix ./alerts.nix ./signatures.nix ./events.nix ./files.nix ./mail.nix ./scripts.nix ./upgrade.nix ./disks.nix ./space.nix ./accounts.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -194,6 +194,7 @@ in {
               ++ lib.optional cfg.silences.enable ":silences=/var/lib/nidril-silences"
               ++ [ ":signals=/var/lib/nidril-signals" ]
               ++ lib.optional (cfg.onDemand.application != null) ":domains=/var/lib/nidril-ondemand/told"
+              ++ lib.optional (cfg.declare.enable || cfg.uplink.enable) ":uplink=/var/lib/nidril-uplink"
               ++ lib.optional cfg.network.enable ":network=/var/lib/nidril-network"
               ++ lib.optional (cfg.scripts.catalogue != { }) ":scripts=/var/lib/nidril-scripts"
               ++ [ "&${cfg.firewallReport}" ]

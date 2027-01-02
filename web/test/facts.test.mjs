@@ -946,3 +946,14 @@ test('the domains of customers are told with how far each got', () => {
   assert.deepEqual(facts.domains('').items, [])
   assert.equal(facts.declared('shop node\nadmitted=shop /known').admitted.get('shop'), '/known')
 })
+
+test('the line of a hidden host is up while it is heard of', () => {
+  const line = facts.uplink('key=abc\ngateway=gateway.example:51820\naddress=10.90.7.4\nseen=1000\nreceived=5\nsent=6')
+  assert.deepEqual(line, { key: 'abc', gateway: 'gateway.example:51820', address: '10.90.7.4', seen: 1000 })
+  assert.ok(facts.isLineUp(line.seen, 1200) && !facts.isLineUp(line.seen, 1400))
+  assert.equal(facts.isLineUp(facts.uplink('key=abc\nseen=0').seen, 100), false)
+  const { items, relayed, uplink } = facts.declared('shop node\nphotos relay\ngateway uplink\nrelayed=photos photos.example home https')
+  assert.deepEqual(items.map(({ name }) => name), ['shop'])
+  assert.deepEqual(relayed, [{ name: 'photos', domain: 'photos.example', device: 'home', how: 'https' }])
+  assert.equal(uplink, 'gateway')
+})

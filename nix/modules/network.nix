@@ -54,7 +54,7 @@ in
         });
       };
     };
-    privateNetworks = lib.mkOption { apply = given: lib.unique (given ++ lib.optional own.enable "${own.prefix}.0/24"); };
+    privateNetworks = lib.mkOption { apply = given: lib.unique (given ++ lib.optional own.enable "${own.prefix}.0/24" ++ lib.optional cfg.uplink.enable "${cfg.uplink.gateway}/32"); };
   };
 
   config = lib.mkIf own.enable {

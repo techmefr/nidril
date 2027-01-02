@@ -127,6 +127,8 @@ const SIGNAL: &str = "signal";
 const UNIT: &str = "unit";
 const DEVICE: &str = "device";
 const NETWORK: &str = "network";
+const RELAY: &str = "relay";
+const UPLINK: &str = "uplink";
 /// The host is the first of its private network, and the last number is for all.
 const DEVICES: std::ops::RangeInclusive<u64> = 2..=254;
 const PORTAL: &str = "portal";
@@ -363,6 +365,20 @@ pub enum Change {
     Watch {
         name: String,
         address: String,
+    },
+    /// A public address of this host, that a device of its private network serves.
+    Relay {
+        name: String,
+        domain: String,
+        device: String,
+        is_secure: bool,
+    },
+    /// The gateway this host calls, and is visited through.
+    Uplink {
+        name: String,
+        endpoint: String,
+        key: String,
+        address: Ipv4Addr,
     },
     /// A device that may come in by the private network, by its public key.
     Device {
@@ -737,6 +753,11 @@ fn is_unit(text: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_.@:-".contains(&b))
 }
 
+/// Where a gateway answers: a name or an address, and a port.
+fn is_endpoint(text: &str) -> bool {
+    is_called(&format!("tcp://{text}"))
+}
+
 fn is_linked(text: &str) -> bool {
     is_called(text) && !text.starts_with("tcp://")
 }
@@ -1037,6 +1058,26 @@ impl Change {
                 Some(Self::Device {
                     name: (*name).into(),
                     key: (*key).into(),
+                })
+            }
+            ["create", "relay", name, domain, device, how @ ("http" | "https")]
+                if is_name(name) && is_domain(domain) && is_name(device) =>
+            {
+                Some(Self::Relay {
+                    name: (*name).into(),
+                    domain: (*domain).into(),
+                    device: (*device).into(),
+                    is_secure: *how == "https",
+                })
+            }
+            ["create", "uplink", name, endpoint, key, address]
+                if is_name(name) && is_endpoint(endpoint) && is_tunnel_key(key) =>
+            {
+                Some(Self::Uplink {
+                    name: (*name).into(),
+                    endpoint: (*endpoint).into(),
+                    key: (*key).into(),
+                    address: address.parse().ok().filter(Ipv4Addr::is_private)?,
                 })
             }
             ["create", "portal", name] if is_name(name) => Some(Self::Portal((*name).into())),
@@ -1541,6 +1582,8 @@ impl Change {
             | Self::Signal { name, .. }
             | Self::Unit { name, .. }
             | Self::Device { name, .. }
+            | Self::Relay { name, .. }
+            | Self::Uplink { name, .. }
             | Self::Portal(name)
             | Self::Link { name, .. }
             | Self::Update(name)
@@ -1589,6 +1632,9 @@ impl Change {
             Self::Remove(name) => {
                 if name == SIGNIN && apps.values().any(|app| app["signin"] == true) {
                     return Err("applications still ask for this sign-in".into());
+                }
+                if apps.values().any(|app| app["device"] == name.as_str()) {
+                    return Err("public addresses are still served by this device".into());
                 }
                 if name == NETWORK && apps.values().any(|app| app["kind"] == DEVICE) {
                     return Err("devices still come in by this network".into());
@@ -2410,6 +2456,39 @@ impl Change {
                 let signal = json!({ "kind": SIGNAL, "every": every, "digest": digest });
                 apps.insert(name.clone(), signal);
             }
+            Self::Relay {
+                name,
+                domain,
+                device,
+                is_secure,
+            } => {
+                if !allowed.is_public {
+                    return Err("this host lets nothing be made public from here".into());
+                }
+                if apps.get(device).is_none_or(|app| app["kind"] != DEVICE) {
+                    return Err("no device of the private network has this name".into());
+                }
+                if apps.values().any(|app| {
+                    app["domain"].as_str() == Some(domain)
+                        || redirects(app).any(|one| one == domain)
+                }) {
+                    return Err("this address is already taken".into());
+                }
+                let relay = json!({ "kind": RELAY, "domain": domain, "public": true, "device": device, "secure": is_secure });
+                apps.insert(name.clone(), relay);
+            }
+            Self::Uplink {
+                name,
+                endpoint,
+                key,
+                address,
+            } => {
+                if apps.values().any(|app| app["kind"] == UPLINK) {
+                    return Err("this host already calls a gateway: remove it first".into());
+                }
+                let uplink = json!({ "kind": UPLINK, "endpoint": endpoint, "key": key, "address": address.to_string() });
+                apps.insert(name.clone(), uplink);
+            }
             Self::Device { name, key } => {
                 if !allowed.has_network {
                     return Err("there is no private network on this host".into());
@@ -2694,6 +2773,19 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             Some(format!("admitted={name} {}", app["admitted"].as_str()?))
         }),
     );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["kind"] == RELAY)
+            .filter_map(|(name, app)| {
+                let how = if app["secure"] == true {
+                    "https"
+                } else {
+                    "http"
+                };
+                let (domain, device) = (app["domain"].as_str()?, app["device"].as_str()?);
+                Some(format!("relayed={name} {domain} {device} {how}"))
+            }),
+    );
     let off = quiet(&apps);
     lines.extend((!off.is_empty()).then(|| format!("quiet={}", off.join(","))));
     lines.extend(
@@ -2940,6 +3032,21 @@ impl fmt::Display for Change {
                 every,
                 digest,
             } => write!(f, "create signal {name} {every} {digest}"),
+            Self::Relay {
+                name,
+                domain,
+                device,
+                is_secure,
+            } => {
+                let how = if *is_secure { "https" } else { "http" };
+                write!(f, "create relay {name} {domain} {device} {how}")
+            }
+            Self::Uplink {
+                name,
+                endpoint,
+                key,
+                address,
+            } => write!(f, "create uplink {name} {endpoint} {key} {address}"),
             Self::Device { name, key } => write!(f, "create device {name} {key}"),
             Self::Unit { name, unit } => write!(f, "create unit {name} {unit}"),
             Self::Watch { name, address } => write!(f, "create watch {name} {address}"),

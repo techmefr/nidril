@@ -29,7 +29,9 @@ let
   signals = of "signal";
   portals = of "portal";
   links = of "link";
-  pages = statuses // portals;
+  relays = of "relay";
+  uplinks = of "uplink";
+  pages = statuses // portals // relays;
   # What it reads: its own variables, or those of its groups with them.
   variablesOf = name: app: "${secrets name}/${if app.groups or [ ] == [ ] then "env" else "together.env"}";
   # What was said of its build, and what every kind takes of it.
@@ -383,12 +385,14 @@ in
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "alerts" "group" "status" "watch" "unit" "device" "signal" "portal" "link" ]
+        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "alerts" "group" "status" "watch" "unit" "device" "relay" "uplink" "signal" "portal" "link" ]
         && (app.kind != "signal" || (builtins.match "[1-9][0-9]{0,3}[mhd]" app.every != null && builtins.match "[0-9a-f]{64}" app.digest != null))
         && (app.kind != "link" || builtins.match "https?://[A-Za-z0-9._~%:/-]{1,200}" app.address != null)
         && (app.kind != "watch" || builtins.match "(https?|tcp)://[A-Za-z0-9._~%:/-]{1,200}" app.address != null)
         && (app.kind != "unit" || builtins.match "[A-Za-z0-9][A-Za-z0-9_.@:-]{0,119}" app.unit != null)
         && (app.kind != "device" || (builtins.match "[A-Za-z0-9+/]{43}=" app.key != null && lib.isInt app.number && app.number > 1 && app.number < 255))
+        && (app.kind != "relay" || ((declared.${app.device} or { }).kind or null == "device" && lib.isBool app.secure && app ? domain))
+        && (app.kind != "uplink" || (lib.length (lib.attrNames uplinks) == 1 && builtins.match "[A-Za-z0-9.-]+:[0-9]{1,5}" app.endpoint != null && builtins.match "[A-Za-z0-9+/]{43}=" app.key != null && builtins.match "([0-9]{1,3}[.]){3}[0-9]{1,3}" app.address != null))
         && (app.kind != "firewall" || name == "firewall")
         && (app.kind != "alerts" || name == "alerts")
         && (app.kind != "database" || lib.elem (app.tool or null) [ null "mariadb" ])
@@ -413,7 +417,7 @@ in
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
-        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "alerts" "group" "status" "watch" "unit" "device" "signal" "portal" "link" ] || (
+        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "alerts" "group" "status" "watch" "unit" "device" "relay" "uplink" "signal" "portal" "link" ] || (
           (builtins.match "https://[A-Za-z0-9._/-]+" app.source != null || (app.source == "push" && cfg.push.enable))
           && lib.all (key: lib.isString key && builtins.match "[a-z0-9@.-]+ [A-Za-z0-9+/]+=*" key != null) (builtins.attrValues (app.keys or { }))
           && lib.all (digest: lib.isString digest && builtins.match "[0-9a-f]{64}" digest != null) (builtins.attrValues (app.hooks or { }))
@@ -559,6 +563,8 @@ in
     services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; authority = if app.vouched or false == true then own.clientAuthority else null; hidden = lib.optional (app.scraped or null != null) app.scraped ++ lib.optional (app.admitted or null != null) app.admitted; cached = app.cached or { }; turn = "${app.digest or "-"} ${toString (app.purged or 0)}"; headers = app.headers or { }; moved = app.moved or { }; private = !isPublic app; }) guarded;
     services.nidril.statusPages = lib.mapAttrs (name: page: route name page // { applications = page.shown or [ ]; }) statuses;
     services.nidril.portals = lib.mapAttrs route portals;
+    services.nidril.relays = lib.mapAttrs (name: one: route name one // { inherit (one) device secure; }) relays;
+    services.nidril.uplink = lib.mkIf (uplinks != { }) ({ enable = true; } // lib.getAttrs [ "endpoint" "key" "address" ] (lib.head (lib.attrValues uplinks)));
     services.nidril.indicators = lib.mapAttrs (name: app: {
       inherit (app) port;
       environmentFile = variablesOf name app;

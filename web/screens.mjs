@@ -1340,6 +1340,32 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('role_network'), table(t('role_network'), ['name', 'address', 'deviceSeen', 'deviceMoved', 'agent', ''], rows, 'noDevice'), tool, t('devicesNote'))
   }
 
+  // A host nobody can call, visited through another one of the fleet.
+  const tunnelPanel = (data) => {
+    const now = Date.now() / 1000
+    const hosts = data.agents.map(({ agent }) => {
+      const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+      return { agent, can: facts.capabilities(read('capabilities')), network: facts.network(read('devices')), line: facts.uplink(read('uplink')), declared: facts.declared(read('declared')) }
+    })
+    const lines = hosts.filter(({ line }) => line.gateway).map(({ agent, can, line, declared }) => [
+      element('b', agent), element('span', t('tunnelLine')), line.gateway,
+      element('span', t(facts.isLineUp(line.seen, now) ? 'tunnelUp' : 'tunnelDown'), `badge ${facts.isLineUp(line.seen, now) ? 'succeeded' : 'failed'}`),
+      can.changes.includes('remove') && declared.uplink ? button(t('removeVariable'), () => act.change({ name: declared.uplink, agent }, `remove ${declared.uplink}`, 'tunnelCut'), 'danger') : '',
+    ])
+    const relays = hosts.flatMap(({ agent, can, declared, network }) => declared.relayed.map(({ name, domain, device }) => {
+      const seen = network?.devices.find((one) => one.name === device)?.seen ?? null
+      return [element('b', domain), element('span', t('tunnelAddress')), `${agent} → ${device}`,
+        element('span', t(facts.isLineUp(seen, now) ? 'tunnelUp' : 'tunnelDown'), `badge ${facts.isLineUp(seen, now) ? 'succeeded' : 'failed'}`),
+        can.changes.includes('remove') ? button(t('removeVariable'), () => act.change({ name, agent }, `remove ${name}`, 'tunnelWithdraw'), 'danger') : '']
+    }))
+    const gateways = hosts.filter(({ can, network }) => network && can.changes.includes('create')).map(({ agent, network }) => ({ agent, ...network }))
+    const hidden = hosts.filter(({ can, line, network }) => can.hasUplink && can.changes.includes('create') && line.key && !line.gateway && !network).map(({ agent, line }) => ({ agent, key: line.key }))
+    const serving = gateways.filter(({ agent, devices }) => devices.length && hosts.find((one) => one.agent === agent).can.changes.includes('public'))
+    if (!lines.length && !relays.length && !gateways.length) return []
+    const tools = box('div', 'row', gateways.length && hidden.length ? button(t('tunnelLink'), () => act.linkHost(gateways, hidden)) : null, serving.length ? button(t('tunnelPublish'), () => act.publishThrough(serving)) : null)
+    return [panel(t('tunnel'), table(t('tunnel'), ['name', 'kind', 'tunnelBy', 'state', ''], [...lines, ...relays], 'tunnelNone'), tools, t('tunnelNote'))]
+  }
+
   const networkPage = (data) => {
     const ports = data.agents.flatMap((agent) => facts.openPorts(data.readings.get(facts.readingKey(agent.agent, 'ports'))?.output).map((one) => ({ ...one, agent: agent.agent })))
     const tiles = serviceTiles(data.tiles)
@@ -1358,6 +1384,7 @@ export function screens({ t, element, button, when, soon, act }) {
       certificatesPanel(data),
       firewallPanel(data),
       devicesPanel(data),
+      ...tunnelPanel(data),
       guardPanel(data),
       panel(t('ports'), table(t('ports'), ['agent', 'port', 'reach'], portRows, 'neverMeasured'), null, t('firewallNote')),
       panel(t('links'), table(t('links'), ['address', 'service', 'project', 'protocol'], routes, 'noServices')),

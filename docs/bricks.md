@@ -204,6 +204,33 @@ Without the console, devices are written by hand, each with a number of its own 
 
     services.nidril.network.devices.phone = { key = "..."; number = 2; };
 
+## Tunnel
+
+A host behind a home router is visited without any port opened there. It calls a gateway, a
+host of the fleet everybody can reach, and keeps the line.
+
+1. On the gateway, the brick `network` is installed.
+2. From the Network screen, "Link a host" registers the hidden host as a device of the
+   gateway, then tells it whom to call. No key is copied: each host makes its own.
+3. "Publish an address" gives the gateway a public address served by the hidden host. On
+   that host, the application has the same address, with a private reach.
+
+The same by hand, `uplink` on the hidden host giving its public key:
+
+    create device home <public key of the hidden host>
+    create relay photos photos.example.org home https
+    create uplink gateway gateway.example.org:51820 <public key of the gateway> 10.90.7.4
+
+The first two are for the gateway, the last for the hidden host. The gateway has the
+certificate of the address, and sees what goes by: it has to be one of yours. It reaches the
+web server of the hidden host and nothing else, and the hidden host answers only to it.
+
+A limit of requests is set on the gateway: for the hidden host, every visitor comes from it.
+The application is told the address of each in `X-Forwarded-For`.
+
+    services.nidril.uplink = { enable = true; endpoint = "gateway.example.org:51820"; key = "..."; address = "10.90.7.4"; };
+    services.nidril.relays.photos = { domain = "photos.example.org"; device = "home"; };
+
 ## Blocking
 
     services.nidril.guard = { enable = true; tries = 5; minutes = 60; };

@@ -168,6 +168,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Silences
             | Action::Signals
             | Action::Devices
+            | Action::Uplink
             | Action::Domains
             | Action::Units
             | Action::Accounts
@@ -1115,6 +1116,7 @@ mod tests {
             (Verb::Deploy, "shop".to_string())
         );
         assert_eq!(need("domains").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("uplink").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("devices").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("signals").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("units").unwrap(), (Verb::Read, "host".to_string()));

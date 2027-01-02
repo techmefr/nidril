@@ -16,6 +16,7 @@
       package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
       secrets = import ./nix/tests/secrets.nix { inherit pkgs; source = self; };
       static-analysis = import ./nix/tests/static-analysis.nix { inherit pkgs; source = self; };
+      web-scan = import ./nix/tests/web-scan.nix { inherit pkgs; package = self.packages.${pkgs.stdenv.hostPlatform.system}.default; };
       fleet = import ./nix/tests/fleet.nix {
         inherit pkgs;
         module = self.nixosModules.default;

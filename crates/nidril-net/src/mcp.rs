@@ -158,6 +158,25 @@ fn read(
     Err(format!("no answer yet, see job {id}"))
 }
 
+/// A host, an application or a visitor may have written this. What would move
+/// the cursor, turn the text around or show nothing at all is made visible: a
+/// person reads the same thing as the assistant.
+fn visible(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .chars()
+        .map(|c| match c {
+            '\n' | '\t' => c,
+            '\u{200e}'
+            | '\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{e0000}'..='\u{e01ef}' => char::REPLACEMENT_CHARACTER,
+            c if c.is_control() => char::REPLACEMENT_CHARACTER,
+            c => c,
+        })
+        .collect()
+}
+
 /// Answer one message. Notifications get no answer. `key` must be new for each
 /// message, so that reading twice reads twice.
 pub fn mcp_message(
@@ -209,7 +228,7 @@ pub fn mcp_message(
                 Ok(text) => (text, false),
                 Err(text) => (text, true),
             };
-            json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
+            json!({ "content": [{ "type": "text", "text": visible(&text) }], "isError": failed })
         }
         _ => return Some(failure(id, -32601, "unknown method")),
     };

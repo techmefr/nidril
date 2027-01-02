@@ -64,7 +64,8 @@ let
   ++ lib.mapAttrsToList (key: value: "--env=${key}=${value}") app.environment
   ++ lib.optional (app.environmentFile != null) "--env-file=${app.environmentFile}"
   ++ map (file: "--env-file=${file}") (fromVault name)
-  ++ lib.optional (app.data != null) "--volume=${containerData name}:${app.data}${lib.optionalString (owned != "") ":${owned}"}";
+  ++ lib.optional (app.data != null) "--volume=${containerData name}:${app.data}${lib.optionalString (owned != "") ":${owned}"}"
+  ++ lib.mapAttrsToList (owner: folder: "--volume=${containerData owner}:${folder}:ro") app.mounted;
   # A task of an image is a command that the image itself declares, under a
   # label: nothing else can be run there.
   imageTask = unit: name: app: { run, isComing }: pkgs.writeShellScript unit ''
@@ -550,6 +551,7 @@ in
         runtime = lib.mkOption { type = lib.types.nullOr (lib.types.enum [ "node" "dockerfile" "compose" ]); default = null; description = "node: build from the lock file, run npm start. dockerfile: build the Dockerfile without root, run the image. compose: the same with the services of the Compose file."; };
         entry = lib.mkOption { type = lib.types.strMatching "([a-z0-9][a-z0-9_-]*)?"; default = ""; description = "compose: the service that answers the visitors."; };
         inner = lib.mkOption { type = lib.types.port; default = 8080; description = "dockerfile: the port the image listens on, also given as PORT. compose: the port of the entry service."; };
+        mounted = lib.mkOption { type = lib.types.attrsOf (lib.types.strMatching "(/[A-Za-z0-9._-]+)+"); default = { }; example = { photos = "/photos"; }; description = "dockerfile: containers of this host whose files it reads, without changing them, and where it finds them."; };
         data = lib.mkOption { type = lib.types.nullOr (lib.types.strMatching "(/[A-Za-z0-9._-]+)+"); default = null; description = "dockerfile: the folder of the image whose content is kept on the host."; };
         memory = lib.mkOption { type = lib.types.str; default = "512m"; description = "dockerfile: the most the container may use. compose: the most they may use together."; };
         repository = lib.mkOption { type = lib.types.str; description = "owner/name, as the forge sends it."; };

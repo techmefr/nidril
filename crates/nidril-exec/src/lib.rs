@@ -353,7 +353,7 @@ impl FromStr for Action {
             | ["use", ..]
             | ["route", ..]
             | ["redirect" | "unredirect", _, _]
-            | ["open" | "close" | "warn", ..]
+            | ["open" | "close" | "warn" | "mount" | "unmount", ..]
             | ["join" | "leave", ..]
             | ["share" | "unshare" | "announce" | "withdraw", ..]
             | ["previews", _, _]
@@ -1055,7 +1055,7 @@ impl Executor {
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
                 "before", "proxy", "sleep", "attach", "hook", "recipe", "suspend", "audience",
-                "announce", "forward", "label", "warn",
+                "announce", "forward", "label", "warn", "mount",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));

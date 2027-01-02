@@ -36,6 +36,7 @@ const ALERTS: &str = "alerts";
 const USUAL: [&str; 4] = ["disk", "memory", "load", "failures"];
 const SIGNIN: &str = "signin";
 const MOST_CIRCLES: usize = 8;
+const MOST_MOUNTED: usize = 8;
 const MOST_REDIRECTS: usize = 20;
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_HEADERS: usize = 30;
@@ -436,6 +437,12 @@ pub enum Change {
         name: String,
         database: Option<String>,
     },
+    /// See the files another container keeps, without changing them.
+    Mount {
+        name: String,
+        owner: String,
+        folder: Option<String>,
+    },
     /// Stop it after some minutes without a visitor: the next one starts it again.
     Sleep {
         name: String,
@@ -746,6 +753,24 @@ fn is_entry(text: &str) -> bool {
 }
 
 /// A folder of the repository, which never leads out of it.
+/// A folder of a container, and never its root.
+fn is_inside(text: &str) -> bool {
+    text.strip_prefix('/').is_some_and(is_folder)
+}
+
+fn overlaps(one: &str, other: &str) -> bool {
+    let holds = |outer: &str, inner: &str| {
+        inner
+            .strip_prefix(outer)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    holds(one, other) || holds(other, one)
+}
+
+fn is_boxed(app: &Value) -> bool {
+    app["kind"] == "dockerfile" || app["kind"] == "image"
+}
+
 fn is_folder(text: &str) -> bool {
     text.len() <= 200
         && text.split('/').all(|part| {
@@ -1051,6 +1076,20 @@ impl Change {
                 name: (*name).into(),
                 database: None,
             }),
+            ["mount", name, owner, folder]
+                if is_name(name) && is_name(owner) && name != owner && is_inside(folder) =>
+            {
+                Some(Self::Mount {
+                    name: (*name).into(),
+                    owner: (*owner).into(),
+                    folder: Some((*folder).into()),
+                })
+            }
+            ["unmount", name, owner] if is_name(name) && is_name(owner) => Some(Self::Mount {
+                name: (*name).into(),
+                owner: (*owner).into(),
+                folder: None,
+            }),
             ["sleep", name, "off"] if is_name(name) => Some(Self::Sleep {
                 name: (*name).into(),
                 minutes: None,
@@ -1281,6 +1320,7 @@ impl Change {
             | Self::Key { name, .. }
             | Self::Sleep { name, .. }
             | Self::Attach { name, .. }
+            | Self::Mount { name, .. }
             | Self::Hook { name, .. }
             | Self::Label { name, .. }
             | Self::Recipe { name, .. }
@@ -1316,6 +1356,11 @@ impl Change {
             Self::Share { group, .. } => Some(group),
             Self::Announce { page, .. } => Some(page),
             Self::Attach { database, .. } => database.as_deref(),
+            Self::Mount {
+                owner,
+                folder: Some(_),
+                ..
+            } => Some(owner),
             _ => None,
         }
     }
@@ -1345,6 +1390,9 @@ impl Change {
                 }
                 if apps.values().any(|app| app["attached"] == name.as_str()) {
                     return Err("applications still use this database".into());
+                }
+                if apps.values().any(|app| app["mounted"][name].is_string()) {
+                    return Err("applications still read the files of this one".into());
                 }
                 apps.remove(name)
                     .ok_or("nothing declared under this name")?;
@@ -1593,6 +1641,39 @@ impl Change {
                     return Err("too many addresses are allowed already".into());
                 }
                 app["hooks"] = hooks.into();
+            }
+            Self::Mount {
+                name,
+                owner,
+                folder,
+            } => {
+                let keeps = |app: &Value| is_boxed(app) && app["data"].is_string();
+                if folder.is_some() && !apps.get(owner).is_some_and(keeps) {
+                    return Err("no container under this name keeps files".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| is_boxed(app))
+                    .ok_or("only a container reads the files of another one")?;
+                let mut mounted = app["mounted"].as_object().cloned().unwrap_or_default();
+                let before = mounted.remove(owner);
+                if let Some(folder) = folder {
+                    let taken = mounted.values().chain([&app["data"]]);
+                    if taken
+                        .filter_map(Value::as_str)
+                        .any(|one| overlaps(one, folder))
+                    {
+                        return Err("this folder holds something else in this application".into());
+                    }
+                    if mounted.len() == MOST_MOUNTED {
+                        return Err("this application reads too many others".into());
+                    }
+                    mounted.insert(owner.clone(), json!(folder));
+                }
+                if before.as_ref().and_then(Value::as_str) == folder.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["mounted"] = json!(mounted);
             }
             Self::Attach { name, database } => {
                 let is_database =
@@ -2273,6 +2354,15 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         let minutes = app["sleep"]["minutes"].as_u64()?;
         Some(format!("sleep={name} {minutes}"))
     }));
+    lines.extend(
+        apps.iter()
+            .filter_map(|(name, app)| Some((name, app["mounted"].as_object()?)))
+            .flat_map(|(name, mounted)| {
+                mounted.iter().filter_map(move |(owner, folder)| {
+                    Some(format!("mounted={name} {owner} {}", folder.as_str()?))
+                })
+            }),
+    );
     lines.extend(apps.iter().filter_map(|(name, app)| {
         let database = app["attached"].as_str()?;
         Some(format!("attached={name} {database}"))
@@ -2475,6 +2565,14 @@ impl fmt::Display for Change {
             Self::Attach { name, database } => match database {
                 Some(database) => write!(f, "attach {name} {database}"),
                 None => write!(f, "detach {name}"),
+            },
+            Self::Mount {
+                name,
+                owner,
+                folder,
+            } => match folder {
+                Some(folder) => write!(f, "mount {name} {owner} {folder}"),
+                None => write!(f, "unmount {name} {owner}"),
             },
             Self::Sleep { name, minutes } => match minutes {
                 Some(minutes) => write!(f, "sleep {name} {minutes}"),

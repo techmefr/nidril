@@ -254,6 +254,20 @@ Outside the console, the same is `runtime = "dockerfile"` in
 `services.nidril.servers.<name>`, with `inner`, `data` and `memory`. A database
 or a cache are not available there yet.
 
+## Files shared between containers
+
+    mount gallery photos /srv/photos
+    unmount gallery photos
+
+`gallery` then sees in `/srv/photos` what `photos` keeps, as it is written, and cannot
+change it. Both are a Dockerfile or an image of the same host, and `photos` has to keep
+data. It takes the right to deploy both. `photos` cannot be removed while another one reads
+it; removing `gallery` leaves the files as they are.
+
+The accounts inside the two containers are not made the same: a file that `photos` keeps
+for its own account alone stays unreadable, unless `gallery` runs as root or under the same
+number.
+
 ## A Compose file
 
     create compose stack https://github.com/me/stack main web 3000

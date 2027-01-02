@@ -461,6 +461,7 @@ export function screens({ t, element, button, when, soon, act }) {
     network: (row) => [panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row, data) => [
       ...attachedPanel(data, row),
+      ...mountedPanel(data, row),
       ...(row.kind === 'database' ? [] : [panel(t('data'), row.made ? pairs([[t('ownDatabase'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole'))]),
     ],
     permissions: (row, data) => {
@@ -908,6 +909,25 @@ export function screens({ t, element, button, when, soon, act }) {
     const add = canChange && host ? button(t('addHook'), () => act.addHook({ agent: row.agent, name: row.name, host })) : null
     const rows = own.map(({ label }) => [element('b', label), canChange ? box('div', 'actions', button(t('unhook'), () => act.change(row, `unhook ${row.name} ${label}`, 'unhook'), 'danger')) : ''])
     return [panel(t('hooks'), table(t('hooks'), ['hookLabel', 'commands'], rows, 'noHook'), add, t(canChange && !host ? 'hookNeedsAddress' : 'hooksNote'))]
+  }
+
+  // What a container reads of another one, or who reads what it keeps.
+  const mountedPanel = (data, row) => {
+    if (!facts.isBoxed(row.made?.kind)) return []
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { items, mounted } = facts.declared(read('declared'))
+    const canChange = facts.capabilities(read('capabilities')).changes.includes('mount')
+    const own = mounted.filter((one) => one.name === row.name)
+    const readers = mounted.filter((one) => one.owner === row.name)
+    const owners = items.filter((item) => facts.isBoxed(item.kind) && item.name !== row.name).map((item) => item.name)
+    if (!own.length && !readers.length && !(canChange && owners.length)) return []
+    const end = (one) => (canChange ? button(t('unmount'), () => act.change({ name: one.name, agent: row.agent }, `unmount ${one.name} ${one.owner}`, 'unmount'), 'quiet') : '')
+    const rows = [
+      ...own.map((one) => [element('b', one.owner), element('code', one.folder), t('mountReads'), end(one)]),
+      ...readers.map((one) => [element('b', one.name), element('code', one.folder), t('mountRead'), end(one)]),
+    ]
+    const add = canChange && owners.length ? button(t('mount'), () => act.mount({ agent: row.agent, name: row.name, owners })) : null
+    return [panel(t('mounted'), table(t('mounted'), ['name', 'mountFolder', 'mountSense', 'commands'], rows, 'noMount'), add, t('mountedNote'))]
   }
 
   // A database made apart, as its application sees it, or its applications.

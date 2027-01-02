@@ -429,6 +429,13 @@ async function attachDatabase({ agent, name, databases }) {
   if (values) await send(agent, `attach ${name} ${values.database}`)
 }
 
+async function mountFiles({ agent, name, owners }) {
+  const values = await ask(`${t('mounted')} · ${name}`, t('mount'), [{ name: 'mountOwner', options: owners, value: owners[0], isRaw: true }, { name: 'mountFolder', value: `/${owners[0]}` }], t('mountHelp'))
+  if (!values) return
+  if (!facts.isMountable(values.mountFolder)) return toast('failed', t('refused'), t('badMount'))
+  await send(agent, `mount ${name} ${values.mountOwner} ${values.mountFolder}`)
+}
+
 const SLEEPS = { sleep_5: '5', sleep_15: '15', sleep_60: '60', sleep_360: '360' }
 
 async function changeSleep({ agent, name, minutes }) {
@@ -1179,6 +1186,7 @@ const drawn = screens({
     allowKey,
     sleep: changeSleep,
     attach: attachDatabase,
+    mount: mountFiles,
     addHook,
     linkForge,
     recipe: changeRecipe,

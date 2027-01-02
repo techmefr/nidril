@@ -816,3 +816,10 @@ test('the usual alerts that are off are told, and nothing else is taken for one'
   assert.deepEqual([told.quiet, told.items.length], [['load', 'memory'], 1])
   assert.deepEqual(facts.declared(undefined).quiet, [])
 })
+
+test('the files a container reads of another one are told with their folder, and only a folder is taken', () => {
+  const told = facts.declared('photos image\ngallery image\nmounted=gallery photos /srv/photos')
+  assert.deepEqual(told.mounted, [{ name: 'gallery', owner: 'photos', folder: '/srv/photos' }])
+  for (const folder of ['/data', '/srv/my-photos']) assert.ok(facts.isMountable(folder), folder)
+  for (const folder of ['', '/', 'data', '/a/', '/a/../b', '/a:rw', '/a b', '/-a']) assert.ok(!facts.isMountable(folder), folder)
+})

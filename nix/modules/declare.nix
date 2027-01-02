@@ -381,6 +381,7 @@ in
         && (!lib.elem app.kind [ "dockerfile" "image" ] || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && (app.data == null || builtins.match "(/[A-Za-z0-9._-]+)+" app.data != null)))
+        && lib.all (owner: lib.elem ((declared.${owner} or { }).kind or null) [ "dockerfile" "image" ] && builtins.match "(/[A-Za-z0-9._-]+)+" app.mounted.${owner} != null) (builtins.attrNames (app.mounted or { }))
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
@@ -433,6 +434,7 @@ in
       runtime = "dockerfile";
       source = sourceOf name app;
       inherit (app) repository branch inner data;
+      mounted = app.mounted or { };
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
@@ -459,7 +461,7 @@ in
       ports = [ "127.0.0.1:${toString app.port}:${toString app.inner}" ];
       environmentFiles = [ (variablesOf name app) ] ++ lib.optional ((cfg.outside.${name}.store or null) != null) cfg.outside.${name}.file ++ lib.optional cfg.vault.enable cfg.vault.applications.${name}.file;
       volumes = lib.optional (app.data != null)
-        "${data name}:${app.data}${lib.optionalString (backend == "podman") ":U"}";
+        "${data name}:${app.data}${lib.optionalString (backend == "podman") ":U"}" ++ lib.mapAttrsToList (owner: folder: "${data owner}:${folder}:ro") (app.mounted or { });
     } // lib.optionalAttrs (app.memory or null != null) { memory = "${toString app.memory}m"; }) images;
 
     services.nginx = lib.mkIf (images != { } || sent != [ ]) {

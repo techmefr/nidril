@@ -496,7 +496,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,public\n"
         ),
         "{told}"
     );
@@ -633,7 +633,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1592,5 +1592,54 @@ fn a_usual_alert_of_the_host_is_turned_off_and_back_on() {
     }
     run(&host, "create database alerts").unwrap();
     assert!(run(&host, "warn load off").is_err());
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_container_reads_the_files_of_another_one_which_cannot_go_meanwhile() {
+    let (file, host) = lab("mounted");
+    run(&host, "create image photos ghcr.io/me/photos:1 80 /data").unwrap();
+    run(&host, "create image gallery ghcr.io/me/gallery:1 80 /data").unwrap();
+    run(&host, "create image bare ghcr.io/me/bare:1 80").unwrap();
+    run(&host, "create database notes").unwrap();
+    for refused in [
+        "mount gallery bare /photos",
+        "mount gallery notes /photos",
+        "mount gallery absent /photos",
+        "mount notes photos /photos",
+        "mount gallery photos /data",
+        "mount gallery photos /data/photos",
+        "unmount gallery photos",
+    ] {
+        assert!(run(&host, refused).is_err(), "{refused}");
+    }
+    run(&host, "mount gallery photos /photos").unwrap();
+    assert!(run(&host, "mount gallery photos /photos").is_err());
+    run(&host, "mount gallery photos /srv/photos").unwrap();
+    run(&host, "mount bare photos /data").unwrap();
+    assert!(run(&host, "mount bare gallery /data/more").is_err());
+    run(&host, "mount bare gallery /data-too").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("mounted=gallery photos /srv/photos"),
+        "{told}"
+    );
+    assert!(run(&host, "remove photos").is_err());
+    run(&host, "unmount bare photos").unwrap();
+    run(&host, "remove gallery").unwrap_err();
+    run(&host, "remove bare").unwrap();
+    run(&host, "remove gallery").unwrap();
+    run(&host, "remove photos").unwrap();
+    for wrong in [
+        "mount gallery photos",
+        "mount gallery photos /",
+        "mount gallery photos photos",
+        "mount gallery photos /a/../b",
+        "mount gallery photos /a:rw",
+        "mount gallery gallery /photos",
+        "mount gallery photos /photos rw",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

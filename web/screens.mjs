@@ -1883,6 +1883,68 @@ export function screens({ t, element, button, when, soon, act }) {
     return [searchBar(t('search'), lines, filter, button(t('read'), () => act.read(row.agent, `logs ${row.unit}`), 'primary'), ...save), box('section', 'panel', journal(reading?.output), element('p', t('logsMasked'), 'muted note')), ...keptPanel(data, row)]
   }
 
+  // Lines between the moments that were measured; a gap stays a gap.
+  const plotOf = ({ points, least, most }) => {
+    const low = Math.min(least, 0)
+    const height = most - low || 1
+    const runs = [[]]
+    points.forEach((value, index) => {
+      if (value === null) runs.push([])
+      else runs.at(-1).push(`${((index * GRAPH_WIDTH) / (points.length - 1)).toFixed(1)},${(GRAPH_HEIGHT - ((value - low) / height) * GRAPH_HEIGHT).toFixed(1)}`)
+    })
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', `0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}`)
+    svg.setAttribute('preserveAspectRatio', 'none')
+    svg.classList.add('curve-plot')
+    svg.append(...runs.filter((run) => run.length).map((run) => {
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline')
+      line.setAttribute('points', (run.length === 1 ? [run[0], run[0]] : run).join(' '))
+      return line
+    }))
+    return svg
+  }
+  const boardPanel = (data, board, one, index) => {
+    const place = facts.placeOf(one, data.rows, data.agents)
+    const reading = place && data.readings.get(facts.readingKey(place.agent, facts.questionOf(one, place)))
+    const what = one.kind === 'host' ? t({ cpu: 'load', memory: 'memory', disk: 'disk_disk' }[one.measure]) : one.kind === 'journal' ? t('logs') : one.measure
+    const covers = one.hours ? ` · ${t(`last_${one.hours}`)}` : ''
+    const head = box('div', 'series-head', box('div', null, element('h3', one.title), element('p', `${one.application ? `${one.application} · ` : ''}${what}${covers} · ${place?.agent ?? one.host}`, 'muted')))
+    const drawn = one.kind === 'journal' ? null : facts.drawing(reading?.output)
+    const shown = (value) => (one.kind === 'host' ? percent(value) : number(value))
+    let content = element('p', t(place ? 'panelUnread' : 'panelAbsent'), 'muted')
+    if (one.kind === 'journal' && reading) content = journal(reading.output)
+    if (drawn && drawn.most === null) content = element('p', t('panelEmpty'), 'muted')
+    else if (drawn) {
+      const plot = plotOf(drawn)
+      plot.setAttribute('role', 'img')
+      plot.setAttribute('aria-label', `${one.title} · ${t('panelLeast')} ${shown(drawn.least)} · ${t('panelMost')} ${shown(drawn.most)}`)
+      const axis = box('div', 'axis', element('span', shown(drawn.most)), element('span', shown(Math.min(drawn.least, 0))))
+      axis.setAttribute('aria-hidden', 'true')
+      head.append(element('p', drawn.last === null ? '—' : shown(drawn.last), 'number'))
+      content = box('div', null, box('div', 'plot wide', axis, plot), element('p', `${when(drawn.from)} – ${when(drawn.from + drawn.step * (drawn.points.length - 1))}`, 'muted span'))
+    }
+    const first = button(t('panelEarlier'), () => act.movePanel(board, index))
+    first.disabled = index === 0
+    return box('article', 'panel series', head, content, box('div', 'actions', first, button(t('removeVariable'), () => act.removePanel(board, index), 'danger')))
+  }
+  const boardsPage = (data, [name]) => {
+    const create = [button(t('boardNew'), act.newBoard, 'primary'), button(t('boardImport'), act.importBoard)]
+    const board = data.boards.find((one) => one.name === name) ?? data.boards[0]
+    if (!board) return [panel(t('boards'), nothing('noBoards'), ...create)]
+    const chosen = choice(t('boards'), data.boards.map((one) => [one.name, one.name]), board.name, (value) => act.go(`boards/${value}`))
+    const places = board.panels.flatMap((one) => {
+      const place = facts.placeOf(one, data.rows, data.agents)
+      return place ? [{ agent: place.agent, action: facts.questionOf(one, place) }] : []
+    })
+    const read = button(t(act.isMeasuring() ? 'measuring' : 'boardRead'), () => act.readBoard(places), 'primary')
+    read.disabled = act.isMeasuring() || !places.length
+    const add = button(t('panelNew'), () => act.newPanel(board, data))
+    add.disabled = board.panels.length >= facts.MOST_PANELS
+    const tools = box('div', 'actions', read, add, button(t('boardExport'), () => act.save(`${board.name}.json`, `${JSON.stringify(board, null, 2)}\n`)), button(t('boardImport'), act.importBoard), button(t('boardNew'), act.newBoard), button(t('boardRemove'), () => act.removeBoard(board), 'danger'))
+    const grid = board.panels.length ? box('div', 'board-grid', ...board.panels.map((one, index) => boardPanel(data, board, one, index))) : panel(board.name, nothing('noPanels'))
+    return [box('section', 'panel board-bar', chosen, tools), grid]
+  }
+
   const RECEIVER_BADGES = { good: 'succeeded', silent: 'failed', unusable: 'failed', new: '' }
   const DELIVERY_BADGES = { sent: 'succeeded', waiting: 'running', failed: 'failed' }
 
@@ -1956,6 +2018,7 @@ export function screens({ t, element, button, when, soon, act }) {
     backupsPage,
     secrets: secretsPage,
     observability: observabilityPage,
+    boards: boardsPage,
     security: securityPage,
     logs: logsPage,
     automation: automationPage,

@@ -97,7 +97,7 @@ test('every drawn screen has a name and a sentence in every language', () => {
 })
 
 test('the sample answers what the drawn screens ask', async () => {
-  for (const name of ['agents', 'jobs', 'services', 'audit', 'health', 'rules']) assert.ok(await demo(name), name)
+  for (const name of ['agents', 'jobs', 'services', 'audit', 'health', 'rules', 'boards']) assert.ok(await demo(name), name)
   const read = async (id) => (await demo('job', { id })).output
   assert.match(await read(8), /changes=.*create/)
   assert.match(await read(12), /ActiveState=active/)

@@ -19,6 +19,19 @@ pub fn is_rule(words: &[&str]) -> bool {
     }
 }
 
+/// What can be drawn: a measure as a rule reckons it, or a share of the host, and
+/// the hours it covers.
+pub fn is_drawing(is_host: bool, words: &[&str]) -> bool {
+    let Some((hours, what)) = words.split_last() else {
+        return false;
+    };
+    let is_right = match what {
+        ["cpu" | "memory" | "disk"] => is_host,
+        _ => !is_host && is_rule(&[what, &["above", "0"]].concat()),
+    };
+    is_right && matches!(*hours, "1h" | "6h" | "24h" | "168h")
+}
+
 fn is_bounded(window: &str, side: &str, bound: &str) -> bool {
     let minutes = window.strip_suffix('m').filter(|m| !m.starts_with('0'));
     let is_window = minutes
@@ -70,7 +83,27 @@ fn is_word(text: &str, others: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_rule;
+    use super::{is_drawing, is_rule};
+
+    #[test]
+    fn a_drawing_says_what_and_over_how_long() {
+        let says = |is_host, text: &str| is_drawing(is_host, &text.split(' ').collect::<Vec<_>>());
+        assert!(says(true, "cpu 24h"));
+        assert!(says(false, "rate orders 5m 1h"));
+        assert!(says(false, "share a{code=5*} of a 5m 168h"));
+        for (is_host, text) in [
+            (false, "cpu 24h"),
+            (true, "rate orders 5m 1h"),
+            (false, "rate orders 5m 2h"),
+            (false, "rate orders 5m"),
+            (false, "rate orders 5m above 1h"),
+            (true, "load 1h"),
+            (true, "1h"),
+            (true, ""),
+        ] {
+            assert!(!says(is_host, text), "{text}");
+        }
+    }
 
     fn says(text: &str) -> bool {
         is_rule(&text.split(' ').collect::<Vec<_>>())

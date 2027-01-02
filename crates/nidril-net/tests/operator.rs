@@ -579,6 +579,8 @@ fn the_published_schema_names_every_call_and_matches_what_is_answered() {
             "agents",
             "approve",
             "audit",
+            "board",
+            "boards",
             "cancel",
             "enrol",
             "grant",
@@ -595,6 +597,7 @@ fn the_published_schema_names_every_call_and_matches_what_is_answered() {
             "rules",
             "schema",
             "submit",
+            "unboard",
             "ungrant",
         ]
     );
@@ -727,4 +730,74 @@ fn health_fails_without_detail_when_the_database_is_unusable() {
         call(&ana, "health", json!({})),
         (500, json!({ "error": "the controller failed" }))
     );
+}
+
+#[test]
+fn a_board_taken_from_one_controller_is_the_same_on_another() {
+    let (here, there) = (Lab::new(), Lab::new());
+    let (ana, other) = (here.administrator(), there.administrator());
+    let board = json!({
+        "version": 1,
+        "name": "shop",
+        "panels": [
+            { "kind": "measure", "title": "Orders", "host": "web-1", "application": "shop",
+              "measure": "rate orders_total{code=5*} 5m", "hours": 24 },
+            { "kind": "host", "title": "Memory", "host": "web-1", "measure": "memory", "hours": 1 },
+            { "kind": "journal", "title": "Refusals", "host": "web-1", "application": "shop",
+              "words": "refused" },
+        ],
+    });
+    assert_eq!(call(&ana, "boards", json!({})).1, json!([]));
+    assert_eq!(call(&ana, "board", board.clone()).0, 200);
+    let (_, kept) = call(&ana, "boards", json!({}));
+    assert_eq!(call(&other, "board", kept[0].clone()).0, 200);
+    assert_eq!(call(&other, "boards", json!({})).1, json!([board]));
+
+    let bo = here.registered("bo");
+    assert_eq!(call(&bo, "boards", json!({})).1, json!([]));
+    assert_eq!(call(&bo, "unboard", json!({ "name": "shop" })).0, 404);
+
+    let mut less = board.clone();
+    less["panels"].as_array_mut().unwrap().truncate(1);
+    assert_eq!(call(&ana, "board", less.clone()).0, 200);
+    assert_eq!(call(&ana, "boards", json!({})).1, json!([less]));
+    assert_eq!(call(&ana, "unboard", json!({ "name": "shop" })).0, 200);
+    assert_eq!(call(&ana, "boards", json!({})).1, json!([]));
+}
+
+#[test]
+fn a_board_that_cannot_be_drawn_is_refused_and_so_is_one_too_many() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let of = |name: &str, panel: Value| json!({ "version": 1, "name": name, "panels": [panel] });
+    let good =
+        json!({ "kind": "host", "title": "Load", "host": "web-1", "measure": "cpu", "hours": 24 });
+    for (key, value) in [
+        ("kind", json!("page")),
+        ("title", json!("")),
+        ("title", json!("a\nb")),
+        ("host", json!(" ")),
+        ("measure", json!("rate orders_total 5m")),
+        ("hours", json!(2)),
+        ("address", json!("https://elsewhere.example")),
+    ] {
+        let mut wrong = good.clone();
+        wrong[key] = value;
+        assert_eq!(call(&ana, "board", of("one", wrong)).0, 400, "{key}");
+    }
+    let asked = json!({ "kind": "measure", "title": "a", "host": "web-1", "application": "shop",
+        "measure": "rate a)or(b 5m", "hours": 24 });
+    assert_eq!(call(&ana, "board", of("one", asked)).0, 400);
+    assert_eq!(call(&ana, "board", of("One", good.clone())).0, 400);
+    let mut later = of("one", good.clone());
+    later["version"] = json!(2);
+    assert_eq!(call(&ana, "board", later).0, 400);
+    for n in 0..20 {
+        assert_eq!(
+            call(&ana, "board", of(&format!("n{n}"), good.clone())).0,
+            200
+        );
+    }
+    assert_eq!(call(&ana, "board", of("more", good.clone())).0, 409);
+    assert_eq!(call(&ana, "board", of("n3", good)).0, 200);
 }

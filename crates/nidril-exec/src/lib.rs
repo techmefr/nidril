@@ -20,6 +20,8 @@ use std::{
 };
 
 /// Room for a sealed value.
+/// The host itself, where the name of an application is expected.
+const HOST: &str = "host";
 const MAX_REQUEST: u64 = 8 * 1024;
 const MAX_REPLY: u64 = 4 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -86,6 +88,11 @@ pub enum Action {
     Foresee {
         name: String,
         rule: String,
+    },
+    /// A measure of an application, or of the host itself, over some hours.
+    Draw {
+        name: String,
+        drawing: String,
     },
     /// State and resource use of one declared service.
     Inspect(String),
@@ -287,6 +294,14 @@ impl FromStr for Action {
                     rule: words.join(" "),
                 })
             }
+            ["draw", name, words @ ..]
+                if is_name(name) && rules::is_drawing(*name == HOST, words) =>
+            {
+                Ok(Self::Draw {
+                    name: (*name).into(),
+                    drawing: words.join(" "),
+                })
+            }
             ["inspect", name] if is_name(name) => Ok(Self::Inspect((*name).into())),
             ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
             ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
@@ -402,6 +417,7 @@ impl fmt::Display for Action {
             Self::Logs(name) => write!(f, "logs {name}"),
             Self::Find { name, words } => write!(f, "find {name} {words}"),
             Self::Foresee { name, rule } => write!(f, "foresee {name} {rule}"),
+            Self::Draw { name, drawing } => write!(f, "draw {name} {drawing}"),
             Self::Inspect(name) => write!(f, "inspect {name}"),
             Self::Vulnerabilities(name) => write!(f, "vulnerabilities {name}"),
             Self::Explanation(name) => write!(f, "explanation {name}"),
@@ -1194,7 +1210,7 @@ impl Executor {
             + self.space.as_ref().map_or("", |_| "\nspace=on")
             + self.silences.as_ref().map_or("", |_| "\nsilences=on")
             + self.signals.as_ref().map_or("", |_| "\nsignals=on")
-            + self.rules.as_ref().map_or("", |_| "\nrules=on")
+            + self.rules.as_ref().map_or("", |_| "\nrules=on\ndraws=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
@@ -1229,6 +1245,7 @@ impl Executor {
             Action::Logs(name) => return self.journal(name),
             Action::Find { name, words } => return self.find(name, words),
             Action::Foresee { name, rule } => return self.foresee(name, rule),
+            Action::Draw { name, drawing } => return self.foresee(name, drawing),
             Action::Inspect(name) => return self.inspect(name),
             Action::Vulnerabilities(name) => return Self::report(self.scans.as_deref(), name),
             Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
@@ -1367,6 +1384,7 @@ impl Executor {
             Action::Logs(_)
             | Action::Find { .. }
             | Action::Foresee { .. }
+            | Action::Draw { .. }
             | Action::Inspect(_)
             | Action::Vulnerabilities(_)
             | Action::Explanation(_)

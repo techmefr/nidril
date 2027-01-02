@@ -13,8 +13,8 @@ const PATIENCE: u32 = 60;
 const SCHEMA: &str = include_str!("../openapi.json");
 
 /// What changes nothing, among the calls of the API.
-const READS: [&str; 9] = [
-    "schema", "me", "health", "agents", "jobs", "job", "rules", "members", "audit",
+const READS: [&str; 10] = [
+    "schema", "me", "health", "agents", "jobs", "job", "rules", "members", "boards", "audit",
 ];
 
 /// A tool for each call of the API, read from its own description: none is forgotten.

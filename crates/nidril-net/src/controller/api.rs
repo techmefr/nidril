@@ -3,7 +3,7 @@
 //! removed on the controller's host only, so the API cannot mint an identity
 //! that speaks for someone else.
 
-use super::{fingerprint, held, need, now, Caller, Controller, ControllerError};
+use super::{boards::Board, fingerprint, held, need, now, Caller, Controller, ControllerError};
 use crate::wire;
 use nidril_core::{
     access::{decide, Effect, Object, Rule, Scope, Verb},
@@ -27,6 +27,7 @@ const JOBS_READ: usize = 500;
 const JOBS_SHOWN: usize = 100;
 const AUDIT_SHOWN: usize = 200;
 const CERTIFICATE_DAYS: u64 = 90;
+const MOST_BOARDS: usize = 20;
 
 enum Failure {
     Bad,
@@ -193,6 +194,12 @@ struct Enrol {
 #[serde(deny_unknown_fields)]
 struct ByAgent {
     agent: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ByName {
+    name: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -422,6 +429,30 @@ impl Controller {
                 let member = parse::<MemberBody>(body)?.member()?;
                 self.change_member_as(caller, &member, call == "join")?;
                 Ok(json!({}))
+            }
+            "boards" => {
+                let kept = self.state().store.boards(caller.principal)?;
+                let boards: Result<Vec<Value>, _> =
+                    kept.iter().map(|text| serde_json::from_str(text)).collect();
+                boards.map(Value::Array).map_err(|_| Failure::Unavailable)
+            }
+            "board" => {
+                let board: Board = parse(body)?;
+                if !board.is_right() {
+                    return Err(Failure::Bad);
+                }
+                let text = serde_json::to_string(&board).map_err(|_| Failure::Unavailable)?;
+                let mut state = self.state();
+                let is_kept =
+                    state
+                        .store
+                        .keep_board(caller.principal, &board.name, &text, MOST_BOARDS)?;
+                is_kept.then(|| json!({})).ok_or(Failure::Conflict)
+            }
+            "unboard" => {
+                let name = parse::<ByName>(body)?.name;
+                let is_gone = self.state().store.drop_board(caller.principal, &name)?;
+                is_gone.then(|| json!({})).ok_or(Failure::Missing)
             }
             "audit" => self.api_audit(caller, parse(body)?),
             _ => Err(Failure::Missing),

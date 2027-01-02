@@ -5,7 +5,7 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 
 | Call | Body |
 | --- | --- |
-| `schema`, `me`, `health`, `agents`, `rules`, `members` | `{}` |
+| `schema`, `me`, `health`, `agents`, `rules`, `members`, `boards` | `{}` |
 | `jobs` | `{}` or `before`, `limit` (at most 100), `state`, `agent`, `abandoned` |
 | `audit` | `{}` or `skip`, `limit` (at most 200), `actor`, `allowed` |
 | `job`, `cancel` | `{"id"}` |
@@ -17,6 +17,8 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 | `revoke` | `{"agent"}` |
 | `grant`, `ungrant` | `{"principal","effect","verb","organisation"}` and optional `project`, `environment`, `host`, `resource`, `not_before`, `expires_at` |
 | `join`, `leave` | `{"organisation","team","principal"}` |
+| `board` | `{"version","name","panels"}`, each panel as the schema says |
+| `unboard` | `{"name"}` |
 
 `schema` answers the OpenAPI description of every call.
 
@@ -33,6 +35,9 @@ It takes the right to grant in the whole organisation, and every right the team 
 Nobody adds themselves to a team, nor gives a right to one they are in, and leaving a team
 never lifts a denial one could not lift. A team exists as long as someone is in it or a rule
 names it. `members` tells the teams one is in, and those of the organisations one governs.
+
+`boards` gives one's own dashboards, `board` keeps one under its name, twenty at most, and
+`unboard` forgets it.
 
 ## Jobs
 

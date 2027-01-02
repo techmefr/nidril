@@ -488,6 +488,88 @@ async function showFigure({ agent, name }) {
   await send(agent, `indicate ${name} ${values.figureLabel} ${figure}`)
 }
 
+const keepBoard = (board) => change('board', board)
+const withPanels = (board, panels) => keepBoard({ version: board.version, name: board.name, panels })
+
+async function newBoard() {
+  const values = await ask(t('boardNew'), t('boardNew'), [{ name: 'name' }], t('boardNewHelp'))
+  if (!values) return
+  if (!facts.isBoardName(values.name)) return toast('failed', t('refused'), t('badName'))
+  if (data.boards.some(({ name }) => name === values.name)) return toast('failed', t('refused'), t('boardTaken'))
+  if (await keepBoard({ version: 1, name: values.name, panels: [] })) location.hash = `boards/${values.name}`
+}
+
+// One of the same name is replaced only when it is said so.
+async function importBoard() {
+  const values = await ask(t('boardImport'), t('boardImport'), [{ name: 'boardFile', type: 'file' }], t('boardImportHelp'))
+  if (!values?.boardFile) return
+  const board = facts.boardOfFile(await values.boardFile.text())
+  if (!board) return toast('failed', t('refused'), t('badBoard'))
+  const isTaken = data.boards.some(({ name }) => name === board.name)
+  if (isTaken && !(await ask(t('boardImport'), t('boardReplace'), [], `${board.name}\n${t('boardReplaceHelp')}`))) return
+  if (await keepBoard(board)) location.hash = `boards/${board.name}`
+}
+
+async function removeBoard({ name }) {
+  if (await ask(`${t('boardRemove')} · ${name}`, t('boardRemove'), [], t('boardRemoveHelp'))) await change('unboard', { name })
+}
+
+const PANEL_KINDS = { panelMeasure: 'measure', panelHost: 'host', panelJournal: 'journal' }
+const HOURS_OPTIONS = facts.BOARD_HOURS.map((hours) => `last_${hours}`)
+
+async function newPanel(board, { rows, agents }) {
+  const first = await ask(`${t('panelNew')} · ${board.name}`, t('next'), [{ name: 'panelKind', options: Object.keys(PANEL_KINDS), value: 'panelHost' }])
+  if (!first) return
+  const kind = PANEL_KINDS[first.panelKind]
+  const services = kind === 'journal' ? rows.filter((row) => row.readable) : rows.filter((row) => row.made)
+  const places = kind === 'host' ? agents.map(({ agent }) => ({ agent, label: agent })) : services.map(({ agent, name }) => ({ agent, name, label: `${name} · ${agent}` }))
+  if (!places.length) return toast('failed', t('refused'), t('neverMeasured'))
+  const hours = { name: 'panelHours', options: HOURS_OPTIONS, value: 'last_24' }
+  const own = {
+    host: [{ name: 'panelShare', options: facts.HOST_SHARES, labels: { cpu: t('load'), memory: t('memory'), disk: t('disk_disk') }, value: 'cpu' }, hours],
+    journal: [{ name: 'panelWords', optional: true }],
+    measure: [
+      { name: 'ruleHow', options: Object.keys(RULE_HOWS), value: 'rule_rate' },
+      { name: 'ruleWhat' },
+      { name: 'ruleWhole', optional: true },
+      { name: 'ruleWindow', options: facts.WINDOWS, labels: Object.fromEntries(facts.WINDOWS.map((one) => [one, minutes(Number.parseInt(one, 10))])), value: '5m' },
+      hours,
+    ],
+  }[kind]
+  const values = await ask(`${t('panelNew')} · ${t(first.panelKind)}`, t('panelNew'), [{ name: 'panelTitle' }, { name: 'panelPlace', options: places.map((_, index) => String(index)), labels: places.map(({ label }) => label), value: '0' }, ...own], kind === 'measure' ? t('panelMeasureHelp') : '')
+  if (!values) return
+  const place = places[Number(values.panelPlace)]
+  const panel = { kind, title: values.panelTitle, host: place.agent }
+  if (kind !== 'host') panel.application = place.name
+  if (kind === 'journal') panel.words = values.panelWords
+  else {
+    panel.measure = kind === 'host' ? values.panelShare : facts.reckoningText({ how: RULE_HOWS[values.ruleHow], measure: values.ruleWhat, whole: values.ruleWhole, window: values.ruleWindow })
+    panel.hours = Number(values.panelHours.slice('last_'.length))
+  }
+  if (panel.measure === null) return toast('failed', t('refused'), t('badRule'))
+  await withPanels(board, [...board.panels, panel])
+}
+
+const movePanel = (board, index) => withPanels(board, board.panels.toSpliced(index - 1, 2, board.panels[index], board.panels[index - 1]))
+
+async function removePanel(board, index) {
+  if (await ask(`${t('removeVariable')} · ${board.panels[index].title}`, t('removeVariable'), [], board.name)) await withPanels(board, board.panels.toSpliced(index, 1))
+}
+
+async function readBoard(places) {
+  if (!call || isMeasuring) return
+  isMeasuring = true
+  render()
+  try {
+    await settleAll(places)
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  } finally {
+    isMeasuring = false
+    await load()
+  }
+}
+
 async function connectShare({ agent, name, shares }) {
   const values = await ask(`${t('netShares')} · ${name}`, t('connectShare'), [{ name: 'shareName', options: shares, value: shares[0], isRaw: true }, { name: 'mountFolder', value: `/${shares[0]}` }], t('sharesHelp'))
   if (!values) return
@@ -1268,7 +1350,7 @@ const drawn = screens({
     linkForge,
     recipe: changeRecipe,
     header: addHeader,
-    movePath, cachePath, connectShare, scrape, ruleMeasure, showFigure,
+    movePath, cachePath, connectShare, scrape, ruleMeasure, showFigure, newBoard, importBoard, removeBoard, newPanel, movePanel, removePanel, readBoard,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,
@@ -1410,7 +1492,7 @@ async function attention() {
 // announced and not built yet.
 const GROUPS = {
   infrastructure: ['machines', 'nixos', 'network', 'data', 'secrets', 'backupsPage'],
-  operations: ['observability', 'security', 'logs', 'jobs', 'alerts', 'automation'],
+  operations: ['observability', 'boards', 'security', 'logs', 'jobs', 'alerts', 'automation'],
   administration: ['rights', 'teams', 'audit', 'mcp', 'integrations', 'settings'],
 }
 
@@ -1629,12 +1711,13 @@ async function gather(wanted) {
   }
   const readings = new Map(latest.map(([key, id]) => [key, { id, output: outputs.get(id) }]))
   const rules = wanted === 'service' ? await call('rules') : []
+  const boards = wanted === 'boards' ? await call('boards') : []
   // Only the sample has a release history: the controller does not collect it yet.
   const releases = sample ? deployments(await (await fetch('sample.json')).json()) : null
   const now = Date.now()
   if (now - (samples.at(-1)?.at ?? 0) >= REFRESH / 2) samples.push(facts.sample(agents, now))
   if (samples.length > SAMPLES_KEPT) samples.shift()
-  return { agents, jobs, services, audit, health, readings, rules, releases }
+  return { agents, jobs, services, audit, health, readings, rules, boards, releases }
 }
 
 async function read(wanted) {

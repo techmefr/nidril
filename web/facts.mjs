@@ -2,7 +2,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
+const READINGS = ['draw', 'capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
 const CHANGES = ['indicate', 'rule', 'scrape', 'connect', 'cache', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
@@ -40,7 +40,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { shares: names(values.shares), applications: names(values.applications), services: names(values.services).filter((unit) => !unit.startsWith(SCRIPT_UNIT)), hasScripts: values.scripts === 'on', hasEvents: values.events === 'on', hasSilences: values.silences === 'on', hasSignals: values.signals === 'on', canForesee: values.rules === 'on', managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasSpace: values.space === 'on', hasAccounts: values.accounts === 'on', hasSystem: values.system === 'on', hasComponents: values.components === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
+  return { shares: names(values.shares), applications: names(values.applications), services: names(values.services).filter((unit) => !unit.startsWith(SCRIPT_UNIT)), hasScripts: values.scripts === 'on', canDraw: values.draws === 'on', hasEvents: values.events === 'on', hasSilences: values.silences === 'on', hasSignals: values.signals === 'on', canForesee: values.rules === 'on', managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasSpace: values.space === 'on', hasAccounts: values.accounts === 'on', hasSystem: values.system === 'on', hasComponents: values.components === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
 }
 
 export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly', 'never']
@@ -1286,4 +1286,51 @@ export function figureText({ path, field, header, variable }) {
   const isKeyed = Boolean(header || variable)
   const isRight = isOwnPath(path) && field.length <= 200 && FIELD.test(field) && (!isKeyed || (KEY_HEADER.test(header) && !OWN_KEY_HEADERS.includes(header.toLowerCase()) && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(variable)))
   return isRight ? [path, field, ...(isKeyed ? [header, variable] : [])].join(' ') : null
+}
+
+// Boards: what each panel shows, as the controller checks it again.
+export const BOARD_HOURS = [1, 6, 24, 168]
+export const HOST_SHARES = ['cpu', 'memory', 'disk']
+export const MOST_PANELS = 24
+const BOARD_NAME = /^[a-z0-9-]{1,40}$/
+export const isBoardName = (name) => BOARD_NAME.test(name)
+
+// How a panel measures, without the bound a rule has.
+export function reckoningText({ how, measure, whole, window }) {
+  const rule = ruleText({ how, measure, whole, window, side: 'above', bound: '0' })
+  return rule && rule.slice(0, -' above 0'.length)
+}
+
+// A file somebody gives: read whole or not at all. The controller judges the rest.
+export function boardOfFile(text) {
+  let board = null
+  try {
+    board = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const isBoard = board?.version === 1 && typeof board.name === 'string' && isBoardName(board.name) && Array.isArray(board.panels) && board.panels.length <= MOST_PANELS
+  return isBoard ? { version: 1, name: board.name, panels: board.panels } : null
+}
+
+// Where a panel is read: the host it was made for, else the one that can show it.
+export function placeOf(panel, rows, agents) {
+  const all = panel.kind === 'host' ? agents.map(({ agent }) => ({ agent, name: 'host', unit: null })) : rows.filter((row) => row.name === panel.application && (panel.kind === 'measure' || row.readable))
+  return all.find(({ agent }) => agent === panel.host) ?? (all.length === 1 || panel.kind !== 'host' ? all[0] : null) ?? null
+}
+
+export function questionOf(panel, place) {
+  if (panel.kind === 'journal') return panel.words ? `find ${place.unit} ${panel.words}` : `logs ${place.unit}`
+  return `draw ${place.name} ${panel.measure} ${panel.hours}h`
+}
+
+export function drawing(output) {
+  const values = pairs(output)
+  const from = quantity(values.from)
+  const step = quantity(values.step)
+  if (from === null || step === null || !values.values) return null
+  const points = values.values.split(',').map((value) => (value !== '-' && Number.isFinite(Number(value)) ? Number(value) : null))
+  const known = points.filter((value) => value !== null)
+  if (!known.length) return { from, step, points, least: null, most: null, last: null }
+  return { from, step, points, least: Math.min(...known), most: Math.max(...known), last: points.at(-1) }
 }

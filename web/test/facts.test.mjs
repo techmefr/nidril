@@ -894,3 +894,33 @@ test('a figure of a tile is written and read back, its key by name only', () => 
   const { indicated } = facts.declared('shop node\nindicator=shop sold /api/stats data.0.sold X-Key STATS_KEY\nindicator=shop left /api/stats left\nindicator=shop odd /a b c')
   assert.deepEqual(indicated, [{ name: 'shop', label: 'sold', ...figure }, { name: 'shop', label: 'left', path: '/api/stats', field: 'left', header: null, variable: null }])
 })
+
+test('a board given as a file is read whole or not at all', () => {
+  const board = { version: 1, name: 'shop', panels: [{ kind: 'host', title: 'Load', host: 'a', measure: 'cpu', hours: 24 }] }
+  assert.deepEqual(facts.boardOfFile(JSON.stringify(board)), board)
+  for (const wrong of ['', 'null', '[]', '{', JSON.stringify({ ...board, version: 2 }), JSON.stringify({ ...board, name: 'A b' }), JSON.stringify({ ...board, panels: {} })]) assert.equal(facts.boardOfFile(wrong), null)
+})
+
+test('a panel is read where it was made, or where its application is', () => {
+  const rows = [{ agent: 'b', name: 'shop', unit: 'nidril-app-shop', readable: true }, { agent: 'c', name: 'shop', unit: 'nidril-app-shop', readable: false }]
+  const journal = { kind: 'journal', host: 'a', application: 'shop', words: 'refused' }
+  const place = facts.placeOf(journal, rows, [])
+  assert.equal(place.agent, 'b')
+  assert.equal(facts.questionOf(journal, place), 'find nidril-app-shop refused')
+  assert.equal(facts.questionOf({ ...journal, words: '' }, place), 'logs nidril-app-shop')
+  const measure = { kind: 'measure', host: 'c', application: 'shop', measure: 'rate orders 5m', hours: 6 }
+  assert.equal(facts.placeOf(measure, rows, []).agent, 'c')
+  assert.equal(facts.questionOf(measure, facts.placeOf(measure, rows, [])), 'draw shop rate orders 5m 6h')
+  assert.equal(facts.placeOf({ ...measure, application: 'wiki' }, rows, []), null)
+  const host = { kind: 'host', host: 'a', measure: 'cpu', hours: 1 }
+  assert.equal(facts.placeOf(host, rows, [{ agent: 'b' }, { agent: 'c' }]), null)
+  assert.equal(facts.questionOf(host, facts.placeOf(host, rows, [{ agent: 'b' }])), 'draw host cpu 1h')
+})
+
+test('a drawing keeps its gaps, and says nothing when nothing was measured', () => {
+  assert.deepEqual(facts.drawing('from=100\nstep=60\nvalues=-,2,-4.5,-'), { from: 100, step: 60, points: [null, 2, -4.5, null], least: -4.5, most: 2, last: null })
+  assert.equal(facts.drawing('from=100\nstep=60\nvalues=-,-').most, null)
+  assert.equal(facts.drawing(''), null)
+  assert.equal(facts.reckoningText({ how: 'share', measure: 'a', whole: 'b', window: '5m' }), 'share a of b 5m')
+  assert.equal(facts.reckoningText({ how: 'rate', measure: 'a)', whole: '', window: '5m' }), null)
+})

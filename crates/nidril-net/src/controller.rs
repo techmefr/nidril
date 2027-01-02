@@ -1,4 +1,5 @@
 mod api;
+mod boards;
 
 use crate::{inventory, wire};
 use aws_lc_rs::digest::{digest, SHA256};
@@ -99,6 +100,9 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Builds(application)
             | Action::Visits(application)
             | Action::Foresee {
+                name: application, ..
+            }
+            | Action::Draw {
                 name: application, ..
             },
         ) => Ok((Verb::Read, application)),
@@ -1092,6 +1096,14 @@ mod tests {
             (Verb::Deploy, "host".to_string())
         );
         assert_eq!(need("silences").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("draw shop rate orders 5m 24h").unwrap(),
+            (Verb::Read, "shop".to_string())
+        );
+        assert_eq!(
+            need("draw host cpu 24h").unwrap(),
+            (Verb::Read, "host".to_string())
+        );
         assert_eq!(
             need("foresee shop rate orders 5m above 1").unwrap(),
             (Verb::Read, "shop".to_string())

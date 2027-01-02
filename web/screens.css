@@ -1121,3 +1121,30 @@ textarea.masked {
     justify-content: center;
   }
 }
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  gap: 1rem;
+}
+.board-grid .series {
+  border: 1px solid var(--line);
+}
+.board-grid .plot.wide .axis {
+  width: 3.5rem;
+}
+.board-grid .span {
+  margin: 0.4rem 0 0;
+  font-size: 0.75rem;
+  text-align: end;
+}
+.board-grid .actions {
+  margin-top: 0.75rem;
+}
+.board-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem;
+}

@@ -61,6 +61,15 @@ CREATE TABLE members (
 );
 ";
 
+pub(crate) const ADD_BOARDS: &str = "
+CREATE TABLE boards (
+    principal TEXT NOT NULL,
+    name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (principal, name)
+);
+";
+
 /// When an agent last called, and what it said its host was.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Seen {
@@ -427,6 +436,41 @@ impl Store {
     }
 
     /// Returns whether it was not one already.
+    /// Keep a board of somebody under its name, unless they already have that many.
+    pub fn keep_board(
+        &mut self,
+        principal: &str,
+        name: &str,
+        text: &str,
+        most: usize,
+    ) -> Result<bool, StoreError> {
+        let kept = self.connection.execute(
+            "INSERT INTO boards (principal, name, text)
+             SELECT ?1, ?2, ?3
+             WHERE (SELECT count(*) FROM boards WHERE principal = ?1 AND name <> ?2) < ?4
+             ON CONFLICT (principal, name) DO UPDATE SET text = excluded.text",
+            params![principal, name, text, most as i64],
+        )?;
+        Ok(kept > 0)
+    }
+
+    pub fn drop_board(&mut self, principal: &str, name: &str) -> Result<bool, StoreError> {
+        let dropped = self.connection.execute(
+            "DELETE FROM boards WHERE principal = ?1 AND name = ?2",
+            params![principal, name],
+        )?;
+        Ok(dropped > 0)
+    }
+
+    /// The boards of somebody, as they were kept, by name.
+    pub fn boards(&self, principal: &str) -> Result<Vec<String>, StoreError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT text FROM boards WHERE principal = ?1 ORDER BY name")?;
+        let boards = statement.query_map([principal], |row| row.get(0))?;
+        Ok(boards.collect::<Result<_, _>>()?)
+    }
+
     pub fn add_member(&mut self, member: &Member) -> Result<bool, StoreError> {
         let added = self.connection.execute(
             "INSERT OR IGNORE INTO members (organisation, team, principal) VALUES (?1, ?2, ?3)",

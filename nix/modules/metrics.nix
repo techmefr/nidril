@@ -85,6 +85,29 @@ let
     IFS= read -r -n 1024 -t 5 asked
     IFS=' ' read -ra words <<<"$asked"
     name=''${words[0]}
+    if [[ ''${words[-1]} == *h ]]; then
+      what=("''${words[@]:1:''${#words[@]}-2}")
+      hours=''${words[-1]%h}
+      [[ " 1 6 24 168 " == *" $hours "* ]] || exit 1
+      case "$name ''${what[*]}" in
+        ${lib.concatStrings (lib.mapAttrsToList (share: query: ''
+          "host ${share}") query=${lib.escapeShellArg query} ;;
+        '') shares)}
+        *)
+          [[ " ${toString (builtins.attrNames own.published)} " == *" $name "* ]] && is_rule "''${what[@]}" above 0 || exit 1
+          query=$(expression "$name" "''${what[@]}")
+          ;;
+      esac
+      step=$((hours * 60)) now=$(($(date +%s) / 60 * 60))
+      from=$((now - hours * 3600))
+      told=$(curl -fsS -m 25 --data-urlencode "query=$query" -d "start=$from" -d "end=$now" -d "step=$step" -d nocache=1 ${address}/api/v1/query_range) || exit 1
+      echo ok
+      # A moment without a measure is a dash, never a zero.
+      jq -r --argjson from "$from" --argjson step "$step" '
+        [.data.result[0].values // [] | .[] | select(.[1] | test("^[0-9.e+-]+$")) | { key: (.[0] | tostring), value: (.[1] | tonumber * 1000 | round / 1000) }] | from_entries as $points
+        | "from=\($from)", "step=\($step)", "values=\([range(61) | $points[($from + . * $step) | tostring] // "-" | tostring] | join(","))"' <<<"$told"
+      exit
+    fi
     [[ " ${toString (builtins.attrNames own.published)} " == *" $name "* ]] && is_rule "''${words[@]:1}" || exit 1
     now=$(($(date +%s) / 60 * 60))
     told=$(curl -fsS -m 25 --data-urlencode "query=$(expression "''${words[@]}")" -d "start=$((now - ${toString tried} * 86400 + 60))" -d "end=$now" -d step=60 -d nocache=1 ${address}/api/v1/query_range) || exit 1

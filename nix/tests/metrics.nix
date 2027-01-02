@@ -130,6 +130,12 @@ pkgs.testers.runNixOSTest {
         assert told["fired"] == "1" and int(told["minutes"]) >= 1 and told["most"] == "42" and told["now"] == "42", told
         told = dict(line.split("=") for line in ask("foresee calm maximum orders_total 5m below 41").splitlines()[1:])
         assert told["fired"] == "0" and told["minutes"] == "0" and told["last"] == "-", told
+        drawn = dict(line.split("=") for line in ask("draw calm maximum orders_total 5m 1h").splitlines()[1:])
+        points = drawn["values"].split(",")
+        assert len(points) == 61 and points[0] == "-" and points[-1] == "42" and drawn["step"] == "60", drawn
+        host = dict(line.split("=") for line in ask("draw host memory 1h").splitlines()[1:])
+        assert 0 < float(host["values"].split(",")[-1]) < 100, host
+        assert "unreadable" in ask("draw other maximum orders_total 5m 1h")
         assert "unreadable" in ask("foresee other maximum orders_total 5m above 41")
         assert "points=0" in ask("foresee calm rate nothing 5m above 41")
         assert "ok" not in ask("foresee calm rate a)or(b 5m above 41").splitlines()

@@ -409,6 +409,19 @@ what a counter gains in a minute, `average` and `maximum` look at a value, and `
 the part, in percent, one counter takes of another. The time looked at goes from 5 minutes
 to a day. A measure nobody publishes any more tells nothing: watch the application as well.
 
+The same words, without a bound, draw a measure over the last 1, 6, 24 or 168 hours, and so
+do the processor, the memory and the disk of the host:
+
+    draw shop rate orders_total 5m 24h
+    draw host memory 168h
+
+The Dashboards screen of the console puts such panels together, with the journals. A
+dashboard belongs to whoever made it and is kept by the controller. It is exported as a
+JSON file, `"version": 1`, which another instance imports: a panel made for a host that is
+not there is read where its application is, or says that nothing matches. The file names
+what is shown and holds neither measures nor keys, and each panel is read with the rights of
+whoever looks at it.
+
 Both tools ask the same exporter,
 so changing one for the other changes neither the measures nor the address.
 

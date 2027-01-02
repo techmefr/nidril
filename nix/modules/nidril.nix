@@ -29,6 +29,17 @@ in {
       default = flake.packages.${pkgs.stdenv.hostPlatform.system}.nidril;
       description = "Nidril binary package.";
     };
+    buildMemory = lib.mkOption {
+      type = lib.types.str;
+      default = "4G";
+      example = "1G";
+      description = "The most memory the builds of one site or application may take. Beyond, the build is stopped and nothing is published.";
+    };
+    isolateBuilds = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Run the builds of sites and Node applications where they see neither the files of the host, its processes nor its loopback.";
+    };
     controller = {
       enable = lib.mkEnableOption "the Nidril controller";
       listen = lib.mkOption {

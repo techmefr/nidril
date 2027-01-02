@@ -6,6 +6,7 @@ use nidril_core::Revision;
 use rustix::process::{kill_process_group, Pid, Signal};
 use std::{
     collections::BTreeMap,
+    ffi::OsString,
     fmt, fs,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
@@ -182,9 +183,14 @@ pub fn run(
     } else {
         config.build.clone()
     };
-    let mut command = Command::new(&build[0]);
+    let mut words: Vec<OsString> = config.isolate.iter().map(OsString::from).collect();
+    if !words.is_empty() {
+        words.push(fs::canonicalize(tree)?.into());
+    }
+    words.extend(build.iter().map(OsString::from));
+    let mut command = Command::new(&words[0]);
     command
-        .args(&build[1..])
+        .args(&words[1..])
         .current_dir(&directory)
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())

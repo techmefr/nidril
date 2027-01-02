@@ -2217,3 +2217,25 @@ fn a_freeze_refuses_what_goes_live_with_its_reason_until_it_ends() {
     assert_eq!(publisher.job(id).unwrap().0, JobState::Succeeded);
     assert_eq!(lab.live(), "three");
 }
+
+#[test]
+fn a_build_is_handed_to_what_isolates_it() {
+    let lab = Lab::new();
+    let apart = lab.dir.join("apart.sh");
+    let script = "tree=$1; shift\n\"$@\" && echo \"$tree|$PWD\" > dist/index.html\n";
+    fs::write(&apart, script).unwrap();
+    let mut config = lab.config();
+    config.isolate = vec!["sh".into(), apart.to_str().unwrap().into()];
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    let commit = lab.git(&["rev-parse", "HEAD"]);
+    let (id, _) = publisher
+        .accept(&Event::Git(commit.parse().unwrap()))
+        .unwrap();
+    assert_eq!(publisher.run_next().unwrap(), Some(id));
+    let (state, told) = publisher.job(id).unwrap();
+    assert_eq!(state, JobState::Succeeded, "{told}");
+    let live = lab.live();
+    let (tree, place) = live.trim().split_once('|').unwrap();
+    assert!(tree.starts_with(fs::canonicalize(&lab.dir).unwrap().to_str().unwrap()));
+    assert_eq!(tree, place);
+}

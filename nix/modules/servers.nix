@@ -96,6 +96,7 @@ let
   '';
 
   desk = import ../desk.nix { inherit lib; hasExecutor = cfg.executor.enable; };
+  isolate = import ../isolate.nix { inherit lib pkgs; };
   settings = name: app: pkgs.writeText "nidril-server-${name}.json" (builtins.toJSON ({
     listen = "127.0.0.1:${toString app.hookPort}";
     inherit (app) repository branch source build directory output;
@@ -105,6 +106,8 @@ let
     state = "${base name}/state";
     check = "127.0.0.1:${toString app.port}";
     check_host = app.domain;
+    # An image is built by its own tool, in containers of its own.
+    isolate = lib.optional (cfg.isolateBuilds && !(building ? ${name})) "${isolate}";
     restart = [ "${config.systemd.package}/bin/systemctl" "restart" "${service name}.service" ];
     readiness = [ { type = "http"; path = app.healthPath; } ];
     builds = "${base name}/builds";
@@ -191,6 +194,12 @@ let
         ++ lib.optional (hasOwnVariables name app) "previews:${app.previews.environmentFile}";
       # Taken when that file does not exist yet: a comment, so no variable.
       SetCredential = lib.optional (hasOwnVariables name app) "previews:#";
+      # A build is the only thing heavy there: it gives way to what is served.
+      MemoryMax = cfg.buildMemory;
+      MemorySwapMax = 0;
+      OOMPolicy = "continue";
+      CPUWeight = 50;
+      IOWeight = 50;
       Restart = "on-failure";
       # Building an image without root needs newuidmap, a setuid program.
       NoNewPrivileges = !(building ? ${name});
@@ -493,6 +502,7 @@ in
       group = service name;
       autoSubUidGidRange = true;
     }) composed;
+    boot.kernelModules = lib.mkIf cfg.isolateBuilds [ "tun" ];
     virtualisation.podman.enable = lib.mkIf (building != { }) true;
     users.groups = lib.mapAttrs' (name: _: lib.nameValuePair (ship name) { }) apps
       // lib.mapAttrs' (name: _: lib.nameValuePair (service name) { }) composed;

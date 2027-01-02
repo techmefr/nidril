@@ -9,6 +9,7 @@ let
   publisher = name: "nidril-site-${name}";
 
   desk = import ../desk.nix { inherit lib; hasExecutor = cfg.executor.enable; };
+  isolate = import ../isolate.nix { inherit lib pkgs; };
   settings = name: site: pkgs.writeText "nidril-site-${name}.json" (builtins.toJSON ({
     listen = "127.0.0.1:${toString site.hookPort}";
     inherit (site) repository branch source build directory output environment;
@@ -17,6 +18,7 @@ let
     state = "${base name}/state";
     builds = "${base name}/builds";
     desk = "${base name}/desk";
+    isolate = lib.optional cfg.isolateBuilds "${isolate}";
     check = "127.0.0.1:${toString site.checkPort}";
     check_host = site.domain;
   } // lib.optionalAttrs site.statuses.enable {
@@ -42,6 +44,12 @@ let
       UMask = "0022";
       ExecStart = "${cfg.package}/bin/nidril-publish serve ${settings name site} %d";
       LoadCredential = [ "webhook:${site.secretsDirectory}/webhook" ];
+      # A build is the only thing heavy there: it gives way to what is served.
+      MemoryMax = cfg.buildMemory;
+      MemorySwapMax = 0;
+      OOMPolicy = "continue";
+      CPUWeight = 50;
+      IOWeight = 50;
       Restart = "on-failure";
       NoNewPrivileges = true;
       ProtectSystem = "strict";
@@ -176,6 +184,8 @@ in
         message = "services.nidril.sites: two sites ask for the same domain."; }
     ];
     environment.systemPackages = [ command ];
+    # The way out of an isolated build is a device of this kind.
+    boot.kernelModules = lib.mkIf cfg.isolateBuilds [ "tun" ];
     users.users = lib.mapAttrs' (name: _: lib.nameValuePair (publisher name) { isSystemUser = true; group = publisher name; }) sites;
     users.groups = lib.mapAttrs' (name: _: lib.nameValuePair (publisher name) { }) sites;
     systemd.tmpfiles.rules = [ "d /var/lib/nidril-sites 0755 root root -" ]

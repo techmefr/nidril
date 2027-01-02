@@ -37,16 +37,38 @@ let
     failed=0
     database=$(${own.database}) || { echo "no vulnerability database"; exit 1; }
 
+    look() {
+      case $1 in
+        sbom:*) ${own.scanner} "$1" >"$TMPDIR/system.json" && jq --slurpfile inventory "''${1#sbom:}" -f ${../vulnerabilities/system.jq} "$TMPDIR/system.json" ;;
+        *) ${own.scanner} "$1" ;;
+      esac
+    }
+
+    # What the running system is made of, and the flaws each recipe corrects.
+    inventory() {
+      local paths=$TMPDIR/paths
+      nix-store --query --requisites /run/current-system >"$paths" && [ -s "$paths" ] || return 1
+      xargs nix-store --query --deriver <"$paths" >"$TMPDIR/recipes" && [ "$(wc -l <"$TMPDIR/recipes")" = "$(wc -l <"$paths")" ] || return 1
+      paste -d ' ' "$paths" "$TMPDIR/recipes" | while read -r path recipe; do
+        case $recipe in
+          /nix/store/*.drv) [ ! -r "$recipe" ] || path="$path $(grep -oE 'CVE-[0-9]{4}-[0-9]{4,7}' "$recipe" | sort -u | tr '\n' ' ')" ;;
+        esac
+        echo "''${path% }"
+      done | jq -nR -f ${../vulnerabilities/inventory.jq}
+    }
+
     # report <name> <exposure> <target>...
     report() {
       local name=$1 exposure=$2 found
       shift 2
       found=$(mktemp -d)
       for target in "$@"; do
-        ${own.scanner} "$target" >"$found/$RANDOM$RANDOM.json" || { echo "$name was not scanned"; failed=1; rm -rf "$found"; return; }
+        look "$target" >"$found/$RANDOM$RANDOM.json" || { echo "$name was not scanned"; failed=1; rm -rf "$found"; return; }
       done
       if jq -rs --arg now "$(date +%s)" --arg database "$database" --arg exposure "$exposure" \
         -f ${../vulnerabilities/summary.jq} "$found"/*.json >"${state}/reports/$name.next"; then
+        # Of a system, each package once, by its worst flaw: the same version ends them all.
+        [ "$name" != host ] || { awk 'NF != 7 || !seen[$5 " " $6]++' "${state}/reports/$name.next" >"$TMPDIR/short" && cat "$TMPDIR/short" >"${state}/reports/$name.next"; }
         mv "${state}/reports/$name.next" "${state}/reports/$name"
         echo "$name: $(grep '^total=' "${state}/reports/$name")"
       else
@@ -67,6 +89,13 @@ let
       rm -rf "$parts"
     }
 
+    ${lib.optionalString own.system ''
+      if inventory >"$TMPDIR/system.cdx.json"; then
+        report host ${own.exposure.host or "unknown"} "sbom:$TMPDIR/system.cdx.json"
+      else
+        echo "the packages of the system were not listed"; failed=1
+      fi
+    ''}
     ${lib.concatStrings (lib.mapAttrsToList (name: _: ''
       if [ -e ${images}/${name}.tar ]; then
         report ${name} ${reach name} docker-archive:${images}/${name}.tar
@@ -76,7 +105,7 @@ let
 
     # What is no longer there has no report.
     for file in ${state}/reports/*; do
-      case " ${toString (builtins.attrNames (servers // containers))} " in *" $(basename "$file") "*) ;; *) rm -f "$file" ;; esac
+      case " ${toString (builtins.attrNames (servers // containers) ++ lib.optional own.system "host")} " in *" $(basename "$file") "*) ;; *) rm -f "$file" ;; esac
     done
     # What was published meanwhile started nothing: a scan was already at work.
     declare -A seen
@@ -101,6 +130,7 @@ in
   options.services.nidril.vulnerabilities = {
     enable = lib.mkEnableOption "the search for known vulnerabilities in applications and images";
     every = lib.mkOption { type = lib.types.str; default = "daily"; description = "A systemd calendar. A publication also starts a scan."; };
+    system = lib.mkOption { type = lib.types.bool; default = true; description = "Look at the packages of the system too, under the name `host`."; };
     exclude = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Applications that are not looked at."; };
     exposure = lib.mkOption {
       type = lib.types.attrsOf (lib.types.enum [ "public" "private" "none" ]);
@@ -112,7 +142,7 @@ in
       type = lib.types.str;
       default = "${pkgs.grype}/bin/grype --quiet --output json";
       defaultText = "grype --output json";
-      description = "Called with dir:, oci-archive: or docker-archive: and a path; prints what it found, as Grype does.";
+      description = "Called with dir:, oci-archive:, docker-archive: or sbom: and a path; prints what it found, as Grype does.";
     };
     database = lib.mkOption {
       type = lib.types.str;
@@ -126,6 +156,10 @@ in
   };
 
   config = lib.mkIf own.enable {
+    assertions = [{
+      assertion = !own.system || !(cfg.servers ? host || cfg.containers ? host);
+      message = "services.nidril.vulnerabilities: an application cannot be called host, the name of the system in the reports.";
+    }];
     users.users.nidril-scan = { isSystemUser = true; group = "nidril-scan"; };
     users.groups.nidril-scan = { };
     systemd.tmpfiles.rules = [
@@ -134,7 +168,7 @@ in
     ] ++ lib.optional cfg.executor.enable "d /var/lib/nidril-decisions 0700 nidril nidril -";
     systemd.services.nidril-scan = {
       description = "Known vulnerabilities of what runs";
-      path = [ pkgs.coreutils pkgs.gnugrep pkgs.gnutar pkgs.jq pkgs.skopeo ];
+      path = [ config.nix.package pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gnugrep pkgs.gnutar pkgs.jq pkgs.skopeo ];
       environment = {
         GRYPE_DB_CACHE_DIR = "${state}/database";
         GRYPE_DB_AUTO_UPDATE = "false";

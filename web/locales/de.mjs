@@ -639,6 +639,8 @@ export default {
   variableValue: "Wert",
   hiddenValue: "Verborgen",
   noVariable: "Keine Variable",
+  hostSystem: "System",
+  todoSystem: "NixOS aktualisieren: {package} {version} oder neuer behebt diese Lücke und oft weitere.",
   disks: "Festplatten",
   disksNote: "Was die Platten über sich selbst sagen, stündlich gelesen, ohne etwas zu starten. Eine virtuelle Platte sagt nichts: Ihr Anbieter überwacht sie.",
   diskName: "Platte",

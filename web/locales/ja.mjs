@@ -639,6 +639,8 @@ export default {
   variableValue: "値",
   hiddenValue: "非表示",
   noVariable: "変数なし",
+  hostSystem: "システム",
+  todoSystem: "NixOS を更新してください。{package} {version} 以降でこの脆弱性と、多くの場合ほかの脆弱性も修正されます。",
   disks: "ディスク",
   disksNote: "ディスク自身の報告を、何も起動せずに毎時読み取ります。仮想ディスクは何も報告しません。監視するのは提供元です。",
   diskName: "ディスク",

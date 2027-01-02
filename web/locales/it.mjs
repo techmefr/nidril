@@ -639,6 +639,8 @@ export default {
   variableValue: "Valore",
   hiddenValue: "Nascosto",
   noVariable: "Nessuna variabile",
+  hostSystem: "Sistema",
+  todoSystem: "Aggiornare NixOS: {package} {version} o successivo corregge questa falla e spesso altre.",
   disks: "Dischi",
   disksNote: "Ciò che i dischi dicono di sé, letto ogni ora senza avviare nulla. Un disco virtuale non dice nulla: lo sorveglia il suo fornitore.",
   diskName: "Disco",

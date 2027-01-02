@@ -639,6 +639,8 @@ export default {
   variableValue: "القيمة",
   hiddenValue: "مخفية",
   noVariable: "لا متغيرات",
+  hostSystem: "النظام",
+  todoSystem: "حدّث NixOS: الإصدار {version} من {package} أو أحدث يصلح هذه الثغرة وغالبًا غيرها.",
   disks: "الأقراص",
   disksNote: "ما تقوله الأقراص عن نفسها، يُقرأ كل ساعة دون بدء أي شيء. القرص الافتراضي لا يقول شيئًا: مزوّده هو من يراقبه.",
   diskName: "القرص",

@@ -12,6 +12,13 @@ let
     case $1 in dir:*/shop/root/one) while [ -e /var/lib/slow ]; do sleep 0.2; done ;; esac
     path=''${1#*:}
     case $1 in
+      # Of the system: what its own recipe or another program excuses, and what is left.
+      sbom:*) ${pkgs.jq}/bin/jq -c '
+        def found($id; $cpe; $fixed): { vulnerability: { id: $id, severity: "High", fix: { versions: $fixed } }, matchDetails: [{ found: { cpes: [$cpe] } }], artifact: { name: .name, version: .version } };
+        { matches: [ .components[]
+          | (select(.name == "coreutils") | found("CVE-2030-0001"; "cpe:2.3:a:gnu:coreutils:*:*:*:*:*:*:*:*"; ["1.0", "99.2"]), found("CVE-2030-0002"; "cpe:2.3:a:gnu:coreutils:*:*:*:*:*:*:*:*"; ["99.2"]),
+              found("CVE-2030-0003"; "cpe:2.3:a:jenkins:coreutils:*:*:*:*:*:jenkins:*:*"; ["99.2"]), found("CVE-2030-0004"; "cpe:2.3:a:gnu:coreutils:*:*:*:*:*:*:*:*"; []), found("CVE-2030-0005"; "cpe:2.3:a:gnu:coreutils:*:*:*:*:*:*:*:*"; ["1.0"])),
+            (select(.name == "linux") | found("CVE-2030-0006"; "cpe:2.3:o:linux:linux_kernel:*:*:*:*:*:*:*:*"; ["99.1.2"])) ] }' "$path"; exit ;;
       dir:*) name=$(cat "$path/package") || exit 1 ;;
       *) tar -tf "$path" >/dev/null || exit 1; name="''${1%%:*}" ;;
     esac
@@ -98,8 +105,15 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"grep -qx total=2 {REPORTS}/stack", timeout=60)
         machine.succeed(f"grep -qx exposure=private {REPORTS}/stack")
 
+    with subtest("the system is looked at too, each package once, without its false alarms"):
+        ended()
+        report = machine.succeed(f"cat {REPORTS}/host")
+        assert "exposure=unknown\n" in report and "total=2\n" in report, report
+        lines = [line for line in report.splitlines() if "CVE-" in line]
+        assert len(lines) == 1 and lines[0].startswith("CVE-2030-0001 high - - coreutils ") and lines[0].endswith(" 99.2"), report
+
     with subtest("the agent reads the reports, and may ask for a scan"):
-        assert "scanned=shop,stack,wiki" in ask("capabilities"), ask("capabilities")
+        assert "scanned=host,shop,stack,wiki" in ask("capabilities"), ask("capabilities")
         assert ask("vulnerabilities shop").startswith("ok\nscanned="), ask("vulnerabilities shop")
         assert ask("vulnerabilities absent").startswith("failed")
         ended()

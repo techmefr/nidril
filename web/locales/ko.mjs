@@ -639,6 +639,8 @@ export default {
   variableValue: "값",
   hiddenValue: "숨김",
   noVariable: "변수 없음",
+  hostSystem: "시스템",
+  todoSystem: "NixOS를 업데이트하세요. {package} {version} 이상에서 이 취약점과 대개 다른 취약점도 수정됩니다.",
   disks: "디스크",
   disksNote: "디스크가 스스로 알리는 내용을 아무것도 시작하지 않고 매시간 읽습니다. 가상 디스크는 아무것도 알리지 않으며 제공업체가 감시합니다.",
   diskName: "디스크",

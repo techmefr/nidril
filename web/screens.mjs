@@ -1348,8 +1348,10 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const whyOf = (item) => [item.decision?.back ? t(`back_${item.decision.back}`) : null, item.isExploited ? t('whyExploited') : null, t({ public: 'whyPublic', private: 'whyPrivate', none: 'whyNone', unknown: 'whyUnknown' }[item.exposure])].filter(Boolean).join(' ')
+  const isOfSystem = (item) => item.name === 'host'
   const todoOf = (item, isImage) => {
-    const key = item.fixed ? (isImage ? 'todoImage' : 'todoUpdate') : 'todoNoFix'
+    const way = isOfSystem(item) ? 'todoSystem' : isImage ? 'todoImage' : 'todoUpdate'
+    const key = item.fixed ? way : 'todoNoFix'
     return t(key).replace('{package}', item.package).replace('{version}', item.fixed ?? '')
   }
 
@@ -1412,7 +1414,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const rowsOf = (found) => found.slice(0, SHOWN_WEAKNESSES).map((item) => [
       element('span', t(`urgency_${item.urgency}`), `badge ${URGENCY_BADGES[item.urgency]}`),
       box('div', null, outside(item.id, `https://osv.dev/vulnerability/${encodeURIComponent(item.id)}`), element('small', `${[item.package, item.version].filter(Boolean).join(' ')} · ${t(`severity_${item.severity}`)}${item.score ? ` ${item.score}` : ''}`, 'muted block-text')),
-      box('div', null, element('b', item.name), element('small', item.agent, 'muted block-text')),
+      box('div', null, element('b', isOfSystem(item) ? t('hostSystem') : item.name), element('small', item.agent, 'muted block-text')),
       whyOf(item),
       box('div', null, element('p', todoOf(item, isImage(item))), ...(mayDecide(item.agent) ? [button(t('decide'), () => act.decide(item), 'quiet')] : [])),
     ])

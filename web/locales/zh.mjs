@@ -639,6 +639,8 @@ export default {
   variableValue: "值",
   hiddenValue: "已隐藏",
   noVariable: "没有变量",
+  hostSystem: "系统",
+  todoSystem: "更新 NixOS：{package} {version} 或更高版本可修复此漏洞，通常还包括其他漏洞。",
   disks: "磁盘",
   disksNote: "磁盘自身报告的状态，每小时读取一次，不启动任何操作。虚拟磁盘不报告任何信息：由其提供商监控。",
   diskName: "磁盘",

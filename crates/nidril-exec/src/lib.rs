@@ -89,6 +89,8 @@ pub enum Action {
     Requests,
     /// The certificate served for each address, and its end.
     Certificates,
+    /// What the security of this host looks like, and what lowers it.
+    Audit,
     /// What the firewall lets in.
     Firewall,
     /// What is backed up, when, and whether it was restored.
@@ -183,6 +185,7 @@ impl FromStr for Action {
             ["metrics"] => Ok(Self::Metrics),
             ["requests"] => Ok(Self::Requests),
             ["certificates"] => Ok(Self::Certificates),
+            ["audit"] => Ok(Self::Audit),
             ["firewall"] => Ok(Self::Firewall),
             ["backups"] => Ok(Self::Backups),
             ["blocked"] => Ok(Self::Blocked),
@@ -256,6 +259,7 @@ impl fmt::Display for Action {
             Self::Metrics => f.write_str("metrics"),
             Self::Requests => f.write_str("requests"),
             Self::Certificates => f.write_str("certificates"),
+            Self::Audit => f.write_str("audit"),
             Self::Firewall => f.write_str("firewall"),
             Self::Backups => f.write_str("backups"),
             Self::Blocked => f.write_str("blocked"),
@@ -305,6 +309,7 @@ pub struct Executor {
     metrics: Option<PathBuf>,
     requests: Option<PathBuf>,
     certificates: Option<PathBuf>,
+    audit: Option<PathBuf>,
     firewall: Option<PathBuf>,
     backups: Option<PathBuf>,
     variables: Option<PathBuf>,
@@ -345,6 +350,7 @@ impl Executor {
             metrics: None,
             requests: None,
             certificates: None,
+            audit: None,
             firewall: None,
             backups: None,
             variables: None,
@@ -442,6 +448,12 @@ impl Executor {
     /// Show which certificates are served, kept in this directory.
     pub fn certified(mut self, results: PathBuf) -> Self {
         self.certificates = Some(results);
+        self
+    }
+
+    /// Show the security settings read on this host, kept in this directory.
+    pub fn audited(mut self, results: PathBuf) -> Self {
+        self.audit = Some(results);
         self
     }
 
@@ -753,6 +765,7 @@ impl Executor {
             + self.metrics.as_ref().map_or("", |_| "\nmetrics=on")
             + self.requests.as_ref().map_or("", |_| "\nrequests=on")
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
+            + self.audit.as_ref().map_or("", |_| "\naudit=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
@@ -784,6 +797,7 @@ impl Executor {
             Action::Metrics => return Self::report(self.metrics.as_deref(), STATUS),
             Action::Requests => return Self::report(self.requests.as_deref(), STATUS),
             Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
+            Action::Audit => return Self::report(self.audit.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
             Action::Backups => return Self::report(self.backups.as_deref(), STATUS),
             Action::Variables => return Self::report(self.variables.as_deref(), STATUS),
@@ -833,6 +847,7 @@ impl Executor {
             | Action::Metrics
             | Action::Requests
             | Action::Certificates
+            | Action::Audit
             | Action::Firewall
             | Action::Backups
             | Action::Blocked

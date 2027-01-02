@@ -38,6 +38,7 @@ const DATA = {
     },
   ],
   jobs: [
+    { id: 35, agent: 'web-1', action: 'audit', key: 'ai', state: 'succeeded' },
     { id: 34, agent: 'web-1', action: 'requests', key: 'ah', state: 'succeeded' },
     { id: 33, agent: 'web-1', action: 'copies', key: 'ag', state: 'succeeded' },
     { id: 32, agent: 'web-1', action: 'pages', key: 'af', state: 'succeeded' },
@@ -85,8 +86,9 @@ const DATA = {
 
 const OUTPUTS = {
   7: 'applications=\nservices=nginx\nreads=status,logs,inspect,ports\nchanges=rollback\nmanaged=',
-  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,join,follow,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\ndecisions=on\nprobes=on\nfind=on\nsignin=on\nguard=on\nupdates=on\npreviews=on\nstages=on\npages=on\ncopies=on\nmetrics=on\nrequests=on\ncertificates=on\nfirewall=on\nbackups=on\nvariables=on',
+  8: 'applications=blog\nservices=nginx,nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nreads=status,logs,inspect,ports\nchanges=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,join,follow,public,open\nmanaged=nidril-app-shop,podman-wiki,nidril-scan,restic-backups-nidril,nidril-backup-trial\nscanned=shop,wiki\nexplained=shop\ndecisions=on\nprobes=on\nfind=on\nsignin=on\nguard=on\nupdates=on\npreviews=on\nstages=on\npages=on\ncopies=on\nmetrics=on\nrequests=on\ncertificates=on\naudit=on\nfirewall=on\nbackups=on\nvariables=on',
   9: 'shop node\nwiki image\nnotes database\nprobes brick gatus\nmetrics brick prometheus\nlogs brick victorialogs\nsignin brick pocket-id\nguard brick fail2ban\nroute=shop shop.example.org public\njoin=wiki\nfollow=wiki\npreviews=shop\nstages=shop 10,50,100 60\npages=shop 60\ncopies=shop 600 / /blog /docs\nimages=shop 640,1200,1920 75 images.example.com\nschedule=shop clean daily\nschedule=shop digest weekly\nlimit=shop 120\nrefused=shop 203.0.113.9\nstatus=applied',
+  35: `at=${NOW - 300}\npasswords bad sshd\nfirewall good -\nkeys bad 1:/var/lib/shop/secret\nclear good -\nage good 6\nrestart unknown -`,
   34: `at=${NOW}\nsince=${NOW - 86400}\nrecent shop 61 4\nday shop 11042 10105 612 242 83 734003200 180\nhours shop 210,160,90,60,40,35,70,180,420,610,700,742,690,655,702,731,760,810,842,901,870,640,520,604\nerrors shop 0,0,0,0,0,0,0,0,0,2,0,1,0,0,0,0,0,0,3,0,0,12,48,17\nrecent wiki 2 0\nday wiki 312 290 10 12 0 9437184 45\nhours wiki 0,0,0,0,0,0,0,4,21,30,28,19,25,31,22,18,20,24,19,17,14,10,8,2\nerrors wiki ${Array(24).fill(0)}`,
   33: `shop state=failing seconds=600 made=84 failing=1 at=${NOW} page=/blog/news status=502 since=${NOW - 240}`,
   32: `shop state=kept release=${'a'.repeat(40)} until=${NOW + 2400} health=good minutes=60 at=${NOW}`,

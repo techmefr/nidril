@@ -101,6 +101,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      audit = import ./nix/tests/audit.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       metrics = import ./nix/tests/metrics.nix {
         inherit pkgs;
         module = self.nixosModules.default;

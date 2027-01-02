@@ -62,7 +62,8 @@ pkgs.testers.runNixOSTest {
         return next((one for one in seen.splitlines() if one.startswith(f"container {name} ")), None)
 
     def finished():
-        machine.wait_until_succeeds("! systemctl is-active --quiet nidril-found-take.service", timeout=300)
+        machine.sleep(1)
+        machine.wait_until_succeeds("systemctl show -P ActiveState nidril-found-take.service | grep -qxE 'inactive|failed'", timeout=300)
 
     machine.wait_for_unit("multi-user.target")
     machine.wait_for_unit("podman-wiki.service")

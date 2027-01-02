@@ -69,7 +69,6 @@ pkgs.testers.runNixOSTest {
     s = socket.socket(socket.AF_UNIX)
     s.connect("/run/nidril-executor/socket")
     s.sendall(b"{action}\\n")
-    s.shutdown(1)
     print(s.makefile().read())
     EOF""")
         return host.succeed("runuser -u nidril-agent -- ${pkgs.python3}/bin/python3 /tmp/ask.py")

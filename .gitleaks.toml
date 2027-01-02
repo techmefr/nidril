@@ -5,3 +5,7 @@ useDefault = true
 description = "A password nobody has, which the registry has to refuse"
 regexTarget = "line"
 regexes = ['''-u "\$name:none" "https://''']
+
+[[allowlists]]
+description = "Keys made for one test or for the sample data, which open nothing"
+regexes = ['''^EBSeU9GGmfrt''', '''^iG2lvS3nc2FF''', '''^xTIBA5rboUvn''', '''^aGVsbG8gZnJvbSB0aGUg''', '''^dGhlIHNhbXBsZSBub25jZQ''']

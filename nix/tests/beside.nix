@@ -47,7 +47,7 @@ pkgs.testers.runNixOSTest {
         return machine.succeed(f"openssl s_client -connect 127.0.0.1:443 -servername {name}.example.org </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256").strip()
 
     def ask(node, what):
-        return node.succeed(f"printf '%s\n' '{what}' | runuser -u nidril-agent -- ${pkgs.python3}/bin/python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(\"/run/nidril-executor/socket\"); s.sendall(sys.stdin.buffer.read()); s.shutdown(1); print(s.makefile().read())'")
+        return node.succeed(f"printf '%s\n' '{what}' | runuser -u nidril-agent -- ${pkgs.python3}/bin/python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(\"/run/nidril-executor/socket\"); s.sendall(sys.stdin.buffer.read()); print(s.makefile().read())'")
 
     start_all()
     machine.wait_for_unit("nginx.service")

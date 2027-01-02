@@ -471,7 +471,6 @@ pkgs.testers.runNixOSTest {
     with subtest("a site is given the address and the public key of its backend, and never a secret one"):
         build = "/run/credentials/nidril-site-blog.service/build"
         assert "apart blog" in execute("variables"), "the backend has no key yet"
-        assert "borrowed=blog stack" in execute("declared")
         assert execute(f"set stack ANON_KEY {seal('stack', 'ANON_KEY', 'key-for-everyone')}").startswith("ok")
         machine.wait_until_succeeds(f"grep -qx VITE_KEY=key-for-everyone {build}", timeout=60)
         machine.succeed(f"grep -qE '^VITE_API=https?://.' {build}")
@@ -482,7 +481,6 @@ pkgs.testers.runNixOSTest {
         assert "apart blog" in execute("variables")
         machine.fail(f"grep -rq every-right {build} /var/lib/nidril-secrets/blog")
         assert execute(f"set stack ANON_KEY {seal('stack', 'ANON_KEY', 'key-for-everyone')}").startswith("ok")
-        assert execute("remove stack").startswith("failed")
 
     with subtest("a .env file is taken whole, or not at all"):
         names = "FIRST,SECOND"

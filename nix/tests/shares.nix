@@ -64,7 +64,7 @@ pkgs.testers.runNixOSTest {
         return f"podman exec {name} /bin/sh -c '{command}'"
 
     def look(name):
-        machine.execute(f"systemctl reset-failed nidril-share-{name}; systemctl start nidril-share-{name}")
+        machine.execute(f"systemctl reset-failed nidril-share-{name} || true; systemctl start nidril-share-{name}")
         return machine.execute(f"systemctl is-failed nidril-share-{name}")[1].strip()
 
     nas.start()

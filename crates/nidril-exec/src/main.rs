@@ -1,19 +1,49 @@
-use nidril_exec::{bind, Executor};
-use std::{env, error::Error, path::PathBuf, process::ExitCode};
+use nidril_exec::{bind, procfile, proposal, Executor};
+use std::{
+    env,
+    error::Error,
+    io::{self, Read},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:disks=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
+    "usage: nidril-executor recipe <name> <source> <branch> < nidril.json
+       nidril-executor procfile <name> <source> <branch> < Procfile, a zero byte, package.json
+       nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:vouch|:disks=<directory>|:nas=<directory>|:proposals=<directory>|:space=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:silences=<directory>|:signals=<directory>|:network=<directory>|:domains=<directory>|:found=<directory>|:takes=<directory>|:uplink=<directory>|:mesh=<directory>|:welcome|:rules=<socket>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:shares=<name>,<name>...|:open=<port>,<port>...";
 
+/// A file or two, each no longer than what a recipe may be.
+const MOST_READ: u64 = 5 * proposal::MOST_BYTES;
 const OPEN: &str = ":open=";
+const SHARES: &str = ":shares=";
 const BACKUP: &str = ":backup=";
 const DATABASES: &str = ":databases=";
 const DNS: &str = ":dns=";
+const COMPONENTS: &str = ":components=";
+const SYSTEM: &str = ":system=";
+const SCRIPTS: &str = ":scripts=";
+const EVENTS: &str = ":events=";
+const FILES: &str = ":files=";
+const MAIL: &str = ":mail=";
+const PROPOSALS: &str = ":proposals=";
+const SILENCES: &str = ":silences=";
+const SIGNALS: &str = ":signals=";
+const NETWORK: &str = ":network=";
+const DOMAINS: &str = ":domains=";
+const FOUND: &str = ":found=";
+const TAKES: &str = ":takes=";
+const UPLINK: &str = ":uplink=";
+const MESH: &str = ":mesh=";
+const NAS: &str = ":nas=";
+const RULES: &str = ":rules=";
 const LOGS: &str = ":logs=";
 const SIGNIN: &str = ":signin=";
 const METRICS: &str = ":metrics=";
 const REQUESTS: &str = ":requests=";
 const AUDIT: &str = ":audit=";
 const DISKS: &str = ":disks=";
+const SPACE: &str = ":space=";
+const ACCOUNTS: &str = ":accounts=";
 const VARIABLES: &str = ":variables=";
 const GUARD: &str = ":guard=";
 const UPDATES: &str = ":updates=";
@@ -24,7 +54,27 @@ const STAGES: &str = ":stages=";
 const PAGES: &str = ":pages=";
 const COPIES: &str = ":copies=";
 
+type Reader = fn(&str, &str, &str, &str) -> Result<String, String>;
+
+/// Say what the recipe read on the standard input asks for.
+fn tell(name: &str, source: &str, branch: &str, read: Reader) -> Result<(), Box<dyn Error>> {
+    let mut text = String::new();
+    io::stdin().take(MOST_READ).read_to_string(&mut text)?;
+    println!("{}", read(&text, name, source, branch)?);
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
+    if let [word, name, source, branch] = args {
+        let reader: Option<Reader> = match word.as_str() {
+            "recipe" => Some(proposal::read),
+            "procfile" => Some(procfile::read),
+            _ => None,
+        };
+        if let Some(reader) = reader {
+            return tell(name, source, branch, reader);
+        }
+    }
     let (allowed, args) = match args {
         [flag, uid, rest @ ..] if flag == "--allow-uid" => (Some(uid.parse::<u32>()?), rest),
         _ => (None, args),
@@ -63,13 +113,63 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         .partition(|d| d.starts_with(REQUESTS));
     let (audit, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with(AUDIT));
+    let (space, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with(SPACE));
     let (disks, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with(DISKS));
+    let (accounts, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(ACCOUNTS));
     let (variables, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(VARIABLES));
     let (dns, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with(DNS));
+    let (components, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(COMPONENTS));
+    let (files, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with(FILES));
+    let (mail, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with(MAIL));
+    let (silences, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(SILENCES));
+    let (signals, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(SIGNALS));
+    let (network, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(NETWORK));
+    let (proposals, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(PROPOSALS));
+    let (nas, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with(NAS));
+    let (uplink, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(UPLINK));
+    let (mesh, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with(MESH));
+    let (found, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(FOUND) || d.starts_with(TAKES));
+    let (domains, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(DOMAINS));
+    let (welcomes, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| *d == ":welcome");
+    let (rules, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| d.starts_with(RULES));
+    let (events, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(EVENTS));
+    let (scripts, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(SCRIPTS));
+    let (system, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(SYSTEM));
     let (databases, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(DATABASES));
@@ -97,6 +197,11 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         .partition(|d| d.starts_with(COPIES));
     let (opened, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| *d == ":public");
+    let (shares, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(SHARES));
+    let (vouched, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| *d == ":vouch");
     let (pushes, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| *d == ":push");
     let (inbox, declarations): (Vec<&String>, Vec<&String>) =
@@ -147,6 +252,60 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     if let Some(directory) = backups.first().and_then(|d| d.strip_prefix(BACKUP)) {
         executor = executor.saved(PathBuf::from(directory));
     }
+    if let Some(directory) = files.first().and_then(|d| d.strip_prefix(FILES)) {
+        executor = executor.with_files(PathBuf::from(directory));
+    }
+    if let Some(directory) = proposals.first().and_then(|d| d.strip_prefix(PROPOSALS)) {
+        executor = executor.with_proposals(PathBuf::from(directory));
+    }
+    if let Some(directory) = mail.first().and_then(|d| d.strip_prefix(MAIL)) {
+        executor = executor.with_mail(PathBuf::from(directory));
+    }
+    if let Some(directory) = silences.first().and_then(|d| d.strip_prefix(SILENCES)) {
+        executor = executor.with_silences(PathBuf::from(directory));
+    }
+    if let Some(socket) = rules.first().and_then(|d| d.strip_prefix(RULES)) {
+        executor = executor.with_rules(PathBuf::from(socket));
+    }
+    if let Some(directory) = nas.first().and_then(|d| d.strip_prefix(NAS)) {
+        executor = executor.with_nas(PathBuf::from(directory));
+    }
+    if let Some(directory) = mesh.first().and_then(|d| d.strip_prefix(MESH)) {
+        executor = executor.with_mesh(PathBuf::from(directory));
+    }
+    if let Some(directory) = uplink.first().and_then(|d| d.strip_prefix(UPLINK)) {
+        executor = executor.with_uplink(PathBuf::from(directory));
+    }
+    if let Some(asked) = found.first() {
+        let takes = asked.strip_prefix(TAKES);
+        if let Some(directory) = takes.or_else(|| asked.strip_prefix(FOUND)) {
+            executor = executor.with_found(PathBuf::from(directory), takes.is_some());
+        }
+    }
+    if let Some(directory) = domains.first().and_then(|d| d.strip_prefix(DOMAINS)) {
+        executor = executor.with_domains(PathBuf::from(directory));
+    }
+    if !welcomes.is_empty() {
+        executor = executor.welcoming();
+    }
+    if let Some(directory) = network.first().and_then(|d| d.strip_prefix(NETWORK)) {
+        executor = executor.with_network(PathBuf::from(directory));
+    }
+    if let Some(directory) = signals.first().and_then(|d| d.strip_prefix(SIGNALS)) {
+        executor = executor.with_signals(PathBuf::from(directory));
+    }
+    if let Some(directory) = events.first().and_then(|d| d.strip_prefix(EVENTS)) {
+        executor = executor.with_events(PathBuf::from(directory));
+    }
+    if let Some(directory) = scripts.first().and_then(|d| d.strip_prefix(SCRIPTS)) {
+        executor = executor.with_scripts(PathBuf::from(directory));
+    }
+    if let Some(directory) = system.first().and_then(|d| d.strip_prefix(SYSTEM)) {
+        executor = executor.upgrading(PathBuf::from(directory));
+    }
+    if let Some(directory) = components.first().and_then(|d| d.strip_prefix(COMPONENTS)) {
+        executor = executor.with_components(PathBuf::from(directory));
+    }
     if let Some(directory) = dns.first().and_then(|d| d.strip_prefix(DNS)) {
         executor = executor.pointing(PathBuf::from(directory));
     }
@@ -168,8 +327,14 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     if let Some(directory) = audit.first().and_then(|d| d.strip_prefix(AUDIT)) {
         executor = executor.audited(PathBuf::from(directory));
     }
+    if let Some(directory) = space.first().and_then(|d| d.strip_prefix(SPACE)) {
+        executor = executor.with_space(PathBuf::from(directory));
+    }
     if let Some(directory) = disks.first().and_then(|d| d.strip_prefix(DISKS)) {
         executor = executor.with_disks(PathBuf::from(directory));
+    }
+    if let Some(directory) = accounts.first().and_then(|d| d.strip_prefix(ACCOUNTS)) {
+        executor = executor.with_accounts(PathBuf::from(directory));
     }
     if let Some(directory) = variables.first().and_then(|d| d.strip_prefix(VARIABLES)) {
         executor = executor.setting(PathBuf::from(directory));
@@ -200,6 +365,12 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if !opened.is_empty() {
         executor = executor.publishing();
+    }
+    if let Some(list) = shares.first().and_then(|d| d.strip_prefix(SHARES)) {
+        executor = executor.sharing(list.split(',').map(String::from).collect());
+    }
+    if !vouched.is_empty() {
+        executor = executor.vouching();
     }
     if !pushes.is_empty() {
         executor = executor.pushing();

@@ -1,5 +1,5 @@
 use nidril_exec::{Action, Executor};
-use std::{fs, path::PathBuf};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
 fn lab(name: &str) -> (PathBuf, Executor) {
     let dir = std::env::temp_dir().join(format!("nidril-declare-{name}-{}", std::process::id()));
@@ -58,6 +58,7 @@ fn only_a_plain_declaration_is_an_action() {
         "schedule shop clean-up daily",
         "unschedule shop clean-up",
         "schedule shop clean-up never",
+        "schedule shop queue always",
         "suspend shop clean-up",
         "resume shop clean-up",
         "previews shop off",
@@ -108,6 +109,8 @@ fn only_a_plain_declaration_is_an_action() {
         "use guard crowdsec",
         "use registry distribution",
         "use vault openbao",
+        "use files garage",
+        "use files versitygw",
         "use logs loki",
         "find nginx connection refused",
         "find nginx GET /a.b",
@@ -494,7 +497,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach,public\n"
         ),
         "{told}"
     );
@@ -631,7 +634,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1067,8 +1070,12 @@ fn a_group_of_variables_is_given_in_order_to_those_who_take_it() {
     assert!(run(&host, "create group shop").is_err());
     assert!(run(&host, "share absent shop").is_err());
     assert!(run(&host, "share shop shop").is_err());
-    // A static site reads no variable, and a group takes none from another.
-    assert!(run(&host, "share company blog").is_err());
+    // A static site is built with them. A group takes none from another.
+    run(&host, "share company blog").unwrap();
+    run(&host, "unshare company blog").unwrap();
+    run(&host, "create database data").unwrap();
+    assert!(run(&host, "share company data").is_err());
+    run(&host, "remove data").unwrap();
     assert!(run(&host, "share company staging").is_err());
     run(&host, "share company shop").unwrap();
     run(&host, "share staging shop").unwrap();
@@ -1391,6 +1398,23 @@ fn a_task_is_suspended_without_losing_its_times() {
 }
 
 #[test]
+fn a_task_that_runs_all_the_time_is_not_for_an_application_that_sleeps() {
+    let (file, host) = lab("always");
+    run(&host, "create node shop https://forge.test/me/all main").unwrap();
+    run(&host, "schedule shop queue always").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("\nschedule=shop queue always"), "{told}");
+    assert!(run(&host, "sleep shop 15").is_err());
+    run(&host, "suspend shop queue").unwrap();
+    assert!(run(&host, "sleep shop 15").is_err());
+    run(&host, "unschedule shop queue").unwrap();
+    run(&host, "sleep shop 15").unwrap();
+    assert!(run(&host, "schedule shop queue always").is_err());
+    run(&host, "schedule shop queue daily").unwrap();
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn an_application_opens_to_some_groups_and_back_to_whoever_signs_in() {
     let (file, host) = lab("among");
     let host = host.joined(file.with_file_name("report"));
@@ -1410,4 +1434,808 @@ fn an_application_opens_to_some_groups_and_back_to_whoever_signs_in() {
     assert!(!run(&host, "declared").unwrap().contains("among="));
     run(&host, "join blog").unwrap();
     assert!(run(&host, "declared").unwrap().ends_with("\njoin=blog"));
+}
+
+#[test]
+fn an_address_elsewhere_is_watched_and_shown() {
+    let (_, executor) = lab("watch");
+    for text in [
+        "create watch partner https://partner.example.org/health",
+        "create watch mail tcp://mail.example.org:25",
+        "create watch router http://192.0.2.1:8080/",
+    ] {
+        assert_eq!(text.parse::<Action>().unwrap().to_string(), text);
+        run(&executor, text).unwrap();
+    }
+    run(&executor, "create status open").unwrap();
+    run(&executor, "announce open partner").unwrap();
+    let told = run(&executor, "declared").unwrap();
+    for line in [
+        "partner watch",
+        "watch=partner https://partner.example.org/health",
+        "shown=open partner",
+    ] {
+        assert!(told.lines().any(|one| one == line), "{told}");
+    }
+    assert!(run(&executor, "limit partner 5").is_err());
+    run(&executor, "remove partner").unwrap();
+    assert!(!run(&executor, "declared").unwrap().contains("partner"));
+}
+
+#[test]
+fn what_is_watched_is_a_plain_address() {
+    for address in [
+        "ftp://example.org",
+        "https://",
+        "https://me:secret@example.org/",
+        "https://example.org/?token=1",
+        "https://example.org:0/",
+        "https://example.org:70000/",
+        "tcp://example.org",
+        "tcp://example.org:25/x",
+        "file:///etc/passwd",
+        "https://example.org/../x",
+        "https://localhost/",
+    ] {
+        let text = format!("create watch one {address}");
+        assert!(text.parse::<Action>().is_err(), "{text}");
+    }
+}
+
+#[test]
+fn a_portal_takes_a_sign_in_and_shows_links() {
+    let (_, executor) = lab("portal");
+    run(&executor, "create link wiki https://wiki.example.org/a").unwrap();
+    run(
+        &executor,
+        "create link books https://books.example.org for editors,writers",
+    )
+    .unwrap();
+    let told = run(&executor, "declared").unwrap();
+    for line in [
+        "wiki link",
+        "link=wiki https://wiki.example.org/a",
+        "among=books editors,writers",
+    ] {
+        assert!(told.lines().any(|one| one == line), "{told}");
+    }
+    for text in [
+        "create link one tcp://mail.example.org:25",
+        "create link one https://example.org for",
+        "create link one https://example.org for A",
+        "create link one javascript:alert(1)",
+    ] {
+        assert!(text.parse::<Action>().is_err(), "{text}");
+    }
+    let text = "create link books https://books.example.org for editors,writers";
+    assert_eq!(text.parse::<Action>().unwrap().to_string(), text);
+}
+
+#[test]
+fn an_image_built_here_has_tasks_too_and_a_compose_file_has_none() {
+    let (file, host) = lab("image-tasks");
+    run(
+        &host,
+        "create dockerfile shop https://github.com/me/shop main 80",
+    )
+    .unwrap();
+    run(
+        &host,
+        "create compose stack https://github.com/me/stack main web 80",
+    )
+    .unwrap();
+    run(&host, "schedule shop clean never").unwrap();
+    run(&host, "before shop migrate").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("\nschedule=shop clean never"), "{told}");
+    assert!(told.contains("\nbefore=shop migrate"), "{told}");
+    // The name of a task, never a command.
+    assert!("schedule shop /bin/sh daily".parse::<Action>().is_err());
+    assert!("before shop rm -rf".parse::<Action>().is_err());
+    assert!(run(&host, "schedule stack clean daily").is_err());
+    assert!(run(&host, "before stack migrate").is_err());
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn what_is_built_here_bears_labels_to_be_published_with_others() {
+    let (file, host) = lab("labels");
+    run(&host, "create node shop https://github.com/me/shop main").unwrap();
+    run(&host, "create image wiki docker.io/me/wiki:1 80").unwrap();
+    run(&host, "label shop night,front").unwrap();
+    assert!(run(&host, "label shop front,night").is_err());
+    assert!(run(&host, "declared")
+        .unwrap()
+        .contains("\nlabels=shop front,night"));
+    assert!(run(&host, "label wiki front").is_err());
+    assert!(run(&host, "label absent front").is_err());
+    for wrong in [
+        "label shop Front",
+        "label shop a,a",
+        "label shop",
+        "label shop a b",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    assert_eq!(
+        "label shop front,night"
+            .parse::<Action>()
+            .unwrap()
+            .to_string(),
+        "label shop front,night"
+    );
+    run(&host, "label shop none").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("labels="));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_task_from_elsewhere_is_waited_for_by_the_digest_of_its_address() {
+    let (file, host) = lab("signals");
+    let digest = "a".repeat(64);
+    run(&host, &format!("create signal night-copy 24h {digest}")).unwrap();
+    assert!(run(&host, &format!("create signal night-copy 1h {digest}")).is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("night-copy signal"), "{told}");
+    assert!(told.contains("\nsignal=night-copy 24h") && !told.contains(&digest));
+    for wrong in [
+        "4m", "0h", "721h", "91d", "24", "h", "1w", "24H", "+5h", "05h", "",
+    ] {
+        let asked = format!("create signal other {wrong} {digest}");
+        assert!(asked.parse::<Action>().is_err(), "{wrong}");
+    }
+    assert!("create signal other 24h secret".parse::<Action>().is_err());
+    run(&host, "remove night-copy").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("night-copy"));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_usual_alert_of_the_host_is_turned_off_and_back_on() {
+    let (file, host) = lab("usual");
+    assert!(run(&host, "warn memory on").is_err());
+    run(&host, "warn memory off").unwrap();
+    run(&host, "warn load off").unwrap();
+    assert!(run(&host, "warn load off").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("quiet=load,memory"), "{told}");
+    assert!(!told.contains("alerts alerts"), "{told}");
+    run(&host, "warn memory on").unwrap();
+    run(&host, "warn load on").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("quiet="));
+    for wrong in [
+        "warn",
+        "warn memory",
+        "warn cpu off",
+        "warn memory maybe",
+        "warn load off now",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    run(&host, "create database alerts").unwrap();
+    assert!(run(&host, "warn load off").is_err());
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_container_reads_the_files_of_another_one_which_cannot_go_meanwhile() {
+    let (file, host) = lab("mounted");
+    run(&host, "create image photos ghcr.io/me/photos:1 80 /data").unwrap();
+    run(&host, "create image gallery ghcr.io/me/gallery:1 80 /data").unwrap();
+    run(&host, "create image bare ghcr.io/me/bare:1 80").unwrap();
+    run(&host, "create database notes").unwrap();
+    for refused in [
+        "mount gallery bare /photos",
+        "mount gallery notes /photos",
+        "mount gallery absent /photos",
+        "mount notes photos /photos",
+        "mount gallery photos /data",
+        "mount gallery photos /data/photos",
+        "unmount gallery photos",
+    ] {
+        assert!(run(&host, refused).is_err(), "{refused}");
+    }
+    run(&host, "mount gallery photos /photos").unwrap();
+    assert!(run(&host, "mount gallery photos /photos").is_err());
+    run(&host, "mount gallery photos /srv/photos").unwrap();
+    run(&host, "mount bare photos /data").unwrap();
+    assert!(run(&host, "mount bare gallery /data/more").is_err());
+    run(&host, "mount bare gallery /data-too").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("mounted=gallery photos /srv/photos"),
+        "{told}"
+    );
+    assert!(run(&host, "remove photos").is_err());
+    run(&host, "unmount bare photos").unwrap();
+    run(&host, "remove gallery").unwrap_err();
+    run(&host, "remove bare").unwrap();
+    run(&host, "remove gallery").unwrap();
+    run(&host, "remove photos").unwrap();
+    for wrong in [
+        "mount gallery photos",
+        "mount gallery photos /",
+        "mount gallery photos photos",
+        "mount gallery photos /a/../b",
+        "mount gallery photos /a:rw",
+        "mount gallery gallery /photos",
+        "mount gallery photos /photos rw",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_service_of_the_host_is_looked_at_and_never_acted_on() {
+    let (file, host) = lab("units");
+    let directory = file.parent().unwrap().to_path_buf();
+    let asked = directory.join("systemctl");
+    fs::write(
+        &asked,
+        "#!/bin/sh\necho \"$@\" >> \"$0.log\"\ncase \"$2\" in gone*) echo LoadState=not-found; echo ActiveState=inactive ;; *) echo LoadState=loaded; echo ActiveState=active; echo StateChangeTimestamp=@1700000000 ;; esac\n",
+    )
+    .unwrap();
+    fs::set_permissions(&asked, fs::Permissions::from_mode(0o755)).unwrap();
+    let host = host.system(asked.clone(), "/proc/net".into());
+    assert_eq!(run(&host, "units").unwrap(), "");
+    run(&host, "create unit mail postfix").unwrap();
+    run(&host, "create unit old gone@1").unwrap();
+    assert!(run(&host, "create unit mail dovecot").is_err());
+    assert_eq!(
+        run(&host, "units").unwrap(),
+        "mail postfix active 1700000000\nold gone@1 absent -"
+    );
+    for refused in [
+        "restart postfix",
+        "stop mail",
+        "logs postfix",
+        "inspect postfix",
+    ] {
+        let action = refused.parse::<Action>();
+        assert!(
+            action.is_err() || host.execute(&action.unwrap()).is_err(),
+            "{refused}"
+        );
+    }
+    let kept = fs::read_to_string(directory.join("systemctl.log")).unwrap();
+    assert!(kept.lines().all(|line| line.starts_with("show ")), "{kept}");
+    for wrong in [
+        "",
+        "-a",
+        "a b",
+        "a;b",
+        "a/b",
+        "postfix.service",
+        "$(id)",
+        "a\\x2d",
+    ] {
+        assert!(
+            format!("create unit one {wrong}")
+                .parse::<Action>()
+                .is_err(),
+            "{wrong}"
+        );
+    }
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn a_certificate_is_asked_only_where_the_host_knows_its_authority() {
+    let (file, without) = lab("vouched");
+    run(&without, "create image wiki ghcr.io/me/wiki:1 80").unwrap();
+    assert!(run(&without, "vouch wiki on").is_err());
+    assert!(!run(&without, "capabilities").unwrap().contains("vouch"));
+    let host = Executor::new([])
+        .unwrap()
+        .declaring(file.clone())
+        .vouching();
+    assert!(run(&host, "capabilities").unwrap().contains(",vouch"));
+    assert!(run(&host, "vouch wiki off").is_err());
+    run(&host, "vouch wiki on").unwrap();
+    assert!(run(&host, "vouch wiki on").is_err());
+    run(&host, "route wiki wiki.example.org private").unwrap();
+    assert!(run(&host, "declared").unwrap().contains("vouched=wiki"));
+    run(&without, "vouch wiki off").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("vouched"));
+    run(&host, "create database notes").unwrap();
+    assert!(run(&host, "vouch notes on").is_err());
+    for wrong in [
+        "vouch wiki",
+        "vouch wiki yes",
+        "vouch ../x on",
+        "vouch wiki on now",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn the_answers_of_some_paths_are_kept_for_a_time() {
+    let (file, host) = lab("cached");
+    run(&host, "create image wiki ghcr.io/me/wiki:1 80").unwrap();
+    assert!(run(&host, "purge wiki").is_err());
+    run(&host, "cache wiki /assets/* 3600").unwrap();
+    assert!(run(&host, "cache wiki /assets/* 3600").is_err());
+    run(&host, "cache wiki /assets/* 60").unwrap();
+    run(&host, "cache wiki /logo.svg 5").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("cached=wiki /assets/* 60") && told.contains("cached=wiki /logo.svg 5"));
+    run(&host, "purge wiki").unwrap();
+    run(&host, "purge wiki").unwrap();
+    assert!(fs::read_to_string(&file).unwrap().contains("\"purged\":2"));
+    run(&host, "uncache wiki /logo.svg").unwrap();
+    assert!(run(&host, "uncache wiki /logo.svg").is_err());
+    for number in 1..20 {
+        run(&host, &format!("cache wiki /{number} 5")).unwrap();
+    }
+    assert!(run(&host, "cache wiki /more 5").is_err());
+    run(&host, "create database notes").unwrap();
+    assert!(run(&host, "cache notes /a 5").is_err());
+    for wrong in [
+        "cache wiki /* 5",
+        "cache wiki / 5",
+        "cache wiki /a 0",
+        "cache wiki /a 05",
+        "cache wiki /a 2592001",
+        "cache wiki /../a 5",
+        "cache wiki /oauth2/* 5",
+        "cache wiki /a;b 5",
+        "cache wiki /a",
+        "purge wiki now",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_container_is_given_only_the_shares_of_its_host() {
+    let (file, without) = lab("connected");
+    run(&without, "create image wiki ghcr.io/me/wiki:1 80 /data").unwrap();
+    run(&without, "create image photos ghcr.io/me/photos:1 80 /data").unwrap();
+    assert!(run(&without, "connect wiki nas /library").is_err());
+    assert!(!run(&without, "capabilities").unwrap().contains("shares="));
+    let host = Executor::new([]).unwrap().declaring(file.clone());
+    let host = host.sharing(vec!["nas".into(), "films".into()]);
+    let can = run(&host, "capabilities").unwrap();
+    assert!(can.contains(",connect") && can.contains("shares=nas,films"));
+    assert!(run(&host, "connect wiki other /library").is_err());
+    assert!(run(&host, "connect wiki nas /data/library").is_err());
+    run(&host, "connect wiki nas /library").unwrap();
+    assert!(run(&host, "connect wiki nas /library").is_err());
+    assert!(run(&host, "connect wiki films /library/films").is_err());
+    assert!(run(&host, "mount wiki photos /library").is_err());
+    run(&host, "mount wiki photos /photos").unwrap();
+    assert!(run(&host, "connect wiki films /photos").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("connected=wiki nas /library"));
+    let change: Action = "connect wiki nas /library".parse().unwrap();
+    assert!(matches!(change, Action::Declare(change) if change.lender() == Some("nas")));
+    run(&without, "disconnect wiki nas").unwrap();
+    assert!(run(&without, "disconnect wiki nas").is_err());
+    run(&host, "create database notes").unwrap();
+    assert!(run(&host, "connect notes nas /library").is_err());
+    for wrong in [
+        "connect wiki nas",
+        "connect wiki nas library",
+        "connect wiki nas /a/../b",
+        "connect wiki ../nas /a",
+        "disconnect wiki",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn the_measures_an_application_publishes_are_collected() {
+    let (file, host) = lab("scraped");
+    run(&host, "create image wiki ghcr.io/me/wiki:1 80").unwrap();
+    assert!(run(&host, "unscrape wiki").is_err());
+    run(&host, "scrape wiki /metrics").unwrap();
+    assert!(run(&host, "scrape wiki /metrics").is_err());
+    assert!(run(&host, "declared")
+        .unwrap()
+        .contains("scraped=wiki /metrics"));
+    run(&host, "unscrape wiki").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("scraped="));
+    run(&host, "create node shop https://forge.example/me/shop main").unwrap();
+    run(&host, "sleep shop 15").unwrap();
+    assert!(run(&host, "scrape shop /metrics").is_err());
+    run(&host, "sleep shop off").unwrap();
+    run(&host, "scrape shop /metrics").unwrap();
+    assert!(run(&host, "sleep shop 15").is_err());
+    run(&host, "create site blog https://forge.example/me/blog main").unwrap();
+    assert!(run(&host, "scrape blog /metrics").is_err());
+    for wrong in [
+        "scrape wiki",
+        "scrape wiki /",
+        "scrape wiki metrics",
+        "scrape wiki /a;b",
+        "scrape wiki /a /b",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn an_alert_looks_at_the_measures_of_an_application() {
+    let (file, host) = lab("ruled");
+    run(&host, "create image wiki ghcr.io/me/wiki:1 80").unwrap();
+    let failing = "share asked_total{code=5*} of asked_total 5m above 2.5";
+    assert!(run(&host, &format!("rule wiki failing {failing}")).is_err());
+    run(&host, "scrape wiki /metrics").unwrap();
+    run(&host, &format!("rule wiki failing {failing}")).unwrap();
+    assert!(run(&host, &format!("rule wiki failing {failing}")).is_err());
+    assert!(run(&host, "unrule wiki other").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains(&format!("rule=wiki failing {failing}")),
+        "{told}"
+    );
+    assert!(run(&host, "unscrape wiki").is_err());
+    for n in 1..10 {
+        run(&host, &format!("rule wiki r{n} rate a 5m above {n}")).unwrap();
+    }
+    assert!(run(&host, "rule wiki more rate a 5m above 1").is_err());
+    run(&host, "rule wiki failing rate a 5m above 1").unwrap();
+    for label in [
+        "failing", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9",
+    ] {
+        run(&host, &format!("unrule wiki {label}")).unwrap();
+    }
+    run(&host, "unscrape wiki").unwrap();
+    for wrong in [
+        "rule wiki a rate b",
+        "foresee wiki rate b",
+        "rule wiki A rate b 5m above 1",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    let asked = format!("foresee wiki {failing}");
+    assert_eq!(asked.parse::<Action>().unwrap().to_string(), asked);
+    assert!(run(&host, &asked).is_err(), "nothing keeps measures here");
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_tile_shows_figures_its_application_tells() {
+    let (file, host) = lab("figures");
+    let host = host.joined(file.with_file_name("report"));
+    run(&host, "use signin pocket-id").unwrap();
+    run(&host, "create node shop https://forge.example/me/shop main").unwrap();
+    let sold = "indicate shop sold /api/stats data.0.sold X-Key STATS_KEY";
+    assert!(run(&host, sold).is_err(), "it has no tile");
+    run(&host, "join shop").unwrap();
+    run(&host, sold).unwrap();
+    assert!(run(&host, sold).is_err());
+    assert!(run(&host, "sleep shop 15").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("indicator=shop sold /api/stats data.0.sold X-Key STATS_KEY"),
+        "{told}"
+    );
+    for n in 1..4 {
+        run(&host, &format!("indicate shop n{n} /api/stats n{n}")).unwrap();
+    }
+    assert!(run(&host, "indicate shop more /api/stats n").is_err());
+    assert!(run(&host, "unindicate shop other").is_err());
+    for label in ["sold", "n1", "n2", "n3"] {
+        run(&host, &format!("unindicate shop {label}")).unwrap();
+    }
+    assert!(!run(&host, "declared").unwrap().contains("indicator="));
+    run(&host, "sleep shop 15").unwrap();
+    assert!(run(&host, "indicate shop sold /api/stats n").is_err());
+    for wrong in [
+        "indicate shop sold stats n",
+        "indicate shop sold /stats a..b",
+        "indicate shop sold /stats a X-Key",
+        "indicate shop sold /stats a Host KEY",
+        "indicate shop sold /stats a X-Key K-E",
+        "indicate shop sold /stats a|b",
+        "indicate shop Sold /stats a",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_device_comes_in_by_its_own_key_and_an_address_of_its_own() {
+    let (file, none) = lab("device");
+    let key = |first: char| format!("{first}{}8=", "a".repeat(41));
+    let create = |name: &str, first| format!("create device {name} {}", key(first));
+    assert!(run(&none, &create("phone", 'a')).is_err(), "no network");
+    let host = Executor::new([]).unwrap().declaring(file.clone());
+    let host = host.with_network(file.with_file_name("network"));
+    run(&host, "use network wireguard").unwrap();
+    run(&host, &create("phone", 'a')).unwrap();
+    run(&host, &create("laptop", 'b')).unwrap();
+    assert!(run(&host, &create("other", 'b')).is_err(), "the same key");
+    assert!(run(&host, "remove network").is_err());
+    let numbers = || {
+        let kept: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        ["phone", "laptop", "other"].map(|name| kept["apps"][name]["number"].as_u64())
+    };
+    assert_eq!(numbers(), [Some(2), Some(3), None]);
+    run(&host, "remove phone").unwrap();
+    run(&host, &create("other", 'c')).unwrap();
+    assert_eq!(numbers(), [None, Some(3), Some(2)]);
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("numbered=laptop 3") && !told.contains(&key('b')),
+        "{told}"
+    );
+    for wrong in [
+        "",
+        "short",
+        &"a".repeat(44),
+        &format!("{}9=", "a".repeat(42)),
+    ] {
+        let text = format!("create device phone {wrong}");
+        assert!(text.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn one_public_application_answers_the_domains_of_its_customers() {
+    let (file, none) = lab("welcome");
+    let shop = "create node shop https://forge.example.org/me/shop main";
+    run(&none, shop).unwrap();
+    assert!(run(&none, "welcome shop /known").is_err(), "no authority");
+    let host = Executor::new([]).unwrap().declaring(file.clone());
+    let host = host.publishing().welcoming();
+    assert!(run(&host, "welcome shop /known").is_err(), "not public");
+    run(&host, "route shop shop.example.org public").unwrap();
+    run(&host, "welcome shop /known").unwrap();
+    assert!(run(&host, "welcome shop /known").is_err(), "already so");
+    assert!(run(&host, "declared")
+        .unwrap()
+        .contains("admitted=shop /known"));
+    for conflict in ["route shop shop.example.org private", "sleep shop 15"] {
+        assert!(run(&host, conflict).is_err(), "{conflict}");
+    }
+    run(&host, &shop.replace("shop", "other")).unwrap();
+    run(&host, "route other other.example.org public").unwrap();
+    assert!(
+        run(&host, "welcome other /known").is_err(),
+        "another has them"
+    );
+    run(&host, "unwelcome shop").unwrap();
+    run(&host, "welcome other /known").unwrap();
+    for wrong in [
+        "welcome shop",
+        "welcome shop /",
+        "welcome shop known",
+        "welcome shop /a?b",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_hidden_host_calls_a_gateway_that_serves_its_addresses() {
+    let (file, _) = lab("relay");
+    let host = Executor::new([]).unwrap().declaring(file.clone());
+    let host = host.with_network(file.with_file_name("network"));
+    let key = format!("{}8=", "a".repeat(42));
+    run(&host, "use network wireguard").unwrap();
+    run(&host, &format!("create device home {key}")).unwrap();
+    let relay = "create relay shop shop.example.org home https";
+    assert!(run(&host, relay).is_err(), "nothing public here");
+    let host = host.publishing();
+    assert!(run(&host, "create relay shop shop.example.org none https").is_err());
+    run(&host, relay).unwrap();
+    assert!(run(&host, "create relay two shop.example.org home http").is_err());
+    assert!(
+        run(&host, "remove home").is_err(),
+        "an address is served by it"
+    );
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("relayed=shop shop.example.org home https"),
+        "{told}"
+    );
+    run(&host, "remove shop").unwrap();
+    run(&host, "remove home").unwrap();
+    let uplink = format!("create uplink gateway gateway.example.org:51820 {key} 10.90.7.2");
+    run(&host, &uplink).unwrap();
+    assert!(run(&host, &uplink.replace("uplink gateway", "uplink other")).is_err());
+    for wrong in [
+        uplink.replace("10.90.7.2", "203.0.113.2"),
+        uplink.replace(":51820", ""),
+        uplink.replace("8=", "9="),
+        relay.replace("https", "tcp"),
+        relay.replace("shop.example.org", "shop"),
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn changes_made_together_are_all_written_or_none_is() {
+    let (_, executor) = lab("together");
+    let source = "https://forge.example/me/shop main";
+    let asked =
+        format!("together shop + create node shop {source} database + schedule shop clean daily");
+    assert!(run(&executor, &asked).unwrap().contains("recorded"));
+    let declared = run(&executor, "declared").unwrap();
+    assert!(declared.contains("shop node") && declared.contains("clean"));
+    let taken = format!(
+        "together wiki + create node wiki {source} + attach wiki shop + create database shop"
+    );
+    assert!(run(&executor, &taken).is_err());
+    assert_eq!(run(&executor, "declared").unwrap(), declared);
+}
+
+#[test]
+fn what_is_protected_is_neither_removed_nor_written_over() {
+    const REFUSAL: &str = "this is protected: lift the protection first";
+    let (file, _) = lab("protect");
+    let nowhere = file.with_file_name("nowhere");
+    let host = Executor::new([])
+        .unwrap()
+        .declaring(file)
+        .saved(nowhere.clone())
+        .lending(nowhere);
+    run(&host, "create database shop").unwrap();
+    assert!(run(&host, "protect other").is_err());
+    assert!(run(&host, "unprotect shop").is_err(), "already so");
+    run(&host, "protect shop").unwrap();
+    assert!(run(&host, "protect shop").is_err(), "already so");
+    assert!(run(&host, "declared").unwrap().contains("protected=shop"));
+    for refused in ["remove shop", "restore shop 1a2b3c4d", "load shop shop.sql"] {
+        assert_eq!(run(&host, refused).unwrap_err(), REFUSAL, "{refused}");
+    }
+    assert_ne!(run(&host, "restore other 1a2b3c4d").unwrap_err(), REFUSAL);
+    run(&host, "unprotect shop").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("protected="));
+    assert_ne!(run(&host, "load shop shop.sql").unwrap_err(), REFUSAL);
+    run(&host, "remove shop").unwrap();
+    for bad in [
+        "protect",
+        "protect shop now",
+        "protect Shop",
+        "unprotect ../shop",
+    ] {
+        assert!(bad.parse::<Action>().is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_front_is_given_the_public_keys_of_a_backend_and_no_other() {
+    let (_, host) = lab("borrow");
+    for line in [
+        "create compose base https://github.com/me/base main kong 8000",
+        "create site front https://github.com/me/front main",
+        "create node shop https://github.com/me/shop main",
+        "create database data",
+    ] {
+        run(&host, line).unwrap();
+    }
+    let asked = "borrow front base address=VITE_URL,ANON_KEY=VITE_KEY";
+    assert_eq!(asked.parse::<Action>().unwrap().to_string(), asked);
+    run(&host, asked).unwrap();
+    assert!(run(&host, asked).is_err(), "already so");
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("borrowed=front base ANON_KEY=VITE_KEY,address=VITE_URL")
+            || told.contains("borrowed=front base address=VITE_URL,ANON_KEY=VITE_KEY"),
+        "{told}"
+    );
+    assert!(run(&host, "remove base").is_err(), "still given");
+    assert!(
+        run(&host, "borrow front base ANON_KEY=KEY").is_err(),
+        "a site only shows"
+    );
+    assert!(run(&host, "borrow front data address=VITE_DATA").is_err());
+    assert!(
+        run(&host, "borrow front shop address=VITE_URL").is_err(),
+        "given twice"
+    );
+    run(&host, "borrow shop base SERVICE_ROLE_KEY=BASE_KEY").unwrap();
+    for bad in [
+        "borrow front base",
+        "borrow front front address=VITE_URL",
+        "borrow front base SERVICE_ROLE_KEY=VITE_KEY",
+        "borrow front base JWT_SECRET=NEXT_PUBLIC_KEY",
+        "borrow front base ANON_KEY=VITE_KEY,address=VITE_KEY",
+        "borrow front base ANON_KEY",
+        "borrow front base ANON_KEY=VITE-KEY",
+    ] {
+        assert!(bad.parse::<Action>().is_err(), "{bad}");
+    }
+    run(&host, "unborrow front base").unwrap();
+    assert!(run(&host, "unborrow front base").is_err());
+    run(&host, "unborrow shop base").unwrap();
+    run(&host, "remove base").unwrap();
+}
+
+#[test]
+fn a_service_is_served_to_one_host_and_used_by_one_application() {
+    const KEY: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
+    const OTHER_KEY: &str = "TrMvSoP4jYQlY6RIzBgbssQqY3vxI2Pi+y71lOWWXX0=";
+    let (_, host) = lab("mesh");
+    for line in [
+        "create node shop https://github.com/me/shop main",
+        "create compose base https://github.com/me/base main kong 8000",
+        "create site front https://github.com/me/front main",
+        "create database data",
+    ] {
+        run(&host, line).unwrap();
+    }
+    let peer = format!("peer far {KEY} 10.91.0.2 far.example.org:51821");
+    assert!(run(&host, &peer).is_err(), "no address of its own yet");
+    assert!(run(&host, "part far").unwrap().contains("nothing to cut"));
+    run(&host, "create mesh 10.91.0.1").unwrap();
+    assert!(run(&host, "create mesh 10.91.0.9").is_err(), "only one");
+    assert!(run(&host, "serve shop far").is_err(), "not linked yet");
+    run(&host, &peer).unwrap();
+    for taken in [
+        format!("peer third {OTHER_KEY} 10.91.0.2 -"),
+        format!("peer third {OTHER_KEY} 10.91.0.1 -"),
+        format!("peer third {KEY} 10.91.0.3 -"),
+    ] {
+        assert!(run(&host, &taken).is_err(), "{taken}");
+    }
+    run(&host, &format!("peer third {OTHER_KEY} 10.91.0.3 -")).unwrap();
+
+    run(&host, "serve shop far").unwrap();
+    assert!(run(&host, "serve shop far").is_err(), "already so");
+    assert!(run(&host, "unserve shop third").is_err(), "never lent");
+    assert!(run(&host, "serve front far").is_err(), "only files");
+    assert!(run(&host, "serve data far").is_err());
+    run(&host, "reach base STOCK_URL stock far 28602").unwrap();
+    assert!(run(&host, "reach base STOCK_URL stock nowhere 28602").is_err());
+    assert!(run(&host, "reach front STOCK_URL stock far 28602").is_err());
+    assert!(run(&host, "borrow base shop address=STOCK_URL").is_err());
+    run(&host, "borrow base shop address=SHOP_URL").unwrap();
+    assert!(run(&host, "reach base SHOP_URL stock far 28602").is_err());
+
+    let told = run(&host, "declared").unwrap();
+    for line in [
+        "meshed=10.91.0.1",
+        "peer=far 10.91.0.2",
+        "served=shop 28600 far",
+        "reached=base STOCK_URL stock far 28602",
+    ] {
+        assert!(told.lines().any(|one| one == line), "{line} in {told}");
+    }
+    assert!(run(&host, "remove mesh").is_err(), "still linked");
+    run(&host, "part far").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        !told.contains("far") && told.contains("peer=third"),
+        "{told}"
+    );
+    assert!(!told.contains("served=") && !told.contains("reached="));
+    run(&host, "part third").unwrap();
+    run(&host, "remove mesh").unwrap();
+}
+
+#[test]
+fn a_host_that_declares_nothing_has_no_line_to_cut() {
+    let host = Executor::new([]).unwrap();
+    assert!(run(&host, "part far").unwrap().contains("nothing to cut"));
+    assert!(run(&host, "create mesh 10.91.0.1").is_err());
+    for bad in [
+        "create mesh 10.90.0.1",
+        "create mesh 10.91.0.255",
+        "create mesh 10.91.0.0",
+        "peer far short 10.91.0.2 -",
+        "peer far xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg= 10.91.0.2 far;id:1",
+        "reach base URL stock far 80",
+        "reach base 9URL stock far 28600",
+        "part",
+        "part Far",
+    ] {
+        assert!(bad.parse::<Action>().is_err(), "{bad}");
+    }
 }

@@ -3,6 +3,7 @@ use crate::{
     seal::HostKey,
     text,
 };
+use nidril_core::environment_file::{is_public, is_secret_key};
 use rustix::fs::OFlags;
 use serde::Deserialize;
 use std::{
@@ -17,12 +18,31 @@ use std::{
 
 const MAX_REQUEST: u64 = 8 * 1024;
 const MAX_FILE: u64 = 256 * 1024;
+/// The role of a visitor nobody knows.
+const ANYONE: &str = "anon";
+const NOT_SET: &str = "this variable is not set";
 const PRIVATE: u32 = 0o600;
 const SHARED: u32 = 0o640;
 /// Half seconds left to a vault that does not answer: someone waits behind a screen.
 const VAULT_TRIES: &str = "6";
 /// How long an answer waits for the one who asked.
 const KEPT: Duration = Duration::from_secs(600);
+
+/// What is handed to the builds of an application.
+#[derive(Debug, Deserialize)]
+struct Build {
+    file: PathBuf,
+    /// All of them, for what has no other moment to read them. Otherwise only
+    /// those whose name says that they are for everyone.
+    every: bool,
+}
+
+/// A variable of another application, under a name of its own.
+#[derive(Debug, Deserialize)]
+struct Borrowed {
+    owner: String,
+    from: String,
+}
 
 #[derive(Debug, Deserialize)]
 pub struct App {
@@ -42,6 +62,14 @@ pub struct App {
     /// Reads the variables too, and is left alone while it publishes.
     #[serde(default)]
     publisher: Option<String>,
+    /// Given over those of its groups, by name.
+    #[serde(default)]
+    borrowed: BTreeMap<String, Borrowed>,
+    /// What the host itself knows, such as where another application answers.
+    #[serde(default)]
+    known: BTreeMap<String, String>,
+    #[serde(default)]
+    build: Option<Build>,
     /// The command that keeps its variables, instead of the file. Those already
     /// in the file stay there until they are set again.
     #[serde(default)]
@@ -103,6 +131,14 @@ fn request(path: &Path) -> io::Result<String> {
     Ok(content)
 }
 
+/// A signed token says in clear which role it gives.
+fn opens_everything(value: &str) -> bool {
+    let claims = value.split('.').nth(1).and_then(text::decode);
+    let claims =
+        claims.and_then(|claims| serde_json::from_slice::<serde_json::Value>(&claims).ok());
+    claims.is_some_and(|claims| claims["role"].as_str().is_some_and(|role| role != ANYONE))
+}
+
 impl Host {
     fn current(app: &App) -> Result<String, String> {
         match fs::File::open(&app.file) {
@@ -144,7 +180,7 @@ impl Host {
     }
 
     /// Returns the application whose variables changed.
-    fn apply(&self, request: &str) -> Result<String, String> {
+    fn apply(&self, request: &str) -> Result<(String, bool), String> {
         let words: Vec<&str> = request.trim_end().split(' ').collect();
         let (name, variable, sealed) = match words.as_slice() {
             ["set" | "import", name, variable, sealed] => (*name, *variable, Some(*sealed)),
@@ -164,21 +200,32 @@ impl Host {
                 Some(String::from_utf8(opened).map_err(|_| "a value is text")?)
             }
         };
-        let content = Self::current(app)?;
         if app.unit.is_none() {
             self.suits_all(name, variable, value.as_deref())?;
         }
         if let Some(vault) = &app.vault {
-            Self::keep(app, vault, name, variable, value.as_deref())?;
-            return Ok(name.into());
+            // A build reads the file, and what anyone can read has nothing to hide.
+            let is_open = variable.split(',').all(is_public);
+            if !is_open || value.is_none() {
+                Self::keep(app, vault, name, variable, value.as_deref())?;
+                return Ok((name.into(), false));
+            }
+            // One the vault still had would be read in place of the new one.
+            for one in variable.split(',') {
+                match Self::keep(app, vault, name, one, None) {
+                    Err(reason) if reason != NOT_SET => return Err(reason),
+                    _ => {}
+                }
+            }
         }
+        let content = Self::current(app)?;
         let next = match (words[0], &value) {
             ("import", Some(values)) => Self::imported(content, app.style, variable, values)?,
             _ => file::with(&content, app.style, variable, value.as_deref())?,
         };
         write(&app.file, next.as_bytes(), PRIVATE)
             .map_err(|e| format!("variables not written: {}", e.kind()))?;
-        Ok(name.into())
+        Ok((name.into(), true))
     }
 
     /// In the vault, and no longer in the file.
@@ -203,7 +250,7 @@ impl Host {
             let kept = Self::pass(vault, &["list", name], "")?;
             let is_known = |one: &str| one == variables;
             if !kept.lines().any(is_known) && !written.iter().any(|one| is_known(one)) {
-                return Err("this variable is not set".into());
+                return Err(NOT_SET.into());
             }
             [(variables, None)].into()
         };
@@ -257,6 +304,20 @@ impl Host {
         })
     }
 
+    /// Left where it is when everyone would read a key with every right.
+    fn lent(&self, name: &str, one: &Borrowed) -> Result<String, String> {
+        let Borrowed { owner, from } = one;
+        let app = self.apps.get(owner).ok_or("an application is missing")?;
+        let value = file::read(&Self::current(app)?, app.style)
+            .into_iter()
+            .find_map(|(name, value)| (name == *from).then_some(value))
+            .ok_or(format!("{owner} has no {from} to give"))?;
+        if is_public(name) && (is_secret_key(&value) || opens_everything(&value)) {
+            return Err(format!("{from} of {owner} is a secret key"));
+        }
+        Ok(value)
+    }
+
     /// Everything an application is given, in the way it reads it.
     fn joined(&self, app: &App) -> Result<String, String> {
         let own = Self::current(app)?;
@@ -265,6 +326,10 @@ impl Host {
         for group in &app.groups {
             let group = self.apps.get(group).ok_or("a group is missing")?;
             given.extend(file::values(&Self::current(group)?));
+        }
+        given.extend(app.known.clone());
+        for (name, one) in &app.borrowed {
+            given.insert(name.clone(), self.lent(name, one)?);
         }
         given.retain(|name, _| !names.contains(name) && !file::is_reserved(name));
         given
@@ -300,6 +365,40 @@ impl Host {
                     changed.extend(is_new.then(|| name.clone()));
                 }
                 Err(e) => eprintln!("the variables of {name} were not written: {}", e.kind()),
+            }
+        }
+        changed
+    }
+
+    /// Written apart for what builds: it never holds the file of the application.
+    /// Returns whose builds are now given something else.
+    fn hand_to_builds(&self) -> BTreeSet<String> {
+        let mut changed = BTreeSet::new();
+        for (name, app) in &self.apps {
+            let Some(build) = &app.build else {
+                continue;
+            };
+            let given = match self.joined(app) {
+                Ok(given) => file::read(&given, app.style),
+                Err(reason) => {
+                    eprintln!("the builds of {name} keep the variables they had: {reason}");
+                    continue;
+                }
+            };
+            let next: String = given
+                .iter()
+                .filter(|(variable, _)| build.every || is_public(variable))
+                .filter(|(variable, _)| !file::is_reserved(variable))
+                .map(|(variable, value)| format!("{variable}={value}\n"))
+                .collect();
+            if fs::read_to_string(&build.file).unwrap_or_default() == next {
+                continue;
+            }
+            match write(&build.file, next.as_bytes(), PRIVATE) {
+                Ok(()) => {
+                    changed.insert(name.clone());
+                }
+                Err(e) => eprintln!("the builds of {name} were not given theirs: {}", e.kind()),
             }
         }
         changed
@@ -351,6 +450,10 @@ impl Host {
             }
             return self.tell_publisher(app);
         }
+        // What is only built has nothing else to restart.
+        if app.publisher.as_ref() == Some(unit) {
+            return self.tell_publisher(app);
+        }
         let state = self.systemctl(&["show", "-p", "ActiveState", "--value", unit]);
         if state.is_some_and(|state| state != "inactive")
             && self.systemctl(&["restart", "--no-block", unit]).is_none()
@@ -384,6 +487,16 @@ impl Host {
                 app.groups
                     .iter()
                     .map(|group| format!("from {name} {group}")),
+            );
+            if let Some(build) = &app.build {
+                let which = if build.every { "every" } else { "public" };
+                lines.push(format!("build {name} {which}"));
+            }
+            lines.extend(app.known.keys().map(|known| format!("lent {name} {known}")));
+            lines.extend(
+                app.borrowed
+                    .keys()
+                    .map(|lent| format!("lent {name} {lent}")),
             );
             if app.together.is_some() && self.joined(app).is_err() {
                 lines.push(format!("apart {name}"));
@@ -479,16 +592,16 @@ impl Host {
             let outcome = content
                 .map_err(|_| "not a request".to_string())
                 .and_then(|content| self.apply(&content));
-            if let Ok(name) = &outcome {
+            if let Ok((name, is_here)) = &outcome {
                 // The vault already restarted what it gave something new.
-                let is_kept = self.apps.get(name).is_some_and(|app| app.vault.is_some());
-                changed.extend((!is_kept).then(|| name.clone()));
+                changed.extend(is_here.then(|| name.clone()));
             }
             if let Some(id) = id {
                 answers.push((id.to_string(), outcome));
             }
         }
         changed.extend(self.join());
+        let built = self.hand_to_builds();
         self.report()?;
         for (id, outcome) in &answers {
             let outcome = outcome
@@ -498,6 +611,11 @@ impl Host {
         }
         for name in &changed {
             self.restart(name);
+        }
+        for name in built.difference(&changed) {
+            if let Some(app) = self.apps.get(name) {
+                self.tell_publisher(app);
+            }
         }
         Ok(())
     }

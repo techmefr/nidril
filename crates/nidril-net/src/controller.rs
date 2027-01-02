@@ -1,4 +1,5 @@
 mod api;
+mod boards;
 
 use crate::{inventory, wire};
 use aws_lc_rs::digest::{digest, SHA256};
@@ -8,7 +9,7 @@ use nidril_core::{
     job::{JobState, Observation},
     teams::{expand, may_give, may_join, may_leave, Member},
 };
-use nidril_exec::{shown, Action, Step};
+use nidril_exec::{shown, Action, Script, Step};
 use nidril_pki::{Authority, Role, Validity};
 use nidril_store::{Decision, Job, Store, StoreError};
 
@@ -16,7 +17,7 @@ pub use nidril_store::{Place, Seen};
 use rustls::{pki_types::CertificateDer, ServerConfig, ServerConnection, StreamOwned};
 use std::{
     fmt, io,
-    net::{TcpListener, TcpStream},
+    net::{IpAddr, TcpListener, TcpStream},
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, Mutex, MutexGuard,
@@ -95,16 +96,27 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
     }
     match action.parse::<Action>() {
         Ok(
-            Action::Status(application) | Action::Builds(application) | Action::Visits(application),
+            Action::Status(application)
+            | Action::Builds(application)
+            | Action::Visits(application)
+            | Action::Foresee {
+                name: application, ..
+            }
+            | Action::Draw {
+                name: application, ..
+            },
         ) => Ok((Verb::Read, application)),
         // A right of its own: reading a status is not reading journals.
         Ok(Action::Logs(_) | Action::Find { .. } | Action::Build { .. }) => {
             Ok((Verb::Read, "logs".into()))
         }
         // Neither is knowing where an application is weak.
-        Ok(Action::Vulnerabilities(_) | Action::Explanation(_) | Action::Decisions) => {
-            Ok((Verb::Read, "vulnerabilities".into()))
-        }
+        Ok(
+            Action::Vulnerabilities(_)
+            | Action::Uses(_)
+            | Action::Explanation(_)
+            | Action::Decisions,
+        ) => Ok((Verb::Read, "vulnerabilities".into())),
         // Living with a flaw is not for whoever deploys the application.
         Ok(Action::Decide(_)) => Ok((Verb::Deploy, "vulnerabilities".into())),
         // Changing a running service takes the same right as deploying it.
@@ -113,6 +125,27 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Restore { name, .. }) => Ok((Verb::Deploy, name)),
         // A right of its own: deploying an application never gives this one.
         Ok(Action::Point(_)) => Ok((Verb::Deploy, "dns".into())),
+        // Neither does it give the whole host.
+        Ok(Action::Upgrade(_)) => Ok((Verb::Deploy, "system".into())),
+        Ok(Action::Events) => Ok((Verb::Read, "host".into())),
+        // Who may choose where it goes may have it sent there again.
+        Ok(Action::Resend(_)) => Ok((Verb::Deploy, "host".into())),
+        // It may hold the data of anyone: a right on one application is not enough.
+        Ok(Action::Adopt { .. }) => Ok((Verb::Deploy, "host".into())),
+        // Whoever may make this application may read what it asks for.
+        Ok(Action::Propose { name, .. }) => Ok((Verb::Deploy, name)),
+        // Who may change how a relay is reached may try it.
+        Ok(Action::Files(group) | Action::Mail { group, .. }) => Ok((Verb::Deploy, group)),
+        // Whoever deploys an application knows when it is expected to be down.
+        Ok(Action::Silence(asked)) => Ok((Verb::Deploy, asked.name().into())),
+        Ok(Action::Scripts) => Ok((Verb::Read, "host".into())),
+        // Each script has its own right: who may clean a disk may not do the rest.
+        Ok(Action::Script(
+            Script::Run { name, .. }
+            | Script::Stop(name)
+            | Script::Suspend(name)
+            | Script::Resume(name),
+        )) => Ok((Verb::Deploy, format!("nidril-script-{name}"))),
         // Whoever deploys an application already runs what reads its database.
         Ok(Action::Database(database)) => Ok((Verb::Deploy, database.name().into())),
         Ok(Action::Inspect(_) | Action::Ports | Action::Capabilities) => {
@@ -135,6 +168,18 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Certificates
             | Action::Audit
             | Action::Disks
+            | Action::Space
+            | Action::Silences
+            | Action::Signals
+            | Action::Devices
+            | Action::Uplink
+            | Action::Mesh
+            | Action::Nas(_)
+            | Action::Domains
+            | Action::Found
+            | Action::Units
+            | Action::Accounts
+            | Action::System
             | Action::Firewall
             | Action::Backups
             | Action::Dns
@@ -173,6 +218,8 @@ struct Renewal {
 
 struct State {
     store: Store,
+    /// Who was last refused for calling from elsewhere, from where and when.
+    elsewhere: Option<(String, IpAddr, u64)>,
 }
 
 const STALE: &str = "the plan changed, or was never approved";
@@ -195,11 +242,17 @@ fn digest_of(job: &Job, place: &Place) -> String {
 }
 
 /// An approval holds for the plan it was given for. A change queued before its
-/// environment was protected has none.
+/// environment was protected has none. Cutting the line to a host that was
+/// revoked takes none: nobody has to agree for an access to end.
 fn stale(store: &Store, job: &Job) -> Result<bool, ControllerError> {
     let place = store.place_of(&job.target)?;
     if let Some(approved) = store.approved(job.id)? {
         return Ok(place.map(|place| digest_of(job, &place)) != Some(approved));
+    }
+    if let Some(host) = job.action.strip_prefix("part ") {
+        if !store.enrolled_agents()?.iter().any(|one| one == host) {
+            return Ok(false);
+        }
     }
     let (verb, _) = need(&job.action)?;
     Ok(match place {
@@ -235,7 +288,10 @@ impl Controller {
     /// Running jobs are left as they are: their agents may still answer.
     pub fn new(store: Store) -> Self {
         Self {
-            state: Mutex::new(State { store }),
+            state: Mutex::new(State {
+                store,
+                elsewhere: None,
+            }),
             open: AtomicUsize::new(0),
             polling: AtomicUsize::new(0),
             renewal: None,
@@ -371,8 +427,25 @@ impl Controller {
         Ok(())
     }
 
+    /// The other hosts are told to cut their line to it. That waits for
+    /// nobody's agreement: it only takes an access away.
     pub fn revoke(&self, agent: &str) -> Result<(), ControllerError> {
-        self.state().store.revoke(agent)?;
+        let mut state = self.state();
+        let enrolled = state.store.enrolled_agents()?;
+        state.store.revoke(agent)?;
+        let cut = format!("part {agent}");
+        if !enrolled.iter().any(|one| one == agent) || cut.parse::<Action>().is_err() {
+            return Ok(());
+        }
+        let at = now();
+        for other in enrolled.iter().filter(|one| *one != agent) {
+            let key = format!("{cut} on {other} at {at}");
+            let job = state.store.submit_by(other, &key, &cut, "local")?.job;
+            if job.state == JobState::Requested {
+                state.store.advance(job.id, JobState::Planned)?;
+                state.store.advance(job.id, JobState::Queued)?;
+            }
+        }
         Ok(())
     }
 
@@ -845,6 +918,7 @@ impl Controller {
 
     fn answer(&self, socket: TcpStream, tls: Arc<ServerConfig>, wait: Duration) -> io::Result<()> {
         socket.set_write_timeout(Some(IO_TIMEOUT))?;
+        let from = socket.peer_addr()?.ip();
         let connection = ServerConnection::new(tls).map_err(io::Error::other)?;
         let timed = Timed {
             socket,
@@ -864,7 +938,7 @@ impl Controller {
             .and_then(|rest| rest.strip_suffix(" HTTP/1.1"))
             .unwrap_or("");
         if let Some(call) = path.strip_prefix("/api/") {
-            let Some(principal) = self.operator_of(&peer) else {
+            let Some(principal) = self.operator_of(&peer, from) else {
                 return finish(&mut stream, "403 Forbidden", "");
             };
             let (status, body) = self.api(&principal, call, &request.body);
@@ -1023,7 +1097,85 @@ mod tests {
             (Verb::Deploy, "dns".to_string())
         );
         assert_eq!(need("dns").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("uses log4j").unwrap(),
+            (Verb::Read, "vulnerabilities".to_string())
+        );
+        assert_eq!(need("system").unwrap(), (Verb::Read, "host".to_string()));
+        let whole = (Verb::Deploy, "system".to_string());
+        assert_eq!(need("upgrade prepare").unwrap(), whole);
+        assert_eq!(need("upgrade restart").unwrap(), whole);
+        assert!(need("upgrade apply latest").is_err());
+        assert_eq!(need("events").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("resend 0123456789ab").unwrap(),
+            (Verb::Deploy, "host".to_string())
+        );
+        assert_eq!(need("scripts").unwrap(), (Verb::Read, "host".to_string()));
+        let clean = (Verb::Deploy, "nidril-script-clean-store".to_string());
+        assert_eq!(need("script run clean-store days=30").unwrap(), clean);
+        assert_eq!(need("script stop clean-store").unwrap(), clean);
+        assert!(need("script run clean-store days=$(id)").is_err());
+        assert_eq!(need("accounts").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("disks").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("files photos").unwrap(),
+            (Verb::Deploy, "photos".to_string())
+        );
+        assert_eq!(
+            need("mail relay me@example.org").unwrap(),
+            (Verb::Deploy, "relay".to_string())
+        );
+        assert_eq!(
+            need("silence shop 4h moving it").unwrap(),
+            (Verb::Deploy, "shop".to_string())
+        );
+        assert_eq!(
+            need("unsilence host").unwrap(),
+            (Verb::Deploy, "host".to_string())
+        );
+        assert_eq!(need("silences").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("draw shop rate orders 5m 24h").unwrap(),
+            (Verb::Read, "shop".to_string())
+        );
+        assert_eq!(
+            need("draw host cpu 24h").unwrap(),
+            (Verb::Read, "host".to_string())
+        );
+        assert_eq!(
+            need("foresee shop rate orders 5m above 1").unwrap(),
+            (Verb::Read, "shop".to_string())
+        );
+        assert_eq!(
+            need("rule shop busy rate orders 5m above 1").unwrap(),
+            (Verb::Deploy, "shop".to_string())
+        );
+        assert_eq!(need("domains").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("found").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("adopt docker old_wiki wiki").unwrap(),
+            (Verb::Deploy, "host".to_string())
+        );
+        assert_eq!(need("uplink").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("mesh").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("serve shop far").unwrap(),
+            (Verb::Deploy, "shop".to_string())
+        );
+        assert_eq!(need("nas attic").unwrap(), (Verb::Read, "host".to_string()));
+        let asked = "https://forge.example/me/shop main";
+        assert_eq!(
+            need(&format!("propose shop {asked}")).unwrap(),
+            (Verb::Deploy, "shop".to_string())
+        );
+        let all = format!("together shop + create node shop {asked} + create database shop-db mariadb + attach shop shop-db");
+        assert_eq!(need(&all).unwrap(), (Verb::Deploy, "shop".to_string()));
+        assert_eq!(lender(&all).as_deref(), Some("shop-db"));
+        assert_eq!(need("devices").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("signals").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("units").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("space").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("databases").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(lender("share company shop").as_deref(), Some("company"));
         assert_eq!(lender("announce open shop").as_deref(), Some("open"));
@@ -1069,6 +1221,43 @@ mod tests {
         controller.revoke("lab").unwrap();
         assert!(controller.take(&peer).unwrap().is_none());
         assert_eq!(controller.job_state(id).unwrap(), JobState::Queued);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn the_others_cut_their_line_to_a_revoked_host_without_waiting_for_an_agreement() {
+        let path = std::env::temp_dir().join(format!("nidril-cut-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let controller = Controller::new(Store::open(&path).unwrap());
+        let certificates = [1, 2, 3].map(|n| CertificateDer::from(vec![n]));
+        for (certificate, name) in certificates.iter().zip(["lost", "near", "far"]) {
+            controller.enrol(certificate, name).unwrap();
+        }
+        let place = Place {
+            organisation: "home".into(),
+            project: "site".into(),
+            environment: "production".into(),
+        };
+        controller.place("near", place).unwrap();
+        let early = controller
+            .submit_action("near", "early", "part far")
+            .unwrap();
+        controller.protect("home", "production", true).unwrap();
+        controller.revoke("nobody").unwrap();
+        assert!(controller
+            .take(&fingerprint(&certificates[1]))
+            .unwrap()
+            .is_none());
+        controller.revoke("lost").unwrap();
+        for certificate in &certificates[1..] {
+            let job = controller.take(&fingerprint(certificate)).unwrap().unwrap();
+            assert_eq!(job.action, "part lost");
+        }
+        assert_eq!(controller.job_state(early).unwrap(), JobState::Failed);
+        assert!(controller
+            .take(&fingerprint(&certificates[0]))
+            .unwrap()
+            .is_none());
         std::fs::remove_file(&path).unwrap();
     }
 }

@@ -36,6 +36,40 @@ let
   restic = "${reach} --password-file ${cfg.passwordFile}";
   credentials = lib.optionalString (cfg.environmentFile != null) "set -a; . ${cfg.environmentFile}; set +a";
 
+  # Services of the host that hold still while their folders are copied. What was
+  # stopped is noted first, so that it starts again however the backup ends.
+  coldUnits = lib.mapAttrsToList (_: one: one.unit) cfg.cold;
+  stopped = "${work}/stopped";
+  awaken = pkgs.writeShellScript "nidril-backup-awaken" ''
+    set -u
+    export PATH=${lib.makeBinPath [ pkgs.coreutils config.systemd.package ]}
+    said=0
+    for one in ${stopped}/*; do
+      [ -e "$one" ] || continue
+      unit=$(basename "$one")
+      if systemctl start "$unit"; then rm -f "$one"; else echo "$unit does not start again: read its journal" >&2; said=1; fi
+    done
+    exit $said
+  '';
+  freeze = pkgs.writeShellScript "nidril-backup-freeze" ''
+    set -eu
+    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk config.systemd.package ]}
+    umask 077
+    name=$1 unit=$2
+    shift 2
+    for path in "$@"; do [ -d "$path" ] || { echo "$name: $path is not a folder" >&2; exit 1; }; done
+    needed=$(du -scB1 "$@" | awk 'END { print $1 }')
+    free=$(df --output=avail -B1 ${work} | tail -1)
+    [ "$free" -gt "$((needed + needed / 10))" ] || { echo "$name: not enough space for its copy, it was not stopped" >&2; exit 1; }
+    mkdir -p ${stopped} "${staging}/cold/$name"
+    trap ${awaken} EXIT
+    if systemctl is-active --quiet "$unit"; then
+      : > "${stopped}/$unit"
+      systemctl stop "$unit"
+    fi
+    cp -a --parents --reflink=auto "$@" "${staging}/cold/$name"
+  '';
+
   dump = name: command: ''
     ( set -o pipefail; ${command} ) > ${staging}/dumps/${name}
   '';
@@ -514,6 +548,7 @@ let
       ${lib.optionalString hasDatabases (lib.concatMapStrings (name: "echo 'database ${name}'\n") nidril.databases)}
       ${lib.concatMapStrings (name: "echo 'database ${name}'\n") nidril.mariadb.databases}
       ${lib.concatMapStrings (name: "echo 'files ${name}'\n") (builtins.attrNames folders)}
+      ${lib.concatMapStrings (name: "echo 'cold ${name}'\n") (builtins.attrNames cfg.cold)}
       ${lib.optionalString nidril.controller.enable "echo 'controller nidril'"}
       ${lib.concatMapStrings (name: "echo 'restorable ${name}'\n") restorable}
       [ "$storage" != ok ] || cat ${work}/copies 2>/dev/null || true
@@ -575,6 +610,16 @@ in
       default = true;
       description = "Also keep the data folders of the applications of this host. They are copied while in use.";
     };
+    cold = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          unit = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9@_-][A-Za-z0-9@_.-]*\\.service"; example = "jellyfin.service"; description = "Stopped for the time of the copy, then started again if it was running."; };
+          paths = lib.mkOption { type = lib.types.nonEmptyListOf (lib.types.strMatching "/[A-Za-z0-9@_./-]+"); example = [ "/var/lib/jellyfin" ]; };
+        };
+      });
+      default = { };
+      description = "Services that Nidril does not run, whose folders are only whole when nothing writes to them.";
+    };
     dumps = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
       default = { };
@@ -609,6 +654,13 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = lib.mapAttrsToList (name: one: {
+      assertion = builtins.match "[a-z0-9][a-z0-9-]*" name != null && config.systemd.services ? ${lib.removeSuffix ".service" one.unit};
+      message = "services.nidril.backup.cold.${name}: needs a plain name, and the unit of a service of this host.";
+    }) cfg.cold ++ [ {
+      assertion = lib.allUnique coldUnits && !lib.any (unit: lib.hasPrefix "nidril-" unit || unit == "restic-backups-nidril.service") coldUnits;
+      message = "services.nidril.backup.cold: each unit once, and none of Nidril itself.";
+    } ];
     environment.systemPackages = [ status drill restore key pkgs.restic ];
     services.nidril.backup.repository = lib.mkIf (away != null) "sftp:${away.user}@${away.host}:${away.directory}";
     systemd.tmpfiles.rules = [
@@ -662,6 +714,7 @@ in
         umask 077
         rm -rf ${staging}
         mkdir -p ${staging}/dumps
+        ${lib.concatStrings (lib.mapAttrsToList (name: one: "${freeze} ${lib.escapeShellArgs ([ name one.unit ] ++ one.paths)}\n") cfg.cold)}
         ${lib.concatStrings (lib.mapAttrsToList dump cfg.dumps)}
         ${lib.optionalString config.services.nidril.controller.enable ''
           # A consistent copy of a database that stays in use.
@@ -673,7 +726,7 @@ in
           rmdir "$snapshot"
         ''}
       '';
-      backupCleanupCommand = "rm -rf ${staging}";
+      backupCleanupCommand = "${lib.optionalString (cfg.cold != { }) "${awaken} || true\n"}rm -rf ${staging}";
     };
 
     systemd.services.nidril-backup-key = {

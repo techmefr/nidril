@@ -5,6 +5,7 @@
 mod access;
 mod agent;
 mod audit;
+mod client;
 mod controller;
 mod files;
 mod identity;
@@ -30,11 +31,14 @@ const USAGE: &str = "usage:
                     [<project> [<environment> [<host> [<resource>]]]]
   nidril-fleet submit-as <controller-dir> <principal> <agent> <key> <action>
   nidril-fleet operator-keys <dir>
-  nidril-fleet operator-add <controller-dir> <request-file> <principal> <out-certificate> <days>
+  nidril-fleet operator-add <controller-dir> <request-file> <principal> <out-certificate> <days> [<networks>]
   nidril-fleet operator-revoke <controller-dir> <principal>
+  nidril-fleet operators-ending <controller-dir> <days>
   nidril-fleet api <operator-dir> <controller-address> <call> [<json>]
+  nidril-fleet client
   nidril-fleet console <operator-dir> <controller-address> [<port>]
   nidril-fleet mcp <operator-dir> <controller-address> [act]
+  nidril-fleet publish <operator-dir> <controller-address> <label>
   nidril-fleet doctor <controller-dir> [<controller-address>]
   nidril-fleet backup <controller-dir> <new-dir>
   nidril-fleet restore <backup-dir> <empty-controller-dir>
@@ -42,7 +46,9 @@ const USAGE: &str = "usage:
   nidril-fleet audit-verify <controller-dir> [<head-noted-earlier>]
   nidril-fleet audit-export <controller-dir>
   nidril-fleet agent-keys <dir>
-  nidril-fleet agent-run <dir> <controller-address> [<executor-socket>]";
+  nidril-fleet agent-run <dir> <controller-address> [<executor-socket>]
+  nidril-fleet agent-request <dir>
+  nidril-fleet agent-move <dir> <certificate> <authority> <controller-address>";
 
 type Outcome = Result<(), Box<dyn Error>>;
 
@@ -85,18 +91,26 @@ fn run(args: &[&str]) -> Outcome {
             access::submit_as(dir.as_ref(), principal, agent, key, action)
         }
         ["operator-keys", dir] => operator::keys(dir.as_ref()),
-        ["operator-add", dir, request, principal, out, days] => operator::add(
-            dir.as_ref(),
-            request.as_ref(),
-            principal,
-            out.as_ref(),
-            days.parse()?,
-        ),
+        ["operator-add", dir, request, principal, out, days, ref networks @ ..]
+            if networks.len() <= 1 =>
+        {
+            operator::add(
+                dir.as_ref(),
+                request.as_ref(),
+                principal,
+                out.as_ref(),
+                days.parse()?,
+                networks.first().copied(),
+            )
+        }
+        ["operators-ending", dir, days] => operator::ending(dir.as_ref(), days.parse()?),
         ["operator-revoke", dir, principal] => operator::revoke(dir.as_ref(), principal),
         ["mcp", dir, address] => operator::mcp(dir.as_ref(), address, false),
         ["mcp", dir, address, "act"] => operator::mcp(dir.as_ref(), address, true),
         ["api", dir, address, call] => operator::call(dir.as_ref(), address, call, "{}"),
         ["api", dir, address, call, body] => operator::call(dir.as_ref(), address, call, body),
+        ["client"] => client::print(),
+        ["publish", dir, address, label] => operator::publish(dir.as_ref(), address, label),
         ["console", dir, address] => operator::console(dir.as_ref(), address, 7480),
         ["console", dir, address, port] => operator::console(dir.as_ref(), address, port.parse()?),
         ["doctor", dir] => recovery::doctor(dir.as_ref(), None),
@@ -105,6 +119,13 @@ fn run(args: &[&str]) -> Outcome {
         ["restore", from, dir] => recovery::restore(from.as_ref(), dir.as_ref()),
         ["export", dir] => recovery::export(dir.as_ref()),
         ["agent-keys", dir] => agent::keys(dir.as_ref()),
+        ["agent-request", dir] => agent::request(dir.as_ref()),
+        ["agent-move", dir, certificate, authority, address] => agent::move_to(
+            dir.as_ref(),
+            certificate.as_ref(),
+            authority.as_ref(),
+            address,
+        ),
         ["agent-run", dir, address] => agent::run(dir.as_ref(), address, None),
         ["agent-run", dir, address, socket] => agent::run(dir.as_ref(), address, Some(socket)),
         _ => Err(USAGE.into()),

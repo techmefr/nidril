@@ -2,6 +2,7 @@
 # nginx, with a preview of every other branch if asked.
 { config, lib, pkgs, ... }:
 let
+  inherit (import ../certificate.nix) overTls;
   cfg = config.services.nidril;
   sites = cfg.sites;
 
@@ -46,9 +47,9 @@ let
       Group = publisher name;
       UMask = "0022";
       ExecStart = "${cfg.package}/bin/nidril-publish serve ${settings name site} %d";
-      LoadCredential = [ "webhook:${site.secretsDirectory}/webhook" "forge:${site.secretsDirectory}/given-webhook" ];
+      LoadCredential = [ "webhook:${site.secretsDirectory}/webhook" "forge:${site.secretsDirectory}/given-webhook" "build:${site.secretsDirectory}/build.env" ];
       # Taken when nothing was given from the console: a comment.
-      SetCredential = [ "forge:#" ];
+      SetCredential = [ "forge:#" "build:#" ];
       # A build is the only thing heavy there: it gives way to what is served.
       MemoryMax = cfg.buildMemory;
       MemorySwapMax = 0;
@@ -70,7 +71,7 @@ let
   '';
   tls = site:
     lib.optionalAttrs site.acme { forceSSL = true; enableACME = true; }
-    // lib.optionalAttrs (!site.acme && site.certificate != null) { forceSSL = true; useACMEHost = site.certificate; };
+    // lib.optionalAttrs (!site.acme && site.certificate != null) (overTls site.certificate);
   # The branch is the first label of the host, and nothing else.
   access = site: import ../preview-access.nix { inherit lib; networks = cfg.privateNetworks; inherit (site) hookPort; };
   previewHost = site: "~^(?<preview>[a-z0-9-]+)${lib.replaceStrings [ "." ] [ "\\." ] (site.previews.separator + site.previews.domain)}$";
@@ -109,10 +110,7 @@ let
           extraConfig = (access site).guard;
         };
       };
-    } // lib.optionalAttrs (site.previews.certificate != null) {
-      forceSSL = true;
-      useACMEHost = site.previews.certificate;
-    };
+    } // lib.optionalAttrs (site.previews.certificate != null) (overTls site.previews.certificate);
     "previews-check-${name}" = {
       serverName = previewHost site;
       listen = loopback site;

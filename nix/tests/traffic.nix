@@ -4,7 +4,10 @@ let
   slow = pkgs.runCommand "slow" { } ''
     mkdir -p $out/www/cgi-bin
     printf '#!/bin/sh\nsleep "''${QUERY_STRING:-0}"\nprintf "X-Frame-Options: ALLOWALL\\r\\n\\r\\nsaid"\n' > $out/www/cgi-bin/say
-    chmod +x $out/www/cgi-bin/say
+    # Each answer is another one: the same twice was kept.
+    printf '#!/bin/sh\nprintf "Content-Type: text/plain\\r\\n\\r\\n"\ncat /proc/sys/kernel/random/uuid\n' > $out/www/cgi-bin/now
+    printf '#!/bin/sh\nprintf "Content-Type: text/plain\\r\\nSet-Cookie: a=b\\r\\n\\r\\n"\ncat /proc/sys/kernel/random/uuid\n' > $out/www/cgi-bin/mine
+    chmod +x $out/www/cgi-bin/*
   '';
   image = pkgs.dockerTools.buildImage {
     name = "nidril-test";
@@ -35,6 +38,8 @@ let
       "/gone/*" = { to = "/"; permanent = true; };
     }; };
     tuned = app 8670 { proxy = { body = 1; seconds = 2; }; headers = { X-Frame-Options = "DENY"; Content-Security-Policy = "default-src 'self'; report-to \"x\""; }; };
+    held = app 8690 { cached = { "/cgi-bin/*" = 4; }; refused = [ "192.168.1.2" ]; purged = 1; };
+    said = app 8710 { scraped = "/echo"; };
     shut = app 8650 { maintenance = "Back at 6 <b>pm</b>"; refused = [ "192.168.1.2" ]; };
     blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; limit = 1; };
     notes = { kind = "site"; source = "https://forge.invalid/me/notes"; repository = "me/notes"; branch = "main"; port = 8660; database = false; cache = false; maintenance = ""; };
@@ -50,7 +55,7 @@ let
       declare = { enable = true; file = builtins.toFile "declared.json" (builtins.toJSON { inherit apps; }); };
     };
   };
-  accepts = apps: let read = builtins.tryEval (lib.all (one: one.assertion || !lib.hasInfix "visitors of" one.message) (pkgs.nixos (base apps)).config.assertions); in read.success && read.value;
+  accepts = apps: let read = builtins.tryEval (lib.all (one: one.assertion || !(lib.hasInfix "visitors of" one.message || lib.hasInfix "is not acceptable" one.message)) (pkgs.nixos (base apps)).config.assertions); in read.success && read.value;
 in
 # What the executor writes is read again: nothing else reaches nginx.
 assert accepts declared;
@@ -63,6 +68,12 @@ assert !accepts { shop = app 8620 { headers = { X-Y = "a\\"; }; }; };
 assert !accepts { shop = app 8620 { moved."/old" = { to = "//evil.example"; permanent = true; }; }; };
 assert !accepts { shop = app 8620 { moved."/old" = { to = "/$host"; permanent = true; }; }; };
 assert !accepts { shop = app 8620 { moved."/a\" ; } server {" = { to = "/new"; permanent = true; }; }; };
+assert !accepts { shop = app 8620 { cached = { "/a; }" = 4; }; }; };
+assert !accepts { shop = app 8620 { cached = { "/hooks/*" = 4; }; }; };
+assert !accepts { shop = app 8620 { cached = { "/a" = 0; }; }; };
+assert !accepts { shop = app 8620 { scraped = "/a; }"; }; };
+assert !accepts { blog = declared.blog // { scraped = "/metrics"; }; };
+assert !accepts { blog = declared.blog // { cached = { "/a" = 4; }; }; };
 assert !accepts { shop = app 8620 { maintenance = "two\nlines"; }; };
 assert !accepts { shop = app 8620 { refused = [ "1.2.3.4 0; } server {" ]; }; };
 pkgs.testers.runNixOSTest {
@@ -72,7 +83,7 @@ pkgs.testers.runNixOSTest {
     virtualisation.diskSize = 4096;
     virtualisation.memorySize = 2048;
     networking.firewall.allowedTCPPorts = [ 80 ];
-    services.nidril.containers = lib.genAttrs [ "shop" "wiki" "free" "shut" "moved" ] (_: box) // { tuned = box // { command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/www" ]; }; };
+    services.nidril.containers = lib.genAttrs [ "shop" "wiki" "free" "shut" "moved" "said" ] (_: box) // lib.genAttrs [ "tuned" "held" ] (_: box // { command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/www" ]; });
   };
   nodes.calm = { };
   nodes.hasty = { };
@@ -94,6 +105,30 @@ pkgs.testers.runNixOSTest {
         said = ask(hasty, "shop", times=12)
         assert said[:5] == ["200"] * 5 and said.count("429") >= 6, said
         assert ask(calm, "shop", times=5) == ["200"] * 5
+
+    with subtest("what is kept is given again, for its time only, and to nobody refused"):
+        machine.wait_until_succeeds("curl -fs -o /dev/null http://127.0.0.1:8690/cgi-bin/now", 60)
+
+        def held(path="now", more=""):
+            return calm.succeed(f"curl -4fs -H 'Host: held.home.test' {more} 'http://machine/cgi-bin/{path}'").strip()
+
+        first = held()
+        assert held() == first and held("now?other") != first
+        assert ask(hasty, "held", "/cgi-bin/now") == ["403"]
+        assert held(more="-H 'Authorization: Basic YTpi'") != first
+        assert held("mine") != held("mine")
+        calm.sleep(5)
+        again = held()
+        assert again != first
+        machine.succeed("systemctl stop podman-held.service >&2")
+        calm.sleep(5)
+        assert held() == again
+
+    with subtest("what an application says of itself is for the host, not for visitors"):
+        machine.wait_until_succeeds("curl -fs -o /dev/null http://127.0.0.1:8710/echo", 60)
+        for path in ["/echo", "/echo/", "//echo", "/%65cho", "/ECHO", "/echo?a=b"]:
+            assert ask(calm, "said", path) == ["404"], path
+        assert ask(calm, "said", "/cat") == ["200"]
 
     with subtest("another application is not slowed down"):
         assert ask(hasty, "free", times=30) == ["200"] * 30

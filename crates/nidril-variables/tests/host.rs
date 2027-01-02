@@ -50,6 +50,13 @@ impl Lab {
     fn host(&self) -> Host {
         let apps = serde_json::json!({
             "shop": { "file": self.0.join("shop/env"), "style": "raw", "unit": "podman-shop.service" },
+            "blog": { "file": self.0.join("shop/blog.env"), "style": "quoted", "unit": "nidril-site-blog.service", "publisher": "nidril-site-blog.service",
+                "build": { "file": self.0.join("shop/blog-build.env"), "every": true } },
+            "page": { "file": self.0.join("shop/page.env"), "style": "quoted", "unit": "page.service", "publisher": "nidril-ship-page.service", "vault": self.0.join("vault"),
+                "build": { "file": self.0.join("shop/page-build.env"), "every": false } },
+            "front": { "file": self.0.join("shop/front.env"), "style": "quoted", "unit": "nidril-site-front.service", "publisher": "nidril-site-front.service",
+                "known": { "VITE_URL": "https://base.test" }, "borrowed": { "VITE_KEY": { "owner": "shop", "from": "ANON_KEY" } },
+                "together": self.0.join("shop/front-together.env"), "build": { "file": self.0.join("shop/front-build.env"), "every": true } },
             "company": { "file": self.0.join("company/env"), "style": "raw" },
             "staging": { "file": self.0.join("staging/env"), "style": "raw" },
             "wiki": { "file": self.0.join("wiki/env"), "style": "quoted", "unit": "wiki.service",
@@ -452,4 +459,85 @@ fn what_a_group_gives_still_restarts_an_application_of_the_vault() {
         .read("calls")
         .contains("restart --no-block yard.service"));
     assert_eq!(lab.read("vault-given"), "");
+}
+
+#[test]
+fn a_build_is_given_what_everyone_can_read_and_a_site_all_of_its_own() {
+    let lab = Lab::new("builds");
+    let set = |id: &str, app: &str, name: &str, value: &str| {
+        let sealed = lab.sealed(app, name, value);
+        let answer = lab.ask(id, &format!("set {app} {name} {sealed}"));
+        assert!(answer.starts_with("ok\n"), "{answer}");
+    };
+    set("1-0", "page", "VITE_TITLE", "two words");
+    set("2-0", "page", "TOKEN", "hidden");
+    assert_eq!(lab.read("shop/page-build.env"), "VITE_TITLE=two words\n");
+    assert!(lab.read("vault-given").contains("TOKEN"));
+    assert!(!lab.read("vault-given").contains("two words"));
+    assert_eq!(lab.read("shop/page.env"), "VITE_TITLE='two words'\n");
+    assert!(lab
+        .read("calls")
+        .contains("restart --no-block page.service"));
+
+    fs::write(lab.0.join("calls"), "").unwrap();
+    set("3-0", "blog", "FEED_TOKEN", "hidden");
+    set("4-0", "blog", "PUBLIC_API", "https://api.test");
+    assert_eq!(
+        lab.read("shop/blog-build.env"),
+        "FEED_TOKEN=hidden\nPUBLIC_API=https://api.test\n"
+    );
+    // Its publisher is all there is, and is not cut while it publishes.
+    assert!(!lab.read("calls").contains("restart --no-block"));
+    let mode = fs::metadata(lab.0.join("shop/blog-build.env")).unwrap();
+    assert_eq!(mode.permissions().mode() & 0o777, 0o600);
+    let status = lab.read("base/status");
+    assert!(status.contains("build blog every\n") && status.contains("build page public\n"));
+    assert!(lab.ask("5-0", "unset blog FEED_TOKEN").starts_with("ok\n"));
+    assert!(!lab.read("shop/blog-build.env").contains("FEED_TOKEN"));
+}
+
+#[test]
+fn a_value_is_read_as_the_application_reads_it_or_left() {
+    use nidril_variables::file::{read, Style};
+    let text = "A=plain\nB='two words'\nC=\"said\"\nD=\"$HOME\"\nE='one\ntwo'\nF=a'b'\n# G=no\n";
+    let given = read(text, Style::Quoted);
+    let given: Vec<(&str, &str)> = given.iter().map(|(a, b)| (&**a, &**b)).collect();
+    assert_eq!(given, [("A", "plain"), ("B", "two words"), ("C", "said")]);
+    assert_eq!(read("B='x'", Style::Raw), [("B".into(), "'x'".into())]);
+}
+
+#[test]
+fn a_front_follows_the_public_key_of_its_backend_and_refuses_a_secret_one() {
+    let lab = Lab::new("borrowed");
+    let set = |id: &str, value: &str| {
+        let sealed = lab.sealed("shop", "ANON_KEY", value);
+        assert!(lab
+            .ask(id, &format!("set shop ANON_KEY {sealed}"))
+            .starts_with("ok\n"));
+    };
+    // {"role":"anon"}, then {"role":"service_role"}
+    let (known, secret) = (
+        "h.eyJyb2xlIjoiYW5vbiJ9.s",
+        "h.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.s",
+    );
+    lab.host().run().unwrap();
+    assert!(
+        lab.read("base/status").contains("apart front\n"),
+        "no key yet"
+    );
+    set("1-0", known);
+    let given = format!("VITE_KEY={known}\nVITE_URL=https://base.test\n");
+    assert_eq!(lab.read("shop/front-build.env"), given);
+    let status = lab.read("base/status");
+    assert!(status.contains("lent front VITE_KEY\n") && status.contains("lent front VITE_URL\n"));
+    assert!(!status.contains(known) && !status.contains("apart front"));
+    for (id, value) in [("2-0", secret), ("3-0", "sb_secret_abc")] {
+        set(id, value);
+        assert_eq!(lab.read("shop/front-build.env"), given, "what it had");
+        assert!(lab.read("base/status").contains("apart front\n"));
+    }
+    set("4-0", "sb_publishable_abc");
+    assert!(lab
+        .read("shop/front-build.env")
+        .starts_with("VITE_KEY=sb_publishable_abc\n"));
 }

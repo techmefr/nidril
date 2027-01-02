@@ -159,6 +159,7 @@ impl Lab {
             cms: Some(TOKEN.into()),
             refresh: Some(REFRESH.into()),
             build: [("CMS_TOKEN".to_string(), READ.to_string())].into(),
+            public: Default::default(),
         }
     }
 
@@ -2479,4 +2480,42 @@ fn what_is_pushed_to_the_host_is_published_and_its_author_told() {
         late.starts_with("failed\n") && late.contains("sales week"),
         "{late}"
     );
+}
+
+#[test]
+fn a_build_reads_its_variables_and_a_preview_only_those_for_everyone() {
+    let lab = Lab::new();
+    let secrets = lab.dir.join("given");
+    fs::create_dir_all(&secrets).unwrap();
+    fs::write(secrets.join("webhook"), SECRET).unwrap();
+    fs::write(
+        secrets.join("build"),
+        "VITE_API=https://api.test\nFEED_TOKEN=a-token-of-the-feed\n",
+    )
+    .unwrap();
+    let load = || {
+        Secrets::load(&secrets)
+            .unwrap()
+            .with_build(&lab.config(), &secrets)
+            .unwrap()
+    };
+    let publish = |commit: &str| {
+        let publisher = Publisher::new(lab.config(), load()).unwrap();
+        publish_commit(&publisher, commit)
+    };
+    let told = "mkdir -p dist; echo \"$VITE_API ${FEED_TOKEN:+known}\" >dist/index.html";
+    let (state, output) = publish(&lab.commit(told, "one"));
+    assert_eq!(state, JobState::Succeeded, "{output}");
+    let page = lab.dir.join("root/current/index.html");
+    assert_eq!(
+        fs::read_to_string(&page).unwrap(),
+        "https://api.test known\n"
+    );
+    assert_eq!(load().public.len(), 1);
+
+    let leaking = "mkdir -p dist; echo \"$FEED_TOKEN\" >dist/index.html";
+    let (state, _) = publish(&lab.commit(leaking, "two"));
+    assert_eq!(state, JobState::Failed);
+    fs::write(secrets.join("build"), "#").unwrap();
+    assert!(load().public.is_empty() && load().build.is_empty());
 }

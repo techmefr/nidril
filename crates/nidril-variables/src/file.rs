@@ -99,6 +99,34 @@ pub fn values(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The value as the application reads it. One that holds on several lines, or
+/// that a shell would work out, is left aside.
+pub fn read(text: &str, style: Style) -> Vec<(String, String)> {
+    entries(text, style)
+        .iter()
+        .filter(|entry| entry.lines.len() == 1)
+        .filter_map(|entry| {
+            let (_, value) = entry.lines[0].split_once('=')?;
+            let value = match style {
+                Style::Raw => value,
+                Style::Quoted => unquoted(value.trim())?,
+            };
+            Some((entry.name?.into(), value.into()))
+        })
+        .collect()
+}
+
+fn unquoted(value: &str) -> Option<&str> {
+    for quote in ['\'', '"'] {
+        if let Some(inside) = value.strip_prefix(quote) {
+            let inside = inside.strip_suffix(quote)?;
+            let is_worked_out = quote == '"' && inside.contains(['\\', '$', '`']);
+            return (!inside.contains(quote) && !is_worked_out).then_some(inside);
+        }
+    }
+    (!value.contains(['\'', '"', '\\'])).then_some(value)
+}
+
 fn is_plain(value: &str) -> bool {
     value
         .bytes()

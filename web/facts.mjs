@@ -2,8 +2,8 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const READINGS = ['found', 'mesh', 'draw', 'nas', 'uplink', 'domains', 'devices', 'capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
+const CHANGES = ['adopt', 'peer', 'part', 'serve', 'unserve', 'reach', 'unreach', 'borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -33,14 +33,20 @@ export function pairs(output) {
   return values
 }
 
+// Scripts have their own screen: they are not services.
+export const SCRIPT_UNIT = 'nidril-script-'
+
 const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
+  return { shares: names(values.shares), applications: names(values.applications), services: names(values.services).filter((unit) => !unit.startsWith(SCRIPT_UNIT)), hasScripts: values.scripts === 'on', canDraw: values.draws === 'on', hasDevices: values.devices === 'on', hasUplink: values.uplink === 'on', hasMesh: values.mesh === 'on', nas: names(values.nas), hasDomains: values.domains === 'on', hasFound: values.found === 'on', hasEvents: values.events === 'on', hasSilences: values.silences === 'on', hasSignals: values.signals === 'on', canForesee: values.rules === 'on', managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasSpace: values.space === 'on', hasAccounts: values.accounts === 'on', hasSystem: values.system === 'on', hasComponents: values.components === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
 }
 
-export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly', 'never']
+export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly', 'never', 'always']
+// Scripts of package.json, or commands that an image declares under a label.
+export const hasTasks = (kind) => kind === 'node' || kind === 'dockerfile'
+
 export const isScript = (text) => /^[a-z][a-z0-9-]{0,39}$/.test(text)
 
 // How a task ended the last time. One that never ran has no end, and no success.
@@ -66,6 +72,46 @@ export function builds(output, now) {
       const until = ended ?? (state === 'running' ? now : null)
       return { id: Number(id), state, preview: place === LIVE ? null : place, commit: commit === '-' ? null : commit, asked, seconds: started === null || until === null ? null : Math.max(0, Math.round(until - started)) }
     })
+}
+
+// The publication that answers an order is the first newer than what there was.
+export const lastLive = (output) => Math.max(0, ...builds(output).filter((one) => one.preview === null).map((one) => one.id))
+export function answered(output, last) {
+  const newer = builds(output).filter((one) => one.preview === null && one.id > last)
+  const state = newer.sort((one, other) => one.id - other.id)[0]?.state ?? null
+  return state === 'skipped' ? 'succeeded' : state
+}
+
+export function tally(results) {
+  const done = results.filter((one) => one.state === 'succeeded').length
+  return { done, rest: results.length - done }
+}
+
+// What names of variables say of themselves, as the host reads them.
+export const PUBLIC_STARTS = ['VITE_', 'NEXT_PUBLIC_', 'NUXT_PUBLIC_', 'PUBLIC_', 'REACT_APP_', 'VUE_APP_', 'GATSBY_', 'EXPO_PUBLIC_']
+const SECRET_WORDS = ['SECRET', 'SERVICE', 'PRIVATE', 'PASSWORD', 'ADMIN', 'MASTER', 'ROOT']
+const MOST_BORROWED = 12
+
+// `ANON_KEY, PROJECT_ID` with what the framework wants in front: the words of
+// the action, or null when one of them would not be given.
+export function borrowing(names, start, address) {
+  const asked = names.split(/[\s,]+/).filter(Boolean)
+  const isSafe = (name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !SECRET_WORDS.some((word) => name.toUpperCase().includes(word))
+  const isNamed = (name) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name)
+  const given = [...(address ? [['address', `${start}${address}`]] : []), ...asked.map((name) => [name, `${start}${name}`])]
+  const isFit = given.length > 0 && given.length <= MOST_BORROWED && asked.every(isSafe) && given.every(([, to]) => isNamed(to)) && new Set(given.map(([, to]) => to)).size === given.length
+  return isFit ? given.map(([from, to]) => `${from}=${to}`).join(',') : null
+}
+
+// Every label, with what bears it on all hosts.
+export function labelled({ agents, readings }) {
+  const groups = new Map()
+  for (const { agent } of agents) {
+    for (const [name, labels] of declared(readings.get(readingKey(agent, 'declared'))?.output).labels) {
+      for (const label of labels) groups.set(label, [...(groups.get(label) ?? []), { agent, name }])
+    }
+  }
+  return [...groups].map(([label, members]) => ({ label, members })).sort((one, other) => one.label.localeCompare(other.label))
 }
 
 // What goes live is refused until then, and why.
@@ -112,6 +158,17 @@ export function usualTime(list) {
   return times.length ? times[Math.floor((times.length - 1) / 2)] : null
 }
 
+// What is told of any host without having been asked for.
+export const USUAL_ALERTS = ['disk', 'memory', 'load', 'failures']
+
+const MOUNTED = /^(\/[A-Za-z0-9._][A-Za-z0-9._-]*)+$/
+
+// A folder of a container, and never its root.
+export const isMountable = (text) => MOUNTED.test(text) && !text.split('/').some((part) => part === '.' || part === '..')
+
+// The containers whose files another one may be shown.
+export const isBoxed = (kind) => kind === 'dockerfile' || kind === 'image'
+
 export function declared(output) {
   const lines = (output ?? '').split('\n').filter(Boolean)
   const status = lines.find((line) => line.startsWith('status='))?.slice('status='.length) ?? null
@@ -136,6 +193,12 @@ export function declared(output) {
   const suspended = new Set(lines.filter((line) => line.startsWith('suspended=')).map((line) => line.slice('suspended='.length)))
   const schedules = lines.filter((line) => line.startsWith('schedule=')).map((line) => line.slice('schedule='.length).split(' ')).filter(([name, script, pace]) => name && script && PACES.includes(pace)).map(([name, script, pace]) => ({ name, script, pace, isSuspended: suspended.has(`${name} ${script}`) }))
   const measured = new Set(lines.filter((line) => line.startsWith('measured=')).map((line) => line.slice('measured='.length)))
+  const connected = lines.filter((line) => line.startsWith('connected=')).map((line) => line.slice('connected='.length).split(' ')).map(([name, share, folder]) => ({ name, share, folder }))
+  const indicated = lines.map((line) => /^indicator=(\S+) (\S+) (\S+) (\S+)(?: (\S+) (\S+))?$/.exec(line)).filter(Boolean).map(([, name, label, path, field, header = null, variable = null]) => ({ name, label, path, field, header, variable }))
+  const ruled = lines.map((line) => /^rule=(\S+) (\S+) (.+)$/.exec(line)).filter(Boolean).map(([, name, label, text]) => ({ name, label, rule: ruleOf(text) })).filter(({ rule }) => rule)
+  const scraped = new Map(lines.filter((line) => line.startsWith('scraped=')).map((line) => line.slice('scraped='.length).split(' ')))
+  const cached = lines.map((line) => /^cached=(\S+) (\S+) (\d+)$/.exec(line)).filter(Boolean).map(([, name, path, seconds]) => ({ name, path, seconds: Number(seconds) }))
+  const vouched = new Set(lines.filter((line) => line.startsWith('vouched=')).map((line) => line.slice('vouched='.length)))
   const audience = new Set(lines.filter((line) => line.startsWith('audience=')).map((line) => line.slice('audience='.length)))
   const before = new Map(lines.filter((line) => line.startsWith('before=')).map((line) => line.slice('before='.length).split(' ')))
   const proxied = new Map(lines.map((line) => /^proxy=(\S+) (\d+) (\d+)$/.exec(line)).filter(Boolean).map(([, name, body, seconds]) => [name, { body: Number(body), seconds: Number(seconds) }]))
@@ -144,7 +207,11 @@ export function declared(output) {
   const pushed = new Map(lines.filter((line) => line.startsWith('push=')).map((line) => line.slice('push='.length).split(' ')))
   const keys = lines.map((line) => /^key=(\S+) (\S+) (\S+)$/.exec(line)).filter(Boolean).map(([, name, label, kind]) => ({ name, label, kind }))
   const recipes = new Map(lines.filter((line) => line.startsWith('recipe=')).map((line) => line.slice('recipe='.length).split(' ')).map(([name, ...given]) => [name, Object.fromEntries(given.map((one) => one.split('=')))]))
+  const labels = new Map(lines.filter((line) => line.startsWith('labels=')).map((line) => line.slice('labels='.length).split(' ')).filter(([name, all]) => name && all).map(([name, all]) => [name, all.split(',')]))
+  const guarded = new Set(lines.filter((line) => line.startsWith('protected=')).map((line) => line.slice('protected='.length)))
   const hooks = lines.filter((line) => line.startsWith('hook=')).map((line) => line.slice('hook='.length).split(' ')).map(([name, label]) => ({ name, label }))
+  const borrowed = lines.map((line) => /^borrowed=(\S+) (\S+) (\S+)$/.exec(line)).filter(Boolean).map(([, name, owner, names]) => ({ name, owner, names: names.split(',').map((one) => one.split('=')).map(([from, to]) => ({ from, to })) }))
+  const mounted = lines.filter((line) => line.startsWith('mounted=')).map((line) => line.slice('mounted='.length).split(' ')).map(([name, owner, folder]) => ({ name, owner, folder }))
   const attached = new Map(lines.filter((line) => line.startsWith('attached=')).map((line) => line.slice('attached='.length).split(' ')))
   const sleeping = new Map(lines.filter((line) => line.startsWith('sleep=')).map((line) => line.slice('sleep='.length).split(' ')))
   const closed = new Map(lines.filter((line) => line.startsWith('maintenance=')).map((line) => /^(\S+) ?(.*)$/.exec(line.slice('maintenance='.length))).filter(Boolean).map(([, name, notice]) => [name, notice]))
@@ -154,16 +221,46 @@ export function declared(output) {
   const isBrick = (item) => item.kind === 'brick'
   const isGroup = (item) => item.kind === 'group'
   const isPage = (item) => item.kind === 'status'
+  const isWatch = (item) => item.kind === 'watch'
+  const quiet = (lines.find((line) => line.startsWith('quiet=')) ?? '').slice('quiet='.length).split(',').filter((rule) => USUAL_ALERTS.includes(rule))
+  const isSignal = (item) => item.kind === 'signal'
+  const isPortal = (item) => item.kind === 'portal'
+  const isLink = (item) => item.kind === 'link'
+  const addressed = (kind) => lines.map((line) => new RegExp(`^${kind}=(\\S+) (\\S+)$`).exec(line)).filter(Boolean).map(([, name, address]) => ({ name, address }))
+  const watched = addressed('watch')
+  const links = addressed('link')
+  const isUnit = (item) => item.kind === 'unit'
+  const admitted = new Map(addressed('admitted').map(({ name, address }) => [name, address]))
+  const isDevice = (item) => item.kind === 'device' || item.kind === 'relay' || item.kind === 'uplink' || item.kind === 'mesh'
+  const relayed = lines.map((line) => /^relayed=(\S+) (\S+) (\S+) (https?)$/.exec(line)).filter(Boolean).map(([, name, domain, device, how]) => ({ name, domain, device, how }))
+  const uplink = items.find((item) => item.kind === 'uplink')?.name ?? null
+  const mesh = {
+    address: lines.find((line) => line.startsWith('meshed='))?.slice('meshed='.length) ?? null,
+    peers: addressed('peer'),
+    served: lines.map((line) => /^served=(\S+) (\d+) (\S+)$/.exec(line)).filter(Boolean).map(([, name, port, hosts]) => ({ name, port: Number(port), hosts: hosts.split(',') })),
+    reached: lines.map((line) => /^reached=(\S+) (\S+) (\S+) (\S+) (\d+)$/.exec(line)).filter(Boolean).map(([, name, variable, service, host, port]) => ({ name, variable, service, host, port: Number(port) })),
+  }
+  const numbered = new Map(addressed('numbered').map(({ name, address }) => [name, quantity(address)]))
+  const signals = items.filter(isSignal).map(({ name }) => name)
+  const portals = items.filter(isPortal).map(({ name }) => name)
   const shown = lines.filter((line) => line.startsWith('shown=')).map((line) => line.slice('shown='.length).split(' '))
   const statusPages = items.filter(isPage).map(({ name }) => ({ name, applications: shown.filter(([page]) => page === name).map(([, application]) => application) }))
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item)), statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isDevice(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), mesh, labels, guarded, borrowed, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, mounted, vouched, cached, connected, scraped, ruled, indicated, relayed, uplink, numbered, admitted, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {
   return (output ?? '')
     .split('\n')
-    .filter(Boolean)
+    .filter((line) => /^\d/.test(line))
     .map((line) => ({ port: Number.parseInt(line, 10), everywhere: line.endsWith('all addresses') }))
+}
+
+// Another proxy on the web ports: in the way, or beside this one.
+export function otherProxy(output) {
+  const words = (output ?? '').split('\n').map((line) => line.split(' '))
+  const holders = words.filter(([kind, , name]) => kind === 'held' && name && name !== 'nginx').map(([, port, name]) => ({ port: Number.parseInt(port, 10), name }))
+  const former = words.find(([kind, place]) => kind === 'former' && place)?.[1] ?? null
+  return holders.length || former ? { holders, former } : null
 }
 
 export function release(output) {
@@ -277,7 +374,8 @@ export function services({ agents, jobs, readings, tiles }) {
     for (const row of found.values()) {
       const inspected = row.unit ? read(`inspect ${row.unit}`) : null
       const facts = pairs(inspected?.output)
-      const made = creation(jobs, agent.agent, row.name)
+      // The job that created it may be too old, or the change made elsewhere: the host still says what it is.
+      const made = creation(jobs, agent.agent, row.name) ?? (row.declared ? { kind: row.kind, source: null, branch: null, database: null, cache: null } : null)
       rows.push({
         ...row,
         agent: agent.agent,
@@ -375,7 +473,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...can.built.map((name) => `builds ${name}`), ...can.followed.map((name) => `visits ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCounted ? ['requests'] : []), ...(can.isTimed ? ['speed'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.isAudited ? ['audit'] : []), ...(can.hasDisks ? ['disks'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.isLending ? ['databases'] : []), ...(can.isPointing ? ['dns'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : []), ...(can.hasCopies ? ['copies'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...can.built.map((name) => `builds ${name}`), ...can.followed.map((name) => `visits ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCounted ? ['requests'] : []), ...(can.isTimed ? ['speed'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.isAudited ? ['audit'] : []), ...(can.hasDisks ? ['disks'] : []), ...(can.hasSpace ? ['space'] : []), ...(can.hasSilences ? ['silences'] : []), ...(can.hasDevices ? ['devices'] : []), ...(can.hasUplink ? ['uplink'] : []), ...(can.hasMesh ? ['mesh'] : []), ...can.nas.map((name) => `nas ${name}`), ...(can.hasDomains ? ['domains'] : []), ...(can.hasFound ? ['found'] : []), ...(can.hasSignals ? ['signals'] : []), ...(can.changes.includes('mount') ? ['units'] : []), ...(can.hasAccounts ? ['accounts'] : []), ...(can.hasSystem ? ['system'] : []), ...(can.hasScripts ? ['scripts'] : []), ...(can.hasEvents ? ['events'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.isLending ? ['databases'] : []), ...(can.isPointing ? ['dns'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : []), ...(can.hasCopies ? ['copies'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -405,6 +503,7 @@ export function report(output) {
   return {
     scanned: quantity(facts.scanned),
     database: facts.database ?? null,
+    hidesExploited: facts.tool === 'trivy',
     exposure: Object.hasOwn(URGENCY_OF, facts.exposure ?? '') ? facts.exposure : 'unknown',
     total: quantity(facts.total) ?? items.length,
     fixable: quantity(facts.fixable),
@@ -422,6 +521,54 @@ export function urgency({ severity, isExploited }, exposure) {
 // Without a fix, updating changes nothing: only what cannot wait asks for more.
 export const isActionable = ({ fixed, urgency: level }) => fixed !== null || level === 'now'
 
+const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+const REASON = /^[\p{L}\p{N} \-_.,'()/:]+$/u
+const MOST_REASON = 80
+const SPAN = /^((?:[01]\d|2[0-3]):[0-5]\d)-((?:[01]\d|2[0-3]):[0-5]\d)$/
+
+export const isReason = (text) => text.trim() !== '' && new TextEncoder().encode(text).length <= MOST_REASON && REASON.test(text)
+
+export function isSpan(text) {
+  const [, from, to] = SPAN.exec(text) ?? []
+  return Boolean(from) && from !== to
+}
+
+// What is not told for now: one line by silence, its reason last.
+export function silences(output, now) {
+  const once = [...(output ?? '').matchAll(/^until (\S+) (\d+) (.+)$/gm)].map(([, name, end, reason]) => ({ name, end: Number(end), reason })).filter(({ end }) => end > now)
+  const weekly = [...(output ?? '').matchAll(/^each (\S+) (\S+) (\S+) (\S+) (.+)$/gm)].map(([, name, days, span, zone, reason]) => ({ name, days: days.split(',').filter((day) => WEEK.includes(day)), span, zone, reason }))
+  return [...once, ...weekly]
+}
+
+const UNIT = /^[A-Za-z0-9][A-Za-z0-9_.@:-]{0,119}$/
+const UNIT_STATES = { active: 'online', reloading: 'online', failed: 'failed', inactive: 'unitStopped', absent: 'unitAbsent' }
+
+// A service of systemd, without its ending.
+export const isUnit = (text) => UNIT.test(text) && !text.endsWith('.service')
+
+// Services of the host that are only looked at.
+export function units(output) {
+  return [...(output ?? '').matchAll(/^([a-z][a-z0-9-]*) (\S+) (\S+) (\d+|-)$/gm)].map(([, name, unit, state, since]) => ({ name, unit, state: UNIT_STATES[state] ?? 'unmeasured', since: quantity(since) }))
+}
+
+// Tasks that run elsewhere, with the last time each called and when it is due.
+export function signals(output, now) {
+  const address = pairs((output ?? '').split('\n')[0]).address ?? null
+  const items = [...(output ?? '').matchAll(/^signal (\S+) (\d+) (\d+|-) (ok|failed) (\d+)$/gm)].map(([, name, seconds, last, state, due]) => {
+    const isLate = Number(due) <= now
+    const heard = last === '-' ? 'signalWaiting' : 'signalHeard'
+    return { name, seconds: Number(seconds), last: quantity(last), due: Number(due), state: state === 'failed' ? 'failed' : isLate ? 'signalLate' : heard }
+  })
+  return { address, items }
+}
+
+const MOST_CALLED = 200
+const MACHINE = '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9-]*[a-z0-9]'
+const CALLED = new RegExp(`^(?:https?://${MACHINE}(?::\\d{1,5})?(?:/[\\w~%.-]+)*/?|tcp://${MACHINE}:\\d{1,5})$`)
+
+// A page or a port of another machine, which a host may be asked to call.
+export const isCalled = (text) => text.length <= MOST_CALLED && CALLED.test(text)
+
 // The host notes them every minute: an older one says nothing of the present.
 const PROBE_SECONDS = 180
 
@@ -430,11 +577,23 @@ export function probes(output, now) {
   const facts = pairs(lines.filter((line) => /^[a-z]+=/.test(line)).join('\n'))
   const at = quantity(facts.at)
   const isFresh = at !== null && now - at <= PROBE_SECONDS
+  const ending = new Set(lines.filter((line) => line.startsWith('expiring=')).map((line) => line.slice('expiring='.length)))
   const items = lines
     .map((line) => line.split(' '))
     .filter((words) => words.length === 5)
-    .map(([name, state, latency, share, count]) => ({ name, state: isFresh && (state === 'up' || state === 'down') ? state : 'unknown', latency: quantity(latency), share: quantity(share), count: quantity(count) }))
-  return { tool: facts.tool ?? null, at, items }
+    .map(([name, state, latency, share, count]) => ({ name, state: isFresh && (state === 'up' || state === 'down') ? state : 'unknown', latency: quantity(latency), share: quantity(share), count: quantity(count), isEnding: isFresh && ending.has(name) }))
+  return { tool: facts.tool ?? null, at, isCut: isFresh && facts.cut === 'yes', items }
+}
+
+const COMPONENT = /^[A-Za-z0-9._/@+-]{2,64}$/
+
+// Which applications hold a component whose name holds this text, or nothing.
+export const usesAction = (text) => (COMPONENT.test((text ?? '').trim()) ? `uses ${text.trim()}` : null)
+
+export function components(output) {
+  const lines = (output ?? '').split('\n')
+  const items = lines.map((line) => line.split(' ')).filter((words) => words.length === 4).map(([application, name, version, kind]) => ({ application, name, version: version === '-' ? null : version, kind: kind === '-' ? null : kind }))
+  return { total: quantity(pairs(lines[0]).total) ?? items.length, items }
 }
 
 const WORD = /^[A-Za-z0-9._:/@=-]{1,64}$/
@@ -452,6 +611,9 @@ const OWN_PATHS = /^\/(?:hooks|_nidril|\.well-known|oauth2)(?:\/|$)/
 
 // What is below a path is kept only when all of it is sent.
 export const isMove = (from, to) => MOVED.test(from) && !OWN_PATHS.test(from) && to !== '' && ARRIVAL.test(to) && (from.endsWith('/*') || !to.endsWith('/*'))
+
+const MOST_CACHED_SECONDS = 2592000
+export const isCached = (path, seconds) => MOVED.test(path) && !OWN_PATHS.test(path) && /^[1-9][0-9]{0,6}$/.test(seconds) && Number(seconds) <= MOST_CACHED_SECONDS
 
 const MOST_REQUESTS = 100000
 export const isRate = (text) => /^[1-9][0-9]{0,5}$/.test(text) && Number(text) <= MOST_REQUESTS
@@ -626,8 +788,25 @@ export function metrics(output) {
     .map((line) => line.split(' '))
     .filter((words) => words.length === 4 && MEASURED.includes(words[0]))
     .map(([name, now, average, most]) => ({ name, now: quantity(now), average: quantity(average), most: quantity(most) }))
-  return { tool: values.tool ?? null, at: quantity(values.at), items, loads: loads(lines) }
+  return { tool: values.tool ?? null, at: quantity(values.at), items, loads: loads(lines), published: published(lines), rules: judged(lines) }
 }
+
+// The alerts on the measures of an application, as the host last judged them.
+const JUDGED = ['ok', 'firing', 'unknown']
+const judged = (lines) => lines
+  .map((line) => line.split(' '))
+  .filter((words) => words[0] === 'rule' && words.length === 5 && JUDGED.includes(words[3]))
+  .map(([, name, label, state, value]) => ({ name, label, state, value: decimal(value) }))
+
+// What each application says of itself, and whether it was taken.
+const PUBLISHED = ['ok', 'over', 'silent', 'unknown']
+const published = (lines) => lines
+  .map((line) => line.split(' '))
+  .filter((words) => words[0] === 'published' && words.length === 5 && PUBLISHED.includes(words[2]))
+  .map(([, name, state, count, limit]) => ({ name, state, count: quantity(count), limit: quantity(limit) }))
+
+// Any path of an application, but its first page.
+export const isOwnPath = (text) => MOVED.test(text) && !text.endsWith('/*') && text !== '/'
 
 const MEBIBYTE = 1024 * 1024
 const LOAD_COUNTS = 6
@@ -736,8 +915,10 @@ export function variables(reading, agent, jobs) {
   const applications = new Map(words.filter(([kind]) => kind === 'app' || kind === 'group').map(([, name]) => [name, new Set()]))
   const isGroup = new Set(words.filter(([kind]) => kind === 'group').map(([, name]) => name))
   const isApart = new Set(words.filter(([kind]) => kind === 'apart').map(([, name]) => name))
+  const built = new Map(words.filter(([kind, , which]) => kind === 'build' && ['every', 'public'].includes(which)).map(([, name, which]) => [name, which]))
   const isKept = new Set(words.filter(([kind]) => kind === 'vault').map(([, name]) => name))
   for (const [kind, name, variable] of words) if (kind === 'set') applications.get(name)?.add(variable)
+  const lentTo = (name) => words.filter(([kind, taker]) => kind === 'lent' && taker === name).map(([, , variable]) => variable)
   const outsideOf = (name) => {
     const [, , store, tool, state] = words.find(([kind, taker]) => kind === 'outside' && taker === name) ?? []
     return store ? { store, tool, isRead: state === 'read', names: words.filter(([kind, taker]) => kind === 'given' && taker === name).map(([, , variable]) => variable) } : null
@@ -755,11 +936,11 @@ export function variables(reading, agent, jobs) {
     const given = new Map(groupsOf(name).flatMap((group) => [...(applications.get(group) ?? [])].map((variable) => [variable, group])))
     return [...given].filter(([variable]) => !own.has(variable)).map(([variable, group]) => ({ name: variable, group })).sort((a, b) => a.name.localeCompare(b.name))
   }
-  const listed = [...applications].map(([name, names]) => ({ name, variables: [...names].sort(), isGroup: isGroup.has(name), isApart: isApart.has(name), isKept: isKept.has(name), groups: groupsOf(name), inherited: inheritedBy(name, names), outside: outsideOf(name) }))
+  const listed = [...applications].map(([name, names]) => ({ name, variables: [...names].sort(), isGroup: isGroup.has(name), isApart: isApart.has(name), isKept: isKept.has(name), built: built.get(name) ?? null, groups: groupsOf(name), inherited: inheritedBy(name, names), lent: lentTo(name), outside: outsideOf(name) }))
   return { key, applications: listed }
 }
 
-const KEPT = ['database', 'files', 'controller']
+const KEPT = ['database', 'files', 'cold', 'controller']
 const RESTORE_STATES = ['running', 'done', 'failed']
 const TRIAL_ENDS = ['ok', 'unreadable', 'space', 'restore', 'database']
 const LATE_HOURS = 26
@@ -843,15 +1024,18 @@ const DAY = 86400
 const CERTIFICATE_STATES = ['valid', 'expired', 'untrusted', 'absent']
 export const RENEWAL_DAYS = 14
 
+// The public part of the authority of a host, when it has one of its own.
+export const authority = (output) => /^authority ([A-Za-z0-9+/]+={0,2})$/m.exec(output ?? '')?.[1] ?? null
+
 export function certificates(output, now) {
   return (output ?? '')
     .split('\n')
     .map((line) => line.split(' '))
     .filter(([name, state, end]) => isDomain(name) && CERTIFICATE_STATES.includes(state) && end)
-    .map(([name, state, end]) => {
+    .map(([name, state, end, origin]) => {
       const until = quantity(end)
       const days = until === null ? null : Math.floor((until - now) / DAY)
-      return { name, state: state === 'valid' && days < 0 ? 'expired' : state, until, days }
+      return { name, state: state === 'valid' && days < 0 ? 'expired' : state, until, days, isTaken: origin === 'taken' }
     })
 }
 
@@ -885,8 +1069,135 @@ export function hardening(output, now) {
   return { at, score, left }
 }
 
+const SYSTEM_TASKS = ['prepare', 'apply', 'back', 'restart']
+const SYSTEM_ENDS = ['ready', 'current', 'applied', 'returned', 'restarted']
+const SYSTEM_FAILURES = ['space', 'unread', 'fetch', 'build', 'backup', 'stale', 'restored', 'busy', 'interrupted']
+const orNull = (text) => (text && text !== '-' ? text : null)
+
+// The packages a host runs, the newer ones prepared, and what it ran before.
+const RUN_ENDS = { ok: 'succeeded', failed: 'failed', timeout: 'scriptLate', stopped: 'cancelled' }
+
+// What may be started on a host, with the values each asks for, and the last runs.
+export function scripts(output) {
+  const values = pairs((output ?? '').split('\n').filter((line) => /^[a-z]+=/.test(line)).join('\n'))
+  if (quantity(values.at) === null) return null
+  const lines = output.split('\n').map((line) => line.split(' '))
+  const about = (kind, name) => lines.filter((words) => words[0] === kind && words[1] === name)
+  const items = lines.filter((words) => words[0] === 'script' && words.length === 8).map(([, name, schedule, suspended, since, next, minutes, after]) => ({
+    name,
+    text: about('text', name)[0]?.slice(2).join(' ') ?? null,
+    schedule: orNull(schedule)?.replaceAll('_', ' ') ?? null,
+    isSuspended: suspended === 'suspended',
+    since: quantity(since),
+    next: quantity(next),
+    minutes: quantity(minutes),
+    after: orNull(after),
+    values: about('param', name).filter((words) => words.length === 6).map(([, , key, type, given, limits]) => {
+      const [min, max] = type === 'number' ? limits.split('..').map(quantity) : [null, null]
+      return { key, type, given: orNull(given), choices: type === 'choice' ? limits.split(',') : null, min, max }
+    }),
+  }))
+  const runs = lines.filter((words) => words[0] === 'run' && words.length === 7 && Object.hasOwn(RUN_ENDS, words[4])).map(([, name, at, seconds, end, why, given]) => ({
+    name,
+    at: quantity(at),
+    seconds: quantity(seconds),
+    end: RUN_ENDS[end],
+    why: why.startsWith('after:') ? 'after' : why === 'schedule' ? 'calendar' : 'asked',
+    from: why.startsWith('after:') ? why.slice('after:'.length) : null,
+    values: given === '-' ? [] : given.split(';'),
+  })).reverse()
+  return { at: quantity(values.at), total: quantity(values.count) ?? items.length, items, runs }
+}
+
+const EVENT_KINDS = ['publication.succeeded', 'publication.failed', 'script.succeeded', 'script.failed', 'alert.opened', 'alert.over', 'nidril.hello']
+const RECEIVER_STATES = ['new', 'good', 'silent', 'unusable']
+const DELIVERY_STATES = ['waiting', 'sent', 'failed']
+
+// Who is told what happens on a host, and the last things sent to them.
+export function events(output) {
+  const lines = (output ?? '').split('\n').map((line) => line.split(' '))
+  if (!lines.some(([first]) => /^at=\d+$/.test(first))) return null
+  return {
+    receivers: lines.filter((words) => words[0] === 'receiver' && words.length === 7 && RECEIVER_STATES.includes(words[2])).map(([, name, state, waiting, last, signed, kinds]) => ({ name, state, waiting: quantity(waiting) ?? 0, last: quantity(last), isSigned: signed === 'signed', kinds: kinds === '-' ? [] : kinds.split(',') })),
+    sent: lines.filter((words) => words[0] === 'sent' && words.length === 9 && EVENT_KINDS.includes(words[3]) && DELIVERY_STATES.includes(words[5])).map(([, id, receiver, kind, subject, state, attempts, at, code]) => ({ id, receiver, kind: kind.replace('.', '_'), subject, state, attempts: quantity(attempts) ?? 0, at: quantity(at), code: quantity(code) })),
+  }
+}
+
+const SCRIPT_VALUE = /^[A-Za-z0-9._:/@+,=-]{1,128}$/
+
+// What is sent to start one, or nothing when a value cannot be what it expects.
+export function scriptAction({ name, values }, given) {
+  const isGood = ({ key, type, choices, min, max }) => {
+    const value = given[key] ?? ''
+    if (!SCRIPT_VALUE.test(value)) return false
+    if (type === 'choice') return choices.includes(value)
+    if (type !== 'number') return true
+    return /^-?\d{1,15}$/.test(value) && (min === null || Number(value) >= min) && (max === null || Number(value) <= max)
+  }
+  return values.every(isGood) ? ['script run', name, ...values.map(({ key }) => `${key}=${given[key]}`)].join(' ') : null
+}
+
+export function system(output) {
+  const values = pairs((output ?? '').split('\n').filter((line) => /^[a-z]+=/.test(line)).join('\n'))
+  if (quantity(values.at) === null) return null
+  const words = output.split('\n').map((line) => line.split(' '))
+  const [end, endedAt] = (values.ended ?? '').split(' ')
+  const [id, kernel, dated] = (values.ready ?? '').split(' ')
+  return {
+    at: quantity(values.at),
+    version: orNull(values.version),
+    dated: quantity(values.dated),
+    newer: quantity(values.newer),
+    isLatest: values.newer === 'none',
+    doing: SYSTEM_TASKS.includes(values.doing) ? values.doing : null,
+    ended: SYSTEM_ENDS.includes(end) || SYSTEM_FAILURES.includes(end) ? { word: end, at: quantity(endedAt), isFailed: SYSTEM_FAILURES.includes(end) } : null,
+    canRestart: values.restarts === 'on',
+    mustRestart: values.restart === 'yes',
+    back: quantity(values.back),
+    count: quantity(values.count) ?? 0,
+    ready: id ? { id, mustRestart: kernel === 'restart', dated: quantity(dated) } : null,
+    changes: words.filter((line) => line[0] === 'change' && line.length === 4).map(([, name, from, to]) => ({ name, from: orNull(from), to: orNull(to) })),
+    generations: words.filter((line) => line[0] === 'generation' && line.length === 5).map(([, number, at, version, place]) => ({ number: quantity(number), at: quantity(at), version: orNull(version), isCurrent: place === 'current', isBooted: place === 'booted' })),
+  }
+}
+
+const WEAK_RSA = 3072
+const PASSWORDS = ['none', 'locked', 'set']
+const KEY_WORDS = 9
+
+// Who opens a session on a host: accounts, each with its keys.
+export function accounts(output) {
+  const at = quantity(pairs(output).at)
+  if (at === null) return null
+  const words = output.split('\n').map((line) => line.split(' '))
+  const keysOf = (account) => words.filter(([kind, name]) => kind === 'key' && name === account).map((line) => {
+    const [, , type, bits, print, limits, origin, last, comment] = line
+    const isRead = line.length === KEY_WORDS
+    return { type, bits: quantity(bits), print: isRead ? print : null, isLimited: limits === 'limited', isByHand: origin === 'hand', last: quantity(last), comment: comment && comment !== '-' ? comment : null, isWeak: type === 'DSA' || (type === 'RSA' && quantity(bits) < WEAK_RSA) }
+  })
+  return { at, accounts: words.filter(([kind]) => kind === 'account').map(([, name, , password, rights, ssh]) => ({ name, password: PASSWORDS.includes(password) ? password : 'unknown', rights: rights && rights !== '-' ? rights : null, hasSsh: ssh === 'yes', keys: keysOf(name) })) }
+}
+
 const HEALTHS = ['bad', 'worn', 'unknown', 'good']
 const SIGNS = ['failing', 'critical', 'pending', 'unreadable', 'replaced', 'errors', 'used', 'missing', 'repairing', 'asleep', 'degraded', 'faulted', 'unavail', 'suspended', 'removed']
+
+const PARTS = ['store', 'images', 'journals', 'releases', 'data', 'databases', 'tools', 'chosen', 'others']
+
+// What takes the disk, the largest first, and what each clean-up would give back.
+export function space(output) {
+  const values = pairs(output)
+  const at = quantity(values.at)
+  if (at === null) return null
+  const lines = output.split('\n').map((line) => line.split(' '))
+  const of = (kind, length) => lines.filter((words) => words[0] === kind && words.length === length)
+  return {
+    at,
+    missed: names(values.missed).filter((kind) => PARTS.includes(kind)),
+    places: of('disk', 5).map(([, name, size, used, left]) => ({ name, size: quantity(size), used: quantity(used), left: quantity(left) })),
+    parts: of('part', 4).filter(([, kind]) => PARTS.includes(kind)).map(([, kind, name, size]) => ({ kind, name: orNull(name), size: quantity(size) })),
+    freed: of('free', 4).map(([, script, days, size]) => ({ script, days: quantity(days), size: quantity(size), isOffered: names(values.offered).includes(script) })),
+  }
+}
 
 // The worst first. What was read long ago no longer says that a disk is well.
 export function disks(output, now) {
@@ -974,3 +1285,196 @@ export function weaknesses(agents, readings, now = Date.now() / 1000) {
 const DOMAIN = /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?!\d+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
 
 export const isDomain = (text) => DOMAIN.test(text)
+
+// How a measure is reckoned, over how long, and beyond what it is a problem.
+export const RECKONINGS = ['rate', 'share', 'average', 'maximum']
+export const WINDOWS = ['5m', '15m', '60m', '360m', '1440m']
+const MEASURE = /^[a-zA-Z_:][a-zA-Z0-9_:]{0,99}(\{[a-zA-Z_][a-zA-Z0-9_]{0,99}=[A-Za-z0-9_./-]{1,64}\*?\})?$/
+const BOUND = /^(0|[1-9]\d{0,11})(\.\d{1,3})?$/
+
+export function ruleText({ how, measure, whole, window, side, bound }) {
+  const isShare = how === 'share'
+  const isRight = RECKONINGS.includes(how) && MEASURE.test(measure) && (!isShare || MEASURE.test(whole)) && /^[1-9]\d{0,3}m$/.test(window) && ['above', 'below'].includes(side) && BOUND.test(bound)
+  return isRight ? [how, measure, ...(isShare ? ['of', whole] : []), window, side, bound].join(' ') : null
+}
+
+export function ruleOf(text) {
+  const [how, measure, ...rest] = (text ?? '').split(' ')
+  const whole = rest[0] === 'of' ? rest[1] : ''
+  const [window, side, bound] = rest[0] === 'of' ? rest.slice(2) : rest
+  const rule = { how, measure, whole, window, side, bound }
+  return bound && ruleText(rule) === text ? rule : null
+}
+
+// How often a rule would have been told over the measures kept.
+export function foreseen(output) {
+  const values = pairs(output)
+  const points = quantity(values.points)
+  if (points === null) return null
+  return { from: quantity(values.from), points, fired: quantity(values.fired), minutes: quantity(values.minutes), last: quantity(values.last), least: decimal(values.least), most: decimal(values.most), now: decimal(values.now) }
+}
+
+export const MOST_FIGURES = 4
+
+// Where an application tells a figure, and the variable with the key it takes.
+const FIELD = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/
+const KEY_HEADER = /^[A-Za-z][A-Za-z0-9-]{0,63}$/
+const OWN_KEY_HEADERS = ['host', 'content-length', 'transfer-encoding', 'connection']
+
+export function figureText({ path, field, header, variable }) {
+  const isKeyed = Boolean(header || variable)
+  const isRight = isOwnPath(path) && field.length <= 200 && FIELD.test(field) && (!isKeyed || (KEY_HEADER.test(header) && !OWN_KEY_HEADERS.includes(header.toLowerCase()) && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(variable)))
+  return isRight ? [path, field, ...(isKeyed ? [header, variable] : [])].join(' ') : null
+}
+
+// Boards: what each panel shows, as the controller checks it again.
+export const BOARD_HOURS = [1, 6, 24, 168]
+export const HOST_SHARES = ['cpu', 'memory', 'disk']
+export const MOST_PANELS = 24
+const BOARD_NAME = /^[a-z0-9-]{1,40}$/
+export const isBoardName = (name) => BOARD_NAME.test(name)
+
+// How a panel measures, without the bound a rule has.
+export function reckoningText({ how, measure, whole, window }) {
+  const rule = ruleText({ how, measure, whole, window, side: 'above', bound: '0' })
+  return rule && rule.slice(0, -' above 0'.length)
+}
+
+// A file somebody gives: read whole or not at all. The controller judges the rest.
+export function boardOfFile(text) {
+  let board = null
+  try {
+    board = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const isBoard = board?.version === 1 && typeof board.name === 'string' && isBoardName(board.name) && Array.isArray(board.panels) && board.panels.length <= MOST_PANELS
+  return isBoard ? { version: 1, name: board.name, panels: board.panels } : null
+}
+
+// Where a panel is read: the host it was made for, else the one that can show it.
+export function placeOf(panel, rows, agents) {
+  const all = panel.kind === 'host' ? agents.map(({ agent }) => ({ agent, name: 'host', unit: null })) : rows.filter((row) => row.name === panel.application && (panel.kind === 'measure' || row.readable))
+  return all.find(({ agent }) => agent === panel.host) ?? (all.length === 1 || panel.kind !== 'host' ? all[0] : null) ?? null
+}
+
+export function questionOf(panel, place) {
+  if (panel.kind === 'journal') return panel.words ? `find ${place.unit} ${panel.words}` : `logs ${place.unit}`
+  return `draw ${place.name} ${panel.measure} ${panel.hours}h`
+}
+
+export function drawing(output) {
+  const values = pairs(output)
+  const from = quantity(values.from)
+  const step = quantity(values.step)
+  if (from === null || step === null || !values.values) return null
+  const points = values.values.split(',').map((value) => (value !== '-' && Number.isFinite(Number(value)) ? Number(value) : null))
+  const known = points.filter((value) => value !== null)
+  if (!known.length) return { from, step, points, least: null, most: null, last: null }
+  return { from, step, points, least: Math.min(...known), most: Math.max(...known), last: points.at(-1) }
+}
+
+// The private network of a host: who may come in, and when each last did.
+const DEVICE_LINE = /^device (\S+) (\S+) (\d+|-) (\d+|-) (\d+|-)$/
+export const isTunnelKey = (text) => /^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(text)
+
+export function network(output) {
+  const values = pairs(output)
+  if (!values.tool || !values.network) return null
+  const devices = (output ?? '').split('\n').map((line) => DEVICE_LINE.exec(line)).filter(Boolean).map(([, name, address, seen, received, sent]) => ({ name, address, seen: quantity(seen), received: quantity(received), sent: quantity(sent) }))
+  return { tool: values.tool, key: values.key ?? null, endpoint: values.endpoint ?? null, range: values.network, devices }
+}
+
+// What a device is given to come in. Without its own key, it is for the one who has it to add.
+export function tunnelText({ secret, address, key, endpoint, range }) {
+  return ['[Interface]', `PrivateKey = ${secret ?? ''}`, `Address = ${address}/32`, '', '[Peer]', `PublicKey = ${key}`, `Endpoint = ${endpoint}`, `AllowedIPs = ${range}`, 'PersistentKeepalive = 25', ''].join('\n')
+}
+
+const FOUND_REASONS = ['ready', 'taken', 'stack', 'rights', 'settings', 'image', 'folders', 'ports']
+const TAKEN_ENDS = ['absent', 'different', 'already', 'room', 'stop', 'answer']
+const MOST_NAME = 19
+
+// What runs on a host without Nidril, and what was taken over.
+export function found(output) {
+  const values = pairs(output)
+  const at = quantity(values.at)
+  if (at === null) return null
+  const lines = output.split('\n').map((line) => line.split(' '))
+  const of = (kind, length) => lines.filter((words) => words[0] === kind && words.length === length)
+  return {
+    at,
+    missed: names(values.missed),
+    containers: of('container', 9).map(([, name, engine, state, project, image, port, folder, why]) => ({ name, engine, isUp: state === 'up', project: orNull(project), image: orNull(image), port: quantity(port), folder: orNull(folder), why: FOUND_REASONS.includes(why) ? why : 'settings' })),
+    units: of('unit', 3).map(([, name, ports]) => ({ name, ports: names(ports) })),
+    taken: of('took', 7).map(([, name, engine, container, when, end, why]) => ({ name, engine, container, at: quantity(when), isDone: end === 'ok', why: TAKEN_ENDS.includes(why) ? why : null })).reverse(),
+  }
+}
+
+// A name of ours made from the one a person gave to a container.
+export const nameFrom = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+/, '').slice(0, MOST_NAME).replace(/-+$/, '')
+
+// Another name than the one it has: two containers of one name cannot live together.
+export function freeName(taken) {
+  const name = nameFrom(taken)
+  return name === taken ? `${name.slice(0, MOST_NAME - 2).replace(/-+$/, '')}-2` : name
+}
+
+// The domains the customers of an application bring, and how far each got.
+const DOMAIN_LINE = /^domain (\S+) (served|preparing|refused|failed) (\d+)$/
+
+export function domains(output) {
+  const values = pairs(output)
+  const items = (output ?? '').split('\n').map((line) => DOMAIN_LINE.exec(line)).filter(Boolean).map(([, name, state, at]) => ({ name, state, at: Number(at) }))
+  return { application: values.application ?? null, most: quantity(values.most), served: quantity(values.served), items }
+}
+
+// The line of a host to the gateway it is visited through.
+export function uplink(output) {
+  const values = pairs(output)
+  return { key: values.key ?? null, gateway: values.gateway ?? null, address: values.address ?? null, seen: quantity(values.seen) || null }
+}
+
+// The lines of a host to the others it is linked to.
+export function mesh(output) {
+  const values = pairs(output)
+  const seen = (output ?? '').split('\n').map((line) => /^peer (\S+) (\S+) (\d+)$/.exec(line)).filter(Boolean)
+  return { key: values.key ?? null, endpoint: values.endpoint ?? null, peers: new Map(seen.map(([, name, , at]) => [name, quantity(at) || null])) }
+}
+
+// The first number no host has, known of those that answered.
+const MESH_RANGE = '10.91.0.'
+const MESH_LAST = 254
+export function freeMeshAddress(taken) {
+  for (let number = 1; number <= MESH_LAST; number += 1) if (!taken.includes(`${MESH_RANGE}${number}`)) return `${MESH_RANGE}${number}`
+  return null
+}
+
+// A line that holds is heard of every two minutes at the most.
+const LINE_SILENCE = 300
+export const isLineUp = (seen, now) => seen !== null && now - seen < LINE_SILENCE
+
+// A NAS is as well as the worst of what it says. What is old says nothing.
+const NAS_SILENCE = 1800
+const NAS_ANSWERS = ['here', 'silent', 'refused']
+export function nas(output, now) {
+  const words = (output ?? '').split('\n').map((line) => line.split(' '))
+  const [, product, answer, at] = words.find(([kind]) => kind === 'nas') ?? []
+  if (!NAS_ANSWERS.includes(answer)) return null
+  const counts = Object.fromEntries(['pools', 'disks', 'apps', 'alerts'].map((kind) => [kind, quantity(words.find(([one]) => one === kind)?.[1])]))
+  const parts = words.filter(([kind, , state]) => ['pool', 'disk', 'app'].includes(kind) && HEALTHS.includes(state)).map(([kind, name, state, why]) => ({ kind, name, state, why: (why ?? '-').replace(/[_:]/g, ' ') }))
+  const alerts = words.filter(([kind, state]) => kind === 'alert' && HEALTHS.includes(state)).map(([, state, ...text]) => ({ state, text: text.join(' ') }))
+  const unread = words.filter(([kind]) => kind === 'unread').map(([, part]) => part)
+  const isOld = now - Number(at) > NAS_SILENCE
+  const worst = HEALTHS.find((state) => [...parts, ...alerts].some((one) => one.state === state)) ?? 'unknown'
+  return { product, answer, at: quantity(at), counts, parts, alerts, unread, canWrite: words.some(([kind, word]) => kind === 'key' && word === 'writes'), state: answer !== 'here' ? 'bad' : isOld ? 'unknown' : worst }
+}
+
+// What a repository asks for itself: shown, then asked as it is.
+export function proposal(output) {
+  const lines = (output ?? '').split('\n')
+  const action = lines.find((line) => line.startsWith('action=together '))?.slice('action='.length) ?? null
+  if (!action) return null
+  const needs = lines.map((line) => /^needs=([A-Z][A-Z0-9_]*) ?(.*)$/.exec(line)).filter(Boolean).map(([, name, text]) => ({ name, text }))
+  const left = lines.map((line) => /^left=(\d+) (line|type|script|pace|twice)$/.exec(line)).filter(Boolean).map(([, at, why]) => ({ at: Number(at), why }))
+  return { action, steps: action.split(' + ').slice(1), needs, left, about: lines.find((line) => line.startsWith('about='))?.slice('about='.length) ?? '' }
+}

@@ -15,7 +15,7 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 13;
+pub const SCHEMA_VERSION: i64 = 15;
 
 const ADD_AUDIT: &str = "
 CREATE TABLE audit (
@@ -576,6 +576,12 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 13 {
         tx.execute_batch(fleet::ADD_MEMBERS)?;
+    }
+    if from < 14 {
+        tx.execute_batch(fleet::ADD_BOARDS)?;
+    }
+    if from < 15 {
+        tx.execute_batch(fleet::ADD_NETWORKS)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

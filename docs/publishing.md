@@ -210,7 +210,26 @@ A scheduled task runs in the live release, with the same variables:
     schedules.clean = { every = "daily"; run = "npm run clean"; };
 
 `every` takes `hourly`, `daily`, `weekly`, `15min` or a systemd calendar. Start
-one at once with `systemctl start nidril-job-<name>-<task>`.
+one at once with `systemctl start nidril-job-<name>-<task>`, or from the Tasks tab.
+
+A worker, which takes jobs from a queue for one, never ends:
+
+    schedules.queue = { every = "always"; run = "npm run queue"; };
+
+It is started and restarted with the application, by itself when it stops, and the alerts
+tell when it does not stay up. It gets 30 seconds to finish what it does when it is asked to
+stop (`SIGTERM`). It has no address and no port.
+
+With a Dockerfile, a task is a command that the image itself declares:
+
+    LABEL nidril.task.clean="/app/tool clean --old"
+
+`run = "clean"` then names it, here as in `before.run`. It runs in a container of its
+own, from the image in service (or the one to come, before a release), with the
+variables, the data and the limits of the application, and that container is removed
+whatever happens. The words are separated by spaces, and no shell reads them. A task
+that the image does not declare is refused: nothing typed in the console becomes a
+command.
 
 #### Sleeping without visitors
 

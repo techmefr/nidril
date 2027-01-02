@@ -13,11 +13,17 @@ let
   read = pkgs.writeShellScript "nidril-certificates" ''
     set -euo pipefail
     umask 0027
+    trusted=/etc/ssl/certs/ca-bundle.crt
+    ${lib.optionalString cfg.authority.enable ''
+      trusted=${state}/trusted
+      cat /etc/ssl/certs/ca-bundle.crt /var/lib/nidril-authority/ca.crt >"$trusted"
+    ''}
     {
       echo "at=$(date +%s)"
+      ${lib.optionalString cfg.authority.enable ''echo "authority $(openssl x509 -in /var/lib/nidril-authority/ca.crt -outform DER | base64 -w0)"''}
       for name in ${lib.escapeShellArgs names}; do
         told=$(timeout 10 openssl s_client -connect 127.0.0.1:443 -servername "$name" \
-          -verify_hostname "$name" -CAfile /etc/ssl/certs/ca-bundle.crt </dev/null 2>/dev/null) || true
+          -verify_hostname "$name" -CAfile "$trusted" </dev/null 2>/dev/null) || true
         end=$(openssl x509 -noout -enddate 2>/dev/null <<<"$told") || end=
         if [ -z "$end" ]; then
           echo "$name absent -"
@@ -28,7 +34,9 @@ let
           *"Verify return code: 10 "*) judged=expired ;;
           *) judged=untrusted ;;
         esac
-        echo "$name $judged $(date -d "''${end#*=}" +%s)"
+        taken=
+        if grep -qxF "$(openssl x509 -noout -fingerprint -sha256 <<<"$told" | cut -d = -f2)" /var/lib/nidril-takeover/fingerprints 2>/dev/null; then taken=" taken"; fi
+        echo "$name $judged $(date -d "''${end#*=}" +%s)$taken"
       done
     } >${state}/next
     mv ${state}/next ${state}/status
@@ -49,7 +57,7 @@ in
     systemd.services.nidril-certificates = {
       description = "Note which certificates are served";
       after = [ "nginx.service" ];
-      path = [ pkgs.coreutils pkgs.openssl ];
+      path = [ pkgs.coreutils pkgs.gnugrep pkgs.openssl ];
       serviceConfig = {
         Type = "oneshot";
         User = "nidril-certificates";

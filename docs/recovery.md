@@ -22,6 +22,22 @@ Un dépôt sur le même disque protège des erreurs, pas de la perte du serveur.
 Visez un autre lieu : un serveur à vous, ci-dessous, ou un stockage S3
 (`repository = "s3:..."`, identifiants dans `environmentFile`).
 
+## Copier un service extérieur, arrêté
+
+Un service que Nidril ne gère pas peut avoir des fichiers qui ne sont entiers qu'une
+fois le service arrêté :
+
+    services.nidril.backup.cold.jellyfin = {
+      unit = "jellyfin.service";
+      paths = [ "/var/lib/jellyfin" ];
+    };
+
+À chaque sauvegarde, le service s'arrête, ses dossiers sont copiés sur place, puis il
+repart aussitôt, avant l'envoi. Il repart aussi quand la copie échoue, et reste arrêté
+s'il l'était déjà. Sans la place pour cette copie, il n'est pas arrêté et la sauvegarde
+échoue en le disant. `nidril-restore-drill /nouveau-dossier` rend ses fichiers sous
+`var/lib/nidril-backup/staging/cold/jellyfin`.
+
 ## Garder les sauvegardes sur un autre serveur
 
 Tout serveur qui accepte le SFTP convient, sans rien de Nidril :

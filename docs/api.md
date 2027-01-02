@@ -5,7 +5,7 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 
 | Call | Body |
 | --- | --- |
-| `schema`, `me`, `health`, `agents`, `rules`, `members` | `{}` |
+| `schema`, `me`, `health`, `agents`, `rules`, `members`, `boards` | `{}` |
 | `jobs` | `{}` or `before`, `limit` (at most 100), `state`, `agent`, `abandoned` |
 | `audit` | `{}` or `skip`, `limit` (at most 200), `actor`, `allowed` |
 | `job`, `cancel` | `{"id"}` |
@@ -17,6 +17,8 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 | `revoke` | `{"agent"}` |
 | `grant`, `ungrant` | `{"principal","effect","verb","organisation"}` and optional `project`, `environment`, `host`, `resource`, `not_before`, `expires_at` |
 | `join`, `leave` | `{"organisation","team","principal"}` |
+| `board` | `{"version","name","panels"}`, each panel as the schema says |
+| `unboard` | `{"name"}` |
 
 `schema` answers the OpenAPI description of every call.
 
@@ -33,6 +35,9 @@ It takes the right to grant in the whole organisation, and every right the team 
 Nobody adds themselves to a team, nor gives a right to one they are in, and leaving a team
 never lifts a denial one could not lift. A team exists as long as someone is in it or a rule
 names it. `members` tells the teams one is in, and those of the organisations one governs.
+
+`boards` gives one's own dashboards, `board` keeps one under its name, twenty at most, and
+`unboard` forgets it.
 
 ## Jobs
 
@@ -60,6 +65,23 @@ States: `requested`, `planned`, `awaiting_approval`, `queued`, `running`,
 
 `health` carries `"api": 1`. The number changes only when an existing client
 would break.
+
+`nidril-fleet client` prints a Python client made from the description, one method for each
+call. It needs no package, and holds neither address nor key: it is given the folder of an
+operator.
+
+    nidril-fleet client > nidril.py
+
+    from nidril import Nidril, Refused
+
+    fleet = Nidril("/home/ana/operator", "fleet.example.org:7443")
+    job = fleet.submit("web-1", "nightly-2027-01-02", "status shop")["id"]
+    print(fleet.job(job)["state"])
+
+Another language has its client from `schema`, which is plain OpenAPI.
+The controller is called `nidril-controller` in its certificate, wherever it is. A controller
+made before this client has to be restarted once: its certificate is then renewed under its
+own name, without which OpenSSL refuses it.
 
 ## Approval
 
@@ -106,6 +128,25 @@ for one, may hold text written to mislead it. So give it an operator of its own,
 rights it needs and no other, and protect the environments that matter: it can never approve
 what it asked for.
 
+## Publishing together
+
+    nidril-fleet publish <operator-dir> <controller-address> <label>
+
+Publishes the last commit of every application that bears the label, on all hosts, and
+follows each for half an hour at most. Each is an order of its own, as if it had been
+asked for alone: its right, its approval, its job and its outcome. One that fails stops
+nobody. The answer has a line for each, then the count:
+
+    shop lab succeeded
+    api lab failed
+    web edge succeeded
+    2 succeeded, 1 did not
+
+Other outcomes are `cancelled`, `frozen`, `refused`, `awaiting_approval`, `not_started`
+when no publication came out of the order, `unread` when the host did not say what it had
+built, and `unfinished` after the half hour. A host that does not answer is named, as it
+may hold some under this label. The command fails unless all of them succeeded.
+
 ## Inspection
 
 Reading actions, with the right to read the resource `host`:
@@ -146,14 +187,35 @@ See [publishing](publishing.md#audience).
 
 `certificates`, with the same right as `requests`, tells which certificate the host serves for
 each HTTPS address: `valid`, `expired`, `untrusted` (a browser warns) or `absent`,
-and its end.
+and its end, then `taken` for one taken over from a former installation.
 
 `audit`, with the same right, tells how hard the host is to break into, one setting a
 line: `good`, `bad` or `unknown`, and what was seen. See
 [the settings of a host](hardening.md).
 
+`space`, with the same right, tells what takes the disk of the host (`part <kind> <name> <bytes>`) and what each
+clean-up would give back (`free <script> <days> <bytes>`). See [scripts](scripts.md#what-takes-the-disk).
+
 `disks`, with the same right, tells how each disk, array and volume is: `good`, `worn`, `bad` or
 `unknown`, and the signs seen. See [alerts](alerts.md#disks).
+
+`accounts`, with the same right, tells which accounts open a session and which SSH keys they accept:
+type, fingerprint, limits, origin and last use. See [the settings of a host](hardening.md#who-can-enter).
+
+`uses <name>`, with the right on `vulnerabilities`, tells which applications hold a component whose
+name holds this text, 60 at most, after their total.
+
+`events`, with the right on `host`, tells who receives what happens on it and what was last sent.
+`resend <id>` sends one again, with `deploy` on `host`. See [events](events.md).
+
+`scripts`, with the right on `host`, tells which scripts the host offers, the values they ask for and
+how the last ones ended. `script run <name> [<value>=...]`, `script stop <name>`,
+`script suspend <name>` and `script resume <name>` take `deploy` on `nidril-script-<name>`. See
+[scripts](scripts.md).
+
+`system`, with the right on `host`, tells which packages the system runs, the newer ones prepared and the
+systems kept. `upgrade prepare`, `upgrade apply <mark>`, `upgrade back` and `upgrade restart` take
+`deploy` on `system`. See [updating the system](updates.md).
 
 `firewall` and `backups`, with the same right, tell which ports the configuration lets
 in, and what is backed up, when, and whether a restore was tried. `restore <application> <copy>`

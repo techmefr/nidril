@@ -13,6 +13,44 @@ its date. When a scan fails, the last report stays, with the date of that scan,
 and `nidril-scan.service` is listed among the failed units of the host. The
 alerts sent to a phone do not follow it.
 
+## Another scanner
+
+    services.nidril.vulnerabilities.tool = "trivy";
+
+[Trivy](https://github.com/aquasecurity/trivy) takes the place of Grype, with a database of its own. The
+reports, the alerts, the decisions and the console stay the same, except for two things it does not
+know: which flaws attacks already use, which the console then says, and the packages of NixOS, which are
+no longer looked at.
+
+## The system itself
+
+The packages of NixOS are looked at too, under the name `host`. The public database knows
+them by their name and version only, which raises many false alarms. So a flaw is told when
+a later version corrects it, or when attacks use it. Is left out:
+
+- what the recipe of the package says it corrects, when that recipe is still on the host;
+- what belongs to another program of the same name, and the modules of Perl or Python;
+- what no version is known to correct: often disputed, and nothing could be done;
+- for the kernel, what was only corrected in another branch than its own.
+
+On a small system, this left 83 flaws out of 607, in seven packages. Each package appears once, by
+its worst flaw, since the same update ends them all; the totals count every one. Some false
+alarms remain: `accept` them with the reason `mistaken`.
+
+Who can reach the system is `unknown`, treated as public, unless `exposure.host` says it.
+`services.nidril.vulnerabilities.system = false` turns this off.
+
+## Where a component is used
+
+At each scan, everything an application or an image holds is listed with
+[Syft](https://github.com/anchore/syft), flawed or not. When a flaw makes the news, type the
+name of the component on the Security screen: each host answers with the applications that
+hold it, and their version.
+
+The same list is kept as a CycloneDX document (an SBOM) in
+`/var/lib/nidril-scan/documents/<name>.cdx.json`, which only root can read, for whoever asks
+for it. `services.nidril.vulnerabilities.components = false` turns this off.
+
 ## Who can reach it
 
 The same flaw does not have the same urgency everywhere. Each report says who can
@@ -45,6 +83,18 @@ a fix** holds the others: updating would change nothing, and each moves up by it
 a scan finds its fix. Each report also says how many flaws have one, `fixable=`.
 
 ## An explanation by a model
+
+Nidril needs no model: every function works without one, and none is asked until you
+choose it. On the Security screen, **Assistant** takes the address of a model, its name
+and, for a provider, a key that is sealed in the browser. It is used at once. Removing it
+erases the key and the answers.
+
+The other kind of assistant acts from outside, as an [operator](api.md): it reads and does
+only what its rules allow. `nidril-fleet operator-revoke` removes its access, its teams and
+everything it was allowed. What it was denied stays written.
+
+The model may be chosen in the configuration instead, and the console then no longer
+changes it:
 
     services.nidril.explanations = {
       enable = true;
@@ -117,6 +167,6 @@ after about 4 KB; its totals stay exact.
 
 ## Limits
 
-- The packages of the system itself, and sites served as files, are not scanned.
+- Sites served as files are not scanned.
 - The console shows what to correct; it does not correct a flaw by itself yet.
 - What the database does not know is not reported: an empty list is not a proof.

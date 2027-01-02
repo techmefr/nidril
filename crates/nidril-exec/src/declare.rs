@@ -1,10 +1,26 @@
 //! Applications asked for from the console. Only a fixed shape is written down;
 //! the system configuration reads it and checks it again.
 
-use crate::stages::is_reason;
+use crate::{
+    figures::{is_field, is_plain_header, Figure},
+    rules::is_rule,
+    stages::is_reason,
+    variables::is_variable,
+};
+use nidril_core::environment_file::{is_public, says_secret};
 use serde_json::{json, Map, Value};
-use std::{collections::BTreeSet, fmt, fs, io, net::IpAddr, ops::RangeInclusive, path::Path};
+use std::{
+    collections::BTreeSet,
+    fmt, fs, io,
+    net::{IpAddr, Ipv4Addr},
+    ops::RangeInclusive,
+    path::Path,
+};
 
+/// Stands for where the application answers, in place of one of its variables.
+const ADDRESS: &str = "address";
+const MOST_BORROWED: usize = 12;
+const PROTECTED: &str = "this is protected: lift the protection first";
 /// Where ports of declared applications start: two for each.
 const FIRST_PORT: u64 = 8600;
 
@@ -25,12 +41,22 @@ impl Kind {
 
 /// The one entry that holds the ports opened from the console.
 const FIREWALL: &str = "firewall";
+/// The one entry that holds which usual alerts of the host are off.
+const ALERTS: &str = "alerts";
+const USUAL: [&str; 4] = ["disk", "memory", "load", "failures"];
 const SIGNIN: &str = "signin";
 const MOST_CIRCLES: usize = 8;
+const MOST_MOUNTED: usize = 8;
+const MOST_UNIT: usize = 120;
 const MOST_REDIRECTS: usize = 20;
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_HEADERS: usize = 30;
 const MOST_MOVED: usize = 200;
+/// Paths kept by one application, and for how long at most: thirty days.
+const MOST_RULES: usize = 10;
+const MOST_INDICATORS: usize = 4;
+const MOST_CACHED: usize = 20;
+const MOST_CACHED_SECONDS: u32 = 30 * 24 * 3600;
 /// Everything under a path, and not this path alone.
 const BELOW: &str = "/*";
 /// What the host answers itself under the address of an application.
@@ -86,6 +112,7 @@ const OWN_HEADERS: [&str; 12] = [
     "upgrade",
 ];
 const MOST_REFUSED: usize = 200;
+const TASKED: [&str; 2] = ["node", "dockerfile"];
 const PREVIEWED: [&str; 4] = ["site", "node", "dockerfile", "compose"];
 const MOST_SCHEDULES: usize = 20;
 const MOST_STEPS: usize = 10;
@@ -100,16 +127,46 @@ const MOST_MINUTES: u32 = 10_080;
 /// Variables given to several applications, which each say they take them.
 const GROUP: &str = "group";
 const STATUS_PAGE: &str = "status";
+const WATCH: &str = "watch";
+const SIGNAL: &str = "signal";
+const UNIT: &str = "unit";
+const DEVICE: &str = "device";
+const NETWORK: &str = "network";
+const RELAY: &str = "relay";
+const UPLINK: &str = "uplink";
+/// The lines between hosts: what is lent to another one, and what is used there.
+const MESH: &str = "mesh";
+const MESH_RANGE: [u8; 2] = [10, 91];
+/// What another host calls: the port of the application, this much higher.
+const SERVED_ABOVE: u64 = 20_000;
+const MOST_REACHED: usize = 12;
+const NO_MESH: &str = "this host is not linked to others: give it an address first";
+/// The host is the first of its private network, and the last number is for all.
+const DEVICES: std::ops::RangeInclusive<u64> = 2..=254;
+const PORTAL: &str = "portal";
+const LINK: &str = "link";
 const MOST_SHOWN: usize = 50;
+const MOST_ADDRESS: usize = 200;
 const MOST_GROUPS: usize = 8;
-const CONFIGURED: [&str; 4] = ["node", "dockerfile", "compose", "image"];
+const CONFIGURED: [&str; 5] = ["site", "node", "dockerfile", "compose", "image"];
 const BY_HAND: &str = "by-hand";
 /// How often a task can be run.
-const PACES: [&str; 8] = [
-    "5min", "15min", "30min", "hourly", "daily", "weekly", "monthly", ON_DEMAND,
+const MOST_TOGETHER: usize = 20;
+const PACES: [&str; 9] = [
+    "5min",
+    "15min",
+    "30min",
+    "hourly",
+    "daily",
+    "weekly",
+    "monthly",
+    ON_DEMAND,
+    ALL_THE_TIME,
 ];
 /// The pace of a task that only runs when someone asks.
 const ON_DEMAND: &str = "never";
+/// That of a worker: it runs beside the application, and is started again when it ends.
+const ALL_THE_TIME: &str = "always";
 
 /// What the host lets the console do beyond private applications.
 #[derive(Clone, Debug, Default)]
@@ -117,8 +174,12 @@ pub(crate) struct Allowed {
     pub(crate) is_public: bool,
     pub(crate) ports: Vec<u16>,
     pub(crate) has_signin: bool,
+    pub(crate) has_network: bool,
     pub(crate) has_backup: bool,
     pub(crate) can_push: bool,
+    pub(crate) has_authority: bool,
+    pub(crate) has_terms: bool,
+    pub(crate) shares: Vec<String>,
 }
 
 /// The shares of the visitors a release goes through, and how it does.
@@ -252,6 +313,11 @@ impl fmt::Display for Plan {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Change {
+    /// Several changes about one application, made in one go or not at all.
+    Together {
+        name: String,
+        changes: Vec<Change>,
+    },
     Application {
         kind: Kind,
         name: String,
@@ -315,6 +381,50 @@ pub enum Change {
     },
     /// A page that tells anyone whether chosen applications answer.
     StatusPage(String),
+    /// A page of tiles, where each person finds what is open to them.
+    Portal(String),
+    /// An address the portal shows too, to everyone or to the groups named.
+    Link {
+        name: String,
+        address: String,
+        groups: Vec<String>,
+    },
+    /// Call an address that is not one of this host, and tell when it stops answering.
+    Watch {
+        name: String,
+        address: String,
+    },
+    /// A public address of this host, that a device of its private network serves.
+    Relay {
+        name: String,
+        domain: String,
+        device: String,
+        is_secure: bool,
+    },
+    /// The gateway this host calls, and is visited through.
+    Uplink {
+        name: String,
+        endpoint: String,
+        key: String,
+        address: Ipv4Addr,
+    },
+    /// A device that may come in by the private network, by its public key.
+    Device {
+        name: String,
+        key: String,
+    },
+    /// Wait for a task that runs elsewhere to call, at least this often. Of its
+    /// A service of the host that is not of Nidril: looked at, never acted on.
+    Unit {
+        name: String,
+        unit: String,
+    },
+    /// address only a SHA-256 is kept.
+    Signal {
+        name: String,
+        every: String,
+        digest: String,
+    },
     /// Show an application on such a page, or take it off.
     Announce {
         page: String,
@@ -391,10 +501,58 @@ pub enum Change {
         label: String,
         digest: Option<String>,
     },
+    /// Neither removed, restored over nor loaded into, until this is lifted.
+    Protect {
+        name: String,
+        is_protected: bool,
+    },
+    /// Give an application, under names of its own, some variables of another
+    /// one: nothing is copied by hand, and a new value follows. None at all
+    /// takes them back.
+    Borrow {
+        name: String,
+        owner: String,
+        names: Vec<(String, String)>,
+    },
+    /// The address of this host among those linked together.
+    Mesh(Ipv4Addr),
+    /// Another host, which this one calls and answers directly.
+    Peer {
+        host: String,
+        key: String,
+        address: Ipv4Addr,
+        endpoint: Option<String>,
+    },
+    /// Forget another host, with what it was lent and what was used there.
+    Part(String),
+    /// Let another host use an application, or no longer.
+    Serve {
+        name: String,
+        host: String,
+        is_served: bool,
+    },
+    /// Give an application, in a variable, the address of one that another host
+    /// lends. It alone may call there.
+    Reach {
+        name: String,
+        variable: String,
+        place: Option<(String, String, u32)>,
+    },
+    /// What bears the same label is published together.
+    Label {
+        name: String,
+        labels: Vec<String>,
+    },
     /// Give an application a database created apart, or take it back.
     Attach {
         name: String,
         database: Option<String>,
+    },
+    /// See the files another container keeps, without changing them.
+    Mount {
+        name: String,
+        owner: String,
+        folder: Option<String>,
     },
     /// Stop it after some minutes without a visitor: the next one starts it again.
     Sleep {
@@ -433,6 +591,47 @@ pub enum Change {
         name: String,
         is_followed: bool,
     },
+    /// Show a figure an application tells on its tile of the portal, or no longer.
+    Indicate {
+        name: String,
+        label: String,
+        figure: Option<Figure>,
+    },
+    /// Tell when what an application measures goes beyond a bound, or no longer.
+    Rule {
+        name: String,
+        label: String,
+        rule: Option<String>,
+    },
+    /// Collect what an application measures of itself at a path, or no longer.
+    /// Domains its customers bring, each with a certificate once it says it knows it.
+    Admit {
+        name: String,
+        path: Option<String>,
+    },
+    Scrape {
+        name: String,
+        path: Option<String>,
+    },
+    /// Let a container read and write a folder of another machine, or no longer.
+    Connect {
+        name: String,
+        share: String,
+        folder: Option<String>,
+    },
+    /// Keep the answers of some paths for so many seconds, or ask each time again.
+    Cache {
+        name: String,
+        path: String,
+        seconds: Option<u32>,
+    },
+    /// Forget the answers kept so far: what is asked next is asked of the application.
+    Purge(String),
+    /// Ask visitors for a certificate of the authority of the host, or stop doing so.
+    Vouch {
+        name: String,
+        is_asked: bool,
+    },
     /// Let the pages say how fast they showed, or stop doing so.
     Measure {
         name: String,
@@ -449,6 +648,11 @@ pub enum Change {
         number: u16,
         is_open: bool,
     },
+    /// Tell a usual problem of the host, or stop doing so.
+    Warn {
+        rule: String,
+        is_on: bool,
+    },
     /// Take what the tag of an image points to now.
     Update(String),
     /// Stop serving it. Databases and files stay on the host.
@@ -456,7 +660,9 @@ pub enum Change {
 }
 
 /// The roles of a host, and the tools that can hold each.
-const ROLES: [(&str, &[&str]); 7] = [
+const ROLES: [(&str, &[&str]); 9] = [
+    (NETWORK, &["wireguard"]),
+    ("files", &["garage", "versitygw"]),
     ("logs", &["victorialogs", "loki"]),
     ("signin", &["pocket-id", "authelia"]),
     ("guard", &["fail2ban", "crowdsec"]),
@@ -569,6 +775,73 @@ fn is_visitor(text: &str) -> bool {
     })
 }
 
+/// What is called from a host: a page, or a port of another machine. Nothing in it
+/// names a person, and nothing in it needs quoting.
+fn is_called(text: &str) -> bool {
+    let is_machine = |host: &str| is_domain(host) || host.parse::<Ipv4Addr>().is_ok();
+    let is_port = |port: &str| number_in(port, 1..=65535).is_some();
+    if let Some(rest) = text.strip_prefix("tcp://") {
+        return rest
+            .split_once(':')
+            .is_some_and(|(host, port)| is_machine(host) && is_port(port));
+    }
+    let Some(rest) = text
+        .strip_prefix("https://")
+        .or_else(|| text.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let (place, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let is_reached = match place.split_once(':') {
+        Some((host, port)) => is_machine(host) && is_port(port),
+        None => is_machine(place),
+    };
+    text.len() <= MOST_ADDRESS && is_reached && (path.is_empty() || path == "/" || is_path(path))
+}
+
+/// The first and the last number of a range are for no host.
+fn in_mesh(address: &Ipv4Addr) -> bool {
+    let [first, second, _, last] = address.octets();
+    [first, second] == MESH_RANGE && (1..=254).contains(&last)
+}
+
+fn is_peer(apps: &Map<String, Value>, host: &str) -> bool {
+    apps.get(MESH)
+        .is_some_and(|mesh| mesh["peers"][host].is_object())
+}
+
+pub(crate) fn not_linked(host: &str) -> String {
+    format!("{host} is not linked to this host: nothing to cut")
+}
+
+/// Thirty-two bytes in base64, in the one way they are written.
+fn is_tunnel_key(text: &str) -> bool {
+    let is_digit = |b: u8| b.is_ascii_alphanumeric() || b == b'+' || b == b'/';
+    text.len() == 44
+        && text.ends_with('=')
+        && text.bytes().take(43).all(is_digit)
+        && b"AEIMQUYcgkosw048".contains(&text.as_bytes()[42])
+}
+
+/// A service of systemd, without its ending.
+fn is_unit(text: &str) -> bool {
+    text.len() <= MOST_UNIT
+        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && !text.ends_with(".service")
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.@:-".contains(&b))
+}
+
+/// Where a gateway answers: a name or an address, and a port.
+fn is_endpoint(text: &str) -> bool {
+    is_called(&format!("tcp://{text}"))
+}
+
+fn is_linked(text: &str) -> bool {
+    is_called(text) && !text.starts_with("tcp://")
+}
+
 /// A full name of the DNS, in its plain form.
 pub(crate) fn is_domain(text: &str) -> bool {
     let is_label = |label: &str| {
@@ -587,7 +860,7 @@ pub(crate) fn is_domain(text: &str) -> bool {
 }
 
 /// Short enough to be part of a user name.
-fn is_name(name: &str) -> bool {
+pub(crate) fn is_name(name: &str) -> bool {
     name.len() <= 19
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name
@@ -615,6 +888,11 @@ fn is_key(kind: &str, key: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
 }
 
+/// A repository this host can go and read.
+pub(crate) fn is_fetched(source: &str) -> bool {
+    source != PUSHED && is_source(source)
+}
+
 fn is_source(source: &str) -> bool {
     if source == PUSHED {
         return true;
@@ -625,7 +903,7 @@ fn is_source(source: &str) -> bool {
             .is_some_and(|rest| is_plain(rest) && repository(source).contains('/'))
 }
 
-fn is_branch(branch: &str) -> bool {
+pub(crate) fn is_branch(branch: &str) -> bool {
     !branch.is_empty() && branch.len() <= 100 && !branch.starts_with(['-', '/']) && is_plain(branch)
 }
 
@@ -672,6 +950,24 @@ fn is_entry(text: &str) -> bool {
 }
 
 /// A folder of the repository, which never leads out of it.
+/// A folder of a container, and never its root.
+fn is_inside(text: &str) -> bool {
+    text.strip_prefix('/').is_some_and(is_folder)
+}
+
+fn overlaps(one: &str, other: &str) -> bool {
+    let holds = |outer: &str, inner: &str| {
+        inner
+            .strip_prefix(outer)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    holds(one, other) || holds(other, one)
+}
+
+fn is_boxed(app: &Value) -> bool {
+    app["kind"] == "dockerfile" || app["kind"] == "image"
+}
+
 fn is_folder(text: &str) -> bool {
     text.len() <= 200
         && text.split('/').all(|part| {
@@ -686,13 +982,6 @@ fn is_folder(text: &str) -> bool {
 
 /// What is said of a build, each thing once.
 fn recipe(settings: &[&str]) -> Option<Vec<(String, String)>> {
-    let is_command = |text: &str| {
-        text.len() <= 60
-            && text.starts_with(|c: char| c.is_ascii_alphanumeric())
-            && text
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b":._-".contains(&b))
-    };
     let mut given: Vec<(String, String)> = Vec::new();
     for setting in settings {
         let (name, value) = setting.split_once('=')?;
@@ -728,14 +1017,43 @@ fn circles(text: &str) -> Option<Vec<String>> {
 }
 
 fn circles_of(app: &Value) -> Vec<String> {
-    let groups = app["among"].as_array().into_iter().flatten();
-    groups
+    words_of(&app["among"])
+}
+
+/// What is published together bears the same label, here or on other hosts.
+fn labels_of(app: &Value) -> Vec<String> {
+    words_of(&app["labels"])
+}
+
+fn words_of(list: &Value) -> Vec<String> {
+    let words = list.as_array().into_iter().flatten();
+    words
         .filter_map(|one| one.as_str().map(String::from))
         .collect()
 }
 
+/// From five minutes to ninety days: 15m, 24h, 7d.
+fn is_span(text: &str) -> bool {
+    let minutes = match text.split_at_checked(text.len().saturating_sub(1)) {
+        Some((count, "m")) => number_in(count, 5..=1440),
+        Some((count, "h")) => number_in(count, 1..=720).map(|hours| hours * 60),
+        Some((count, "d")) => number_in(count, 1..=90).map(|days| days * 1440),
+        _ => None,
+    };
+    minutes.is_some()
+}
+
+/// The name of a script that is only ever given to npm, pnpm or yarn.
+pub(crate) fn is_command(text: &str) -> bool {
+    text.len() <= 60
+        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b":._-".contains(&b))
+}
+
 /// The name of a script, which is also part of the name of a unit.
-fn is_script(text: &str) -> bool {
+pub(crate) fn is_script(text: &str) -> bool {
     text.len() <= 40
         && text.starts_with(|c: char| c.is_ascii_lowercase())
         && text
@@ -797,6 +1115,7 @@ impl Change {
     pub(crate) fn parse(words: &[&str]) -> Option<Self> {
         match words {
             ["remove", name] if is_name(name) => Some(Self::Remove((*name).into())),
+            ["together", name, "+", rest @ ..] if is_name(name) => Self::together(name, rest),
             ["create", "database", name] if is_name(name) => Some(Self::Database((*name).into())),
             ["create", "database", name, MARIADB]
                 if is_name(name) && !MARIADB_OWN.contains(name) =>
@@ -804,6 +1123,68 @@ impl Change {
                 Some(Self::MariaDb((*name).into()))
             }
             ["create", "group", name] if is_name(name) => Some(Self::Group((*name).into())),
+            ["create", "watch", name, address] if is_name(name) && is_called(address) => {
+                Some(Self::Watch {
+                    name: (*name).into(),
+                    address: (*address).into(),
+                })
+            }
+            ["create", "signal", name, every, digest]
+                if is_name(name) && is_span(every) && is_digest(digest) =>
+            {
+                Some(Self::Signal {
+                    name: (*name).into(),
+                    every: (*every).into(),
+                    digest: (*digest).into(),
+                })
+            }
+            ["create", "unit", name, unit] if is_name(name) && is_unit(unit) => Some(Self::Unit {
+                name: (*name).into(),
+                unit: (*unit).into(),
+            }),
+            ["create", "device", name, key] if is_name(name) && is_tunnel_key(key) => {
+                Some(Self::Device {
+                    name: (*name).into(),
+                    key: (*key).into(),
+                })
+            }
+            ["create", "relay", name, domain, device, how @ ("http" | "https")]
+                if is_name(name) && is_domain(domain) && is_name(device) =>
+            {
+                Some(Self::Relay {
+                    name: (*name).into(),
+                    domain: (*domain).into(),
+                    device: (*device).into(),
+                    is_secure: *how == "https",
+                })
+            }
+            ["create", "uplink", name, endpoint, key, address]
+                if is_name(name) && is_endpoint(endpoint) && is_tunnel_key(key) =>
+            {
+                Some(Self::Uplink {
+                    name: (*name).into(),
+                    endpoint: (*endpoint).into(),
+                    key: (*key).into(),
+                    address: address.parse().ok().filter(Ipv4Addr::is_private)?,
+                })
+            }
+            ["create", "portal", name] if is_name(name) => Some(Self::Portal((*name).into())),
+            ["create", "link", name, address] if is_name(name) && is_linked(address) => {
+                Some(Self::Link {
+                    name: (*name).into(),
+                    address: (*address).into(),
+                    groups: Vec::new(),
+                })
+            }
+            ["create", "link", name, address, "for", groups]
+                if is_name(name) && is_linked(address) =>
+            {
+                Some(Self::Link {
+                    name: (*name).into(),
+                    address: (*address).into(),
+                    groups: circles(groups)?,
+                })
+            }
             ["create", "status", name] if is_name(name) => Some(Self::StatusPage((*name).into())),
             [word @ ("announce" | "withdraw"), page, name] if is_name(page) && is_name(name) => {
                 Some(Self::Announce {
@@ -907,6 +1288,71 @@ impl Change {
                 label: (*label).into(),
                 digest: None,
             }),
+            ["create", MESH, address] => address.parse().ok().filter(in_mesh).map(Self::Mesh),
+            ["peer", host, key, address, endpoint]
+                if is_name(host)
+                    && is_tunnel_key(key)
+                    && (*endpoint == "-" || is_endpoint(endpoint)) =>
+            {
+                Some(Self::Peer {
+                    host: (*host).into(),
+                    key: (*key).into(),
+                    address: address.parse().ok().filter(in_mesh)?,
+                    endpoint: (*endpoint != "-").then(|| (*endpoint).into()),
+                })
+            }
+            ["part", host] if is_name(host) => Some(Self::Part((*host).into())),
+            [verb @ ("serve" | "unserve"), name, host] if is_name(name) && is_name(host) => {
+                Some(Self::Serve {
+                    name: (*name).into(),
+                    host: (*host).into(),
+                    is_served: *verb == "serve",
+                })
+            }
+            ["reach", name, variable, service, host, port]
+                if is_name(name) && is_variable(variable) && is_name(service) && is_name(host) =>
+            {
+                Some(Self::Reach {
+                    name: (*name).into(),
+                    variable: (*variable).into(),
+                    place: Some((
+                        (*service).into(),
+                        (*host).into(),
+                        number_in(port, 1024..=65535)?,
+                    )),
+                })
+            }
+            ["unreach", name, variable] if is_name(name) && is_variable(variable) => {
+                Some(Self::Reach {
+                    name: (*name).into(),
+                    variable: (*variable).into(),
+                    place: None,
+                })
+            }
+            ["borrow", name, owner, names] if is_name(name) && is_name(owner) && name != owner => {
+                Some(Self::Borrow {
+                    name: (*name).into(),
+                    owner: (*owner).into(),
+                    names: borrowed(names)?,
+                })
+            }
+            ["unborrow", name, owner] if is_name(name) && is_name(owner) => Some(Self::Borrow {
+                name: (*name).into(),
+                owner: (*owner).into(),
+                names: Vec::new(),
+            }),
+            [verb @ ("protect" | "unprotect"), name] if is_name(name) => Some(Self::Protect {
+                name: (*name).into(),
+                is_protected: *verb == "protect",
+            }),
+            ["label", name, "none"] if is_name(name) => Some(Self::Label {
+                name: (*name).into(),
+                labels: Vec::new(),
+            }),
+            ["label", name, labels] if is_name(name) => Some(Self::Label {
+                name: (*name).into(),
+                labels: circles(labels)?,
+            }),
             ["attach", name, database] if is_name(name) && is_name(database) => {
                 Some(Self::Attach {
                     name: (*name).into(),
@@ -916,6 +1362,20 @@ impl Change {
             ["detach", name] if is_name(name) => Some(Self::Attach {
                 name: (*name).into(),
                 database: None,
+            }),
+            ["mount", name, owner, folder]
+                if is_name(name) && is_name(owner) && name != owner && is_inside(folder) =>
+            {
+                Some(Self::Mount {
+                    name: (*name).into(),
+                    owner: (*owner).into(),
+                    folder: Some((*folder).into()),
+                })
+            }
+            ["unmount", name, owner] if is_name(name) && is_name(owner) => Some(Self::Mount {
+                name: (*name).into(),
+                owner: (*owner).into(),
+                folder: None,
             }),
             ["sleep", name, "off"] if is_name(name) => Some(Self::Sleep {
                 name: (*name).into(),
@@ -1032,6 +1492,95 @@ impl Change {
                 name: (*name).into(),
                 is_followed: *word == "on",
             }),
+            ["welcome", name, path] if is_name(name) && is_path(path) && *path != "/" => {
+                Some(Self::Admit {
+                    name: (*name).into(),
+                    path: Some((*path).into()),
+                })
+            }
+            ["unwelcome", name] if is_name(name) => Some(Self::Admit {
+                name: (*name).into(),
+                path: None,
+            }),
+            ["scrape", name, path] if is_name(name) && is_path(path) && *path != "/" => {
+                Some(Self::Scrape {
+                    name: (*name).into(),
+                    path: Some((*path).into()),
+                })
+            }
+            ["indicate", name, label, path, field, key @ ..]
+                if is_name(name) && is_name(label) && is_path(path) && is_field(field) =>
+            {
+                let key = match key {
+                    [] => None,
+                    [header, variable] if is_plain_header(header) && is_variable(variable) => {
+                        Some(((*header).into(), (*variable).into()))
+                    }
+                    _ => return None,
+                };
+                let (path, field) = ((*path).into(), (*field).into());
+                Some(Self::Indicate {
+                    name: (*name).into(),
+                    label: (*label).into(),
+                    figure: Some(Figure { path, field, key }),
+                })
+            }
+            ["unindicate", name, label] if is_name(name) && is_name(label) => {
+                Some(Self::Indicate {
+                    name: (*name).into(),
+                    label: (*label).into(),
+                    figure: None,
+                })
+            }
+            ["rule", name, label, words @ ..]
+                if is_name(name) && is_name(label) && is_rule(words) =>
+            {
+                Some(Self::Rule {
+                    name: (*name).into(),
+                    label: (*label).into(),
+                    rule: Some(words.join(" ")),
+                })
+            }
+            ["unrule", name, label] if is_name(name) && is_name(label) => Some(Self::Rule {
+                name: (*name).into(),
+                label: (*label).into(),
+                rule: None,
+            }),
+            ["unscrape", name] if is_name(name) => Some(Self::Scrape {
+                name: (*name).into(),
+                path: None,
+            }),
+            ["connect", name, share, folder]
+                if is_name(name) && is_name(share) && is_inside(folder) =>
+            {
+                Some(Self::Connect {
+                    name: (*name).into(),
+                    share: (*share).into(),
+                    folder: Some((*folder).into()),
+                })
+            }
+            ["disconnect", name, share] if is_name(name) && is_name(share) => Some(Self::Connect {
+                name: (*name).into(),
+                share: (*share).into(),
+                folder: None,
+            }),
+            ["uncache", name, path] if is_name(name) && is_moved(path) => Some(Self::Cache {
+                name: (*name).into(),
+                path: (*path).into(),
+                seconds: None,
+            }),
+            ["cache", name, path, delay] if is_name(name) && is_moved(path) => Some(Self::Cache {
+                name: (*name).into(),
+                path: (*path).into(),
+                seconds: Some(delay.parse().ok().filter(|number: &u32| {
+                    (1..=MOST_CACHED_SECONDS).contains(number) && number.to_string() == *delay
+                })?),
+            }),
+            ["purge", name] if is_name(name) => Some(Self::Purge((*name).into())),
+            ["vouch", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Vouch {
+                name: (*name).into(),
+                is_asked: *word == "on",
+            }),
             ["measure", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Measure {
                 name: (*name).into(),
                 is_measured: *word == "on",
@@ -1058,6 +1607,10 @@ impl Change {
             [word @ ("open" | "close"), port] => port_of(port).map(|number| Self::Port {
                 number,
                 is_open: *word == "open",
+            }),
+            ["warn", rule, word @ ("on" | "off")] if USUAL.contains(rule) => Some(Self::Warn {
+                rule: (*rule).into(),
+                is_on: *word == "on",
             }),
             ["use", role, tool] if is_brick(role, tool) => Some(Self::Use {
                 role: (*role).into(),
@@ -1137,13 +1690,27 @@ impl Change {
             | Self::Limit { name, .. }
             | Self::Measure { name, .. }
             | Self::Audience { name, .. }
+            | Self::Vouch { name, .. }
+            | Self::Cache { name, .. }
+            | Self::Purge(name)
+            | Self::Connect { name, .. }
+            | Self::Scrape { name, .. }
+            | Self::Admit { name, .. }
+            | Self::Rule { name, .. }
+            | Self::Indicate { name, .. }
             | Self::Forward { name, .. }
             | Self::Before { name, .. }
             | Self::Proxy { name, .. }
             | Self::Key { name, .. }
             | Self::Sleep { name, .. }
             | Self::Attach { name, .. }
+            | Self::Mount { name, .. }
             | Self::Hook { name, .. }
+            | Self::Label { name, .. }
+            | Self::Protect { name, .. }
+            | Self::Borrow { name, .. }
+            | Self::Serve { name, .. }
+            | Self::Reach { name, .. }
             | Self::Recipe { name, .. }
             | Self::Header { name, .. }
             | Self::Maintain { name, .. }
@@ -1160,18 +1727,77 @@ impl Change {
             | Self::MariaDb(name)
             | Self::Group(name)
             | Self::StatusPage(name)
+            | Self::Watch { name, .. }
+            | Self::Signal { name, .. }
+            | Self::Unit { name, .. }
+            | Self::Device { name, .. }
+            | Self::Relay { name, .. }
+            | Self::Uplink { name, .. }
+            | Self::Portal(name)
+            | Self::Link { name, .. }
             | Self::Update(name)
+            | Self::Together { name, .. }
             | Self::Remove(name) => name,
             Self::Port { .. } => FIREWALL,
+            Self::Warn { .. } => ALERTS,
+            Self::Mesh(_) | Self::Peer { .. } | Self::Part(_) => MESH,
         }
+    }
+
+    /// All about the same application, and at most one thing made beside it. Only
+    /// what sets one up is taken: nothing here opens, shares or removes.
+    fn together(name: &str, words: &[&str]) -> Option<Self> {
+        let changes: Option<Vec<Self>> =
+            words.split(|word| *word == "+").map(Self::parse).collect();
+        let changes = changes.filter(|all| (1..=MOST_TOGETHER).contains(&all.len()))?;
+        let (own, beside): (Vec<&Self>, Vec<&Self>) =
+            changes.iter().partition(|change| change.name() == name);
+        let is_setting = own.iter().all(|change| {
+            matches!(
+                change,
+                Self::Application { .. }
+                    | Self::Dockerfile { .. }
+                    | Self::Compose { .. }
+                    | Self::Recipe { .. }
+                    | Self::Before { .. }
+                    | Self::Schedule { .. }
+                    | Self::Sleep { .. }
+                    | Self::Attach {
+                        database: Some(_),
+                        ..
+                    }
+            )
+        });
+        let bases: Vec<&str> = beside.iter().map(|change| change.name()).collect();
+        let is_base = beside.len() <= 1
+            && beside
+                .iter()
+                .all(|change| matches!(change, Self::Database(_) | Self::MariaDb(_)));
+        let lent: Vec<&str> = own.iter().filter_map(|change| change.lender()).collect();
+        (is_setting && is_base && lent == bases).then(|| Self::Together {
+            name: name.into(),
+            changes,
+        })
     }
 
     /// What else is given away by this change: it takes the same right.
     pub fn lender(&self) -> Option<&str> {
         match self {
+            Self::Together { changes, .. } => changes.iter().find_map(Self::lender),
             Self::Share { group, .. } => Some(group),
+            Self::Borrow { owner, names, .. } if !names.is_empty() => Some(owner),
             Self::Announce { page, .. } => Some(page),
             Self::Attach { database, .. } => database.as_deref(),
+            Self::Connect {
+                share,
+                folder: Some(_),
+                ..
+            } => Some(share),
+            Self::Mount {
+                owner,
+                folder: Some(_),
+                ..
+            } => Some(owner),
             _ => None,
         }
     }
@@ -1188,19 +1814,210 @@ impl Change {
     /// Write the change into the declarations file, atomically.
     pub(crate) fn write(&self, file: &Path, allowed: &Allowed) -> Result<String, String> {
         let mut apps = read(file)?;
+        if let Self::Part(host) = self {
+            if !is_peer(&apps, host) {
+                return Ok(not_linked(host));
+            }
+        }
+        self.apply(&mut apps, allowed)?;
+        if let Some(reason) = unfit(&apps) {
+            return Err(reason.into());
+        }
+        let text = format!("{}\n", json!({ "apps": apps }));
+        let next = file.with_extension("next");
+        fs::write(&next, text)
+            .and_then(|()| fs::rename(&next, file))
+            .map_err(|e| format!("declarations not written: {e}"))?;
+        Ok(format!("{self}: recorded, the system is applying it"))
+    }
+
+    fn apply(&self, apps: &mut Map<String, Value>, allowed: &Allowed) -> Result<(), String> {
         if self.source() == Some(PUSHED) && !allowed.can_push {
             return Err("nothing can be pushed to this host".into());
         }
         match self {
+            Self::Together { changes, .. } => {
+                for change in changes {
+                    change.apply(apps, allowed)?;
+                }
+            }
+            Self::Peer {
+                host,
+                key,
+                address,
+                endpoint,
+            } => {
+                let mesh = apps
+                    .get_mut(MESH)
+                    .filter(|app| app["kind"] == MESH)
+                    .ok_or(NO_MESH)?;
+                let address = address.to_string();
+                let mut peers = mesh["peers"].as_object().cloned().unwrap_or_default();
+                peers.remove(host);
+                let is_taken = |peer: &Value| peer["address"] == address || peer["key"] == *key;
+                if mesh["address"] == address || peers.values().any(is_taken) {
+                    return Err("another host already has this address or this key".into());
+                }
+                peers.insert(
+                    host.clone(),
+                    json!({ "key": key, "address": address, "endpoint": endpoint }),
+                );
+                mesh["peers"] = peers.into();
+            }
+            Self::Part(host) => {
+                if let Some(peers) = apps
+                    .get_mut(MESH)
+                    .and_then(|mesh| mesh["peers"].as_object_mut())
+                {
+                    peers.remove(host);
+                }
+                for app in apps.values_mut() {
+                    if let Some(hosts) = app.get_mut("serves").and_then(Value::as_array_mut) {
+                        hosts.retain(|one| one != host);
+                    }
+                    if let Some(places) = app.get_mut("reaches").and_then(Value::as_object_mut) {
+                        places.retain(|_, place| place["host"] != *host);
+                    }
+                }
+            }
+            Self::Serve {
+                name,
+                host,
+                is_served,
+            } => {
+                if *is_served && !is_peer(apps, host) {
+                    return Err("this host is not linked to that one".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| {
+                        let kind = app["kind"].as_str();
+                        kind.is_some_and(|kind| kind != "site" && CONFIGURED.contains(&kind))
+                    })
+                    .ok_or("no application under this name answers by itself")?;
+                let mut hosts = app["serves"].as_array().cloned().unwrap_or_default();
+                let before = hosts.len();
+                hosts.retain(|one| one != host);
+                if (hosts.len() < before) == *is_served {
+                    return Err("this is already so".into());
+                }
+                hosts.extend(is_served.then(|| json!(host)));
+                app["serves"] = hosts.into();
+            }
+            Self::Reach {
+                name,
+                variable,
+                place,
+            } => {
+                if let Some((_, host, _)) = place {
+                    if !is_peer(apps, host) {
+                        return Err("this host is not linked to that one".into());
+                    }
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| {
+                        let kind = app["kind"].as_str();
+                        kind.is_some_and(|kind| kind != "site" && CONFIGURED.contains(&kind))
+                    })
+                    .ok_or("no application under this name runs here")?;
+                let mut places = app["reaches"].as_object().cloned().unwrap_or_default();
+                let before = places.remove(variable);
+                if let Some((service, host, port)) = place {
+                    let given = app["borrowed"].as_object();
+                    let mut given = given.into_iter().flat_map(Map::values);
+                    if given.any(|names| names[variable].is_string()) {
+                        return Err("another application already gives this name".into());
+                    }
+                    if places.len() == MOST_REACHED {
+                        return Err("this application already calls too many others".into());
+                    }
+                    places.insert(
+                        variable.clone(),
+                        json!({ "service": service, "host": host, "port": port }),
+                    );
+                }
+                if before.as_ref() == places.get(variable) {
+                    return Err("this is already so".into());
+                }
+                app["reaches"] = places.into();
+            }
+            Self::Borrow { name, owner, names } => {
+                let takes = |app: &Value| {
+                    let kind = app["kind"].as_str();
+                    kind.is_some_and(|kind| CONFIGURED.contains(&kind))
+                };
+                if !names.is_empty() && !apps.get(owner).is_some_and(takes) {
+                    return Err("no application under this name has variables to give".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| takes(app))
+                    .ok_or("no application under this name takes variables")?;
+                if app["kind"] == "site" && names.iter().any(|(_, to)| !is_public(to)) {
+                    return Err("a static site is only given names that say they are public".into());
+                }
+                if names.iter().any(|(_, to)| app["reaches"][to].is_object()) {
+                    return Err("another application already gives this name".into());
+                }
+                let mut owners = app["borrowed"].as_object().cloned().unwrap_or_default();
+                let before = owners.remove(owner);
+                if !names.is_empty() {
+                    let others = owners.values().filter_map(Value::as_object);
+                    if others
+                        .flatten()
+                        .any(|(to, _)| names.iter().any(|(_, one)| one == to))
+                    {
+                        return Err("another application already gives this name".into());
+                    }
+                    let given: Map<String, Value> = names
+                        .iter()
+                        .map(|(from, to)| (to.clone(), json!(from)))
+                        .collect();
+                    owners.insert(owner.clone(), given.into());
+                }
+                if before.as_ref() == owners.get(owner) {
+                    return Err("this is already so".into());
+                }
+                app["borrowed"] = owners.into();
+            }
+            Self::Protect { name, is_protected } => {
+                let app = apps
+                    .get_mut(name)
+                    .ok_or("nothing declared under this name")?;
+                if (app["protected"] == true) == *is_protected {
+                    return Err("this is already so".into());
+                }
+                app["protected"] = json!(is_protected);
+            }
             Self::Remove(name) => {
+                if apps.get(name).is_some_and(|app| app["protected"] == true) {
+                    return Err(PROTECTED.into());
+                }
                 if name == SIGNIN && apps.values().any(|app| app["signin"] == true) {
                     return Err("applications still ask for this sign-in".into());
+                }
+                if apps.values().any(|app| app["device"] == name.as_str()) {
+                    return Err("public addresses are still served by this device".into());
+                }
+                let peers = apps.get(name).and_then(|app| app["peers"].as_object());
+                if peers.is_some_and(|peers| !peers.is_empty()) {
+                    return Err("other hosts are still linked to this one".into());
+                }
+                if name == NETWORK && apps.values().any(|app| app["kind"] == DEVICE) {
+                    return Err("devices still come in by this network".into());
                 }
                 if apps.values().any(|app| groups_of(app).contains(name)) {
                     return Err("applications still take the variables of this group".into());
                 }
+                if apps.values().any(|app| app["borrowed"][name].is_object()) {
+                    return Err("applications still take variables of this one".into());
+                }
                 if apps.values().any(|app| app["attached"] == name.as_str()) {
                     return Err("applications still use this database".into());
+                }
+                if apps.values().any(|app| app["mounted"][name].is_string()) {
+                    return Err("applications still read the files of this one".into());
                 }
                 apps.remove(name)
                     .ok_or("nothing declared under this name")?;
@@ -1234,8 +2051,8 @@ impl Change {
                     return Err("this address is already taken".into());
                 }
                 let app = match apps.get_mut(name) {
-                    Some(page) if page["kind"] == STATUS_PAGE => page,
-                    _ => reached(&mut apps, name)?,
+                    Some(page) if page["kind"] == STATUS_PAGE || page["kind"] == PORTAL => page,
+                    _ => reached(apps, name)?,
                 };
                 app["domain"] = json!(domain);
                 app["public"] = json!(is_public);
@@ -1252,7 +2069,7 @@ impl Change {
                 if *is_sent && apps.values().any(is_taken) {
                     return Err("this address is already taken".into());
                 }
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 let mut kept: Vec<String> = redirects(app).map(String::from).collect();
                 let count = kept.len();
                 if *is_sent {
@@ -1276,7 +2093,7 @@ impl Change {
                 if *is_joined && !allowed.has_signin {
                     return Err("there is no sign-in on this host".into());
                 }
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if (app["signin"] == true) == *is_joined && circles_of(app) == *groups {
                     return Err("this is already so".into());
                 }
@@ -1288,7 +2105,10 @@ impl Change {
                 name,
                 is_shown,
             } => {
-                let app = reached(&mut apps, name)?;
+                let app = match apps.get_mut(name) {
+                    Some(app) if app["kind"] == WATCH => app,
+                    _ => reached(apps, name)?,
+                };
                 if *is_shown && !app["sleep"].is_null() {
                     return Err("an application that sleeps is not watched".into());
                 }
@@ -1341,8 +2161,13 @@ impl Change {
             Self::Schedule { name, script, pace } => {
                 let app = apps
                     .get_mut(name)
-                    .filter(|app| app["kind"] == "node")
-                    .ok_or("only a Node application has scheduled tasks")?;
+                    .filter(|app| TASKED.iter().any(|kind| app["kind"] == *kind))
+                    .ok_or("only a Node application or a Dockerfile has scheduled tasks")?;
+                if pace.as_deref() == Some(ALL_THE_TIME) && !app["sleep"].is_null() {
+                    return Err(
+                        "an application that sleeps has no task running all the time".into(),
+                    );
+                }
                 let mut tasks = app["schedules"].as_object().cloned().unwrap_or_default();
                 let was = match pace {
                     Some(pace) => tasks.insert(script.clone(), json!(pace)),
@@ -1414,6 +2239,16 @@ impl Change {
                 }
                 app["recipe"] = wanted;
             }
+            Self::Label { name, labels } => {
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| PREVIEWED.iter().any(|kind| app["kind"] == *kind))
+                    .ok_or("only what is built from a repository is published with others")?;
+                if labels_of(app) == *labels {
+                    return Err("this is already so".into());
+                }
+                app["labels"] = json!(labels);
+            }
             Self::Hook {
                 name,
                 label,
@@ -1437,6 +2272,43 @@ impl Change {
                 }
                 app["hooks"] = hooks.into();
             }
+            Self::Mount {
+                name,
+                owner,
+                folder,
+            } => {
+                let keeps = |app: &Value| is_boxed(app) && app["data"].is_string();
+                if folder.is_some() && !apps.get(owner).is_some_and(keeps) {
+                    return Err("no container under this name keeps files".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| is_boxed(app))
+                    .ok_or("only a container reads the files of another one")?;
+                let mut mounted = app["mounted"].as_object().cloned().unwrap_or_default();
+                let before = mounted.remove(owner);
+                if let Some(folder) = folder {
+                    let shares = app["shares"].as_object().cloned().unwrap_or_default();
+                    let taken = mounted
+                        .values()
+                        .chain(shares.values())
+                        .chain([&app["data"]]);
+                    if taken
+                        .filter_map(Value::as_str)
+                        .any(|one| overlaps(one, folder))
+                    {
+                        return Err("this folder holds something else in this application".into());
+                    }
+                    if mounted.len() == MOST_MOUNTED {
+                        return Err("this application reads too many others".into());
+                    }
+                    mounted.insert(owner.clone(), json!(folder));
+                }
+                if before.as_ref().and_then(Value::as_str) == folder.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["mounted"] = json!(mounted);
+            }
             Self::Attach { name, database } => {
                 let is_database =
                     |name: &String| apps.get(name).is_some_and(|app| app["kind"] == "database");
@@ -1457,7 +2329,7 @@ impl Change {
                 app["attached"] = wanted;
             }
             Self::Sleep { name, minutes } => {
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let is_shown = |page: &Value| {
                     let shown = page["shown"].as_array();
                     shown.is_some_and(|shown| shown.iter().any(|one| one == name))
@@ -1471,6 +2343,19 @@ impl Change {
                     .get_mut(name)
                     .filter(|app| app["kind"] == "node")
                     .ok_or("only a Node application sleeps without visitors")?;
+                let paces = app["schedules"].as_object();
+                let is_worked =
+                    paces.is_some_and(|paces| paces.values().any(|pace| pace == ALL_THE_TIME));
+                if minutes.is_some() && is_worked {
+                    return Err("one of its tasks runs all the time".into());
+                }
+                let is_asked = app["indicators"].as_object().is_some_and(|i| !i.is_empty());
+                if minutes.is_some() && is_asked {
+                    return Err("its tile shows figures, which would wake it each time".into());
+                }
+                if minutes.is_some() && app["scraped"].is_string() {
+                    return Err("its measures are collected, which would wake it each time".into());
+                }
                 let port = app["sleep"]["port"].as_u64().unwrap_or(port);
                 let wanted = minutes.map(|minutes| json!({ "port": port, "minutes": minutes }));
                 let wanted = wanted.unwrap_or_default();
@@ -1498,7 +2383,7 @@ impl Change {
                 app["keys"] = keys.into();
             }
             Self::Proxy { name, bounds } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 let wanted =
                     bounds.map(|(body, seconds)| json!({"body": body, "seconds": seconds}));
                 if app["proxy"] == json!(wanted) {
@@ -1511,7 +2396,7 @@ impl Change {
                 header,
                 value,
             } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 let mut headers = app["headers"].as_object().cloned().unwrap_or_default();
                 let before = headers.clone();
                 headers.retain(|one, _| !one.eq_ignore_ascii_case(header));
@@ -1529,15 +2414,17 @@ impl Change {
             Self::Before { name, script } => {
                 let app = apps
                     .get_mut(name)
-                    .filter(|app| app["kind"] == "node")
-                    .ok_or("only a Node application has a task before its releases")?;
+                    .filter(|app| TASKED.iter().any(|kind| app["kind"] == *kind))
+                    .ok_or(
+                        "only a Node application or a Dockerfile has a task before its releases",
+                    )?;
                 if app["before"].as_str() == script.as_deref() {
                     return Err("this is already so".into());
                 }
                 app["before"] = json!(script);
             }
             Self::Previews { name, is_on } => {
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let app = apps
                     .get_mut(name)
                     .filter(|app| PREVIEWED.iter().any(|kind| app["kind"] == *kind))
@@ -1552,7 +2439,7 @@ impl Change {
                 app["previews"] = is_on.then_some(port).into();
             }
             Self::Stages { name, plan } => {
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let app = apps
                     .get_mut(name)
                     .filter(|app| app["kind"] == "node")
@@ -1568,7 +2455,7 @@ impl Change {
                 app["stages"] = wanted;
             }
             Self::Pages { name, minutes } => {
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let app = apps
                     .get_mut(name)
                     .filter(|app| app["kind"] == "node")
@@ -1583,7 +2470,7 @@ impl Change {
             }
             Self::Copies { name, kept } => {
                 const KINDS: [&str; 3] = ["node", "dockerfile", "compose"];
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let app = apps
                     .get_mut(name)
                     .filter(|app| {
@@ -1604,7 +2491,7 @@ impl Change {
             }
             Self::Images { name, sizes } => {
                 const KINDS: [&str; 4] = ["site", "node", "dockerfile", "compose"];
-                let port = free_port(&apps);
+                let port = free_port(apps);
                 let app = apps
                     .get_mut(name)
                     .filter(|app| {
@@ -1642,21 +2529,21 @@ impl Change {
                 app["follow"] = json!(is_followed);
             }
             Self::Limit { name, rate } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if app["limit"].as_u64() == rate.map(u64::from) {
                     return Err("this is already so".into());
                 }
                 app["limit"] = json!(rate);
             }
             Self::Maintain { name, notice } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if app["maintenance"].as_str() == notice.as_deref() {
                     return Err("this is already so".into());
                 }
                 app["maintenance"] = json!(notice);
             }
             Self::Forward { name, from, to } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 let mut moved = app["moved"].as_object().cloned().unwrap_or_default();
                 let wanted = to
                     .as_ref()
@@ -1680,14 +2567,158 @@ impl Change {
                 app["moved"] = moved.into();
             }
             Self::Audience { name, is_followed } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if (app["audience"] == true) == *is_followed {
                     return Err("this is already so".into());
                 }
                 app["audience"] = json!(is_followed);
             }
+            Self::Indicate {
+                name,
+                label,
+                figure,
+            } => {
+                let app = reached(apps, name)?;
+                if figure.is_some() && app["kind"] == "site" {
+                    return Err("a static site tells nothing of itself".into());
+                }
+                if figure.is_some() && app["sleep"].is_object() {
+                    return Err("this application sleeps, and would be woken each time".into());
+                }
+                if figure.is_some() && app["signin"] != true {
+                    return Err("without the sign-in, this application has no tile".into());
+                }
+                let mut held = app["indicators"].as_object().cloned().unwrap_or_default();
+                let wanted = figure.as_ref().map(Figure::kept);
+                if held.get(label) == wanted.as_ref() {
+                    return Err("this is already so".into());
+                }
+                match wanted {
+                    Some(wanted) => held.insert(label.clone(), wanted),
+                    None => held.remove(label),
+                };
+                if held.len() > MOST_INDICATORS {
+                    return Err("a tile shows four figures at most".into());
+                }
+                app["indicators"] = Value::Object(held);
+            }
+            Self::Rule { name, label, rule } => {
+                let app = reached(apps, name)?;
+                if rule.is_some() && !app["scraped"].is_string() {
+                    return Err("its measures are not read yet".into());
+                }
+                let mut held = app["rules"].as_object().cloned().unwrap_or_default();
+                if held.get(label).and_then(Value::as_str) == rule.as_deref() {
+                    return Err("this is already so".into());
+                }
+                match rule {
+                    Some(rule) => held.insert(label.clone(), json!(rule)),
+                    None => held.remove(label),
+                };
+                if held.len() > MOST_RULES {
+                    return Err("an application has ten alerts on its measures at most".into());
+                }
+                app["rules"] = Value::Object(held);
+            }
+            Self::Admit { name, path } => {
+                if path.is_some() && !allowed.has_terms {
+                    return Err("this host asks certificates to no authority".into());
+                }
+                let app = reached(apps, name)?;
+                if app["admitted"].as_str() == path.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["admitted"] = json!(path);
+            }
+            Self::Scrape { name, path } => {
+                let app = reached(apps, name)?;
+                if path.is_some() && app["kind"] == "site" {
+                    return Err("a static site measures nothing of itself".into());
+                }
+                if path.is_some() && app["sleep"].is_object() {
+                    return Err("this application sleeps, and would be woken each time".into());
+                }
+                let ruled = app["rules"].as_object().is_some_and(|r| !r.is_empty());
+                if path.is_none() && ruled {
+                    return Err("alerts look at these measures: remove them first".into());
+                }
+                if app["scraped"].as_str() == path.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["scraped"] = json!(path);
+            }
+            Self::Connect {
+                name,
+                share,
+                folder,
+            } => {
+                if folder.is_some() && !allowed.shares.contains(share) {
+                    return Err("this host has no share under this name".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| is_boxed(app))
+                    .ok_or("only a container is given a share")?;
+                let mut shares = app["shares"].as_object().cloned().unwrap_or_default();
+                let before = shares.remove(share);
+                if let Some(folder) = folder {
+                    let read = app["mounted"].as_object().cloned().unwrap_or_default();
+                    let taken = shares.values().chain(read.values()).chain([&app["data"]]);
+                    if taken
+                        .filter_map(Value::as_str)
+                        .any(|one| overlaps(one, folder))
+                    {
+                        return Err("this folder holds something else in this application".into());
+                    }
+                    shares.insert(share.clone(), json!(folder));
+                }
+                if before.as_ref().and_then(Value::as_str) == folder.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["shares"] = json!(shares);
+            }
+            Self::Cache {
+                name,
+                path,
+                seconds,
+            } => {
+                let app = reached(apps, name)?;
+                if app["kind"] == "site" {
+                    return Err("a static site is already served from its files".into());
+                }
+                let mut kept = app["cached"].as_object().cloned().unwrap_or_default();
+                let wanted = seconds.map(Value::from);
+                if kept.get(path) == wanted.as_ref() {
+                    return Err("this is already so".into());
+                }
+                match wanted {
+                    Some(_) if !kept.contains_key(path) && kept.len() >= MOST_CACHED => {
+                        return Err("too many paths kept for this application".into());
+                    }
+                    Some(delay) => kept.insert(path.clone(), delay),
+                    None => kept.remove(path),
+                };
+                app["cached"] = json!(kept);
+            }
+            Self::Purge(name) => {
+                let app = reached(apps, name)?;
+                if app["cached"].as_object().is_none_or(Map::is_empty) {
+                    return Err("no path of this application is kept".into());
+                }
+                app["purged"] = json!(app["purged"].as_u64().unwrap_or(0) + 1);
+            }
+            Self::Vouch { name, is_asked } => {
+                if *is_asked && !allowed.has_authority {
+                    return Err("this host has no authority to ask certificates of".into());
+                }
+                let app = reached(apps, name)?;
+                if (app["vouched"] == true) == *is_asked {
+                    return Err("this is already so".into());
+                }
+                app["vouched"] = json!(is_asked);
+            }
             Self::Measure { name, is_measured } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 if (app["measured"] == true) == *is_measured {
                     return Err("this is already so".into());
                 }
@@ -1698,7 +2729,7 @@ impl Change {
                 address,
                 is_refused,
             } => {
-                let app = reached(&mut apps, name)?;
+                let app = reached(apps, name)?;
                 let mut refused: Vec<Value> =
                     app["refused"].as_array().cloned().unwrap_or_default();
                 let known = refused.iter().position(|one| one == address);
@@ -1745,6 +2776,25 @@ impl Change {
                     apps.insert(FIREWALL.into(), json!({ "kind": FIREWALL, "ports": ports }));
                 }
             }
+            Self::Warn { rule, is_on } => {
+                if apps.get(ALERTS).is_some_and(|app| app["kind"] != ALERTS) {
+                    return Err("this name is already taken".into());
+                }
+                let mut off = quiet(apps);
+                if off.contains(rule) != *is_on {
+                    return Err("this is already so".into());
+                }
+                off.retain(|one| one != rule);
+                if !is_on {
+                    off.push(rule.clone());
+                }
+                off.sort_unstable();
+                if off.is_empty() {
+                    apps.remove(ALERTS);
+                } else {
+                    apps.insert(ALERTS.into(), json!({ "kind": ALERTS, "off": off }));
+                }
+            }
             Self::Use { role, tool } => {
                 if apps.get(role).is_some_and(|app| app["kind"] != "brick") {
                     return Err("this name is already taken".into());
@@ -1764,6 +2814,88 @@ impl Change {
             Self::StatusPage(name) => {
                 apps.insert(name.clone(), json!({ "kind": STATUS_PAGE }));
             }
+            Self::Portal(name) => {
+                if !allowed.has_signin {
+                    return Err("there is no sign-in on this host".into());
+                }
+                apps.insert(name.clone(), json!({ "kind": PORTAL, "signin": true }));
+            }
+            Self::Link {
+                name,
+                address,
+                groups,
+            } => {
+                apps.insert(
+                    name.clone(),
+                    json!({ "kind": LINK, "address": address, "among": groups }),
+                );
+            }
+            Self::Signal {
+                name,
+                every,
+                digest,
+            } => {
+                let signal = json!({ "kind": SIGNAL, "every": every, "digest": digest });
+                apps.insert(name.clone(), signal);
+            }
+            Self::Relay {
+                name,
+                domain,
+                device,
+                is_secure,
+            } => {
+                if !allowed.is_public {
+                    return Err("this host lets nothing be made public from here".into());
+                }
+                if apps.get(device).is_none_or(|app| app["kind"] != DEVICE) {
+                    return Err("no device of the private network has this name".into());
+                }
+                if apps.values().any(|app| {
+                    app["domain"].as_str() == Some(domain)
+                        || redirects(app).any(|one| one == domain)
+                }) {
+                    return Err("this address is already taken".into());
+                }
+                let relay = json!({ "kind": RELAY, "domain": domain, "public": true, "device": device, "secure": is_secure });
+                apps.insert(name.clone(), relay);
+            }
+            Self::Uplink {
+                name,
+                endpoint,
+                key,
+                address,
+            } => {
+                if apps.values().any(|app| app["kind"] == UPLINK) {
+                    return Err("this host already calls a gateway: remove it first".into());
+                }
+                let uplink = json!({ "kind": UPLINK, "endpoint": endpoint, "key": key, "address": address.to_string() });
+                apps.insert(name.clone(), uplink);
+            }
+            Self::Mesh(address) => {
+                let mesh = json!({ "kind": MESH, "address": address.to_string() });
+                apps.insert(MESH.into(), mesh);
+            }
+            Self::Device { name, key } => {
+                if !allowed.has_network {
+                    return Err("there is no private network on this host".into());
+                }
+                let devices = || apps.values().filter(|app| app["kind"] == DEVICE);
+                if devices().any(|app| app["key"] == key.as_str()) {
+                    return Err("another device has this key".into());
+                }
+                let number = DEVICES
+                    .into_iter()
+                    .find(|number| devices().all(|app| app["number"] != *number))
+                    .ok_or("the private network is full")?;
+                let device = json!({ "kind": DEVICE, "key": key, "number": number });
+                apps.insert(name.clone(), device);
+            }
+            Self::Unit { name, unit } => {
+                apps.insert(name.clone(), json!({ "kind": UNIT, "unit": unit }));
+            }
+            Self::Watch { name, address } => {
+                apps.insert(name.clone(), json!({ "kind": WATCH, "address": address }));
+            }
             Self::Compose {
                 name,
                 source,
@@ -1776,7 +2908,7 @@ impl Change {
                     "source": source,
                     "repository": named(source, name),
                     "branch": branch,
-                    "port": free_port(&apps),
+                    "port": free_port(apps),
                     "entry": entry,
                     "inner": port,
                 });
@@ -1794,7 +2926,7 @@ impl Change {
                     "source": source,
                     "repository": named(source, name),
                     "branch": branch,
-                    "port": free_port(&apps),
+                    "port": free_port(apps),
                     "inner": port,
                     "data": data,
                 });
@@ -1810,7 +2942,7 @@ impl Change {
                 let app = json!({
                     "kind": "image",
                     "image": image,
-                    "port": free_port(&apps),
+                    "port": free_port(apps),
                     "inner": port,
                     "data": data,
                     "memory": memory,
@@ -1831,19 +2963,14 @@ impl Change {
                     "source": source,
                     "repository": named(source, name),
                     "branch": branch,
-                    "port": free_port(&apps),
+                    "port": free_port(apps),
                     "database": database,
                     "cache": cache,
                 });
                 apps.insert(name.clone(), app);
             }
         }
-        let text = format!("{}\n", json!({ "apps": apps }));
-        let next = file.with_extension("next");
-        fs::write(&next, text)
-            .and_then(|()| fs::rename(&next, file))
-            .map_err(|e| format!("declarations not written: {e}"))?;
-        Ok(format!("{self}: recorded, the system is applying it"))
+        Ok(())
     }
 }
 
@@ -1864,6 +2991,32 @@ fn free_port(apps: &Map<String, Value>) -> u64 {
         .flatten()
         .max()
         .map_or(FIRST_PORT, |port| port + 2)
+}
+
+/// `ANON_KEY=VITE_KEY,address=VITE_URL`. What says it is secret never goes under
+/// a name for everyone.
+fn borrowed(text: &str) -> Option<Vec<(String, String)>> {
+    let names: Option<Vec<(String, String)>> = text
+        .split(',')
+        .map(|one| {
+            let (from, to) = one.split_once('=')?;
+            let is_known = from == ADDRESS || is_variable(from);
+            let is_safe = !(is_public(to) && says_secret(from));
+            (is_known && is_variable(to) && is_safe).then(|| (from.into(), to.into()))
+        })
+        .collect();
+    let names = names.filter(|names| names.len() <= MOST_BORROWED)?;
+    let once: BTreeSet<&String> = names.iter().map(|(_, to)| to).collect();
+    (once.len() == names.len()).then_some(names)
+}
+
+/// Refused when nothing may overwrite what this application keeps.
+pub(crate) fn overwritable(file: &Path, name: &str) -> Result<(), String> {
+    let apps = read(file)?;
+    match apps.get(name).is_some_and(|app| app["protected"] == true) {
+        true => Err(PROTECTED.into()),
+        false => Ok(()),
+    }
 }
 
 fn read(file: &Path) -> Result<Map<String, Value>, String> {
@@ -1899,12 +3052,57 @@ fn reached<'a>(apps: &'a mut Map<String, Value>, name: &str) -> Result<&'a mut V
         .ok_or_else(|| "no application declared under this name".into())
 }
 
+/// Why the domains of customers could not be answered any more. One application has
+/// them, and whoever comes by them is not asked who they are.
+fn unfit(apps: &Map<String, Value>) -> Option<&'static str> {
+    let mut admitting = apps.values().filter(|app| app["admitted"].is_string());
+    let app = admitting.next()?;
+    if admitting.next().is_some() {
+        return Some("another application already answers the domains of its customers");
+    }
+    if app["kind"] == "site" {
+        return Some("a static site cannot say which domains it knows");
+    }
+    if app["public"] != true {
+        return Some("only a public application answers the domains of its customers");
+    }
+    if app["signin"] == true || app["vouched"] == true {
+        return Some("the domains of its customers do not go with a sign-in or a certificate");
+    }
+    app["sleep"]
+        .is_object()
+        .then_some("an application that sleeps cannot say which domains it knows")
+}
+
+/// The services of the host that are only looked at, by the name they were given.
+pub(crate) fn units(file: &Path) -> Result<Vec<(String, String)>, String> {
+    Ok(read(file)?
+        .iter()
+        .filter(|(_, app)| app["kind"] == UNIT)
+        .filter_map(|(name, app)| Some((name.clone(), app["unit"].as_str()?.to_string())))
+        .collect())
+}
+
+/// The usual alerts that are off.
+fn quiet(apps: &Map<String, Value>) -> Vec<String> {
+    apps.get(ALERTS)
+        .filter(|app| app["kind"] == ALERTS)
+        .and_then(|app| app["off"].as_array())
+        .map(|off| {
+            off.iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// What is declared, and how the last application of it ended.
 pub(crate) fn list(file: &Path) -> Result<String, String> {
     let apps = read(file)?;
     let mut lines: Vec<String> = apps
         .iter()
-        .filter(|(_, app)| app["kind"] != FIREWALL)
+        .filter(|(_, app)| app["kind"] != FIREWALL && app["kind"] != ALERTS)
         .map(|(name, app)| {
             let kind = app["kind"].as_str().unwrap_or("unknown");
             match app["tool"].as_str() {
@@ -1922,6 +3120,103 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         };
         Some(format!("route={name} {domain} {reach}"))
     }));
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["kind"] == WATCH || app["kind"] == LINK)
+            .filter_map(|(name, app)| {
+                let kind = app["kind"].as_str()?;
+                Some(format!("{kind}={name} {}", app["address"].as_str()?))
+            }),
+    );
+    if let Some(mesh) = apps.get(MESH).filter(|app| app["kind"] == MESH) {
+        lines.extend(mesh["address"].as_str().map(|one| format!("meshed={one}")));
+        let peers = mesh["peers"].as_object().into_iter().flatten();
+        lines.extend(
+            peers.filter_map(|(host, one)| {
+                Some(format!("peer={host} {}", one["address"].as_str()?))
+            }),
+        );
+    }
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let hosts = app["serves"].as_array().filter(|hosts| !hosts.is_empty())?;
+        let hosts: Vec<&str> = hosts.iter().filter_map(Value::as_str).collect();
+        let port = app["port"].as_u64()? + SERVED_ABOVE;
+        Some(format!("served={name} {port} {}", hosts.join(",")))
+    }));
+    lines.extend(
+        apps.iter()
+            .filter_map(|(name, app)| Some((name, app["reaches"].as_object()?)))
+            .flat_map(|(name, places)| places.iter().map(move |one| (name, one)))
+            .filter_map(|(name, (variable, one))| {
+                let (service, host) = (one["service"].as_str()?, one["host"].as_str()?);
+                let port = one["port"].as_u64()?;
+                Some(format!("reached={name} {variable} {service} {host} {port}"))
+            }),
+    );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["kind"] == DEVICE)
+            .filter_map(|(name, app)| Some(format!("numbered={name} {}", app["number"].as_u64()?))),
+    );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["kind"] == SIGNAL)
+            .filter_map(|(name, app)| Some(format!("signal={name} {}", app["every"].as_str()?))),
+    );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["vouched"] == true)
+            .map(|(name, _)| format!("vouched={name}")),
+    );
+    lines
+        .extend(apps.iter().filter_map(|(name, app)| {
+            Some(format!("scraped={name} {}", app["scraped"].as_str()?))
+        }));
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        let shown = app["indicators"].as_object().cloned().unwrap_or_default();
+        let told = move |(label, one): (String, Value)| {
+            Some(format!("indicator={name} {label} {}", Figure::read(&one)?))
+        };
+        shown.into_iter().filter_map(told).collect::<Vec<_>>()
+    }));
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        let rules = app["rules"].as_object().cloned().unwrap_or_default();
+        let told = move |(label, rule): (String, Value)| {
+            Some(format!("rule={name} {label} {}", rule.as_str()?))
+        };
+        rules.into_iter().filter_map(told).collect::<Vec<_>>()
+    }));
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        let shares = app["shares"].as_object().cloned().unwrap_or_default();
+        shares.into_iter().filter_map(move |(share, folder)| {
+            Some(format!("connected={name} {share} {}", folder.as_str()?))
+        })
+    }));
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        let kept = app["cached"].as_object().cloned().unwrap_or_default();
+        kept.into_iter()
+            .map(move |(path, delay)| format!("cached={name} {path} {delay}"))
+    }));
+    lines.extend(
+        apps.iter().filter_map(|(name, app)| {
+            Some(format!("admitted={name} {}", app["admitted"].as_str()?))
+        }),
+    );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["kind"] == RELAY)
+            .filter_map(|(name, app)| {
+                let how = if app["secure"] == true {
+                    "https"
+                } else {
+                    "http"
+                };
+                let (domain, device) = (app["domain"].as_str()?, app["device"].as_str()?);
+                Some(format!("relayed={name} {domain} {device} {how}"))
+            }),
+    );
+    let off = quiet(&apps);
+    lines.extend((!off.is_empty()).then(|| format!("quiet={}", off.join(","))));
     lines.extend(
         apps.iter()
             .filter(|(_, app)| app["signin"] == true)
@@ -2031,10 +3326,40 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             redirects(app).map(move |one| format!("redirect={name} {one}"))
         }),
     );
+    lines.extend(
+        apps.iter()
+            .filter_map(|(name, app)| Some((name, app["borrowed"].as_object()?)))
+            .flat_map(|(name, owners)| owners.iter().map(move |one| (name, one)))
+            .filter_map(|(name, (owner, names))| {
+                let names = names.as_object()?.iter();
+                let names: Vec<String> = names
+                    .filter_map(|(to, from)| Some(format!("{}={to}", from.as_str()?)))
+                    .collect();
+                Some(format!("borrowed={name} {owner} {}", names.join(",")))
+            }),
+    );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["protected"] == true)
+            .map(|(name, _)| format!("protected={name}")),
+    );
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let labels = labels_of(app);
+        (!labels.is_empty()).then(|| format!("labels={name} {}", labels.join(",")))
+    }));
     lines.extend(apps.iter().filter_map(|(name, app)| {
         let minutes = app["sleep"]["minutes"].as_u64()?;
         Some(format!("sleep={name} {minutes}"))
     }));
+    lines.extend(
+        apps.iter()
+            .filter_map(|(name, app)| Some((name, app["mounted"].as_object()?)))
+            .flat_map(|(name, mounted)| {
+                mounted.iter().filter_map(move |(owner, folder)| {
+                    Some(format!("mounted={name} {owner} {}", folder.as_str()?))
+                })
+            }),
+    );
     lines.extend(apps.iter().filter_map(|(name, app)| {
         let database = app["attached"].as_str()?;
         Some(format!("attached={name} {database}"))
@@ -2116,6 +3441,12 @@ fn keep(f: &mut fmt::Formatter<'_>, data: Option<&str>) -> fmt::Result {
 impl fmt::Display for Change {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Together { name, changes } => {
+                write!(f, "together {name}")?;
+                changes
+                    .iter()
+                    .try_for_each(|change| write!(f, " + {change}"))
+            }
             Self::Remove(name) => write!(f, "remove {name}"),
             Self::Update(name) => write!(f, "update {name}"),
             Self::Route {
@@ -2136,6 +3467,41 @@ impl fmt::Display for Change {
             }
             Self::Group(name) => write!(f, "create group {name}"),
             Self::StatusPage(name) => write!(f, "create status {name}"),
+            Self::Portal(name) => write!(f, "create portal {name}"),
+            Self::Link {
+                name,
+                address,
+                groups,
+            } => {
+                write!(f, "create link {name} {address}")?;
+                if groups.is_empty() {
+                    return Ok(());
+                }
+                write!(f, " for {}", groups.join(","))
+            }
+            Self::Signal {
+                name,
+                every,
+                digest,
+            } => write!(f, "create signal {name} {every} {digest}"),
+            Self::Relay {
+                name,
+                domain,
+                device,
+                is_secure,
+            } => {
+                let how = if *is_secure { "https" } else { "http" };
+                write!(f, "create relay {name} {domain} {device} {how}")
+            }
+            Self::Uplink {
+                name,
+                endpoint,
+                key,
+                address,
+            } => write!(f, "create uplink {name} {endpoint} {key} {address}"),
+            Self::Device { name, key } => write!(f, "create device {name} {key}"),
+            Self::Unit { name, unit } => write!(f, "create unit {name} {unit}"),
+            Self::Watch { name, address } => write!(f, "create watch {name} {address}"),
             Self::Announce {
                 page,
                 name,
@@ -2214,9 +3580,66 @@ impl fmt::Display for Change {
                 Some(digest) => write!(f, "hook {name} {label} {digest}"),
                 None => write!(f, "unhook {name} {label}"),
             },
+            Self::Mesh(address) => write!(f, "create {MESH} {address}"),
+            Self::Peer {
+                host,
+                key,
+                address,
+                endpoint,
+            } => {
+                let endpoint = endpoint.as_deref().unwrap_or("-");
+                write!(f, "peer {host} {key} {address} {endpoint}")
+            }
+            Self::Part(host) => write!(f, "part {host}"),
+            Self::Serve {
+                name,
+                host,
+                is_served,
+            } => {
+                let verb = if *is_served { "serve" } else { "unserve" };
+                write!(f, "{verb} {name} {host}")
+            }
+            Self::Reach {
+                name,
+                variable,
+                place,
+            } => match place {
+                Some((service, host, port)) => {
+                    write!(f, "reach {name} {variable} {service} {host} {port}")
+                }
+                None => write!(f, "unreach {name} {variable}"),
+            },
+            Self::Borrow { name, owner, names } if names.is_empty() => {
+                write!(f, "unborrow {name} {owner}")
+            }
+            Self::Borrow { name, owner, names } => {
+                let names: Vec<String> = names
+                    .iter()
+                    .map(|(from, to)| format!("{from}={to}"))
+                    .collect();
+                write!(f, "borrow {name} {owner} {}", names.join(","))
+            }
+            Self::Protect { name, is_protected } => {
+                let verb = if *is_protected {
+                    "protect"
+                } else {
+                    "unprotect"
+                };
+                write!(f, "{verb} {name}")
+            }
+            Self::Label { name, labels } if labels.is_empty() => write!(f, "label {name} none"),
+            Self::Label { name, labels } => write!(f, "label {name} {}", labels.join(",")),
             Self::Attach { name, database } => match database {
                 Some(database) => write!(f, "attach {name} {database}"),
                 None => write!(f, "detach {name}"),
+            },
+            Self::Mount {
+                name,
+                owner,
+                folder,
+            } => match folder {
+                Some(folder) => write!(f, "mount {name} {owner} {folder}"),
+                None => write!(f, "unmount {name} {owner}"),
             },
             Self::Sleep { name, minutes } => match minutes {
                 Some(minutes) => write!(f, "sleep {name} {minutes}"),
@@ -2255,6 +3678,46 @@ impl fmt::Display for Change {
                 let word = if *is_followed { "on" } else { "off" };
                 write!(f, "audience {name} {word}")
             }
+            Self::Cache {
+                name,
+                path,
+                seconds,
+            } => match seconds {
+                Some(delay) => write!(f, "cache {name} {path} {delay}"),
+                None => write!(f, "uncache {name} {path}"),
+            },
+            Self::Indicate {
+                name,
+                label,
+                figure,
+            } => match figure {
+                Some(figure) => write!(f, "indicate {name} {label} {figure}"),
+                None => write!(f, "unindicate {name} {label}"),
+            },
+            Self::Rule { name, label, rule } => match rule {
+                Some(rule) => write!(f, "rule {name} {label} {rule}"),
+                None => write!(f, "unrule {name} {label}"),
+            },
+            Self::Admit { name, path } => match path {
+                Some(path) => write!(f, "welcome {name} {path}"),
+                None => write!(f, "unwelcome {name}"),
+            },
+            Self::Scrape { name, path } => match path {
+                Some(path) => write!(f, "scrape {name} {path}"),
+                None => write!(f, "unscrape {name}"),
+            },
+            Self::Connect {
+                name,
+                share,
+                folder,
+            } => match folder {
+                Some(folder) => write!(f, "connect {name} {share} {folder}"),
+                None => write!(f, "disconnect {name} {share}"),
+            },
+            Self::Purge(name) => write!(f, "purge {name}"),
+            Self::Vouch { name, is_asked } => {
+                write!(f, "vouch {name} {}", if *is_asked { "on" } else { "off" })
+            }
             Self::Measure { name, is_measured } => {
                 let word = if *is_measured { "on" } else { "off" };
                 write!(f, "measure {name} {word}")
@@ -2273,6 +3736,9 @@ impl fmt::Display for Change {
             }
             Self::Port { number, is_open } => {
                 write!(f, "{} {number}", if *is_open { "open" } else { "close" })
+            }
+            Self::Warn { rule, is_on } => {
+                write!(f, "warn {rule} {}", if *is_on { "on" } else { "off" })
             }
             Self::Use { role, tool } => write!(f, "use {role} {tool}"),
             Self::Database(name) => write!(f, "create database {name}"),

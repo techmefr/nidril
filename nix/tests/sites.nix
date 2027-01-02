@@ -46,6 +46,7 @@ pkgs.testers.runNixOSTest {
     systemd.tmpfiles.rules = [
       "d /var/lib/web-secrets 0700 root root -"
       "f /var/lib/web-secrets/webhook 0600 root root - a-webhook-secret-for-the-test"
+      "f /var/lib/web-secrets/build.env 0600 root root - VITE_WORD=public\\nFEED_TOKEN=a-token-of-the-feed\\n"
       "d /var/lib/web-source 0755 nidril-site-web nidril-site-web -"
     ];
   };
@@ -86,12 +87,13 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("nidril-site-web.service")
     machine.wait_for_unit("nginx.service")
     machine.succeed("runuser -u nidril-site-web -- git init -q -b main /var/lib/web-source")
-    machine.succeed("echo 'mkdir -p dist/assets && cp page dist/index.html && cp page dist/note-$(cat page) && cp page dist/assets/app-$(cat page).js && mkdir -p dist/assets/guide && cp page dist/assets/guide/index.html' > /var/lib/web-source/build.sh")
+    machine.succeed("echo 'mkdir -p dist/assets && cp page dist/index.html && cp page dist/note-$(cat page) && cp page dist/assets/app-$(cat page).js && mkdir -p dist/assets/guide && cp page dist/assets/guide/index.html && echo \"$VITE_WORD ''${FEED_TOKEN:-none}\" | cut -c1-12 > dist/given.txt' > /var/lib/web-source/build.sh")
 
     with subtest("the approved branch is published"):
         head = commit("one")
         finish(machine.succeed(f"nidril-site web publish {head}").split()[-1])
         assert machine.succeed("curl -fsS http://web.test/") == "one\n"
+        assert machine.succeed("curl -fsS http://web.test/given.txt") == "public a-tok\n"
 
     with subtest("another branch gets its own preview, and loses it"):
         machine.succeed(git + "checkout -q -b feat/x")
@@ -100,6 +102,7 @@ pkgs.testers.runNixOSTest {
         name = machine.succeed(f"ls {previews}").strip()
         assert name.startswith("feat-x-"), name
         assert machine.succeed(f"curl -fsS -H 'Host: {name}--web.test' http://127.0.0.1/") == "draft\n"
+        assert machine.succeed(f"curl -fsS -H 'Host: {name}--web.test' http://127.0.0.1/given.txt") == "public none\n"
         assert machine.succeed("curl -fsS http://web.test/") == "one\n"
 
     with subtest("a secret address publishes the last commit, and only that one does"):

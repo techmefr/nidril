@@ -1,11 +1,13 @@
 //! A fresh checkout of an approved commit, built with a bare environment and a
 //! time limit.
 
-use crate::{config::Config, detect, Outcome};
+use crate::{
+    config::{Config, Secrets},
+    detect, Outcome,
+};
 use nidril_core::Revision;
 use rustix::process::{kill_process_group, Pid, Signal};
 use std::{
-    collections::BTreeMap,
     ffi::OsString,
     fmt, fs,
     os::unix::process::CommandExt,
@@ -195,7 +197,7 @@ fn found(tree: &Path, directory: &Path, script: Option<&str>) -> Outcome<Vec<Str
 /// Run the build; return the directory it produced.
 pub fn run(
     config: &Config,
-    secrets: &BTreeMap<String, String>,
+    secrets: &Secrets,
     tree: &Path,
     log: &Path,
     is_halted: &dyn Fn() -> bool,
@@ -220,7 +222,8 @@ pub fn run(
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", tree)
         .envs(&config.environment)
-        .envs(secrets)
+        .envs(&secrets.public)
+        .envs(&secrets.build)
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);

@@ -12,10 +12,22 @@ let
     case $1 in dir:*/shop/root/one) while [ -e /var/lib/slow ]; do sleep 0.2; done ;; esac
     path=''${1#*:}
     case $1 in
+      # Of the system: what its own recipe or another program excuses, and what is left.
+      sbom:*) ${pkgs.jq}/bin/jq -c '
+        def found($id; $cpe; $fixed): { vulnerability: { id: $id, severity: "High", fix: { versions: $fixed } }, matchDetails: [{ found: { cpes: [$cpe] } }], artifact: { name: .name, version: .version } };
+        { matches: [ .components[]
+          | (select(.name == "coreutils") | found("CVE-2030-0001"; "cpe:2.3:a:gnu:coreutils:*:*:*:*:*:*:*:*"; ["1.0", "99.2"]), found("CVE-2030-0002"; "cpe:2.3:a:gnu:coreutils:*:*:*:*:*:*:*:*"; ["99.2"]),
+              found("CVE-2030-0003"; "cpe:2.3:a:jenkins:coreutils:*:*:*:*:*:jenkins:*:*"; ["99.2"]), found("CVE-2030-0004"; "cpe:2.3:a:gnu:coreutils:*:*:*:*:*:*:*:*"; []), found("CVE-2030-0005"; "cpe:2.3:a:gnu:coreutils:*:*:*:*:*:*:*:*"; ["1.0"])),
+            (select(.name == "linux") | found("CVE-2030-0006"; "cpe:2.3:o:linux:linux_kernel:*:*:*:*:*:*:*:*"; ["99.1.2"])) ] }' "$path"; exit ;;
       dir:*) name=$(cat "$path/package") || exit 1 ;;
       *) tar -tf "$path" >/dev/null || exit 1; name="''${1%%:*}" ;;
     esac
     echo "{\"matches\":[{\"vulnerability\":{\"id\":\"CVE-2021-44906\",\"severity\":\"Critical\",\"fix\":{\"versions\":[\"1.2.6\"]}},\"artifact\":{\"name\":\"$name-$(id -un)-$(basename "$path")\",\"version\":\"1\"}}]}"
+  '';
+  # Syft itself on a release, which it reads without a network.
+  lister = pkgs.writeShellScript "lister" ''
+    [ ! -e /var/lib/unlisted ] || exit 1
+    exec ${pkgs.syft}/bin/syft scan --quiet --output cyclonedx-json "$1"
   '';
   server = port: {
     repository = "me/app";
@@ -51,12 +63,16 @@ pkgs.testers.runNixOSTest {
       vulnerabilities = {
         enable = true;
         scanner = "${scanner}";
+        lister = "${lister}";
         database = "echo 2026-01-01T00:00:00Z";
       };
     };
   };
 
   testScript = ''
+    import json
+    import re
+
     REPORTS = "/var/lib/nidril-scan/reports"
 
     def ask(action, user="nidril-agent"):
@@ -98,8 +114,33 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"grep -qx total=2 {REPORTS}/stack", timeout=60)
         machine.succeed(f"grep -qx exposure=private {REPORTS}/stack")
 
+    with subtest("the system is looked at too, each package once, without its false alarms"):
+        ended()
+        report = machine.succeed(f"cat {REPORTS}/host")
+        assert "exposure=unknown\n" in report and "total=2\n" in report, report
+        lines = [line for line in report.splitlines() if "CVE-" in line]
+        assert len(lines) == 1 and lines[0].startswith("CVE-2030-0001 high - - coreutils ") and lines[0].endswith(" 99.2"), report
+
+    with subtest("what an application is made of can be searched, wherever it is"):
+        ended()
+        machine.succeed("""
+          echo '{"name":"shop","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"shop","version":"1.0.0"},"node_modules/lodash":{"version":"4.17.15"}}}' >/var/lib/nidril-servers/shop/root/one/package-lock.json
+        """)
+        scan()
+        ended()
+        assert ask("uses lodash") == "ok\ntotal=1\nshop lodash 4.17.15 npm"
+        assert re.search(r"^host coreutils [0-9.]+ -$", ask("uses coreutils"), re.M), ask("uses coreutils")
+        assert ask("uses absent") == "ok\ntotal=0"
+        assert "components=on" in ask("capabilities")
+        document = json.loads(machine.succeed("cat /var/lib/nidril-scan/documents/shop.cdx.json"))
+        assert document["bomFormat"] == "CycloneDX" and any(one["name"] == "lodash" for one in document["components"])
+        # Without it, the flaws are still looked for.
+        machine.succeed(f"touch /var/lib/unlisted; rm {REPORTS}/shop")
+        machine.fail("systemctl start nidril-scan.service")
+        machine.succeed(f"test -s {REPORTS}/shop; rm /var/lib/unlisted; systemctl reset-failed nidril-scan.service")
+
     with subtest("the agent reads the reports, and may ask for a scan"):
-        assert "scanned=shop,stack,wiki" in ask("capabilities"), ask("capabilities")
+        assert "scanned=host,shop,stack,wiki" in ask("capabilities"), ask("capabilities")
         assert ask("vulnerabilities shop").startswith("ok\nscanned="), ask("vulnerabilities shop")
         assert ask("vulnerabilities absent").startswith("failed")
         ended()

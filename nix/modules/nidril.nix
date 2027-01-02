@@ -19,8 +19,43 @@ let
     CapabilityBoundingSet = "";
     UMask = "0027";
   };
+  # Moves this host to another controller. What runs here is not touched.
+  hostTool = pkgs.writeShellApplication {
+    name = "nidril-host";
+    runtimeInputs = [ pkgs.coreutils pkgs.util-linux config.systemd.package cfg.package ];
+    text = ''
+      as() { runuser -u nidril-agent -- nidril-fleet "$@"; }
+      [ "$(id -u)" = 0 ] || { echo "nidril-host is run by root" >&2; exit 1; }
+      case "''${1:-} $#" in
+        "request 2")
+          as agent-request /var/lib/nidril-agent
+          install -m 0644 /var/lib/nidril-agent/next.csr "$2"
+          echo "have $2 signed by the other controller: nidril-fleet issue <dir> $2 <name> <certificate>"
+          ;;
+        "move 4")
+          given=$(mktemp -d)
+          trap 'rm -rf "''${given:?}"' EXIT
+          install -m 0644 "$2" "$given/certificate"
+          install -m 0644 "$3" "$given/authority"
+          chmod 0755 "$given"
+          # Stopped first: the former controller gives nothing more to do.
+          systemctl stop nidril-agent.service
+          done=0
+          as agent-move /var/lib/nidril-agent "$given/certificate" "$given/authority" "$4" || done=1
+          systemctl start nidril-agent.service
+          [ "$done" = 0 ] || { echo "this host still answers its former controller" >&2; exit 1; }
+          echo "this host now answers $4; revoke it on the former controller"
+          ;;
+        *)
+          echo "usage: nidril-host request <request-file>" >&2
+          echo "       nidril-host move <certificate> <authority> <controller-address>" >&2
+          exit 2
+          ;;
+      esac
+    '';
+  };
 in {
-  imports = [ ./alerts.nix ./disks.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
+  imports = [ ./mesh.nix ./found.nix ./beside.nix ./takeover.nix ./proposals.nix ./nas.nix ./uplink.nix ./ondemand.nix ./network.nix ./indicators.nix ./authority.nix ./shares.nix ./signals.nix ./portal.nix ./silences.nix ./alerts.nix ./signatures.nix ./events.nix ./files.nix ./mail.nix ./scripts.nix ./upgrade.nix ./disks.nix ./space.nix ./accounts.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -53,7 +88,7 @@ in {
       controller = lib.mkOption {
         type = lib.types.str;
         default = "127.0.0.1:7443";
-        description = "Where the controller answers.";
+        description = "Where the controller answers, until nidril-host moves this host to another one.";
       };
     };
     executor = {
@@ -109,7 +144,7 @@ in {
       group = "nidril-agent";
       extraGroups = lib.optional cfg.executor.enable "nidril-exec";
     };
-    environment.systemPackages = [ cfg.package ];
+    environment.systemPackages = [ cfg.package hostTool ];
     systemd.services.nidril-agent-keys = {
       wantedBy = [ "multi-user.target" ];
       serviceConfig = hardening // {
@@ -170,18 +205,37 @@ in {
               ++ map (unit: "+${unit}") cfg.executor.managed
               ++ lib.optional cfg.declare.enable "%/var/lib/nidril-declare/declared.json"
               ++ lib.optional (cfg.declare.enable && cfg.declare.allowPublic) ":public"
+              ++ lib.optional (cfg.declare.enable && cfg.declare.clientAuthority != null) ":vouch"
+              ++ lib.optional (cfg.declare.enable && cfg.declare.allowPublic && config.security.acme.acceptTerms) ":welcome"
               ++ lib.optional (cfg.declare.enable && cfg.push.enable) ":push"
               ++ lib.optional cfg.vulnerabilities.enable "!/var/lib/nidril-scan/reports"
+              ++ lib.optional (cfg.vulnerabilities.enable && cfg.vulnerabilities.components) ":components=/var/lib/nidril-scan/components"
               ++ lib.optional cfg.vulnerabilities.enable ":decisions=/var/lib/nidril-decisions"
-              ++ lib.optional cfg.explanations.enable "?/var/lib/nidril-explain/answers"
+              ++ lib.optional (cfg.explanations.enable || cfg.explanations.fromConsole) "?/var/lib/nidril-explain/answers"
               ++ lib.optional cfg.probes.enable "^/var/lib/nidril-probes"
               ++ lib.optional cfg.signin.enable ":signin=${cfg.signinReport}"
               ++ lib.optional cfg.logs.enable ":logs=/run/nidril-logs.socket"
-              ++ lib.optional cfg.metrics.enable ":metrics=/var/lib/nidril-metrics"
+              ++ lib.optionals cfg.metrics.enable [ ":metrics=/var/lib/nidril-metrics" ":rules=/run/nidril-rules.socket" ]
               ++ lib.optional (cfg.requests.applications != { }) ":requests=/var/lib/nidril-requests"
               ++ lib.optional cfg.certificates.enable "~/var/lib/nidril-certificates"
               ++ lib.optional cfg.audit.enable ":audit=/var/lib/nidril-audit"
               ++ lib.optional cfg.disks.enable ":disks=/var/lib/nidril-disks"
+              ++ lib.optional cfg.space.enable ":space=/var/lib/nidril-space"
+              ++ lib.optional cfg.accounts.enable ":accounts=/var/lib/nidril-accounts"
+              ++ lib.optional cfg.upgrade.enable ":system=/var/lib/nidril-upgrade"
+              ++ lib.optional cfg.events.enable ":events=/var/lib/nidril-events"
+              ++ lib.optional cfg.files.enable ":files=/var/lib/nidril-files"
+              ++ lib.optional cfg.mail.enable ":mail=/var/lib/nidril-mail"
+              ++ lib.optional cfg.proposals.enable ":proposals=/var/lib/nidril-proposals"
+              ++ lib.optional cfg.silences.enable ":silences=/var/lib/nidril-silences"
+              ++ [ ":signals=/var/lib/nidril-signals" ]
+              ++ lib.optional cfg.found.enable ":${if cfg.found.takes then "takes" else "found"}=/var/lib/nidril-found"
+              ++ lib.optional (cfg.onDemand.application != null) ":domains=/var/lib/nidril-ondemand/told"
+              ++ lib.optional (cfg.declare.enable || cfg.mesh.enable) ":mesh=/var/lib/nidril-mesh"
+              ++ lib.optional (cfg.declare.enable || cfg.uplink.enable) ":uplink=/var/lib/nidril-uplink"
+              ++ lib.optional (cfg.nas != { }) ":nas=/var/lib/nidril-nas"
+              ++ lib.optional cfg.network.enable ":network=/var/lib/nidril-network"
+              ++ lib.optional (cfg.scripts.catalogue != { }) ":scripts=/var/lib/nidril-scripts"
               ++ [ "&${cfg.firewallReport}" ]
               ++ lib.optional cfg.variables.enable ":variables=/var/lib/nidril-variables"
               ++ lib.optional cfg.guard.enable ":guard=/var/lib/nidril-guard"
@@ -198,6 +252,7 @@ in {
               ++ lib.optional cfg.backup.enable ":backup=/var/lib/nidril-backup-report"
               ++ lib.optional (cfg.databases != [ ] || cfg.mariadb.databases != [ ]) ":databases=/var/lib/nidril-databases"
               ++ lib.optional (cfg.dns.zones != { }) ":dns=/var/lib/nidril-dns"
+              ++ lib.optional (cfg.declare.enable && cfg.shares != { }) ":shares=${lib.concatStringsSep "," (lib.attrNames cfg.shares)}"
               ++ lib.optional (cfg.declare.enable && cfg.declare.openablePorts != [ ]) ":open=${lib.concatMapStringsSep "," toString cfg.declare.openablePorts}")}
       '';
       serviceConfig = hardening // {
@@ -214,6 +269,14 @@ in {
           ++ lib.optional (cfg.databases != [ ] || cfg.mariadb.databases != [ ]) "/var/lib/nidril-databases"
           ++ lib.optional (cfg.dns.zones != { }) "/var/lib/nidril-dns"
           ++ lib.optional cfg.vulnerabilities.enable "/var/lib/nidril-decisions"
+          ++ lib.optional cfg.upgrade.enable "/var/lib/nidril-upgrade"
+          ++ lib.optional cfg.files.enable "/var/lib/nidril-files"
+          ++ lib.optional cfg.mail.enable "/var/lib/nidril-mail"
+          ++ lib.optional cfg.proposals.enable "/var/lib/nidril-proposals"
+          ++ lib.optional cfg.found.takes "/var/lib/nidril-found"
+          ++ lib.optional cfg.silences.enable "/var/lib/nidril-silences"
+          ++ lib.optional cfg.events.enable "/var/lib/nidril-events"
+          ++ lib.optional (cfg.scripts.catalogue != { }) "/var/lib/nidril-scripts"
           ++ lib.concatLists (lib.mapAttrsToList (kind: apps: map (name: "/var/lib/nidril-${kind}/${name}/desk") (builtins.attrNames apps)) { inherit (cfg) servers sites; });
         RestrictAddressFamilies = [ "AF_UNIX" ];
         Restart = "on-failure";

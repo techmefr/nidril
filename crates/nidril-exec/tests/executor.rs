@@ -297,6 +297,7 @@ fn services_and_ports_are_described_without_their_environment() {
         .unwrap()
         .journals(["nginx".to_string()])
         .unwrap()
+        .doors(dir.join("doors"))
         .system(systemctl, dir.clone());
     let run = |text: &str| executor.execute(&text.parse().unwrap());
 
@@ -306,6 +307,15 @@ fn services_and_ports_are_described_without_their_environment() {
     );
     assert!(run("inspect sshd").is_err());
     assert_eq!(run("ports").unwrap(), "443 all addresses\n7500 one address");
+    fs::write(
+        dir.join("doors"),
+        "held 443 traefik\nother line\nformer 127.0.0.1:8443\n",
+    )
+    .unwrap();
+    assert_eq!(
+        run("ports").unwrap(),
+        "443 all addresses\n7500 one address\nheld 443 traefik\nformer 127.0.0.1:8443"
+    );
     let told = run("capabilities").unwrap();
     assert!(told.contains("services=nginx") && told.contains("changes=rollback\n"));
     fs::remove_dir_all(dir).unwrap();
@@ -372,6 +382,21 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!(asked("capabilities").unwrap().ends_with("\ndisks=on"));
     assert!(run("disks").is_err());
     assert!("disks sda".parse::<Action>().is_err());
+    let measured = Executor::new([]).unwrap().with_space(dir.clone());
+    assert!(measured.execute(&"space".parse().unwrap()).is_ok());
+    assert!(run("space").is_err());
+    assert!("space /".parse::<Action>().is_err());
+
+    fs::write(dir.join("status"), "at=1\naccount root 0 locked root yes\n").unwrap();
+    let opened = Executor::new([]).unwrap().with_accounts(dir.clone());
+    let asked = |text: &str| opened.execute(&text.parse().unwrap());
+    assert_eq!(
+        asked("accounts").unwrap(),
+        "at=1\naccount root 0 locked root yes"
+    );
+    assert!(asked("capabilities").unwrap().ends_with("\naccounts=on"));
+    assert!(run("accounts").is_err());
+    assert!("accounts root".parse::<Action>().is_err());
 
     let walled = Executor::new([]).unwrap().walled(dir.clone());
     assert!(walled.execute(&"firewall".parse().unwrap()).is_ok());
@@ -516,6 +541,8 @@ fn a_sealed_variable_is_passed_on_and_its_answer_told() {
         "shop@webhook",
         "shop@journals",
         "shop@traces",
+        "shop@events",
+        "shop@assistant",
     ] {
         let text = format!("set {apart} TOKEN {sealed}");
         match text.parse::<Action>().unwrap() {
@@ -652,4 +679,39 @@ fn a_build_is_stopped_and_tried_again_by_its_own_publisher() {
         assert!(wrong.parse::<Action>().is_err(), "{wrong}");
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn what_runs_already_is_listed_and_taken_over_only_where_a_service_does_it() {
+    let dir = std::env::temp_dir().join(format!("nidril-found-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("status"),
+        "at=1\ncontainer old docker up - - - - ready\n",
+    )
+    .unwrap();
+    let ask = |executor: &Executor, text: &str| executor.execute(&text.parse().unwrap());
+    let listed = Executor::new([]).unwrap().with_found(dir.clone(), false);
+    assert!(ask(&listed, "found").unwrap().contains("container old"));
+    let can = ask(&listed, "capabilities").unwrap();
+    assert!(can.contains("\nfound=on") && !can.contains("adopt"));
+    assert!(ask(&listed, "adopt docker old wiki").is_err());
+    assert!(ask(&Executor::new([]).unwrap(), "found").is_err());
+    let taking = Executor::new([]).unwrap().with_found(dir, true);
+    assert!(ask(&taking, "capabilities").unwrap().contains("adopt"));
+
+    let asked = "adopt podman Old_wiki.1 wiki";
+    assert_eq!(asked.parse::<Action>().unwrap().to_string(), asked);
+    for refused in [
+        "adopt docker old",
+        "adopt lxc old wiki",
+        "adopt docker -old wiki",
+        "adopt docker old Wiki",
+        "adopt docker old$(id) wiki",
+        "adopt docker ../old wiki",
+        "adopt docker old wiki more",
+        "found old",
+    ] {
+        assert!(refused.parse::<Action>().is_err(), "{refused}");
+    }
 }

@@ -61,3 +61,87 @@ until `ntfy user add` and `ntfy access`.
 
 Application data is not backed up by itself: add its directory to
 `services.nidril.backup.paths`, and dump databases that are being written to.
+
+## Domains of the customers
+
+A shop or a page builder answers at the domains its customers own, which nobody writes here.
+One public application of the host can take every domain that nothing else has:
+
+    welcome shop /domains/known
+
+At the first visit of a domain, the host asks the application on the loopback,
+`GET /domains/known?domain=www.customer.example`. A 2xx answer means that it knows the
+domain: a certificate is asked for, over HTTP, and the visit goes through a few seconds
+later. With a 404, nothing is asked to the authority, and the application is not asked again
+for ten minutes. Visitors are answered 404 on this path.
+
+The customer points the domain to the host, with an `A` or a `CNAME` record. What is settled
+for the address of the application holds for these domains too: limits, headers, paths kept,
+maintenance. It does not go with a sign-in, a certificate asked of the visitors, or an
+application that sleeps.
+
+Twice a day the application is asked again about each domain. One it no longer knows is
+dropped, and the certificate of the others is made again in time. At most twenty certificates
+are asked for in an hour, and fifty domains are served:
+
+    services.nidril.onDemand.most = 200;
+
+`security.acme.acceptTerms` and `services.nidril.declare.allowPublic` are needed. The screen
+of the application lists the domains, and the action `domains` gives the same.
+
+## What a repository says it takes
+
+A repository can carry a `nidril.json` at its root, so that whoever installs it has nothing to
+look up:
+
+    {
+      "version": 1,
+      "about": "A shop",
+      "kind": "node",
+      "database": "postgresql",
+      "build": { "folder": "apps/web", "script": "build" },
+      "before": "migrate",
+      "tasks": { "clean": "daily" },
+      "variables": { "API_KEY": "key of the mailer" }
+    }
+
+On the Catalogue screen, "Recipe of a repository" has the host read it. The console shows each
+thing that will be done, and the variables left to fill in. Nothing is made before it is
+confirmed, then everything is, in one go, or nothing.
+
+| Word | For | What it does |
+|---|---|---|
+| `kind` | all | `site`, `node`, `dockerfile` or `compose` |
+| `port` | `dockerfile`, `compose` | Where the application answers |
+| `entry` | `compose` | The service that answers |
+| `data` | `dockerfile` | The folder kept between two releases, and saved |
+| `database` | `node` | `postgresql` or `mariadb` |
+| `cache` | `node` | `true` for a cache of its own |
+| `build` | `site`, `node` | `folder`, `script`, `result`, `start`, `node`, `watch` |
+| `before` | `node`, `dockerfile` | The task run before each release |
+| `tasks` | `node`, `dockerfile` | Tasks, and how often each runs |
+| `sleep` | `node` | Minutes without visitors before it is stopped |
+| `variables` | all | Names to fill in, and what each is for. Never a value |
+
+Any other word is refused, and named: a recipe cannot run a command on the host, open an
+address, or read the files of another application. The address and who may reach it are chosen
+by whoever installs it.
+
+    propose <name> <repository> <branch>
+
+reads the recipe, with the right to deploy `<name>`, and answers with the one action to send,
+which starts with `together`. Only public repositories over HTTPS are read.
+
+### A Procfile
+
+Without a `nidril.json`, the `Procfile` of a Node project is read the same way:
+
+    web: npm run serve
+    worker: node queue.js
+    release: npm run migrate
+    cron: 0 0 * * * npm run clean
+
+`web` starts the application, `release` is run before each release, `worker` runs all the time
+beside it and `cron` at one of the paces of [scheduled tasks](declarations.md). Each command has
+to be a script of `package.json`, by its name or by what it holds: a line that cannot be
+taken is shown with its number and the reason, and the others are proposed.

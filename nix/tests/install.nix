@@ -49,6 +49,8 @@ pkgs.testers.runNixOSTest {
     assert accounts(controller) == ["nidril-controller"], accounts(controller)
 
     assert units(all) == [
+        "nidril-accounts.service",
+        "nidril-accounts.timer",
         "nidril-agent-keys.service",
         "nidril-agent.service",
         "nidril-audit.service",
@@ -57,8 +59,12 @@ pkgs.testers.runNixOSTest {
         "nidril-disks.service",
         "nidril-disks.timer",
         "nidril-executor.service",
+        "nidril-found.service",
+        "nidril-found.timer",
+        "nidril-space.service",
+        "nidril-space.timer",
     ], units(all)
-    assert accounts(all) == ["nidril", "nidril-agent", "nidril-controller"], accounts(all)
+    assert accounts(all) == ["nidril", "nidril-agent", "nidril-controller", "nidril-signals"], accounts(all)
 
     # Loopback only, the firewall as it was, and no SSH server brought in.
     for machine in [controller, all]:

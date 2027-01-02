@@ -343,7 +343,7 @@ test('what another store gives is told with its name, and whether it was read', 
 })
 
 test('names of variables are those of the host, then what changed since', () => {
-  const alone = { isGroup: false, isApart: false, isKept: false, groups: [], inherited: [], outside: null }
+  const alone = { isGroup: false, isApart: false, isKept: false, built: null, groups: [], inherited: [], lent: [], outside: null }
   const reading = { id: 5, output: 'key=abc-_\napp shop\nset shop A\nset shop B\napp wiki' }
   const job = (id, action, state = 'succeeded', agent = 'web') => ({ id, agent, action, state })
   const jobs = [job(9, 'unset shop C'), job(8, 'set shop C …'), job(7, 'unset shop A'), job(6, 'set wiki D …'), job(4, 'set shop OLD …'), job(10, 'set shop E …', 'failed'), job(11, 'set shop F …', 'succeeded', 'other')]
@@ -410,6 +410,7 @@ test('a task that never ran is not said to have succeeded', () => {
   assert.equal(facts.lastRun('ActiveState=activating\nResult=success').state, 'running')
   assert.equal(facts.lastRun(undefined).state, 'unmeasured')
   assert.deepEqual(facts.declared('shop node\nschedule=shop clean daily\nschedule=shop odd often').schedules, [{ name: 'shop', script: 'clean', pace: 'daily', isSuspended: false }])
+  assert.deepEqual(['node', 'dockerfile', 'compose', 'image', undefined].map(facts.hasTasks), [true, true, false, false, false])
   assert.equal(facts.isScript('clean-up') && !facts.isScript('Clean') && !facts.isScript('a b') && !facts.isScript('--x'), true)
 })
 
@@ -669,4 +670,373 @@ test('the worst disk comes first, and an old reading vouches for none', () => {
   assert.deepEqual([found[4].heat, found[4].hours, found[4].used, found[4].model], [34, 100, null, 'Maker One'])
   assert.deepEqual(facts.disks(output, 1000 + 86401).found.map((one) => one.state), ['bad', 'worn', 'unknown', 'unknown', 'unknown'])
   assert.equal(facts.disks(undefined, 1), null)
+})
+
+test('each key is told with its account, and what makes it doubtful', () => {
+  const output = 'at=9\naccount root 0 locked root yes\nkey root ED25519 256 SHA256:a full configuration 5 laptop\nkey root RSA 2048 SHA256:b limited hand - -\nkey root unknown - - - - -\naccount ana 1000 odd - no'
+  const { at, accounts: [root, ana] } = facts.accounts(output)
+  assert.equal(at, 9)
+  assert.deepEqual([root.password, root.rights, root.hasSsh, root.keys.length], ['locked', 'root', true, 3])
+  const [first, second, third] = root.keys
+  assert.deepEqual([first.comment, first.last, first.isWeak, first.isLimited, first.isByHand], ['laptop', 5, false, false, false])
+  assert.deepEqual([second.comment, second.last, second.isWeak, second.isLimited, second.isByHand], [null, null, true, true, true])
+  assert.equal(third.print, null)
+  assert.deepEqual([ana.password, ana.rights, ana.hasSsh, ana.keys], ['unknown', null, false, []])
+  assert.equal(facts.accounts(undefined), null)
+})
+
+test('a prepared system is told with what changes, and how the last attempt ended', () => {
+  const output = 'at=9\nversion=26.11.1\ndated=3\nnewer=5\ndoing=-\nended=restored 8\nrestarts=off\nrestart=yes\nback=2\nready=abc restart 5\ncount=90\nchange curl 1.0 1.1,1.2\nchange new - 1.0\nchange odd\ngeneration 7 4 26.11.1 current\ngeneration 6 1 - booted'
+  const seen = facts.system(output)
+  assert.deepEqual([seen.version, seen.dated, seen.newer, seen.isLatest, seen.doing, seen.back], ['26.11.1', 3, 5, false, null, 2])
+  assert.deepEqual(seen.ended, { word: 'restored', at: 8, isFailed: true })
+  assert.deepEqual([seen.canRestart, seen.mustRestart, seen.count], [false, true, 90])
+  assert.deepEqual(seen.ready, { id: 'abc', mustRestart: true, dated: 5 })
+  assert.deepEqual(seen.changes, [{ name: 'curl', from: '1.0', to: '1.1,1.2' }, { name: 'new', from: null, to: '1.0' }])
+  assert.deepEqual(seen.generations.map((one) => [one.number, one.isCurrent, one.isBooted]), [[7, true, false], [6, false, true]])
+  const quiet = facts.system('at=9\nnewer=none\ndoing=apply\nended=invented 3')
+  assert.deepEqual([quiet.isLatest, quiet.newer, quiet.doing, quiet.ended, quiet.ready], [true, null, 'apply', null, null])
+  assert.equal(facts.system(undefined), null)
+  assert.ok(facts.measures('web-1', 'system=on').some((one) => one.action === 'system'))
+})
+
+test('a component is looked for by its name only, and told with who holds it', () => {
+  assert.equal(facts.usesAction(' openssl '), 'uses openssl')
+  assert.equal(facts.usesAction('@scope/name'), 'uses @scope/name')
+  for (const text of ['', 'a', 'two words', 'x;id', 'a'.repeat(65), null]) assert.equal(facts.usesAction(text), null)
+  const { total, items } = facts.components('total=70\nshop lodash 4.17.15 npm\nhost openssl 3.5.9 -\nodd line')
+  assert.equal(total, 70)
+  assert.deepEqual(items, [{ application: 'shop', name: 'lodash', version: '4.17.15', kind: 'npm' }, { application: 'host', name: 'openssl', version: '3.5.9', kind: null }])
+  assert.deepEqual(facts.components(undefined), { total: 0, items: [] })
+})
+
+test('scripts are told with what they ask for, and started with values that suit them', () => {
+  const seen = facts.scripts('at=900\ncount=3\nrun clean 100 74 ok schedule days=30\nrun export 800 12 timeout after:clean month=12;format=csv\nrun odd 1 1 unheard asked -\nscript clean Sun_04:00 suspended 850 - 60 -\ntext clean Free the disk\nparam clean days number 30 1..365\nscript export - - - - 15 clean\nparam export format choice - csv,json')
+  const [clean, sent] = seen.items
+  assert.deepEqual([seen.total, clean.schedule, clean.isSuspended, clean.since, clean.text, sent.after, sent.text], [3, 'Sun 04:00', true, 850, 'Free the disk', 'clean', null])
+  assert.deepEqual(clean.values, [{ key: 'days', type: 'number', given: '30', choices: null, min: 1, max: 365 }])
+  assert.deepEqual(seen.runs.map(({ name, end, why, from }) => [name, end, why, from]), [['export', 'scriptLate', 'after', 'clean'], ['clean', 'succeeded', 'calendar', null]])
+  assert.equal(facts.scriptAction(clean, { days: '7' }), 'script run clean days=7')
+  for (const days of ['0', '366', 'x', '', '1;id', undefined]) assert.equal(facts.scriptAction(clean, { days }), null)
+  assert.equal(facts.scriptAction(sent, { format: 'xml' }), null)
+  assert.equal(facts.scriptAction({ name: 'plain', values: [] }, {}), 'script run plain')
+  assert.equal(facts.scripts(undefined), null)
+  assert.deepEqual(facts.capabilities('services=nidril-script-clean,podman-wiki').services, ['podman-wiki'])
+})
+
+test('who is told what happens is read with what was sent', () => {
+  const seen = facts.events('at=9\nreceiver chat silent 2 - unsigned alert.over\nreceiver bad unusable 0 - - -\nreceiver odd unheard 0 - - -\nsent 0123456789ab chat alert.over web-1 waiting 1 8 -\nsent 0123456789ab chat unheard web-1 sent 1 8 200')
+  assert.deepEqual(seen.receivers.map(({ name, state, waiting, isSigned, kinds }) => [name, state, waiting, isSigned, kinds]), [['chat', 'silent', 2, false, ['alert.over']], ['bad', 'unusable', 0, false, []]])
+  assert.deepEqual(seen.sent, [{ id: '0123456789ab', receiver: 'chat', kind: 'alert_over', subject: 'web-1', state: 'waiting', attempts: 1, at: 8, code: null }])
+  assert.equal(facts.events('refused'), null)
+})
+
+test('what takes the disk is told by size, with what can be given back', () => {
+  const read = facts.space('at=9\nmissed=images,odd\noffered=clean-store\ndisk / 100 60 40\nfree clean-store 30 7\nfree clean-images 7 5\npart store nix 50\npart strange x 1\npart others - 3')
+  assert.equal(read.at, 9)
+  assert.deepEqual(read.missed, ['images'])
+  assert.deepEqual(read.places, [{ name: '/', size: 100, used: 60, left: 40 }])
+  assert.deepEqual(read.parts, [{ kind: 'store', name: 'nix', size: 50 }, { kind: 'others', name: null, size: 3 }])
+  assert.deepEqual(read.freed.map((one) => [one.script, one.days, one.size, one.isOffered]), [['clean-store', 30, 7, true], ['clean-images', 7, 5, false]])
+  assert.equal(facts.space(undefined), null)
+})
+
+test('an address elsewhere is read, and a host that reaches nothing is named', () => {
+  const { watched, items } = facts.declared('shop node\npartner watch\nwatch=partner https://partner.example.org/health')
+  assert.deepEqual(watched, [{ name: 'partner', address: 'https://partner.example.org/health' }])
+  assert.deepEqual(items.map(({ name }) => name), ['shop'])
+  const seen = (output) => facts.probes(output, 1060)
+  assert.deepEqual(seen('at=1000\npartner up 5 100 60\nexpiring=partner').items.map((one) => [one.name, one.isEnding]), [['partner', true]])
+  assert.equal(seen('at=1000\ncut=yes\npartner unknown - - -').isCut, true)
+  assert.equal(seen('at=1000\npartner up 5 100 60').isCut, false)
+})
+
+test('only a page or a port of another machine is called', () => {
+  for (const good of ['https://partner.example.org', 'https://partner.example.org/a/b', 'http://192.0.2.1:8080/', 'tcp://mail.example.org:25']) assert.ok(facts.isCalled(good), good)
+  for (const bad of ['', 'partner.example.org', 'https://me:x@example.org', 'https://example.org/?a=1', 'tcp://example.org', 'file:///etc/passwd', 'https://localhost/']) assert.ok(!facts.isCalled(bad), bad)
+})
+
+test('portals and links are told apart from applications', () => {
+  const { portals, links, items, among } = facts.declared('shop node\nhome portal\njoin=home\nwiki link\nlink=wiki https://wiki.example.org\namong=wiki editors')
+  assert.deepEqual([portals, links], [['home'], [{ name: 'wiki', address: 'https://wiki.example.org' }]])
+  assert.deepEqual(items.map(({ name }) => name), ['shop'])
+  assert.deepEqual([...(among.get('wiki') ?? [])], ['editors'])
+})
+
+test('a silence is read until it is over, and a weekly one always', () => {
+  const output = 'until shop 2000 moving it\nuntil wiki 900 before\neach host mon,sun,odd 22:00-02:00 Europe/Paris night work'
+  assert.deepEqual(facts.silences(output, 1000), [
+    { name: 'shop', end: 2000, reason: 'moving it' },
+    { name: 'host', days: ['mon', 'sun'], span: '22:00-02:00', zone: 'Europe/Paris', reason: 'night work' },
+  ])
+  assert.deepEqual(facts.silences(undefined, 1000), [])
+})
+
+test('the hours and the reason of a silence are plain', () => {
+  for (const good of ['02:00-04:00', '23:30-00:10']) assert.ok(facts.isSpan(good), good)
+  for (const bad of ['', '2:00-4:00', '24:00-01:00', '02:00-02:00', '02:60-03:00']) assert.ok(!facts.isSpan(bad), bad)
+  assert.ok(facts.isReason("été, à l'atelier"))
+  for (const bad of ['', '  ', '$(id)', 'a\nb', 'é'.repeat(41)]) assert.ok(!facts.isReason(bad), bad)
+})
+
+test('what bears the same label is found on every host, and the answer to an order is the publication after it', () => {
+  const said = (output) => ({ output })
+  const readings = new Map([
+    [facts.readingKey('lab', 'declared'), said('shop node\nlabels=shop front,night\nlabels=api front')],
+    [facts.readingKey('edge', 'declared'), said('web site\nlabels=web front')],
+  ])
+  const agents = [{ agent: 'lab' }, { agent: 'edge' }, { agent: 'silent' }]
+  assert.deepEqual(facts.labelled({ agents, readings }), [
+    { label: 'front', members: [{ agent: 'lab', name: 'shop' }, { agent: 'lab', name: 'api' }, { agent: 'edge', name: 'web' }] },
+    { label: 'night', members: [{ agent: 'lab', name: 'shop' }] },
+  ])
+  const before = '9 failed beta - 1 1 1\n4 succeeded live - 1 1 1'
+  assert.equal(facts.lastLive(before), 4)
+  assert.equal(facts.lastLive(''), 0)
+  assert.equal(facts.answered(before, 4), null)
+  // A later one, pushed meanwhile, is not the answer.
+  assert.equal(facts.answered(`12 running live - 1 1 -\n10 failed live - 1 1 1\n${before}`, 4), 'failed')
+  assert.equal(facts.answered(`10 skipped live - 1 1 1\n${before}`, 4), 'succeeded')
+  assert.deepEqual(facts.tally([{ state: 'succeeded' }, { state: 'failed' }, { state: 'succeeded' }]), { done: 2, rest: 1 })
+})
+
+test('a task from elsewhere is late once its time has passed, and never said to be fine before it called', () => {
+  const output = 'address=https://signals.test\nsignal copy 3600 1000 ok 4960\nsignal night 86400 - ok 9000\nsignal broken 60 1000 failed 9000\nsignal odd'
+  const { address, items } = facts.signals(output, 2000)
+  assert.equal(address, 'https://signals.test')
+  assert.deepEqual(items.map(({ name, state, last }) => [name, state, last]), [['copy', 'signalHeard', 1000], ['night', 'signalWaiting', null], ['broken', 'failed', 1000]])
+  assert.deepEqual(facts.signals(output, 9000).items.map(({ state }) => state), ['signalLate', 'signalLate', 'failed'])
+  assert.deepEqual(facts.signals(undefined, 1), { address: null, items: [] })
+  const told = facts.declared('copy signal\nsignal=copy 24h\nshop node')
+  assert.deepEqual([told.signals, told.items.map(({ name }) => name)], [['copy'], ['shop']])
+})
+
+test('the usual alerts that are off are told, and nothing else is taken for one', () => {
+  const told = facts.declared('shop node\nquiet=load,other,memory')
+  assert.deepEqual([told.quiet, told.items.length], [['load', 'memory'], 1])
+  assert.deepEqual(facts.declared(undefined).quiet, [])
+})
+
+test('the files a container reads of another one are told with their folder, and only a folder is taken', () => {
+  const told = facts.declared('photos image\ngallery image\nmounted=gallery photos /srv/photos')
+  assert.deepEqual(told.mounted, [{ name: 'gallery', owner: 'photos', folder: '/srv/photos' }])
+  for (const folder of ['/data', '/srv/my-photos']) assert.ok(facts.isMountable(folder), folder)
+  for (const folder of ['', '/', 'data', '/a/', '/a/../b', '/a:rw', '/a b', '/-a']) assert.ok(!facts.isMountable(folder), folder)
+})
+
+test('a service that is only looked at is told as it is, and never counted among the applications', () => {
+  const output = 'mail postfix active 1700000000\nold gone@1 absent -\nodd one strange 1\nbroken'
+  assert.deepEqual(facts.units(output).map(({ name, state, since }) => [name, state, since]), [['mail', 'online', 1700000000], ['old', 'unitAbsent', null], ['odd', 'unmeasured', 1]])
+  assert.deepEqual(facts.declared('mail unit\nshop node').items.map(({ name }) => name), ['shop'])
+  for (const unit of ['postfix', 'getty@tty1', 'my_app-2.x']) assert.ok(facts.isUnit(unit), unit)
+  for (const unit of ['', '-a', 'a b', 'a/b', 'a;b', 'postfix.service']) assert.ok(!facts.isUnit(unit), unit)
+})
+
+test('the applications that ask for a certificate are told', () => {
+  assert.deepEqual([...facts.declared('wiki image\nshop node\nvouched=wiki').vouched], ['wiki'])
+  assert.equal(facts.declared(undefined).vouched.size, 0)
+})
+
+test('the paths whose answers are kept are told and checked', () => {
+  assert.deepEqual(facts.declared('wiki image\ncached=wiki /assets/* 60').cached, [{ name: 'wiki', path: '/assets/*', seconds: 60 }])
+  assert.ok(facts.isCached('/assets/*', '2592000') && facts.isCached('/logo.svg', '1'))
+  for (const [path, seconds] of [['/*', '5'], ['/', '5'], ['/a', '0'], ['/a', '2592001'], ['/hooks/*', '5'], ['a', '5']]) assert.ok(!facts.isCached(path, seconds), path)
+})
+
+test('an application whose creation is no longer known is still what its host says', () => {
+  const read = readings([['web-1 capabilities', 1, CAPABILITIES], ['web-1 declared', 3, 'shop node\nwiki image']])
+  const rows = rowsOf({ readings: read })
+  const made = (name) => rows.find((row) => row.name === name).made
+  assert.deepEqual(made('shop'), { kind: 'node', source: null, branch: null, database: null, cache: null })
+  assert.equal(made('wiki').kind, 'image')
+  assert.equal(rows.find((row) => row.name === 'nginx').made, null)
+})
+
+test('the shares of a host, and who is given them, are told', () => {
+  assert.deepEqual(facts.capabilities('changes=connect\nshares=nas,films').shares, ['nas', 'films'])
+  assert.deepEqual(facts.capabilities('changes=').shares, [])
+  assert.deepEqual(facts.declared('wiki image\nconnected=wiki nas /library').connected, [{ name: 'wiki', share: 'nas', folder: '/library' }])
+})
+
+test('the authority of a host is told apart from the certificates', () => {
+  const output = 'at=1\nauthority MIIBq+/=\nnotes.home.lan valid 100'
+  assert.equal(facts.authority(output), 'MIIBq+/=')
+  assert.equal(facts.authority('at=1\nauthority.home.lan valid 100'), null)
+  assert.deepEqual(facts.certificates(output, 0).map(({ name }) => name), ['notes.home.lan'])
+})
+
+test('what an application measures of itself is told, with its limit', () => {
+  const { published } = facts.metrics('tool=prometheus\nat=1\npublished shop ok 12 2000\npublished wiki over 2500 2000\npublished odd else 1 2')
+  assert.deepEqual(published, [{ name: 'shop', state: 'ok', count: 12, limit: 2000 }, { name: 'wiki', state: 'over', count: 2500, limit: 2000 }])
+  assert.equal(facts.declared('shop node\nscraped=shop /metrics').scraped.get('shop'), '/metrics')
+  assert.ok(facts.isOwnPath('/metrics') && !facts.isOwnPath('/') && !facts.isOwnPath('/a/*') && !facts.isOwnPath('metrics'))
+})
+
+test('an alert on a measure is written, read back and tried', () => {
+  const rule = { how: 'share', measure: 'asked{code=5*}', whole: 'asked', window: '5m', side: 'above', bound: '2.5' }
+  const text = 'share asked{code=5*} of asked 5m above 2.5'
+  assert.equal(facts.ruleText(rule), text)
+  assert.deepEqual(facts.ruleOf(text), rule)
+  assert.equal(facts.ruleOf('rate orders 60m below 1').whole, '')
+  for (const wrong of [{ measure: 'a b' }, { whole: '' }, { bound: '-1' }, { bound: '01' }, { how: 'median' }, { window: '5' }]) assert.equal(facts.ruleText({ ...rule, ...wrong }), null)
+  for (const wrong of ['', 'rate a', 'rate a 5m above 1 x', 'share a 5m above 1']) assert.equal(facts.ruleOf(wrong), null)
+  assert.deepEqual(facts.declared(`shop node\nrule=shop failing ${text}\nrule=shop odd what`).ruled, [{ name: 'shop', label: 'failing', rule }])
+  assert.deepEqual(facts.metrics('at=1\nrule shop failing firing 3.400\nrule shop few unknown -\nrule shop odd else 1').rules, [{ name: 'shop', label: 'failing', state: 'firing', value: 3.4 }, { name: 'shop', label: 'few', state: 'unknown', value: null }])
+  assert.deepEqual(facts.foreseen('from=60\npoints=6\nfired=3\nminutes=4\nlast=-\nleast=1\nmost=9.1\nnow=-'), { from: 60, points: 6, fired: 3, minutes: 4, last: null, least: 1, most: 9.1, now: null })
+  assert.equal(facts.foreseen('kept measures unreadable'), null)
+})
+
+test('a figure of a tile is written and read back, its key by name only', () => {
+  const figure = { path: '/api/stats', field: 'data.0.sold', header: 'X-Key', variable: 'STATS_KEY' }
+  assert.equal(facts.figureText(figure), '/api/stats data.0.sold X-Key STATS_KEY')
+  assert.equal(facts.figureText({ ...figure, header: '', variable: '' }), '/api/stats data.0.sold')
+  for (const wrong of [{ path: 'a' }, { field: 'a..b' }, { header: '' }, { header: 'Host' }, { variable: 'A-B' }]) assert.equal(facts.figureText({ ...figure, ...wrong }), null)
+  const { indicated } = facts.declared('shop node\nindicator=shop sold /api/stats data.0.sold X-Key STATS_KEY\nindicator=shop left /api/stats left\nindicator=shop odd /a b c')
+  assert.deepEqual(indicated, [{ name: 'shop', label: 'sold', ...figure }, { name: 'shop', label: 'left', path: '/api/stats', field: 'left', header: null, variable: null }])
+})
+
+test('a board given as a file is read whole or not at all', () => {
+  const board = { version: 1, name: 'shop', panels: [{ kind: 'host', title: 'Load', host: 'a', measure: 'cpu', hours: 24 }] }
+  assert.deepEqual(facts.boardOfFile(JSON.stringify(board)), board)
+  for (const wrong of ['', 'null', '[]', '{', JSON.stringify({ ...board, version: 2 }), JSON.stringify({ ...board, name: 'A b' }), JSON.stringify({ ...board, panels: {} })]) assert.equal(facts.boardOfFile(wrong), null)
+})
+
+test('a panel is read where it was made, or where its application is', () => {
+  const rows = [{ agent: 'b', name: 'shop', unit: 'nidril-app-shop', readable: true }, { agent: 'c', name: 'shop', unit: 'nidril-app-shop', readable: false }]
+  const journal = { kind: 'journal', host: 'a', application: 'shop', words: 'refused' }
+  const place = facts.placeOf(journal, rows, [])
+  assert.equal(place.agent, 'b')
+  assert.equal(facts.questionOf(journal, place), 'find nidril-app-shop refused')
+  assert.equal(facts.questionOf({ ...journal, words: '' }, place), 'logs nidril-app-shop')
+  const measure = { kind: 'measure', host: 'c', application: 'shop', measure: 'rate orders 5m', hours: 6 }
+  assert.equal(facts.placeOf(measure, rows, []).agent, 'c')
+  assert.equal(facts.questionOf(measure, facts.placeOf(measure, rows, [])), 'draw shop rate orders 5m 6h')
+  assert.equal(facts.placeOf({ ...measure, application: 'wiki' }, rows, []), null)
+  const host = { kind: 'host', host: 'a', measure: 'cpu', hours: 1 }
+  assert.equal(facts.placeOf(host, rows, [{ agent: 'b' }, { agent: 'c' }]), null)
+  assert.equal(facts.questionOf(host, facts.placeOf(host, rows, [{ agent: 'b' }])), 'draw host cpu 1h')
+})
+
+test('a drawing keeps its gaps, and says nothing when nothing was measured', () => {
+  assert.deepEqual(facts.drawing('from=100\nstep=60\nvalues=-,2,-4.5,-'), { from: 100, step: 60, points: [null, 2, -4.5, null], least: -4.5, most: 2, last: null })
+  assert.equal(facts.drawing('from=100\nstep=60\nvalues=-,-').most, null)
+  assert.equal(facts.drawing(''), null)
+  assert.equal(facts.reckoningText({ how: 'share', measure: 'a', whole: 'b', window: '5m' }), 'share a of b 5m')
+  assert.equal(facts.reckoningText({ how: 'rate', measure: 'a)', whole: '', window: '5m' }), null)
+})
+
+test('a device is given what it needs to come in, and is not an application', () => {
+  const key = `${'a'.repeat(42)}8=`
+  const one = facts.network(`tool=wireguard\nkey=${key}\nendpoint=home.example:51820\nnetwork=10.90.7.0/24\ndevice phone 10.90.7.2 - 0 0\ndevice desk 10.90.7.3 1767225600 12 34\ndevice odd`)
+  assert.deepEqual(one.devices, [{ name: 'phone', address: '10.90.7.2', seen: null, received: 0, sent: 0 }, { name: 'desk', address: '10.90.7.3', seen: 1767225600, received: 12, sent: 34 }])
+  const text = facts.tunnelText({ ...one, secret: 'own', address: '10.90.7.2' })
+  assert.equal(text, `[Interface]\nPrivateKey = own\nAddress = 10.90.7.2/32\n\n[Peer]\nPublicKey = ${key}\nEndpoint = home.example:51820\nAllowedIPs = 10.90.7.0/24\nPersistentKeepalive = 25\n`)
+  assert.equal(facts.network(''), null)
+  const { items, numbered } = facts.declared('shop node\nphone device\nnumbered=phone 2')
+  assert.deepEqual(items.map(({ name }) => name), ['shop'])
+  assert.equal(numbered.get('phone'), 2)
+  assert.ok(facts.isTunnelKey(key) && !facts.isTunnelKey(key.slice(1)) && !facts.isTunnelKey(`${'a'.repeat(42)}9=`))
+})
+
+test('the domains of customers are told with how far each got', () => {
+  const told = facts.domains('application=shop\nmost=50\nserved=1\ndomain a.example served 1767225600\ndomain b.example refused 1767225700\ndomain odd served')
+  assert.equal(told.application, 'shop')
+  assert.deepEqual([told.served, told.most], [1, 50])
+  assert.deepEqual(told.items, [{ name: 'a.example', state: 'served', at: 1767225600 }, { name: 'b.example', state: 'refused', at: 1767225700 }])
+  assert.deepEqual(facts.domains('').items, [])
+  assert.equal(facts.declared('shop node\nadmitted=shop /known').admitted.get('shop'), '/known')
+})
+
+test('the line of a hidden host is up while it is heard of', () => {
+  const line = facts.uplink('key=abc\ngateway=gateway.example:51820\naddress=10.90.7.4\nseen=1000\nreceived=5\nsent=6')
+  assert.deepEqual(line, { key: 'abc', gateway: 'gateway.example:51820', address: '10.90.7.4', seen: 1000 })
+  assert.ok(facts.isLineUp(line.seen, 1200) && !facts.isLineUp(line.seen, 1400))
+  assert.equal(facts.isLineUp(facts.uplink('key=abc\nseen=0').seen, 100), false)
+  const { items, relayed, uplink } = facts.declared('shop node\nphotos relay\ngateway uplink\nrelayed=photos photos.example home https')
+  assert.deepEqual(items.map(({ name }) => name), ['shop'])
+  assert.deepEqual(relayed, [{ name: 'photos', domain: 'photos.example', device: 'home', how: 'https' }])
+  assert.equal(uplink, 'gateway')
+})
+
+test('a NAS is as well as the worst of what it says', () => {
+  const said = 'nas truenas here 1000\nkey writes\npools 2\npool tank bad degraded:42%\npool boot good online\ndisks 4\nalerts 1\nalert worn Update the keys\nunread apps'
+  const read = facts.nas(said, 1100)
+  assert.equal(read.state, 'bad')
+  assert.ok(read.canWrite)
+  assert.deepEqual([read.counts, read.unread, read.alerts], [{ pools: 2, disks: 4, apps: null, alerts: 1 }, ['apps'], [{ state: 'worn', text: 'Update the keys' }]])
+  assert.equal(facts.nas(said, 9000).state, 'unknown')
+  assert.equal(facts.nas('nas unraid silent 1000', 1100).state, 'bad')
+  assert.equal(facts.nas('nothing', 1100), null)
+  assert.ok(facts.measures('a', 'nas=attic').some(({ action }) => action === 'nas attic'))
+})
+
+test('what a repository asks for is shown step by step, and asked as it is', () => {
+  const action = 'together shop + create node shop https://forge.example/me/shop main + schedule shop clean daily'
+  const read = facts.proposal(`about=A shop\nneeds=API_KEY of the mailer\nneeds=TOKEN\naction=${action}`)
+  assert.deepEqual(read, { action, about: 'A shop', needs: [{ name: 'API_KEY', text: 'of the mailer' }, { name: 'TOKEN', text: '' }], left: [], steps: ['create node shop https://forge.example/me/shop main', 'schedule shop clean daily'] })
+  assert.equal(facts.proposal('about=x\naction=remove shop'), null)
+  assert.deepEqual(facts.proposal(`about=Procfile\nleft=5 pace\nleft=6 other\naction=${action}`).left, [{ at: 5, why: 'pace' }])
+})
+
+test('a protected service is told as such, and only it', () => {
+  const made = facts.declared('shop node\nnotes database\nprotected=notes')
+  assert.deepEqual([...made.guarded], ['notes'])
+  assert.equal(facts.declared('shop node').guarded.size, 0)
+  assert.ok(facts.capabilities('changes=remove,protect').changes.includes('protect'))
+})
+
+test('a certificate taken over is told apart', () => {
+  const [one, other] = facts.certificates('a.example.org valid 2000000000 taken\nb.example.org valid 2000000000', 1900000000)
+  assert.equal(one.isTaken, true)
+  assert.equal(other.isTaken, false)
+})
+
+test('what a build is given is told for each application', () => {
+  const reading = { id: 1, output: 'key=abc\napp blog\nbuild blog every\napp shop\nbuild shop public\napp wiki\nbuild wiki other' }
+  const built = facts.variables(reading, 'lab', []).applications.map(({ name, built }) => [name, built])
+  assert.deepEqual(built, [['blog', 'every'], ['shop', 'public'], ['wiki', null]])
+})
+
+test('what a front takes of its backend is asked for under public names, without secret keys', () => {
+  assert.equal(facts.borrowing('ANON_KEY, PROJECT', 'VITE_', 'URL'), 'address=VITE_URL,ANON_KEY=VITE_ANON_KEY,PROJECT=VITE_PROJECT')
+  assert.equal(facts.borrowing('', 'VITE_', 'URL'), 'address=VITE_URL')
+  for (const names of ['SERVICE_ROLE_KEY', 'JWT_SECRET', 'A-B', 'URL', Array(13).fill(0).map((_, i) => `A${i}`).join(' ')]) assert.equal(facts.borrowing(names, 'VITE_', 'URL'), null, names)
+  assert.equal(facts.borrowing('', 'VITE_', ''), null)
+  assert.deepEqual(facts.declared('front site\nbase compose\nborrowed=front base address=VITE_URL,ANON_KEY=VITE_KEY').borrowed, [{ name: 'front', owner: 'base', names: [{ from: 'address', to: 'VITE_URL' }, { from: 'ANON_KEY', to: 'VITE_KEY' }] }])
+})
+
+test('a proxy that was there before is told, and is not taken for a port', () => {
+  const told = '80 all addresses\n443 all addresses\nheld 80 nginx\nheld 443 traefik\nformer 127.0.0.1:8443'
+  assert.deepEqual(facts.openPorts(told).map(({ port }) => port), [80, 443])
+  assert.deepEqual(facts.otherProxy(told), { holders: [{ port: 443, name: 'traefik' }], former: '127.0.0.1:8443' })
+  assert.equal(facts.otherProxy('80 all addresses\nheld 80 nginx'), null)
+  assert.equal(facts.otherProxy(undefined), null)
+})
+
+test('what runs without Nidril is told with what can be taken over', () => {
+  const read = facts.found('at=5\nmissed=podman\ncontainer Old_notes docker up - docker.io/me/notes:3 8080 /data ready\ncontainer db docker stopped media - - - odd\nunit vsftpd 21,990\ntook wiki docker old 4 ok -\ntook photos docker photos 5 failed room\nbroken line')
+  assert.deepEqual(read.containers.map(({ name, isUp, project, image, port, folder, why }) => [name, isUp, project, image, port, folder, why]), [['Old_notes', true, null, 'docker.io/me/notes:3', 8080, '/data', 'ready'], ['db', false, 'media', null, null, null, 'settings']])
+  assert.deepEqual(read.units, [{ name: 'vsftpd', ports: ['21', '990'] }])
+  assert.deepEqual(read.taken.map(({ name, isDone, why }) => [name, isDone, why]), [['photos', false, 'room'], ['wiki', true, null]])
+  assert.deepEqual(read.missed, ['podman'])
+  assert.equal(facts.found(undefined), null)
+  assert.equal(facts.found('nothing'), null)
+  for (const [given, name] of [['Old_notes.1', 'old-notes-1'], ['9--Wiki_', 'wiki'], ['a-very-long-name-of-container', 'a-very-long-name-of'], ['___', '']]) assert.equal(facts.nameFrom(given), name)
+  assert.deepEqual(['Wiki', 'wiki', 'nineteen-letters-xy'].map(facts.freeName), ['wiki', 'wiki-2', 'nineteen-letters-2'])
+  assert.ok(facts.capabilities('found=on').hasFound && !facts.capabilities('').hasFound)
+})
+
+test('hosts linked together say their lines, what they lend and what they use', () => {
+  const read = facts.mesh('key=abc\nendpoint=near.example:51821\naddress=10.91.0.1\npeer far 10.91.0.2 1000\npeer third 10.91.0.3 0')
+  assert.equal(read.endpoint, 'near.example:51821')
+  assert.deepEqual([...read.peers], [['far', 1000], ['third', null]])
+  const { items, mesh } = facts.declared('shop node\nmesh mesh\nmeshed=10.91.0.1\npeer=far 10.91.0.2\nserved=shop 28600 far,third\nreached=shop STOCK_URL stock far 28602')
+  assert.deepEqual(items.map(({ name }) => name), ['shop'])
+  assert.deepEqual(mesh, {
+    address: '10.91.0.1',
+    peers: [{ name: 'far', address: '10.91.0.2' }],
+    served: [{ name: 'shop', port: 28600, hosts: ['far', 'third'] }],
+    reached: [{ name: 'shop', variable: 'STOCK_URL', service: 'stock', host: 'far', port: 28602 }],
+  })
+  assert.equal(facts.freeMeshAddress(['10.91.0.1', '10.91.0.3']), '10.91.0.2')
 })

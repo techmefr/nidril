@@ -1,6 +1,6 @@
 # Variables and secrets
 
-Applications created from the console (Node.js, Dockerfile, Compose, image) take
+Applications created from the console (static site, Node.js, Dockerfile, Compose, image) take
 their variables from the Secrets screen. A name can be added, replaced or removed.
 A value is never shown again, by the console or by the API.
 
@@ -57,6 +57,24 @@ one the host made.
 `host@alerts` holds one variable, `URL`: where the host sends its [alerts](alerts.md). It
 takes the right to deploy `host`.
 
+`host@events` holds `URL` and `SECRET`: where the host sends [what happens on it](events.md), and
+what it signs it with. The console makes the secret and shows it once.
+
+## Variables of the build
+
+What a framework writes into its pages has to be known when they are built. A variable whose
+name says that it is for everyone is given to the build as well as to the application:
+`PUBLIC_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `VITE_`, `REACT_APP_`, `VUE_APP_`, `GATSBY_` and
+`EXPO_PUBLIC_`. Previews are built with the same ones. With a vault, these stay in the file of
+the host: anyone who visits reads them. Import them apart from the secrets.
+
+A static site has no other moment to read its variables, so its build is given all of them. The
+others never reach a preview, and a release that holds the value of one of them, when it has 16
+characters or more, is refused.
+
+The other variables of a Node application are never given to its build. A new value is in the
+pages from the next publication.
+
 ## Groups
 
 A value used by several applications is given once, in a group:
@@ -73,6 +91,37 @@ of the application over them all. The console shows where each name comes from.
 `unshare company shop` takes them back. A group still given cannot be removed. Sharing takes
 the right to deploy both the application and the group: who can change the code of `shop`
 can read what it is given. Previews and the token of the forge never receive a group.
+
+### The keys of a backend
+
+A front often needs the address and the public key of a backend that the same host runs:
+Supabase, Appwrite, PocketBase, Nhost or one of your own.
+
+    borrow shop base address=VITE_SUPABASE_URL,ANON_KEY=VITE_SUPABASE_ANON_KEY
+    unborrow shop base
+
+`shop` receives them under the names its framework expects, up to twelve for each backend. `address`
+stands for where the backend answers. A new value follows by itself, and a front built with it shows it
+from its next publication. Borrowing again replaces the whole list. Nothing else of the backend is given,
+and it cannot be removed while another application takes from it.
+
+Under a public name, what looks secret is refused: a name such as `SERVICE_ROLE_KEY` or `JWT_SECRET` is refused when it
+is asked for, and a value that shows itself as a secret key, or a token whose role is not `anon`, when it
+is read. The application then keeps what it had, and the console says so. This knows the usual forms of
+these keys, not all of them: look at what you lend. A static site is only given public names.
+
+Lending takes the right to deploy both applications. The two are on the same host.
+
+### A mail relay
+
+A group can hold what it takes to send mail: `SMTP_HOST`, `SMTP_PORT` (587 without it), `SMTP_SECURE`
+(`starttls` or `tls`), `SMTP_FROM`, `SMTP_USER` and `SMTP_PASSWORD`. The console fills them in one go, and every
+application that takes the group receives them. An application that expects other names needs them set too.
+
+    mail <group> <address>
+
+sends a short message through it from the host, and tells what the relay answered, never the password. It
+takes the right to deploy the group.
 
 Groups are made for a company, a project or an environment alike; each host has its own. On
 the host, `/var/lib/nidril-secrets/<name>/together.env` is what an application with groups

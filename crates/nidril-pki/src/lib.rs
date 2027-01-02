@@ -6,8 +6,8 @@ mod invitation;
 pub use invitation::{InvitationError, Invitations};
 
 use rcgen::{
-    BasicConstraints, CertificateParams, CertificateSigningRequestParams, ExtendedKeyUsagePurpose,
-    IsCa, Issuer, KeyPair, KeyUsagePurpose,
+    BasicConstraints, CertificateParams, CertificateSigningRequestParams, DistinguishedName,
+    DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose,
 };
 use rustls::{
     crypto::aws_lc_rs::default_provider,
@@ -142,6 +142,11 @@ impl Authority {
     ) -> Result<CertificateDer<'static>, PkiError> {
         let request = CertificateSigningRequestParams::from_der(&request.into())?;
         let mut params = CertificateParams::new(vec![name.to_string()])?;
+        // Under the name of the authority, it would pass for one that signed
+        // itself: OpenSSL, and all that is built on it, refuses that.
+        params.distinguished_name = DistinguishedName::new();
+        params.distinguished_name.push(DnType::CommonName, name);
+        params.use_authority_key_identifier_extension = true;
         params.is_ca = IsCa::ExplicitNoCa;
         params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         params.extended_key_usages = vec![match role {

@@ -3,6 +3,7 @@
 # back if the system does not hold.
 { config, options, lib, pkgs, ... }:
 let
+  inherit (import ../certificate.nix) overTls;
   cfg = config.services.nidril;
   own = cfg.declare;
 
@@ -15,7 +16,7 @@ let
   composed = of "compose";
   served = of "node" // boxed // composed;
   published = of "site" // served;
-  configured = served // images;
+  configured = of "site" // served // images;
   images = of "image";
   roles = import ../bricks.nix;
   backend = config.virtualisation.oci-containers.backend;
@@ -24,8 +25,23 @@ let
   secrets = name: "/var/lib/nidril-secrets/${name}";
   groups = of "group";
   statuses = of "status";
+  watched = of "watch";
+  signals = of "signal";
+  portals = of "portal";
+  links = of "link";
+  relays = of "relay";
+  uplinks = of "uplink";
+  meshed = of "mesh";
+  mesh = import ../mesh.nix { inherit lib; };
+  # What it uses on other hosts, each under the name of a variable.
+  calls = app: lib.mapAttrsToList (variable: one: one // { inherit variable; }) (app.reaches or { });
+  calledAt = one: "http://${mesh.nameOf one.service one.host}:${toString one.port}";
+  pages = statuses // portals // relays;
   # What it reads: its own variables, or those of its groups with them.
-  variablesOf = name: app: "${secrets name}/${if app.groups or [ ] == [ ] then "env" else "together.env"}";
+  isGiven = app: app.groups or [ ] != [ ] || app.borrowed or { } != { } || app.reaches or { } != { };
+  variablesOf = name: app: "${secrets name}/${if isGiven app then "together.env" else "env"}";
+  lent = app: lib.concatLists (lib.mapAttrsToList (owner: names: lib.mapAttrsToList (to: from: { inherit owner to from; }) names) (app.borrowed or { }));
+  isVariable = text: lib.isString text && builtins.match "[A-Za-z_][A-Za-z0-9_]{0,63}" text != null;
   # What was said of its build, and what every kind takes of it.
   recipeOf = app: if app.recipe or null == null then { } else app.recipe;
   built = app: {
@@ -34,7 +50,7 @@ let
   };
   units = map (name: "nidril-app-${name}") (builtins.attrNames served)
     ++ map container (builtins.attrNames images)
-    ++ lib.concatLists (lib.mapAttrsToList (name: app: map (script: "nidril-job-${name}-${script}") (builtins.attrNames (app.schedules or { }))) (of "node"));
+    ++ lib.concatLists (lib.mapAttrsToList (name: app: map (script: "nidril-job-${name}-${script}") (builtins.attrNames (app.schedules or { }))) (lib.filterAttrs (_: app: lib.elem app.kind tasked) served));
 
   sourceOf = name: app: if app.source == "push" then "/var/lib/nidril-push/${name}.git" else app.source;
 
@@ -42,6 +58,7 @@ let
   domainOf = name: app: app.domain or "${name}.${cfg.domain}";
   isDomain = text: lib.isString text && builtins.match "([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?" text != null;
   isPublic = app: app.public or false;
+  admitting = lib.filterAttrs (_: app: app.admitted or null != null) reached;
   isCovered = domain: cfg.certificate != null
     && lib.hasSuffix ".${cfg.domain}" domain
     && !lib.hasInfix "." (lib.removeSuffix ".${cfg.domain}" domain);
@@ -54,10 +71,13 @@ let
   };
   reached = published // images;
   isSecure = name: app: isCovered (domainOf name app) || asksOne name app;
+  originOf = name: "${if isSecure name configured.${name} then "https" else "http"}://${domainOf name configured.${name}}";
   # Other addresses, each with the certificate of its own name.
   sent = lib.concatLists (lib.mapAttrsToList (name: app: map (from: { inherit name app from; }) (app.redirects or [ ])) reached);
   # Under the domain of the host, whatever the address of the application: one
   # level, which its certificate covers.
+  # Those with tasks of their own: scripts of package.json, labels of an image.
+  tasked = [ "node" "dockerfile" ];
   shownByBranch = [ "site" "node" "dockerfile" "compose" ];
   previewed = name: app: lib.optionalAttrs (app.previews or null != null) {
     previews = {
@@ -80,8 +100,8 @@ let
   };
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
-  guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null || app.proxy or null != null || app.headers or { } != { } || app.moved or { } != { }) reached;
-  addresses = lib.mapAttrsToList domainOf (images // statuses) ++ map (one: one.from) sent
+  guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null || app.proxy or null != null || app.headers or { } != { } || app.vouched or false || app.cached or { } != { } || app.moved or { } != { } || app.scraped or null != null || app.admitted or null != null) reached;
+  addresses = lib.mapAttrsToList domainOf (images // pages) ++ map (one: one.from) sent
     ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
 
@@ -90,7 +110,7 @@ let
   isOurs = file: lib.hasPrefix "${toString ./.}/" (toString file);
   hosts = lib.concatMap (one: lib.optionals (!isOurs one.file) (builtins.attrNames one.value))
     options.services.nginx.virtualHosts.definitionsWithLocations;
-  routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues (reached // statuses))) ++ map (one: one.from) sent;
+  routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues (reached // pages))) ++ map (one: one.from) sent;
 
   inbox = "/var/lib/nidril-declare";
   madeBy = tool: map (builtins.replaceStrings [ "-" ] [ "_" ]) (builtins.attrNames (lib.filterAttrs (_: app: app.tool or null == tool) (of "database")));
@@ -135,11 +155,20 @@ let
         then .digest = $was.digest else . end))' "$asked" >"$wanted"
     [ "$(jq -S . "$wanted")" = "$(jq -S . "$before")" ] && exit 0
     say applying
+    # Starting a container removes the one of the same name: that of someone else stays.
+    while read -r name; do
+      ! systemctl cat "${container "$name"}.service" >/dev/null 2>&1 || continue
+      ! ${config.virtualisation.${backend}.package}/bin/${backend} container inspect "$name" >/dev/null 2>&1 \
+        || back "failed: a container named $name already runs on this host, choose another name, nothing changed"
+    done < <(jq -r --slurpfile old "$before" '.apps | to_entries[] | select($old[0].apps[.key] == null) | if .value.kind == "image" then .key elif .value.kind == "brick" then .value.tool // empty else empty end' "$wanted")
     for name in $(jq -r '.apps | to_entries[] | select(.value.kind == "image" and .value.digest == null) | .key' "$wanted"); do
       image=$(jq -r --arg name "$name" '.apps[$name].image' "$wanted")
       [[ "$image" =~ ^${imageShape}$ ]] || back "failed: the image of $name is not acceptable, nothing changed"
       digest=$(${own.resolve} "$image") || back "failed: the image of $name was not found, nothing changed"
       [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || back "failed: the registry gave no digest for $name, nothing changed"
+      ${lib.optionalString (cfg.signed != null) ''
+        ${cfg.signed} "$image@$digest" >/dev/null || back "failed: the image of $name is not signed by who it should be, nothing changed"
+      ''}
       next=$(jq --arg name "$name" --arg digest "$digest" '.apps[$name].digest = $digest' "$wanted")
       echo "$next" >"$wanted"
     done
@@ -162,22 +191,7 @@ let
         [ "$code" != 000 ] && [ "$code" -lt 500 ] || return 1
       done
     }
-    # Looked at for a while: what starts again and again is not always seen down.
-    failing() {
-      for _ in $(seq 4); do
-        systemctl list-units --all --plain --no-legend --state=failed,auto-restart | cut -d' ' -f1
-        sleep 1
-      done | sort -u
-    }
-    # 4 says that units do not hold. Those that did not before this change say
-    # nothing against it: one broken application must not stop all the others.
-    holds() {
-      local code=0 fallen
-      rebuild "$1" || code=$?
-      [ "$code" = 4 ] || return "$code"
-      fallen=$(comm -13 <(echo "$sick") <(failing))
-      [ -z "$fallen" ] || { echo "no longer holds: $fallen"; return 1; }
-    }
+    ${import ../steady.nix}
     rebuild build || back "failed: the build was refused, nothing changed"
     sick=$(failing)
     if holds test && systemctl is-active --quiet nginx nidril-controller && answers; then
@@ -219,6 +233,12 @@ in
       type = lib.types.bool;
       default = false;
       description = "Let the console open an application to anyone. No firewall port is opened and no DNS record is written for you.";
+    };
+    clientAuthority = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      example = "./clients-ca.crt";
+      description = "Certificate of the authority that signs those of the visitors. With it, the console may ask for one at the address of an application.";
     };
     openablePorts = lib.mkOption {
       type = lib.types.listOf lib.types.port;
@@ -268,18 +288,25 @@ in
       assertion = lib.length (lib.unique addresses) == lib.length addresses;
       message = "services.nidril.declare: two applications ask for the same address.";
     } {
+      assertion = lib.length (lib.attrNames admitting) < 2;
+      message = "services.nidril.declare: two applications ask for the domains of their customers.";
+    } {
       assertion = lib.all (domain: !lib.elem domain hosts) routed;
       message = "services.nidril.declare: an address is already served by this host.";
     }] ++ lib.mapAttrsToList (name: app: {
       assertion = !isPublic app || (own.allowPublic && (config.security.acme.acceptTerms || lib.all isCovered ([ (domainOf name app) ] ++ app.redirects or [ ])));
       message = "services.nidril.declare: ${name} can be public only with allowPublic and a certificate (services.nidril.certificate, or security.acme.acceptTerms).";
-    }) (reached // statuses) ++ lib.mapAttrsToList (name: app: {
+    }) (reached // pages) ++ lib.mapAttrsToList (name: app: {
+      # Without either, whoever comes would be let in without being asked.
+      assertion = !(app.vouched or false) || (own.clientAuthority != null && isSecure name app);
+      message = "services.nidril.declare: ${name} can ask for a certificate only with clientAuthority and an address served over HTTPS.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = !(app ? domain) || (
         isDomain app.domain
         && lib.isBool app.public);
       message = "services.nidril.declare: the address of ${name} is not acceptable.";
-    }) (reached // statuses) ++ lib.mapAttrsToList (name: page: {
-      assertion = lib.all (app: reached ? ${app} && reached.${app}.sleep or null == null) (page.shown or [ ]);
+    }) (reached // pages) ++ lib.mapAttrsToList (name: page: {
+      assertion = lib.all (app: watched ? ${app} || (reached ? ${app} && reached.${app}.sleep or null == null)) (page.shown or [ ]);
       message = "services.nidril.declare: the applications that ${name} shows are not acceptable.";
     }) statuses ++ lib.mapAttrsToList (name: app: {
       assertion = lib.all isDomain (app.redirects or [ ]);
@@ -291,6 +318,14 @@ in
       assertion = app.groups or [ ] == [ ] || (configured ? ${name} && lib.all (group: groups ? ${group}) app.groups);
       message = "services.nidril.declare: the variables ${name} takes from others are not acceptable.";
     }) declared ++ lib.mapAttrsToList (name: app: {
+      assertion = lent app == [ ] || (configured ? ${name} && lib.all (one: one.owner != name && configured ? ${one.owner} && isVariable one.to && isVariable one.from) (lent app));
+      message = "services.nidril.declare: what ${name} borrows is not acceptable.";
+    }) declared ++ lib.mapAttrsToList (name: app: {
+      assertion = (app.serves or [ ] == [ ] && calls app == [ ]) || (meshed != { } && (served // images) ? ${name}
+        && lib.all (one: isVariable one.variable && lib.isInt one.port && one.port > 1023 && one.port < 65536 && builtins.match "[a-z][a-z0-9-]{0,18}" one.service != null) (calls app)
+        && lib.intersectLists (map (one: one.variable) (calls app)) (map (one: one.to) (lent app)) == [ ]);
+      message = "services.nidril.declare: what ${name} uses on other hosts, or lends them, is not acceptable.";
+    }) declared ++ lib.mapAttrsToList (name: app: {
       assertion = lib.isBool (app.signin or false);
       message = "services.nidril.declare: whether ${name} asks for the sign-in is not said plainly.";
     }) reached ++ lib.mapAttrsToList (name: app: {
@@ -299,12 +334,13 @@ in
       message = "services.nidril.declare: the groups ${name} opens to are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.before or null == null
-        || (app.kind == "node" && lib.isString app.before && builtins.match "[a-z][a-z0-9-]{0,39}" app.before != null);
+        || (lib.elem app.kind tasked && lib.isString app.before && builtins.match "[a-z][a-z0-9-]{0,39}" app.before != null);
       message = "services.nidril.declare: the task before the releases of ${name} is not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
-      assertion = app.schedules or { } == { } || (app.kind == "node"
+      assertion = app.schedules or { } == { } || (lib.elem app.kind tasked
         && lib.all (script: builtins.match "[a-z][a-z0-9-]{0,39}" script != null) (builtins.attrNames app.schedules)
-        && lib.all (every: lib.elem every [ "5min" "15min" "30min" "hourly" "daily" "weekly" "monthly" "never" ]) (lib.attrValues app.schedules)
+        && lib.all (every: lib.elem every [ "5min" "15min" "30min" "hourly" "daily" "weekly" "monthly" "never" "always" ]) (lib.attrValues app.schedules)
+        && (app.sleep or null == null || !(lib.elem "always" (lib.attrValues app.schedules)))
         && lib.all (script: app.schedules ? ${script}) (app.suspended or [ ]));
       message = "services.nidril.declare: the scheduled tasks of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
@@ -364,14 +400,26 @@ in
         && lib.all (value: lib.isString value && builtins.match "[] !\"#%-[^-~]{1,1000}" value != null) (builtins.attrValues (app.headers or { }))
         && (app.maintenance or null == null || (lib.isString app.maintenance && !lib.hasInfix "\n" app.maintenance && lib.stringLength app.maintenance < 1000))
         && lib.all (path: builtins.match "(/[A-Za-z0-9._~%-]+)+(/\\*)?" path != null) (builtins.attrNames (app.moved or { }))
+        && lib.all (path: builtins.match "(/[A-Za-z0-9._~%-]+)+(/\\*)?" path != null && builtins.match "/(hooks|oauth2|_nidril|\\.well-known)(/.*)?" path == null) (builtins.attrNames (app.cached or { }))
+        && lib.all (delay: lib.isInt delay && delay >= 1 && delay <= 2592000) (builtins.attrValues (app.cached or { }))
+        && (app.cached or { } == { } || app.kind != "site") && lib.isInt (app.purged or 0)
         && lib.all (one: lib.isBool one.permanent && lib.isString one.to && one.to != "" && builtins.match "(https://[a-z0-9.-]+)?(/[A-Za-z0-9._~%-]+)*(/|/\\*)?" one.to != null) (builtins.attrValues (app.moved or { }))
         && lib.all (address: lib.isString address && builtins.match "[0-9a-f.:]+(/[0-9]+)?" address != null) (app.refused or [ ]);
       message = "services.nidril.declare: what the visitors of ${name} may do is not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "group" "status" ]
+        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "alerts" "group" "status" "watch" "unit" "device" "relay" "uplink" "mesh" "signal" "portal" "link" ]
+        && (app.kind != "signal" || (builtins.match "[1-9][0-9]{0,3}[mhd]" app.every != null && builtins.match "[0-9a-f]{64}" app.digest != null))
+        && (app.kind != "link" || builtins.match "https?://[A-Za-z0-9._~%:/-]{1,200}" app.address != null)
+        && (app.kind != "watch" || builtins.match "(https?|tcp)://[A-Za-z0-9._~%:/-]{1,200}" app.address != null)
+        && (app.kind != "unit" || builtins.match "[A-Za-z0-9][A-Za-z0-9_.@:-]{0,119}" app.unit != null)
+        && (app.kind != "device" || (builtins.match "[A-Za-z0-9+/]{43}=" app.key != null && lib.isInt app.number && app.number > 1 && app.number < 255))
+        && (app.kind != "relay" || ((declared.${app.device} or { }).kind or null == "device" && lib.isBool app.secure && app ? domain))
+        && (app.kind != "mesh" || (name == "mesh" && lib.all (host: builtins.match "[a-z][a-z0-9-]{0,18}" host != null) (lib.attrNames (app.peers or { }))))
+        && (app.kind != "uplink" || (lib.length (lib.attrNames uplinks) == 1 && builtins.match "[A-Za-z0-9.-]+:[0-9]{1,5}" app.endpoint != null && builtins.match "[A-Za-z0-9+/]{43}=" app.key != null && builtins.match "([0-9]{1,3}[.]){3}[0-9]{1,3}" app.address != null))
         && (app.kind != "firewall" || name == "firewall")
+        && (app.kind != "alerts" || name == "alerts")
         && (app.kind != "database" || lib.elem (app.tool or null) [ null "mariadb" ])
         && (app.kind != "brick" || lib.elem app.tool (roles.${name} or [ ]))
         && (app.kind != "image" || (
@@ -382,10 +430,19 @@ in
         && (!lib.elem app.kind [ "dockerfile" "image" ] || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && (app.data == null || builtins.match "(/[A-Za-z0-9._-]+)+" app.data != null)))
+        && lib.all (owner: lib.elem ((declared.${owner} or { }).kind or null) [ "dockerfile" "image" ] && builtins.match "(/[A-Za-z0-9._-]+)+" app.mounted.${owner} != null) (builtins.attrNames (app.mounted or { }))
+        && lib.all (folder: builtins.match "(/[A-Za-z0-9._-]+)+" folder != null) (builtins.attrValues (app.shares or { }))
+        && (app.scraped or null == null || app.kind != "site" && app.sleep or null == null && builtins.match "(/[A-Za-z0-9._~%-]+)+" app.scraped != null)
+        && (app.admitted or null == null || app.kind != "site" && isPublic app && app.sleep or null == null && !(app.signin or false) && !(app.vouched or false) && builtins.match "(/[A-Za-z0-9._~%-]+)+" app.admitted != null)
+        && (app.indicators or { } == { } || app.kind != "site" && app.sleep or null == null)
+        && lib.all (label: builtins.match "[a-z0-9-]{1,63}" label != null) (builtins.attrNames (app.indicators or { }))
+        && lib.all (rule: builtins.match (import ../rules.nix) rule != null) (builtins.attrValues (app.rules or { }))
+        && lib.all (label: builtins.match "[a-z0-9-]{1,63}" label != null) (builtins.attrNames (app.rules or { }))
+        && (app.shares or { } == { } || lib.elem app.kind [ "dockerfile" "image" ])
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
-        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "group" "status" ] || (
+        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "alerts" "group" "status" "watch" "unit" "device" "relay" "uplink" "mesh" "signal" "portal" "link" ] || (
           (builtins.match "https://[A-Za-z0-9._/-]+" app.source != null || (app.source == "push" && cfg.push.enable))
           && lib.all (key: lib.isString key && builtins.match "[a-z0-9@.-]+ [A-Za-z0-9+/]+=*" key != null) (builtins.attrValues (app.keys or { }))
           && lib.all (digest: lib.isString digest && builtins.match "[0-9a-f]{64}" digest != null) (builtins.attrValues (app.hooks or { }))
@@ -434,12 +491,15 @@ in
       runtime = "dockerfile";
       source = sourceOf name app;
       inherit (app) repository branch inner data;
+      mounted = app.mounted or { };
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       statuses.enable = true;
       hooks = app.hooks or { };
       environmentFile = variablesOf name app;
+      schedules = lib.mapAttrs (task: every: { inherit every; run = task; suspended = lib.elem task (app.suspended or [ ]); }) (app.schedules or { });
+      before.run = app.before or null;
     } // { directory = (recipeOf app).folder or ""; } // built app // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
       source = sourceOf name app;
@@ -452,13 +512,15 @@ in
       environmentFile = variablesOf name app;
     } // { directory = (recipeOf app).folder or ""; } // built app // branched name app // resized app // copied app // route name app) composed;
 
+    services.nidril.shares = lib.mkMerge (lib.mapAttrsToList (name: app: lib.mapAttrs (_: folder: { given.${name} = folder; }) (app.shares or { })) (of "dockerfile" // images));
+
     # The image is pinned: a restart never brings another version.
     services.nidril.containers = lib.mapAttrs (name: app: {
       image = "${builtins.head (builtins.match "(.*):[^:]*" app.image)}@${app.digest}";
       ports = [ "127.0.0.1:${toString app.port}:${toString app.inner}" ];
       environmentFiles = [ (variablesOf name app) ] ++ lib.optional ((cfg.outside.${name}.store or null) != null) cfg.outside.${name}.file ++ lib.optional cfg.vault.enable cfg.vault.applications.${name}.file;
       volumes = lib.optional (app.data != null)
-        "${data name}:${app.data}${lib.optionalString (backend == "podman") ":U"}";
+        "${data name}:${app.data}${lib.optionalString (backend == "podman") ":U"}" ++ lib.mapAttrsToList (owner: folder: "${data owner}:${folder}:ro") (app.mounted or { });
     } // lib.optionalAttrs (app.memory or null != null) { memory = "${toString app.memory}m"; }) images;
 
     services.nginx = lib.mkIf (images != { } || sent != [ ]) {
@@ -473,10 +535,7 @@ in
           ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}
           deny all;
         '';
-      } // lib.optionalAttrs (isCovered (domainOf name app)) {
-        forceSSL = true;
-        useACMEHost = cfg.certificate;
-      } // lib.optionalAttrs (asksOne name app) {
+      } // lib.optionalAttrs (isCovered (domainOf name app)) (overTls cfg.certificate) // lib.optionalAttrs (asksOne name app) {
         forceSSL = true;
         enableACME = true;
       })) images // lib.listToAttrs (map ({ name, app, from }: lib.nameValuePair from ({
@@ -489,10 +548,7 @@ in
           '';
         };
         locations."@nidril_sent".return = "301 ${if isSecure name app then "https" else "http"}://${domainOf name app}$request_uri";
-      } // lib.optionalAttrs (isCovered from) {
-        forceSSL = true;
-        useACMEHost = cfg.certificate;
-      } // lib.optionalAttrs (isPublic app && !isCovered from) {
+      } // lib.optionalAttrs (isCovered from) (overTls cfg.certificate) // lib.optionalAttrs (isPublic app && !isCovered from) {
         forceSSL = true;
         enableACME = true;
       })) sent);
@@ -504,10 +560,13 @@ in
       applications = lib.mapAttrs (name: _: { file = "${secrets name}/env"; style = "raw"; }) groups // lib.mapAttrs (name: app: {
         file = "${secrets name}/env";
         groups = app.groups or [ ];
-        together = if app.groups or [ ] == [ ] then null else variablesOf name app;
+        borrowed = lib.listToAttrs (map (one: lib.nameValuePair one.to { inherit (one) owner from; }) (lib.filter (one: one.from != "address") (lent app)));
+        known = lib.listToAttrs (map (one: lib.nameValuePair one.to (originOf one.owner)) (lib.filter (one: one.from == "address") (lent app)) ++ map (one: lib.nameValuePair one.variable (calledAt one)) (calls app));
+        together = if isGiven app then variablesOf name app else null;
         style = if boxed ? ${name} || images ? ${name} then "raw" else "quoted";
-        unit = if images ? ${name} then "${container name}.service" else "nidril-app-${name}.service";
-        publisher = if composed ? ${name} then "nidril-ship-${name}.service" else null;
+        unit = if images ? ${name} then "${container name}.service" else if app.kind == "site" then "nidril-site-${name}.service" else "nidril-app-${name}.service";
+        publisher = if composed ? ${name} || app.kind == "node" then "nidril-ship-${name}.service" else if app.kind == "site" then "nidril-site-${name}.service" else null;
+        build = if app.kind == "site" || app.kind == "node" then { file = "${secrets name}/build.env"; every = app.kind == "site"; } else null;
       }) configured // lib.mapAttrs' (name: _: lib.nameValuePair "${name}@previews" {
         file = "${secrets name}/previews.env";
         style = if boxed ? ${name} then "raw" else "quoted";
@@ -529,8 +588,30 @@ in
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
-    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; headers = app.headers or { }; moved = app.moved or { }; private = !isPublic app; }) guarded;
+    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; authority = if app.vouched or false == true then own.clientAuthority else null; hidden = lib.optional (app.scraped or null != null) app.scraped ++ lib.optional (app.admitted or null != null) app.admitted; cached = app.cached or { }; turn = "${app.digest or "-"} ${toString (app.purged or 0)}"; headers = app.headers or { }; moved = app.moved or { }; private = !isPublic app; }) guarded;
     services.nidril.statusPages = lib.mapAttrs (name: page: route name page // { applications = page.shown or [ ]; }) statuses;
+    services.nidril.portals = lib.mapAttrs route portals;
+    services.nidril.relays = lib.mapAttrs (name: one: route name one // { inherit (one) device secure; }) relays;
+    services.nidril.uplink = lib.mkIf (uplinks != { }) ({ enable = true; } // lib.getAttrs [ "endpoint" "key" "address" ] (lib.head (lib.attrValues uplinks)));
+    services.nidril.mesh = lib.mkIf (meshed ? mesh) {
+      enable = true;
+      inherit (meshed.mesh) address;
+      peers = lib.mapAttrs (_: one: { inherit (one) key address endpoint; }) (meshed.mesh.peers or { });
+      served = lib.mapAttrs (_: app: { inherit (app) port; hosts = app.serves; }) (lib.filterAttrs (_: app: app.serves or [ ] != [ ]) (served // images));
+      reaches = lib.concatLists (lib.mapAttrsToList (name: app: map (one: {
+        application = name;
+        container = if boxed ? ${name} || images ? ${name} then mesh.addressOf app.port else null;
+        inherit (one) service host port;
+      }) (calls app)) (served // images));
+    };
+    services.nidril.indicators = lib.mapAttrs (name: app: {
+      inherit (app) port;
+      environmentFile = variablesOf name app;
+      style = if boxed ? ${name} || images ? ${name} then "raw" else "quoted";
+      shown = app.indicators;
+    }) (lib.filterAttrs (_: app: app.indicators or { } != { }) joined);
+    services.nidril.signals.expected = lib.mapAttrs (_: one: { inherit (one) every digest; }) signals;
+    services.nidril.links = lib.mapAttrs (_: one: { inherit (one) address; groups = one.among or [ ]; }) links;
     services.nidril.push.applications = lib.mapAttrs (_: app: { keys = app.keys or { }; }) (lib.filterAttrs (_: app: app.source == "push") published);
     services.nidril.requests.applications = lib.mapAttrs domainOf reached;
     services.nidril.dns.addresses = lib.mapAttrs' (name: app: lib.nameValuePair (domainOf name app) { public = isPublic app; }) reached
@@ -548,6 +629,16 @@ in
       enable = lib.mkIf (of "brick" ? registry) true;
       tool = lib.mkIf (of "brick" ? registry) (of "brick").registry.tool;
     };
+    services.nidril.onDemand = lib.mkIf (admitting != { }) (let name = lib.head (lib.attrNames admitting); app = admitting.${name}; in {
+      application = name;
+      domain = domainOf name app;
+      check = { inherit (app) port; path = app.admitted; };
+    });
+    services.nidril.network = {
+      enable = lib.mkIf (of "brick" ? network) true;
+      tool = lib.mkIf (of "brick" ? network) (of "brick").network.tool;
+      devices = lib.mapAttrs (_: device: { inherit (device) key number; }) (of "device");
+    };
     services.nidril.guard = {
       enable = lib.mkIf (of "brick" ? guard) true;
       tool = lib.mkIf (of "brick" ? guard) (of "brick").guard.tool;
@@ -557,6 +648,10 @@ in
       tool = lib.mkIf (of "brick" ? signin) (of "brick").signin.tool;
       joined = lib.mapAttrs (name: app: { domain = domainOf name app; hook = published ? ${name}; isProxied = app.kind != "site"; groups = app.among or [ ]; }) joined;
     };
+    services.nidril.files = {
+      enable = lib.mkIf (of "brick" ? files) true;
+      tool = lib.mkIf (of "brick" ? files) (of "brick").files.tool;
+    };
     services.nidril.logs = {
       enable = lib.mkIf (of "brick" ? logs) true;
       tool = lib.mkIf (of "brick" ? logs) (of "brick").logs.tool;
@@ -564,6 +659,7 @@ in
     services.nidril.metrics = {
       enable = lib.mkIf (of "brick" ? metrics) true;
       tool = lib.mkIf (of "brick" ? metrics) (of "brick").metrics.tool;
+      published = lib.mapAttrs (_: app: { inherit (app) port; path = app.scraped; rules = app.rules or { }; }) (lib.filterAttrs (_: app: app.scraped or null != null) reached);
       applications = lib.mapAttrs (name: _: { units = map (kind: "nidril-${kind}-${name}") [ "app" "next" "past" ]; }) served
         // lib.optionalAttrs (backend == "podman") (lib.mapAttrs (name: _: { containers = [ name ]; }) images);
     };
@@ -571,7 +667,8 @@ in
       enable = lib.mkIf (of "brick" ? probes) true;
       tool = lib.mkIf (of "brick" ? probes) (of "brick").probes.tool;
       # A page that asks to sign in is an answer.
-      targets = lib.mapAttrs (_: app: { url = lib.mkDefault "http://127.0.0.1:${toString app.port}/"; below = lib.mkDefault 500; }) images;
+      targets = lib.mapAttrs (_: app: { url = lib.mkDefault "http://127.0.0.1:${toString app.port}/"; below = lib.mkDefault 500; }) images
+        // lib.mapAttrs (_: one: { url = lib.mkDefault one.address; }) watched;
     };
 
     services.nidril.vulnerabilities.exposure = lib.mapAttrs (_: app: lib.mkDefault (if isPublic app then "public" else "private")) images;
@@ -581,7 +678,12 @@ in
       ++ map (name: "nidril-next-${name}") (builtins.attrNames (lib.filterAttrs (_: app: app.stages or null != null) (of "node")))
       ++ map (name: "nidril-past-${name}") (builtins.attrNames (lib.filterAttrs (_: app: app.pages or null != null) (of "node")));
     services.nidril.executor.managed = units;
-    services.nidril.alerts = { enable = lib.mkDefault true; applications = units; };
+    services.nidril.alerts = {
+      enable = lib.mkDefault true;
+      applications = units;
+      units = lib.mapAttrsToList (_: app: app.unit) (of "unit");
+      off = lib.concatMap (app: app.off) (builtins.attrValues (of "alerts"));
+    };
 
     services.nidril.databases = madeBy null;
     services.nidril.mariadb.databases = madeBy "mariadb";
@@ -619,7 +721,7 @@ in
         [ -e ${secrets name}/env ] || install -m 0600 /dev/null ${secrets name}/env
       '') (builtins.attrNames (configured // groups))
       # Until those of its groups are added, a moment later.
-      ++ lib.mapAttrsToList (name: app: lib.optionalString (app.groups or [ ] != [ ]) ''
+      ++ lib.mapAttrsToList (name: app: lib.optionalString (isGiven app) ''
         [ -e ${variablesOf name app} ] || install -m 0600 ${secrets name}/env ${variablesOf name app}
       '') configured);
     };

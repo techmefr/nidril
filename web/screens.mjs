@@ -38,9 +38,11 @@ const MODELS = [
 export const ROLES = [
   { role: 'probes', tools: [{ name: 'gatus', note: 'toolAutomatic' }, { name: 'uptime-kuma', note: 'toolManual' }] },
   { role: 'signin', tools: [{ name: 'pocket-id', note: 'toolSignin' }, { name: 'authelia', note: 'toolAuthelia' }] },
+  { role: 'network', tools: [{ name: 'wireguard', note: 'toolWireguard' }] },
   { role: 'guard', tools: [{ name: 'fail2ban', note: 'toolGuard' }, { name: 'crowdsec', note: 'toolGuard' }] },
   { role: 'registry', tools: [{ name: 'distribution', note: 'toolRegistry' }] },
   { role: 'vault', tools: [{ name: 'openbao', note: 'toolVault' }] },
+  { role: 'files', tools: [{ name: 'garage', note: 'toolGarage' }, { name: 'versitygw', note: 'toolVersity' }] },
   { role: 'logs', tools: [{ name: 'victorialogs', note: 'toolLogs' }, { name: 'loki', note: 'toolLogs' }] },
   { role: 'metrics', tools: [{ name: 'prometheus', note: 'toolMeasures' }, { name: 'victoriametrics', note: 'toolMeasures' }] },
 ]
@@ -48,6 +50,8 @@ const JOIN_BADGES = { signin: 'succeeded', own: '', none: 'unknown' }
 const VERSION_BADGES = { current: 'succeeded', newer: 'unknown', unknown: 'unmeasured' }
 const RULE_NAMES = { sshd: 'rule_ssh', 'nidril-web': 'rule_web' }
 const MEASURE_NAMES = { cpu: 'load', memory: 'memory', disk: 'diskUsed' }
+const UNIT_BADGES = { online: 'succeeded', failed: 'failed', unitStopped: 'failed', unitAbsent: 'failed', unmeasured: 'unknown' }
+const SIGNAL_BADGES = { signalHeard: 'succeeded', signalWaiting: 'unknown', signalLate: 'failed', failed: 'failed' }
 const PROBE_BADGES = { up: 'online', down: 'failed', unknown: 'unmeasured' }
 const CERTIFICATE_BADGES = { valid: 'succeeded', expired: 'failed', untrusted: 'failed', absent: 'failed' }
 const SCAN = 'nidril-scan'
@@ -355,6 +359,31 @@ export function screens({ t, element, button, when, soon, act }) {
     return rows.length ? [panel(t('imageVersions'), table(t('imageVersions'), ['service', 'state', 'since', 'updatePolicy', 'agent', ''], rows), null, t('versionsNote'))] : []
   }
 
+  // What runs on the hosts without Nidril: looking changes nothing.
+  const foundPanels = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+      const one = facts.found(read('found'))
+      return one ? [{ agent, one, changes: facts.capabilities(read('capabilities')).changes, images: facts.declared(read('declared')).items.filter(({ kind }) => kind === 'image').map(({ name }) => name) }] : []
+    })
+    if (!hosts.length) return []
+    const taking = ({ changes }, item) => item.why === 'ready' && changes.includes('adopt') && changes.includes('create')
+    const containers = hosts.flatMap((host) => host.one.containers.map((item) => [
+      box('div', null, element('b', item.name), element('small', [host.agent, item.engine, item.project].filter(Boolean).join(' · '), 'muted block-text')),
+      element('span', t(item.isUp ? 'online' : 'unitStopped'), `badge ${item.isUp ? 'succeeded' : 'unknown'}`),
+      box('div', null, item.image ? element('code', item.image) : '—', item.folder ? element('small', item.folder, 'muted block-text') : ''),
+      taking(host, item) ? button(t('foundAdopt'), () => act.adopt({ agent: host.agent, item, images: host.images })) : t(`found_${item.why}`),
+    ]))
+    const units = hosts.flatMap(({ agent, one, changes }) => one.units.map(({ name, ports }) => [element('code', name), ports.join(', '), agent, changes.includes('mount') ? button(t('unitNew'), () => act.followUnit([agent], name), 'quiet') : '']))
+    const taken = hosts.flatMap(({ agent, one }) => one.taken.map((run) => [element('b', run.name), element('span', t(run.isDone ? 'succeeded' : 'failed'), `badge ${run.isDone ? 'succeeded' : 'failed'}`), run.isDone ? t('foundKept').replace('{container}', run.container) : t(`took_${run.why ?? 'answer'}`), when(run.at), agent]))
+    const missed = hosts.filter(({ one }) => one.missed.length).map(({ agent, one }) => element('p', `${agent} : ${t('foundMissed').replace('{engines}', one.missed.join(', '))}`, 'notice'))
+    return [
+      panel(t('found'), box('div', null, ...missed, table(t('found'), ['name', 'state', 'imageName', 'foundWhy'], containers, 'foundNone')), null, t('foundNote')),
+      ...(taken.length ? [panel(t('foundTaken'), table(t('foundTaken'), ['name', 'state', 'foundWhy', 'seen', 'agent'], taken, 'noMatch'))] : []),
+      ...(units.length ? [panel(t('foundUnits'), table(t('foundUnits'), ['unitName', 'ports', 'agent', 'commands'], units, 'noMatch'), null, t('foundUnitsNote'))] : []),
+    ]
+  }
+
   const servicesPage = (data, [wanted = '']) => {
     const fits = (texts, owner) => act.matches(texts) && (!wanted || owner === wanted)
     const known = new Set(data.rows.map((row) => row.name.toLowerCase()))
@@ -368,6 +397,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ...(data.rows.length ? [] : [element('p', t('neverMeasured'), 'notice calm')]),
       cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch'),
       ...versionsPanel(data),
+      ...(wanted ? [] : foundPanels(data)),
     ]
   }
 
@@ -394,7 +424,7 @@ export function screens({ t, element, button, when, soon, act }) {
         ),
         ...trafficOf(data, row),
         ...audienceOf(data, row), ...speedOf(data, row),
-        ...loadOf(data, row),
+        ...loadOf(data, row), ...publishedPanel(data, row), ...figuresPanel(data, row),
         box('div', 'split even', panel(t('configuration'), configuration(row)), recent(history, serviceHref(row, 'deployments'))),
       ]
     },
@@ -415,7 +445,7 @@ export function screens({ t, element, button, when, soon, act }) {
       const target = { agent: row.agent, name: row.name }
       const freezing = freezesOf(data).some(isHere) ? null : box('div', 'actions', button(t('publishNow'), () => act.publish(target), 'primary'), button(t('freeze'), () => act.freeze(target)))
       const published = isBuilt ? [...freezesPanel(data, isHere), buildsPanel(data, buildsOf(data).filter(isHere), freezing), ...buildJournal(data, isHere)] : []
-      return [...pushPanel(data, row), ...forgeLinkPanel(data, row), ...published, ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
+      return [...pushPanel(data, row), ...forgeLinkPanel(data, row), ...published, ...labelsPanel(data, row), ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },
     logs: (row, data) => {
       if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
@@ -430,6 +460,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ...copiesPanel(data, row),
       ...imagesPanel(data, row),
       ...variablesOf(data).filter((one) => !isOfForge(one) && one.agent === row.agent && ownerOf(one) === row.name).map((one) => variablesPanel(one, t(isOfPreviews(one) ? 'previewVariables' : 'secrets'))),
+      ...borrowedPanel(data, row),
     ],
     tasks: (row, data) => {
       const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
@@ -438,7 +469,10 @@ export function screens({ t, element, button, when, soon, act }) {
         const unit = `nidril-job-${row.name}-${script}`
         const { state, at } = facts.lastRun(read(`inspect ${unit}`))
         const last = box('div', null, state === 'unmeasured' ? stateBadge(state) : element('span', t(state), `badge ${state}`), at === null ? '' : element('small', when(at), 'muted block-text'))
-        const run = button(t('runNow'), () => act.change({ name: script, agent: row.agent }, `start ${unit}`, 'runNow'))
+        const isWorker = pace === 'always'
+        const verb = isWorker ? 'restart' : 'start'
+        const word = isWorker ? 'restart' : 'runNow'
+        const run = isWorker && isSuspended ? '' : button(t(word), () => act.change({ name: script, agent: row.agent }, `${verb} ${unit}`, word))
         const logs = button(t('logs'), () => act.read(row.agent, `logs ${unit}`))
         const stop = button(t('unschedule'), () => act.change({ name: script, agent: row.agent }, `unschedule ${row.name} ${script}`, 'unschedule'), 'danger')
         const turn = isSuspended ? 'resume' : 'suspend'
@@ -447,18 +481,20 @@ export function screens({ t, element, button, when, soon, act }) {
         const paced = box('div', null, box('div', null, t(`pace_${pace}`)), isSuspended ? element('span', t('suspendedTask'), 'badge') : '')
         return [element('b', script), paced, last, box('div', 'actions', run, logs, suspend, stop)]
       })
-      const add = changes.includes('schedule') ? button(t('schedule'), () => act.schedule({ agent: row.agent, name: row.name })) : null
+      const isImage = row.made?.kind === 'dockerfile'
+      const add = changes.includes('schedule') ? button(t('schedule'), () => act.schedule({ agent: row.agent, name: row.name, isImage })) : null
       const script = facts.declared(read('declared')).before.get(row.name) ?? null
-      const canPrepare = row.made?.kind === 'node' && changes.includes('before')
-      const choose = canPrepare ? button(t(script ? 'configure' : 'before'), () => act.before({ agent: row.agent, name: row.name, script })) : ''
+      const canPrepare = facts.hasTasks(row.made?.kind) && changes.includes('before')
+      const choose = canPrepare ? button(t(script ? 'configure' : 'before'), () => act.before({ agent: row.agent, name: row.name, script, isImage })) : ''
       const forget = canPrepare && script ? button(t('unschedule'), () => act.change(row, `before ${row.name} none`, 'unschedule'), 'danger') : ''
-      const first = canPrepare || script ? [panel(t('beforeTitle'), script ? box('p', 'panel-body', element('code', `npm run ${script}`)) : nothing('noBefore'), box('div', 'actions', choose, forget), t('beforeNote'))] : []
-      return [...first, panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t('tasksNote'))]
+      const first = canPrepare || script ? [panel(t('beforeTitle'), script ? box('p', 'panel-body', element('code', isImage ? `nidril.task.${script}` : `npm run ${script}`)) : nothing('noBefore'), box('div', 'actions', choose, forget), t('beforeNote'))] : []
+      return [...first, panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t(isImage ? 'imageTasksNote' : 'tasksNote'))]
     },
-    network: (row) => [panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
+    network: (row, data) => [...broughtPanel(data, row), ...vouchedPanel(data, row), panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row, data) => [
       ...attachedPanel(data, row),
-      ...(row.kind === 'database' ? [] : [panel(t('data'), row.made ? pairs([[t('ownDatabase'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole'))]),
+      ...mountedPanel(data, row), ...sharesPanel(data, row),
+      ...(row.kind === 'database' ? [] : [panel(t('data'), typeof row.made?.database === 'boolean' ? pairs([[t('ownDatabase'), t(row.made.database ? 'yes' : 'no')], [t('cache'), t(row.made.cache ? 'yes' : 'no')]]) : nothing('notFromConsole'))]),
     ],
     permissions: (row, data) => {
       const agent = data.agents.find((one) => one.agent === row.agent)
@@ -469,7 +505,7 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const originOf = (made) => {
-    if (made?.kind === 'image') return [[t('imageName'), element('code', made.image)]]
+    if (made?.kind === 'image') return [[t('imageName'), made.image ? element('code', made.image) : '—']]
     return [
       [t('source'), made?.source ? outside(made.source, made.source) : '—'],
       [t('branch'), shown(made?.branch)],
@@ -503,8 +539,12 @@ export function screens({ t, element, button, when, soon, act }) {
     const about = [row.project, row.environment, t(row.kind)].filter(Boolean).join(' · ')
     const commands = row.managed ? ['restart', ['stopped', 'asleep'].includes(row.state) ? 'start' : 'stop'].map((verb) => button(t(verb), () => act.change(row, `${verb} ${row.unit}`, verb), verb === 'stop' ? 'danger' : '')) : []
     if (row.declared && row.kind === 'image') commands.push(button(t('update'), () => act.change(row, `update ${row.name}`, 'update')))
-    if (row.declared) commands.push(button(t('remove'), () => act.change(row, `remove ${row.name}`, 'remove'), 'danger'))
-    const head = box('div', 'service-head', initial(row.name), box('div', 'grow-text', box('p', 'service-title', element('strong', row.name), stateBadge(row.state)), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const isGuarded = facts.declared(read('declared')).guarded.has(row.name)
+    const guard = isGuarded ? 'unprotect' : 'protect'
+    if (row.declared && facts.capabilities(read('capabilities')).changes.includes('protect')) commands.push(button(t(guard), () => act.change(row, `${guard} ${row.name}`, guard)))
+    if (row.declared && !isGuarded) commands.push(button(t('remove'), () => act.change(row, `remove ${row.name}`, 'remove'), 'danger'))
+    const head = box('div', 'service-head', initial(row.name), box('div', 'grow-text', box('p', 'service-title', element('strong', row.name), stateBadge(row.state), isGuarded ? element('span', t('guarded'), 'badge succeeded') : ''), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
     const bar = box('nav', 'tabs shown', ...tabs.map((one) => {
       const node = link(t(one), serviceHref(row, one))
       if (one === active) node.setAttribute('aria-current', 'page')
@@ -599,6 +639,12 @@ export function screens({ t, element, button, when, soon, act }) {
     return seconds < MINUTE ? `${seconds} s` : `${Math.floor(seconds / MINUTE)} min ${String(seconds % MINUTE).padStart(2, '0')} s`
   }
 
+  // In the largest unit that says it whole, as the language writes it.
+  const held = (seconds) => {
+    const [unit, length] = [['day', 86400], ['hour', 3600], ['minute', MINUTE], ['second', 1]].find(([, size]) => seconds % size === 0)
+    return new Intl.NumberFormat(document.documentElement.lang, { style: 'unit', unit, unitDisplay: 'long' }).format(seconds / length)
+  }
+
   const buildsOf = (data) => {
     const now = Date.now() / 1000
     return data.agents
@@ -651,6 +697,28 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(`${t('journal')} · ${name} #${id}`, journal(reading.output), save, t('logsMasked'))]
   }
 
+  // What bears the same label goes live in one go, on whatever host it is.
+  const togetherPanel = (data) => {
+    const run = act.together()
+    const isRunning = run?.results.some((one) => one.state === 'running') ?? false
+    const rows = facts.labelled(data).map((group) => {
+      const names = element('span', group.members.map(({ name, agent }) => `${name} · ${agent}`).join(', '))
+      const ends = run?.label === group.label ? box('div', null, ...run.results.map((one) => box('p', null, element('span', `${one.name} `), element('span', t(one.state), `badge ${one.state}`)))) : '—'
+      return [element('b', group.label), names, ends, isRunning ? '' : button(t('publishNow'), () => act.publishTogether(group))]
+    })
+    return rows.length ? [panel(t('together'), table(t('together'), ['label', 'services', 'outcome', ''], rows), null, t('togetherNote'))] : []
+  }
+
+  const labelsPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const labels = facts.declared(read('declared')).labels.get(row.name) ?? []
+    const canChange = Boolean(row.made?.source) && facts.capabilities(read('capabilities')).changes.includes('label')
+    if (!canChange && !labels.length) return []
+    const choose = canChange ? button(t('configure'), () => act.label({ agent: row.agent, name: row.name, labels })) : null
+    const body = labels.length ? box('p', 'panel-body tags', ...labels.map((label) => element('span', label))) : nothing('noLabel')
+    return [panel(t('labels'), body, choose, t('labelsNote'))]
+  }
+
   const deploymentsPage = (data) => {
     const list = data.changes.filter((change) => act.matches([change.name, change.agent, t(change.verb), t(change.state)]))
     const total = (...states) => String(data.changes.filter((change) => states.includes(change.state)).length)
@@ -664,6 +732,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ...freezesPanel(data),
       buildsPanel(data, buildsOf(data).filter((one) => act.matches([one.name, one.agent, one.commit ?? '', one.preview ?? '', t(`build_${one.state}`)]))),
       ...buildJournal(data, () => true),
+      ...togetherPanel(data),
       rolloutsPanel(data),
       searchBar(t('search'), list.length),
       box('section', 'panel', changeTable(list)),
@@ -692,9 +761,25 @@ export function screens({ t, element, button, when, soon, act }) {
     const rows = data.agents.flatMap(({ agent }) => {
       const reading = data.readings.get(facts.readingKey(agent, 'probes'))
       const { tool, at, items } = facts.probes(reading?.output, now)
-      return items.map((item) => [element('b', item.name), badge(PROBE_BADGES[item.state]), item.latency === null ? '—' : `${item.latency} ms`, item.share === null ? '—' : `${percent(item.share)} (${item.count})`, at === null ? '—' : when(at), `${tool ?? '—'} · ${agent}`])
+      const { watched } = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output)
+      const named = (item) => {
+        const one = watched.find(({ name }) => name === item.name)
+        if (!one) return element('b', item.name)
+        const remove = button(t('watchRemove'), () => act.change({ name: one.name, agent }, `remove ${one.name}`, 'watchRemove'), 'quiet')
+        return box('div', null, element('b', one.name), element('small', one.address, 'muted block-text'), remove)
+      }
+      const stateOf = (item) => (item.isEnding ? box('div', null, badge(PROBE_BADGES[item.state]), element('span', t('watchEnding'), 'badge awaiting_approval')) : badge(PROBE_BADGES[item.state]))
+      return items.map((item) => [named(item), stateOf(item), item.latency === null ? '—' : `${item.latency} ms`, item.share === null ? '—' : `${percent(item.share)} (${item.count})`, at === null ? '—' : when(at), `${tool ?? '—'} · ${agent}`])
     })
-    return panel(t('role_probes'), table(t('role_probes'), ['service', 'state', 'latency', 'answered', 'seen', 'tool'], rows, 'noProbe'), link(t('bricks'), '#catalogue', 'quiet'), t('role_probesHelp'))
+    const canWatch = (agent) => {
+      const made = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output)
+      return made.bricks.has('probes') && facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('create')
+    }
+    const hosts = data.agents.map(({ agent }) => agent).filter(canWatch)
+    const cut = data.agents.filter(({ agent }) => facts.probes(data.readings.get(facts.readingKey(agent, 'probes'))?.output, now).isCut)
+    const tools = box('div', 'actions', ...(hosts.length ? [button(t('watchNew'), () => act.watchAddress(hosts))] : []), link(t('bricks'), '#catalogue', 'quiet'))
+    const shown = panel(t('role_probes'), table(t('role_probes'), ['service', 'state', 'latency', 'answered', 'seen', 'tool'], rows, 'noProbe'), tools, t('role_probesHelp'))
+    return cut.length ? box('div', null, ...cut.map(({ agent }) => element('p', `${agent} · ${t('watchCut')}`, 'notice')), shown) : shown
   }
 
   // What sleeps is not watched, and a database has no page to answer with.
@@ -709,7 +794,7 @@ export function screens({ t, element, button, when, soon, act }) {
       return made.statusPages.map(({ name, applications }) => {
         const route = made.routes.get(name) ?? { domain: null, isPublic: false }
         const row = { name, agent }
-        const left = made.items.filter((item) => canBeShown(made, item) && !applications.includes(item.name)).map((item) => item.name)
+        const left = [...made.items.filter((item) => canBeShown(made, item)), ...made.watched].map((item) => item.name).filter((one) => !applications.includes(one))
         const off = applications.map((one) => button(`${t('withdraw')} ${one}`, () => act.change(row, `withdraw ${name} ${one}`, 'withdraw')))
         const add = left.length ? [button(t('announce'), () => act.announce({ agent, name, applications: left }))] : []
         const move = button(t('route'), () => act.route({ agent, name, kind: 'status', ...route, mayPublish: canOf(agent).includes('public') }))
@@ -728,6 +813,25 @@ export function screens({ t, element, button, when, soon, act }) {
       return items.map((item) => [element('b', item.name), element('span', t(`join_${item.join}`), `badge ${JOIN_BADGES[item.join]}`), address ?? '—', `${tool ?? '—'} · ${agent}`])
     })
     return panel(t('role_signin'), table(t('role_signin'), ['service', 'access', 'address', 'tool'], rows, 'noSignin'), link(t('bricks'), '#catalogue', 'quiet'), t('signinNote'))
+  }
+
+  const portalPanel = (data) => {
+    const made = data.agents.map(({ agent }) => ({ agent, can: facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes, ...facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output) }))
+    const hosts = made.filter((one) => one.can.includes('create') && one.bricks.has('signin'))
+    const rows = hosts.flatMap(({ agent, can, portals, links, routes, among }) => {
+      const remove = (name) => button(t('removeVariable'), () => act.change({ name, agent }, `remove ${name}`, 'remove'), 'danger')
+      const pages = portals.map((name) => {
+        const route = routes.get(name) ?? { domain: null, isPublic: false }
+        const move = button(t('route'), () => act.route({ agent, name, kind: 'portal', ...route, mayPublish: can.includes('public') }))
+        const address = box('div', null, element('code', route.domain ?? t('defaultAddress')), element('small', t(route.isPublic ? 'reach_public' : 'reach_private'), 'muted block-text'))
+        return [element('b', name), address, t('everyoneIn'), agent, box('div', 'actions', move, remove(name))]
+      })
+      const shownLinks = links.map(({ name, address }) => [element('b', name), element('code', address), (among.get(name) ?? []).join(', ') || t('everyoneIn'), agent, box('div', 'actions', remove(name))])
+      return [...pages, ...shownLinks]
+    })
+    const names = hosts.map(({ agent }) => agent)
+    const tools = names.length ? box('div', 'actions', button(t('newPortal'), () => act.newPortal(names)), button(t('portalLink'), () => act.portalLink(names))) : link(t('bricks'), '#catalogue', 'quiet')
+    return panel(t('portals'), table(t('portals'), ['name', 'address', 'access', 'agent', 'commands'], rows, 'noPortal'), tools, t('portalsNote'))
   }
 
   const metricsPanel = (data) => {
@@ -764,6 +868,52 @@ export function screens({ t, element, button, when, soon, act }) {
     const graphs = known.length ? [box('div', 'series-pair', ...known.map(([kind, word, told]) => overDay(t(word), one[kind], told)))] : []
     const details = pairs(LOADS.flatMap(([kind, word, told]) => [[`${t(word)} · ${t('dayAverage')}`, told(one[kind].average)], [`${t(word)} · ${t('dayMost')}`, told(one[kind].most)]]))
     return [panel(t('appLoads'), box('div', null, ...graphs, details), graphs.length ? graphChoice() : null, t('appLoadsNote'))]
+  }
+
+  const figuresPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { indicated, joined } = facts.declared(read('declared'))
+    const list = indicated.filter(({ name }) => name === row.name)
+    const canChange = facts.capabilities(read('capabilities')).changes.includes('indicate')
+    const canShow = canChange && ROUTED.includes(row.made?.kind) && row.made.kind !== 'site' && joined.has(row.name)
+    if (!list.length && !canShow) return []
+    const rows = list.map(({ label, path, field, variable }) => [element('b', label), element('code', path), element('code', field), variable ? element('code', variable) : '—',
+      canChange ? button(t('removeVariable'), () => act.change(row, `unindicate ${row.name} ${label}`, 'unindicate'), 'danger') : ''])
+    return [panel(t('figures'), table(t('figures'), ['name', 'figurePath', 'figureField', 'figureVariable', ''], rows, 'noFigures'), canShow && list.length < facts.MOST_FIGURES ? button(t('figureNew'), () => act.showFigure({ agent: row.agent, name: row.name })) : null, t('figuresNote'))]
+  }
+  const RULE_BADGES = { ok: 'succeeded', firing: 'failed', unknown: 'unknown' }
+  const RULE_UNITS = { rate: ' / min', share: ' %', average: '', maximum: '' }
+  const ruleWords = ({ how, measure, whole, window, side, bound }) => [
+    element('span', `${t(`rule_${how}`)} · `), element('code', measure), ...(whole ? [element('span', ` ${t('ruleOfWord')} `), element('code', whole)] : []),
+    element('span', ` · ${held(Number.parseInt(window, 10) * 60)} · ${t(`rule_${side}`)} ${Number(bound).toLocaleString(document.documentElement.lang)}${RULE_UNITS[how]}`),
+  ]
+  const rulesPanel = (data, row, can) => {
+    const list = facts.declared(data.readings.get(facts.readingKey(row.agent, 'declared'))?.output).ruled.filter(({ name }) => name === row.name)
+    const states = loadsOf(data, row.agent).rules.filter(({ name }) => name === row.name)
+    const canRule = can.changes.includes('rule') && can.canForesee
+    const rows = list.map(({ label, rule }) => {
+      const told = states.find((one) => one.label === label)
+      const state = told?.state ?? 'unknown'
+      const now = (told?.value ?? null) === null ? '—' : `${told.value.toLocaleString(document.documentElement.lang)}${RULE_UNITS[rule.how]}`
+      return [element('b', label), element('span', t(`ruled_${state}`), `badge ${RULE_BADGES[state]}`), now, box('div', null, ...ruleWords(rule)),
+        canRule ? button(t('removeVariable'), () => act.change(row, `unrule ${row.name} ${label}`, 'unrule'), 'danger') : '']
+    })
+    return panel(t('rules'), table(t('rules'), ['name', 'state', 'ruleNow', 'ruleSays', ''], rows, 'noRules'), canRule ? button(t('ruleNew'), () => act.ruleMeasure({ agent: row.agent, name: row.name })) : null, t('rulesNote'))
+  }
+  const PUBLISHED_BADGES = { ok: 'succeeded', over: 'failed', silent: 'failed', unknown: 'unknown' }
+  const publishedPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const can = facts.capabilities(read('capabilities'))
+    const path = facts.declared(read('declared')).scraped.get(row.name) ?? null
+    const canChange = ROUTED.includes(row.made?.kind) && row.made.kind !== 'site' && can.changes.includes('scrape')
+    if (!path && !(canChange && read('metrics'))) return []
+    const told = loadsOf(data, row.agent).published.find(({ name }) => name === row.name)
+    const state = told?.state ?? 'unknown'
+    const said = path
+      ? pairs([[t('scrapePath'), element('code', path)], [t('state'), element('span', t(`scrape_${state}`), `badge ${PUBLISHED_BADGES[state]}`)], [t('scrapeCount'), told ? `${number(told.count)} / ${number(told.limit)}` : '—'], [t('scrapeQuery'), element('code', `{application="${row.name}"}`)]])
+      : nothing('noScrape')
+    const change = path ? button(t('unscrape'), () => act.change(row, `unscrape ${row.name}`, 'unscrape'), 'quiet') : button(t('scrape'), () => act.scrape({ agent: row.agent, name: row.name }))
+    return [panel(t('scraped'), said, canChange ? change : null, t('scrapedNote')), ...(path ? [rulesPanel(data, row, can)] : [])]
   }
 
   const requestsOf = (data, agent) => facts.requests(data.readings.get(facts.readingKey(agent, 'requests'))?.output)
@@ -849,6 +999,87 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('hooks'), table(t('hooks'), ['hookLabel', 'commands'], rows, 'noHook'), add, t(canChange && !host ? 'hookNeedsAddress' : 'hooksNote'))]
   }
 
+  // Who may come at all: those to whom the authority of the host gave a certificate.
+  const vouchedPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const isAsked = facts.declared(read('declared')).vouched.has(row.name)
+    const canChange = ROUTED.includes(row.made?.kind) && facts.capabilities(read('capabilities')).changes.includes('vouch')
+    if (!isAsked && !canChange) return []
+    const verb = isAsked ? 'vouchOff' : 'vouchOn'
+    const change = canChange ? button(t(verb), () => act.change(row, `vouch ${row.name} ${isAsked ? 'off' : 'on'}`, verb), isAsked ? 'danger' : undefined) : null
+    return [panel(t('vouched'), box('p', 'panel-body', element('span', t(isAsked ? 'vouchAsked' : 'vouchNone'), `badge ${isAsked ? 'succeeded' : 'unknown'}`)), change, t('vouchedNote'))]
+  }
+
+  const DOMAIN_BADGES = { served: 'succeeded', preparing: 'running', refused: 'cancelled', failed: 'failed' }
+  const broughtPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const path = facts.declared(read('declared')).admitted.get(row.name) ?? null
+    const canChange = ROUTED.includes(row.made?.kind) && row.made.kind !== 'site' && facts.capabilities(read('capabilities')).changes.includes('welcome')
+    if (!path && !canChange) return []
+    const told = facts.domains(read('domains'))
+    const list = path && told.application === row.name ? told.items : []
+    const rows = list.map(({ name, state, at }) => [element('b', name), element('span', t(`brought_${state}`), `badge ${DOMAIN_BADGES[state]}`), when(at)])
+    const change = path ? button(t('unwelcome'), () => act.change(row, `unwelcome ${row.name}`, 'unwelcome'), 'danger') : button(t('welcome'), () => act.welcome({ agent: row.agent, name: row.name }))
+    const body = path
+      ? box('div', null, pairs([[t('broughtCheck'), element('code', `${path}?domain=`)], [t('broughtCount'), told.served === null ? '—' : `${number(told.served)} / ${number(told.most)}`]]), table(t('brought'), ['name', 'state', 'date'], rows, 'noBrought'))
+      : nothing('broughtOff')
+    return [panel(t('brought'), body, canChange ? change : null, t('broughtNote'))]
+  }
+
+  // What a front is given of a backend, without anyone copying a key.
+  const borrowedPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { items, borrowed } = facts.declared(read('declared'))
+    const canChange = facts.capabilities(read('capabilities')).changes.includes('borrow')
+    const own = borrowed.filter((one) => one.name === row.name)
+    const takers = borrowed.filter((one) => one.owner === row.name)
+    const takes = (item) => !['database', 'group'].includes(item.kind)
+    const owners = items.filter((item) => takes(item) && item.kind !== 'site' && item.name !== row.name).map((item) => item.name)
+    const canTake = canChange && row.made && takes(row.made) && owners.length
+    if (!own.length && !takers.length && !canTake) return []
+    const shown = (names) => box('div', null, ...names.map(({ from, to }) => element('code', `${to} = ${from === 'address' ? t('address') : from}`, 'block-text')))
+    const end = (one) => (canChange ? button(t('unborrow'), () => act.change({ name: one.name, agent: row.agent }, `unborrow ${one.name} ${one.owner}`, 'unborrow'), 'quiet') : '')
+    const rows = [
+      ...own.map((one) => [element('b', one.owner), shown(one.names), t('borrowTakes'), end(one)]),
+      ...takers.map((one) => [element('b', one.name), shown(one.names), t('borrowGives'), end(one)]),
+    ]
+    const add = canTake ? button(t('borrow'), () => act.borrow({ agent: row.agent, name: row.name, owners })) : null
+    return [panel(t('borrowed'), table(t('borrowed'), ['service', 'name', 'mountSense', 'commands'], rows, 'noBorrow'), add, t('borrowedNote'))]
+  }
+
+  // What a container reads of another one, or who reads what it keeps.
+  const mountedPanel = (data, row) => {
+    if (!facts.isBoxed(row.made?.kind)) return []
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { items, mounted } = facts.declared(read('declared'))
+    const canChange = facts.capabilities(read('capabilities')).changes.includes('mount')
+    const own = mounted.filter((one) => one.name === row.name)
+    const readers = mounted.filter((one) => one.owner === row.name)
+    const owners = items.filter((item) => facts.isBoxed(item.kind) && item.name !== row.name).map((item) => item.name)
+    if (!own.length && !readers.length && !(canChange && owners.length)) return []
+    const end = (one) => (canChange ? button(t('unmount'), () => act.change({ name: one.name, agent: row.agent }, `unmount ${one.name} ${one.owner}`, 'unmount'), 'quiet') : '')
+    const rows = [
+      ...own.map((one) => [element('b', one.owner), element('code', one.folder), t('mountReads'), end(one)]),
+      ...readers.map((one) => [element('b', one.name), element('code', one.folder), t('mountRead'), end(one)]),
+    ]
+    const add = canChange && owners.length ? button(t('mount'), () => act.mount({ agent: row.agent, name: row.name, owners })) : null
+    return [panel(t('mounted'), table(t('mounted'), ['name', 'mountFolder', 'mountSense', 'commands'], rows, 'noMount'), add, t('mountedNote'))]
+  }
+
+  // Folders of another machine, which this container writes too.
+  const sharesPanel = (data, row) => {
+    if (!facts.isBoxed(row.made?.kind)) return []
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { shares, changes } = facts.capabilities(read('capabilities'))
+    const own = facts.declared(read('declared')).connected.filter((one) => one.name === row.name)
+    const canChange = changes.includes('connect')
+    const left = shares.filter((share) => !own.some((one) => one.share === share))
+    if (!own.length && !(canChange && left.length)) return []
+    const end = (one) => (canChange ? button(t('disconnect'), () => act.change(row, `disconnect ${row.name} ${one.share}`, 'disconnect'), 'danger') : '')
+    const add = canChange && left.length ? button(t('connectShare'), () => act.connectShare({ agent: row.agent, name: row.name, shares: left })) : null
+    return [panel(t('netShares'), table(t('netShares'), ['name', 'mountFolder', 'commands'], own.map((one) => [element('b', one.share), element('code', one.folder), end(one)]), 'noShare'), add, t('sharesNote'))]
+  }
+
   // A database made apart, as its application sees it, or its applications.
   const attachedPanel = (data, row) => {
     const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
@@ -880,21 +1111,26 @@ export function screens({ t, element, button, when, soon, act }) {
 
   const answersPanel = (data, row) => {
     const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
-    const { proxied, headers, moved } = facts.declared(read('declared'))
+    const { proxied, headers, moved, cached } = facts.declared(read('declared'))
     const { changes } = facts.capabilities(read('capabilities'))
     const canChange = ROUTED.includes(row.made?.kind) && changes.includes('proxy')
     const canMove = ROUTED.includes(row.made?.kind) && changes.includes('forward')
     const away = moved.filter((one) => one.name === row.name)
     const bounds = proxied.get(row.name) ?? null
     const own = headers.filter((one) => one.name === row.name)
-    if (!canChange && !bounds && !own.length && !away.length) return []
+    const kept = cached.filter((one) => one.name === row.name)
+    const canHold = ROUTED.includes(row.made?.kind) && row.made.kind !== 'site' && changes.includes('cache')
+    if (!canChange && !bounds && !own.length && !away.length && !kept.length) return []
     const target = { agent: row.agent, name: row.name }
     const forget = bounds && canChange ? [button(t('usualBounds'), () => act.change(row, `proxy ${row.name} none`, 'usualBounds'))] : []
     const limits = pairs([[t('bodySize'), bounds ? `${number(bounds.body)} ${t('megabytes')}` : t('usual')], [t('answerDelay'), bounds ? lasting(bounds.seconds) : t('usual')]])
     const rows = own.map(({ header, value }) => [element('b', header), element('code', value), canChange ? box('div', 'actions', button(t('configure'), () => act.header({ ...target, header, value })), button(t('unheader'), () => act.change(row, `unheader ${row.name} ${header}`, 'unheader'), 'danger')) : ''])
+    const holds = kept.map(({ path, seconds }) => [element('code', path), held(seconds), canHold ? box('div', 'actions', button(t('configure'), () => act.cachePath({ ...target, path, seconds })), button(t('removeVariable'), () => act.change(row, `uncache ${row.name} ${path}`, 'uncache'), 'danger')) : ''])
+    const holding = [button(t('cachePath'), () => act.cachePath(target)), ...(kept.length ? [button(t('purge'), () => act.change(row, `purge ${row.name}`, 'purge'))] : [])]
     const moves = away.map((move) => [element('code', move.from), element('code', move.to), t(move.isPermanent ? 'movedForGood' : 'movedForNow'), canMove ? box('div', 'actions', button(t('configure'), () => act.movePath({ ...target, move })), button(t('removeVariable'), () => act.change(row, `unforward ${row.name} ${move.from}`, 'unforward'), 'danger')) : ''])
     return [
       ...(canMove || away.length ? [panel(t('movedPaths'), table(t('movedPaths'), ['movedFrom', 'movedTo', 'movedFor', 'commands'], moves, 'noMove'), canMove ? button(t('forward'), () => act.movePath(target)) : null, t('movedPathsNote'))] : []),
+      ...(canHold || kept.length ? [panel(t('cachedPaths'), table(t('cachedPaths'), ['cachedPath', 'cachedFor', 'commands'], holds, 'noCached'), canHold ? box('div', 'actions', ...holding) : null, t('cachedNote'))] : []),
       panel(t('proxy'), limits, canChange ? box('div', 'actions', button(t('configure'), () => act.proxy({ ...target, bounds })), ...forget) : null, t('proxyNote')),
       panel(t('headers'), table(t('headers'), ['headerName', 'headerValue', ''], rows, 'noHeader'), canChange ? button(t('header'), () => act.header(target)) : null, t('headersNote')),
     ]
@@ -955,6 +1191,12 @@ export function screens({ t, element, button, when, soon, act }) {
       mark.setAttribute('aria-hidden', 'true')
       return box('article', 'project-card', mark, element('h3', t(model.kind)), element('p', t(model.help), 'muted'), box('div', 'project-foot', element('span'), button(t('configure'), () => act.create(model.kind))))
     })
+    const readers = data.agents.map(({ agent }) => agent).filter((agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('propose'))
+    if (readers.length && act.matches([t('recipeOf'), t('recipeCard')])) {
+      const mark = element('span', '{}', 'initial')
+      mark.setAttribute('aria-hidden', 'true')
+      cards.unshift(box('article', 'project-card', mark, element('h3', t('recipeOf')), element('p', t('recipeCard'), 'muted'), box('div', 'project-foot', element('code', 'nidril.json'), button(t('recipeRead'), () => act.createFromRecipe(readers)))))
+    }
     return [searchBar(t('search'), cards.length), cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch'), ...templatesPanel(), bricksPanel(data)]
   }
 
@@ -983,6 +1225,43 @@ export function screens({ t, element, button, when, soon, act }) {
     ]
   }
 
+  const CHANGES_SHOWN = 60
+  const versions = (text) => element('span', text === null ? '—' : text.replaceAll(',', ', '), 'mono')
+  const systemState = (one) => {
+    if (one.doing) return box('div', null, element('span', t(`sysDoing_${one.doing}`), 'badge awaiting_approval'), element('small', t('sysDoingNote'), 'muted block-text'))
+    const badges = []
+    if (one.ready) badges.push(element('span', t('sysEnd_ready'), 'badge awaiting_approval'))
+    else if (one.isLatest) badges.push(element('span', t('sysLatest'), 'badge succeeded'))
+    else badges.push(element('span', one.newer === null ? t('sysNewerUnknown') : t('sysNewer').replace('{date}', when(one.newer)), 'badge unknown'))
+    if (one.mustRestart) badges.push(element('span', t('sysMustRestart'), 'badge awaiting_approval'))
+    if (one.ended && one.ended.word !== 'ready') badges.push(element('small', `${t(`sysEnd_${one.ended.word}`)} · ${when(one.ended.at)}`, one.ended.isFailed ? 'badge failed' : 'muted block-text'))
+    return box('div', null, ...badges)
+  }
+  const systemPanels = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const one = facts.system(data.readings.get(facts.readingKey(agent, 'system'))?.output)
+      return one ? [{ agent, one }] : []
+    })
+    if (!hosts.length) return []
+    const rows = hosts.map(({ agent, one }) => {
+      const go = one.doing ? [] : [
+        ...(one.ready ? [button(t('sysApply'), () => act.applySystem({ agent, ...one }))] : []),
+        ...(one.isLatest && !one.ready ? [] : [button(t(one.ready ? 'sysPrepareAgain' : 'sysPrepare'), () => act.prepareSystem({ agent }))]),
+        ...(one.mustRestart && one.canRestart ? [button(t('sysRestart'), () => act.restartHost({ agent }), 'danger')] : []),
+        ...(one.back === null ? [] : [button(t('sysBack'), () => act.returnSystem({ agent, back: one.back }), 'danger')]),
+      ]
+      return [element('b', agent), box('div', null, element('span', shown(one.version), 'mono'), element('small', one.dated === null ? '—' : t('sysDated').replace('{date}', when(one.dated)), 'muted block-text')), systemState(one), box('div', 'actions', ...go)]
+    })
+    const ready = hosts.filter(({ one }) => one.ready).map(({ agent, one }) => {
+      const changes = one.changes.slice(0, CHANGES_SHOWN).map((change) => [element('b', change.name), versions(change.from), versions(change.to)])
+      const more = one.count > changes.length ? [element('p', t('sysMore').replace('{count}', String(one.count - changes.length)), 'notice calm')] : []
+      const kernel = one.ready.mustRestart ? [element('p', t('sysKernel'), 'notice')] : []
+      return panel(`${t('sysChanges')} · ${agent}`, box('div', null, ...kernel, table(`${t('sysChanges')} ${agent}`, ['name', 'sysFrom', 'sysTo'], changes, 'sysNoChange'), ...more))
+    })
+    const kept = hosts.flatMap(({ agent, one }) => one.generations.map((each) => [String(each.number), when(each.at), element('span', shown(each.version), 'mono'), each.isCurrent ? element('span', t('sysCurrent'), 'badge succeeded') : each.isBooted ? element('span', t('sysBooted'), 'badge') : '—', agent]))
+    return [panel(t('sysUpdates'), table(t('sysUpdates'), ['agent', 'version', 'state', 'commands'], rows), null, t('sysUpdatesNote')), ...ready, panel(t('sysGenerations'), table(t('sysGenerations'), ['sysNumber', 'createdAt', 'version', 'state', 'agent'], kept), null, t('sysGenerationsNote'))]
+  }
+
   const nixosPage = (data) => {
     const hosts = data.agents.map((agent) => [element('b', agent.agent), shown(agent.inventory.kernel), shown(agent.inventory.arch), shown(agent.inventory.version), badge(agent.online ? 'online' : 'offline')])
     const all = data.agents.flatMap((agent) => {
@@ -991,7 +1270,7 @@ export function screens({ t, element, button, when, soon, act }) {
       const { items, status } = facts.declared(reading.output)
       return [[element('b', agent.agent), items.map((item) => item.name).join(', ') || '—', shown(status)]]
     })
-    return [panel(t('system'), table(t('system'), ['agent', 'kernel', 'architecture', 'version', 'state'], hosts)), panel(t('fromConsole'), table(t('fromConsole'), ['agent', 'services', 'lastApply'], all))]
+    return [panel(t('system'), table(t('system'), ['agent', 'kernel', 'architecture', 'version', 'state'], hosts)), ...systemPanels(data), panel(t('fromConsole'), table(t('fromConsole'), ['agent', 'services', 'lastApply'], all))]
   }
 
   const PREVIEWED = ['site', 'node', 'dockerfile', 'compose']
@@ -1059,9 +1338,14 @@ export function screens({ t, element, button, when, soon, act }) {
     const rows = list.map((one) => {
       const isEnding = one.state === 'valid' && one.days < facts.RENEWAL_DAYS
       const state = isEnding ? element('span', t('certificate_ending'), 'badge unknown') : element('span', t(`certificate_${one.state}`), `badge ${CERTIFICATE_BADGES[one.state]}`)
-      return [element('b', one.name), state, one.until === null ? '—' : when(one.until), one.agent]
+      const name = box('div', null, element('b', one.name), one.isTaken ? element('small', t('certificateTaken'), 'muted block-text') : '')
+      return [name, state, one.until === null ? '—' : when(one.until), one.agent]
     })
-    return panel(t('certificates'), table(t('certificates'), ['address', 'state', 'validUntil', 'agent'], rows, 'noCertificate'), null, t('certificatesHelp'))
+    const owned = data.agents.map(({ agent }) => ({ agent, given: facts.authority(data.readings.get(facts.readingKey(agent, 'certificates'))?.output) })).filter(({ given }) => given)
+    const take = ({ agent, given }) => [element('b', agent), button(t('authorityTake'), () => act.save(`nidril-${agent}.crt`, Uint8Array.from(atob(given), (one) => one.charCodeAt(0))))]
+    return box('div', 'stack',
+      panel(t('certificates'), table(t('certificates'), ['address', 'state', 'validUntil', 'agent'], rows, 'noCertificate'), null, t('certificatesHelp')),
+      ...(owned.length ? [panel(t('ownAuthority'), table(t('ownAuthority'), ['agent', ''], owned.map(take), 'noCertificate'), null, t('ownAuthorityNote'))] : []))
   }
 
   const firewallPanel = (data) => {
@@ -1099,6 +1383,88 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('role_guard'), table(t('role_guard'), ['address', 'reason', 'blockedUntil', 'tool', ''], rows, 'noBlocked'), link(t('bricks'), '#catalogue', 'quiet'), t('guardNote'))
   }
 
+  const devicesPanel = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+      const one = facts.network(read('devices'))
+      return one ? [{ agent, one, can: facts.capabilities(read('capabilities')).changes }] : []
+    })
+    const rows = hosts.flatMap(({ agent, one, can }) => one.devices.map((device) => [
+      element('b', device.name),
+      element('code', device.address),
+      device.seen === null ? t('deviceNever') : when(device.seen),
+      device.received === null ? '—' : `${size(device.received)} / ${size(device.sent)}`,
+      agent,
+      can.includes('remove') ? button(t('deviceRevoke'), () => act.change({ name: device.name, agent }, `remove ${device.name}`, 'deviceRevoke'), 'danger') : '',
+    ]))
+    const open = hosts.filter(({ can }) => can.includes('create'))
+    const tool = open.length ? button(t('deviceNew'), () => act.newDevice(open.map(({ agent, one }) => ({ agent, ...one })))) : link(t('bricks'), '#catalogue', 'quiet')
+    return panel(t('role_network'), table(t('role_network'), ['name', 'address', 'deviceSeen', 'deviceMoved', 'agent', ''], rows, 'noDevice'), tool, t('devicesNote'))
+  }
+
+  // A host nobody can call, visited through another one of the fleet.
+  const tunnelPanel = (data) => {
+    const now = Date.now() / 1000
+    const hosts = data.agents.map(({ agent }) => {
+      const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+      return { agent, can: facts.capabilities(read('capabilities')), network: facts.network(read('devices')), line: facts.uplink(read('uplink')), declared: facts.declared(read('declared')) }
+    })
+    const lines = hosts.filter(({ line }) => line.gateway).map(({ agent, can, line, declared }) => [
+      element('b', agent), element('span', t('tunnelLine')), line.gateway,
+      element('span', t(facts.isLineUp(line.seen, now) ? 'tunnelUp' : 'tunnelDown'), `badge ${facts.isLineUp(line.seen, now) ? 'succeeded' : 'failed'}`),
+      can.changes.includes('remove') && declared.uplink ? button(t('removeVariable'), () => act.change({ name: declared.uplink, agent }, `remove ${declared.uplink}`, 'tunnelCut'), 'danger') : '',
+    ])
+    const relays = hosts.flatMap(({ agent, can, declared, network }) => declared.relayed.map(({ name, domain, device }) => {
+      const seen = network?.devices.find((one) => one.name === device)?.seen ?? null
+      return [element('b', domain), element('span', t('tunnelAddress')), `${agent} → ${device}`,
+        element('span', t(facts.isLineUp(seen, now) ? 'tunnelUp' : 'tunnelDown'), `badge ${facts.isLineUp(seen, now) ? 'succeeded' : 'failed'}`),
+        can.changes.includes('remove') ? button(t('removeVariable'), () => act.change({ name, agent }, `remove ${name}`, 'tunnelWithdraw'), 'danger') : '']
+    }))
+    const gateways = hosts.filter(({ can, network }) => network && can.changes.includes('create')).map(({ agent, network }) => ({ agent, ...network }))
+    const hidden = hosts.filter(({ can, line, network }) => can.hasUplink && can.changes.includes('create') && line.key && !line.gateway && !network).map(({ agent, line }) => ({ agent, key: line.key }))
+    const serving = gateways.filter(({ agent, devices }) => devices.length && hosts.find((one) => one.agent === agent).can.changes.includes('public'))
+    if (!lines.length && !relays.length && !gateways.length) return []
+    const tools = box('div', 'row', gateways.length && hidden.length ? button(t('tunnelLink'), () => act.linkHost(gateways, hidden)) : null, serving.length ? button(t('tunnelPublish'), () => act.publishThrough(serving)) : null)
+    return [panel(t('tunnel'), table(t('tunnel'), ['name', 'kind', 'tunnelBy', 'state', ''], [...lines, ...relays], 'tunnelNone'), tools, t('tunnelNote'))]
+  }
+
+  // Hosts that call each other directly, and what each lends to the others.
+  const meshPanel = (data) => {
+    const now = Date.now() / 1000
+    const hosts = data.agents.map(({ agent }) => {
+      const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+      const { items, mesh } = facts.declared(read('declared'))
+      return { agent, can: facts.capabilities(read('capabilities')), ...facts.mesh(read('mesh')), ...mesh, seen: facts.mesh(read('mesh')).peers, items, isHidden: facts.uplink(read('uplink')).gateway !== null }
+    }).filter(({ can, key }) => key && can.changes.includes('reach'))
+    if (hosts.length < 2 && !hosts.some(({ address }) => address)) return []
+    const pairsOf = hosts.flatMap((host) => host.peers.filter(({ name }) => !(hosts.some((one) => one.agent === name && one.peers.some((peer) => peer.name === host.agent)) && name < host.agent)).map(({ name }) => ({ host, name })))
+    const lines = pairsOf.map(({ host, name }) => {
+      const isUp = facts.isLineUp(host.seen.get(name) ?? null, now)
+      return [element('b', `${host.agent} ↔ ${name}`), t('meshLine'), '', element('span', t(isUp ? 'tunnelUp' : 'tunnelDown'), `badge ${isUp ? 'succeeded' : 'failed'}`), button(t('meshCut'), () => act.partHosts(host.agent, name), 'danger')]
+    })
+    const uses = hosts.flatMap((host) => host.reached.map((one) => {
+      const isServed = hosts.find(({ agent }) => agent === one.host)?.served.some(({ name, hosts: given }) => name === one.service && given.includes(host.agent)) ?? true
+      const remains = host.reached.some((other) => other !== one && other.host === one.host && other.service === one.service)
+      return [element('b', `${host.agent} · ${one.name}`), t('meshUse'), box('div', '', element('div', `${one.service}.${one.host}.internal:${one.port}`), element('small', one.variable)),
+        element('span', t(isServed ? 'meshOpen' : 'meshShut'), `badge ${isServed ? 'succeeded' : 'failed'}`), button(t('meshStop'), () => act.stopUse(host.agent, one, remains), 'quiet')]
+    }))
+    const serving = hosts.flatMap((host) => host.items.filter(({ kind }) => ['node', 'dockerfile', 'compose', 'image'].includes(kind)).map(({ name }) => ({ agent: host.agent, name, hosts: host.peers.map((peer) => peer.name) })))
+    const offers = serving.filter((one) => serving.some((taker) => one.hosts.includes(taker.agent)))
+    const tools = box('div', 'actions', hosts.length > 1 ? button(t('meshJoin'), () => act.joinHosts(hosts)) : null, offers.length ? button(t('meshOffer'), () => act.offerService(offers, serving)) : null)
+    return [panel(t('mesh'), table(t('mesh'), ['name', 'kind', 'address', 'state', ''], [...lines, ...uses], 'meshNone'), tools, t('meshNote'))]
+  }
+
+  // The proxy that was there before, on a host that is being taken over.
+  const otherProxyPanel = (data) => {
+    const hosts = data.agents.map(({ agent }) => ({ agent, other: facts.otherProxy(data.readings.get(facts.readingKey(agent, 'ports'))?.output) })).filter(({ other }) => other)
+    if (!hosts.length) return []
+    const rows = hosts.flatMap(({ agent, other }) => [
+      ...other.holders.map((one) => [element('b', agent), t('proxyHolds').replace('{proxy}', one.name).replace('{port}', one.port), element('span', t('proxyBlocks'), 'badge failed')]),
+      ...(other.former ? [[element('b', agent), t('proxyBeside').replace('{place}', other.former), element('span', t('proxyShares'), 'badge succeeded')]] : []),
+    ])
+    return [panel(t('otherProxy'), table(t('otherProxy'), ['agent', 'name', 'state'], rows, 'neverMeasured'), null, t('otherProxyNote'))]
+  }
+
   const networkPage = (data) => {
     const ports = data.agents.flatMap((agent) => facts.openPorts(data.readings.get(facts.readingKey(agent.agent, 'ports'))?.output).map((one) => ({ ...one, agent: agent.agent })))
     const tiles = serviceTiles(data.tiles)
@@ -1107,14 +1473,19 @@ export function screens({ t, element, button, when, soon, act }) {
     const routes = tiles.map((tile) => [outside(tile.address, tile.url), tile.name, shown(tile.project), new URL(tile.url).protocol === 'https:' ? 'HTTPS' : 'HTTP'])
     return [
       stats(stat('globe', t('address'), String(tiles.length), t('servicesNote')), stat('plug', t('ports'), String(ports.length), t('allMachines')), stat('shield', t('exposedPorts'), String(open), t('firewallNote'))),
+      ...otherProxyPanel(data),
       addressesPanel(data),
       dnsPanel(data),
       previewsPanel(data),
       redirectsPanel(data),
       refusedPanel(data),
       signinPanel(data),
+      portalPanel(data),
       certificatesPanel(data),
       firewallPanel(data),
+      devicesPanel(data),
+      ...tunnelPanel(data),
+      ...meshPanel(data),
       guardPanel(data),
       panel(t('ports'), table(t('ports'), ['agent', 'port', 'reach'], portRows, 'neverMeasured'), null, t('firewallNote')),
       panel(t('links'), table(t('links'), ['address', 'service', 'project', 'protocol'], routes, 'noServices')),
@@ -1170,31 +1541,38 @@ export function screens({ t, element, button, when, soon, act }) {
   const OF_WEBHOOK = '@webhook'
   const OF_JOURNALS = '@journals'
   const OF_TRACES = '@traces'
+  const OF_EVENTS = '@events'
+  const OF_ASSISTANT = '@assistant'
   const WEBHOOK_SECRET = 'SECRET'
+  const RELAY_NAMES = ['SMTP_HOST', 'SMTP_FROM']
   const FORGE_TOKEN = 'TOKEN'
   const ALERT_ADDRESS = 'URL'
   const isOfAlerts = ({ application }) => application.endsWith(OF_ALERTS)
   const isOfJournals = ({ application }) => application.endsWith(OF_JOURNALS)
   const isOfTraces = ({ application }) => application.endsWith(OF_TRACES)
+  const isOfEvents = ({ application }) => application.endsWith(OF_EVENTS)
+  const isOfAssistant = ({ application }) => application.endsWith(OF_ASSISTANT)
   const isOfWebhook = ({ application }) => application.endsWith(OF_WEBHOOK)
   const isOfForge = ({ application }) => application.endsWith(OF_FORGE)
   const isOfPreviews = ({ application }) => application.endsWith(OF_PREVIEWS)
   // What the host holds for itself is no group to take.
   const isShared = (one) => one.isGroup && !one.application.includes('@')
-  const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
+  const isRelay = (one) => RELAY_NAMES.every((name) => one.variables.includes(name))
+  const isConfigured = (one) => !one.isGroup && !isOfAssistant(one) && !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfEvents(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
   const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
 
   const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application, more = []) => {
     const { agent, key, application, variables } = one
-    const note = [agent, ...(one.isKept ? [t('inVault')] : []), ...(one.outside && !one.outside.isRead ? [t('storeUnread').replace('{store}', one.outside.store)] : []), ...(isOfPreviews(one) ? [t('previewVariablesNote')] : [])].join(' · ')
+    const note = [agent, ...(one.isKept ? [t('inVault')] : []), ...(one.outside && !one.outside.isRead ? [t('storeUnread').replace('{store}', one.outside.store)] : []), ...(isOfPreviews(one) ? [t('previewVariablesNote')] : []), ...(one.built ? [t(`built_${one.built}`)] : [])].join(' · ')
     const add = key ? box('div', 'actions', button(t('importVariables'), () => act.importVariables({ agent, key, application, variables })), button(t('addVariable'), () => act.setVariable({ agent, key, application })), ...more) : null
     const rows = variables.map((name) => {
       const commands = key ? [button(t('replaceVariable'), () => act.setVariable({ agent, key, application, name })), button(t('removeVariable'), () => act.unsetVariable({ agent, application, name }), 'danger')] : []
       return [element('code', name), element('span', t('hiddenValue'), 'muted'), box('div', 'actions', ...commands)]
     })
     const inherited = one.inherited.map(({ name, group }) => [element('code', name), element('span', t('fromGroup').replace('{group}', group), 'muted'), ''])
+    const lent = (one.lent ?? []).filter((name) => !variables.includes(name)).map((name) => [element('code', name), element('span', t('fromApplication'), 'muted'), ''])
     const outside = (one.outside?.names ?? []).map((name) => [element('code', name), element('span', t('fromStore').replace('{store}', one.outside.store), 'muted'), ''])
-    return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], [...rows, ...inherited, ...outside], 'noVariable'), add, note)
+    return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], [...rows, ...inherited, ...lent, ...outside], 'noVariable'), add, note)
   }
 
   const canShare = (data, agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('share')
@@ -1220,7 +1598,11 @@ export function screens({ t, element, button, when, soon, act }) {
     const isTaken = list.some(({ agent, groups }) => agent === one.agent && groups.includes(one.application))
     const isRemovable = !isTaken && canShare(data, one.agent)
     const remove = button(t('removeGroup'), () => act.change({ name: one.application, agent: one.agent }, `remove ${one.application}`, 'removeGroup'), 'danger')
-    return variablesPanel(one, `${t('group')} · ${one.application}`, isRemovable ? [remove] : [])
+    const { changes } = facts.capabilities(data.readings.get(facts.readingKey(one.agent, 'capabilities'))?.output)
+    const relay = button(t('mailRelay'), () => act.setRelay(one))
+    const attempt = button(t('mailTry'), () => act.tryRelay(one))
+    const space = button(t('filesGive'), () => act.giveFiles(one))
+    return variablesPanel(one, `${t('group')} · ${one.application}`, [...(changes.includes('files') ? [space] : []), relay, ...(isRelay(one) && changes.includes('mail') ? [attempt] : []), ...(isRemovable ? [remove] : [])])
   }
 
   // The token is the only thing given here: its name is not asked.
@@ -1236,7 +1618,7 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const secretsPage = (data) => {
-    const every = variablesOf(data).filter((one) => !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfWebhook(one))
+    const every = variablesOf(data).filter((one) => !isOfAssistant(one) && !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfEvents(one) && !isOfWebhook(one))
     const forges = every.filter((one) => isOfForge(one) && act.matches([one.application, one.agent]))
     const all = every.filter((one) => !isOfForge(one))
     if (!every.length) return [nothing('neverMeasured')]
@@ -1323,11 +1705,93 @@ export function screens({ t, element, button, when, soon, act }) {
     })
     return rows.length ? [panel(t(title), table(t(title), ['agent', 'state', 'commands'], rows, 'noMatch'), null, t(note))] : []
   }
+  const relaysOf = (data, agent) => variablesOf(data).filter((one) => one.agent === agent && isShared(one) && isRelay(one)).map(({ application }) => application)
   const channelPanel = (data) => [
-    ...channelTable(data, isOfAlerts, act.setChannel, 'alertChannelNote', 'alertChannel'),
+    ...channelTable(data, isOfAlerts, (one) => act.setChannel({ ...one, relays: relaysOf(data, one.agent) }), 'alertChannelNote', 'alertChannel'),
     ...channelTable(data, isOfJournals, (one) => act.setDrain(one, 'logDrain'), 'logDrainNote', 'logDrain'),
     ...channelTable(data, isOfTraces, (one) => act.setDrain(one, 'traceDrain'), 'traceDrainNote', 'traceDrain'),
   ]
+
+  const assistantPanel = (data) => channelTable(data, isOfAssistant, act.setAssistant, 'assistantNote', 'assistant')
+
+  const FIRST_MONDAY = Date.UTC(2024, 0, 1)
+  const DAY_MS = 86_400_000
+  const dayName = (day) => new Intl.DateTimeFormat(document.documentElement.lang, { weekday: 'short', timeZone: 'UTC' }).format(FIRST_MONDAY + ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].indexOf(day) * DAY_MS)
+
+  const usualPanel = (data) => {
+    const hosts = data.agents.map(({ agent }) => agent).filter((agent) => {
+      const { changes } = facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output)
+      return changes.includes('warn') && changes.includes('silence')
+    })
+    if (!hosts.length) return []
+    const rows = hosts.flatMap((agent) => {
+      const { quiet } = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output)
+      return facts.USUAL_ALERTS.map((rule) => {
+        const isOff = quiet.includes(rule)
+        const verb = isOff ? 'usualOn' : 'usualOff'
+        const turn = button(t(verb), () => act.change({ name: t(`usual_${rule}`), agent }, `warn ${rule} ${isOff ? 'on' : 'off'}`, verb), 'quiet')
+        return [box('div', null, element('b', t(`usual_${rule}`)), element('small', t(`usual_${rule}Help`), 'muted block-text')), element('span', t(isOff ? 'usualIsOff' : 'usualIsOn'), `badge ${isOff ? 'unknown' : 'succeeded'}`), agent, turn]
+      })
+    })
+    return [panel(t('usualAlerts'), table(t('usualAlerts'), ['name', 'state', 'agent', 'commands'], rows), null, t('usualAlertsNote'))]
+  }
+
+  const silencesPanel = (data) => {
+    const now = Math.floor(Date.now() / 1000)
+    const hosts = data.agents.map(({ agent }) => agent).filter((agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('silence'))
+    if (!hosts.length) return []
+    const rows = hosts.flatMap((agent) => facts.silences(data.readings.get(facts.readingKey(agent, 'silences'))?.output, now).map((one) => {
+      const time = one.end ? `${t('silenceUntil')} ${when(one.end)}` : box('div', null, one.days.map(dayName).join(', '), element('small', `${one.span} · ${one.zone}`, 'muted block-text'))
+      const end = button(t('silenceEnd'), () => act.endSilence({ agent, name: one.name }))
+      return [element('b', one.name === 'host' ? t('wholeHost') : one.name), time, one.reason, agent, end]
+    }))
+    const places = hosts.map((agent) => {
+      const made = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output)
+      return { agent, names: ['host', ...made.items.map(({ name }) => name), ...made.watched.map(({ name }) => name), ...made.signals] }
+    })
+    const tools = box('div', 'actions', ...places.flatMap((place) => {
+      const label = (word) => (places.length > 1 ? `${t(word)} · ${place.agent}` : t(word))
+      return [button(label('silenceOnce'), () => act.silence(place)), button(label('silenceWeekly'), () => act.silenceWeekly(place))]
+    }))
+    return [panel(t('silences'), table(t('silences'), ['name', 'silenceFor', 'silenceWhy', 'agent', 'commands'], rows, 'noSilence'), tools, t('silencesNote'))]
+  }
+
+  // Services of the host that Nidril does not manage: nothing here acts on them.
+  const unitsPanel = (data) => {
+    const canOf = (agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes
+    const agents = data.agents.map(({ agent }) => agent)
+    const rows = agents.flatMap((agent) =>
+      facts.units(data.readings.get(facts.readingKey(agent, 'units'))?.output).map((one) => [
+        box('div', null, element('b', one.name), element('small', one.unit, 'muted block-text')),
+        element('span', t(one.state), `badge ${UNIT_BADGES[one.state]}`),
+        one.since === null ? '—' : when(one.since),
+        agent,
+        canOf(agent).includes('remove') ? button(t('unitRemove'), () => act.change({ name: one.name, agent }, `remove ${one.name}`, 'unitRemove'), 'quiet') : '',
+      ]),
+    )
+    const hosts = agents.filter((agent) => canOf(agent).includes('mount'))
+    if (!rows.length && !hosts.length) return []
+    const add = hosts.length ? button(t('unitNew'), () => act.followUnit(hosts)) : null
+    return [panel(t('unitsSeen'), table(t('unitsSeen'), ['name', 'state', 'unitSince', 'agent', 'commands'], rows, 'noUnit'), add, t('unitsNote'))]
+  }
+
+  // What runs elsewhere and calls when it went well: silence is the problem.
+  const signalsPanel = (data) => {
+    const now = Date.now() / 1000
+    const told = data.agents.map(({ agent }) => ({ agent, ...facts.signals(data.readings.get(facts.readingKey(agent, 'signals'))?.output, now) }))
+    const canChange = ({ agent, address }) => address && facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('create')
+    const rows = told.flatMap(({ agent, items }) => {
+      const made = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output).signals
+      return items.map((one) => {
+        const remove = made.includes(one.name) ? button(t('signalRemove'), () => act.change({ name: one.name, agent }, `remove ${one.name}`, 'signalRemove'), 'quiet') : ''
+        return [element('b', one.name), element('span', t(one.state), `badge ${SIGNAL_BADGES[one.state]}`), one.last === null ? '—' : when(one.last), when(one.due), agent, remove]
+      })
+    })
+    const hosts = told.filter(canChange)
+    if (!rows.length && !hosts.length) return []
+    const add = hosts.length ? button(t('signalNew'), () => act.expectSignal(hosts)) : null
+    return [panel(t('signals'), table(t('signals'), ['name', 'state', 'signalLast', 'signalDue', 'agent', ''], rows, 'noSignal'), add, t('signalsNote'))]
+  }
 
   const observabilityPage = (data) => {
     const last = data.samples.at(-1) ?? { load: null, memory: null }
@@ -1335,21 +1799,29 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('chart', t('load'), percent(last.load), t('allMachines')), stat('data', t('memory'), percent(last.memory), t('allMachines')), stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length), stat('warning', t('levelBad'), String(down.length), t('board'))),
       ...channelPanel(data),
+      ...usualPanel(data),
+      ...silencesPanel(data),
       probesPanel(data),
+      ...unitsPanel(data),
+      ...signalsPanel(data),
       ...statusPagesPanel(data),
       trafficPanel(data),
       speedPanel(data),
       metricsPanel(data),
       loadsPanel(data),
       ...disksPanel(data),
+      ...nasPanel(data),
+      ...spacePanels(data),
       resources(data),
       everything(data),
     ]
   }
 
   const whyOf = (item) => [item.decision?.back ? t(`back_${item.decision.back}`) : null, item.isExploited ? t('whyExploited') : null, t({ public: 'whyPublic', private: 'whyPrivate', none: 'whyNone', unknown: 'whyUnknown' }[item.exposure])].filter(Boolean).join(' ')
+  const isOfSystem = (item) => item.name === 'host'
   const todoOf = (item, isImage) => {
-    const key = item.fixed ? (isImage ? 'todoImage' : 'todoUpdate') : 'todoNoFix'
+    const way = isOfSystem(item) ? 'todoSystem' : isImage ? 'todoImage' : 'todoUpdate'
+    const key = item.fixed ? way : 'todoNoFix'
     return t(key).replace('{package}', item.package).replace('{version}', item.fixed ?? '')
   }
 
@@ -1379,7 +1851,76 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('hostAudit'), box('div', 'prose', pairs(scores), table(t('hostAudit'), ['state', 'point', 'todo', 'agent'], rows, 'noPoint')), null, t('hostAuditNote'))]
   }
 
+  const PASSWORD_BADGES = { none: 'failed', locked: 'succeeded', set: 'awaiting_approval', unknown: 'unknown' }
+  const accountsPanel = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const read = facts.accounts(data.readings.get(facts.readingKey(agent, 'accounts'))?.output)
+      return read ? [{ agent, ...read }] : []
+    })
+    if (!hosts.length) return []
+    const people = hosts.flatMap(({ agent, at, accounts }) => accounts.map((one) => [
+      box('div', null, element('b', one.name), element('small', one.rights ? t('accountRights').replace('{group}', one.rights) : t('accountPlain'), 'muted block-text')),
+      element('span', t(`password_${one.password}`), `badge ${PASSWORD_BADGES[one.password]}`),
+      one.hasSsh ? String(one.keys.length) : t('accountNoSsh'),
+      when(at),
+      agent,
+    ]))
+    const keys = hosts.flatMap(({ agent, accounts }) => accounts.flatMap((one) => one.keys.map((key) => [
+      box('div', null, element('b', key.comment ?? t('keyUnnamed')), element('small', key.print ?? t('keyUnread'), 'muted block-text')),
+      one.name,
+      box('div', null, element('div', [key.type, key.bits].filter(Boolean).join(' ')), ...(key.isWeak ? [element('span', t('keyWeak'), 'badge failed')] : [])),
+      [t(key.isLimited ? 'keyLimited' : 'keyFull'), ...(key.isByHand ? [t('keyByHand')] : [])].join(' · '),
+      key.last === null ? t('keyUnused') : when(key.last),
+      agent,
+    ])))
+    return [panel(t('hostAccounts'), box('div', null, table(t('hostAccounts'), ['account', 'accountPassword', 'accountKeys', 'seen', 'agent'], people, 'noAccount'), table(t('accountKeys'), ['accountKey', 'account', 'keyType', 'keyReach', 'keyLast', 'agent'], keys, 'hostNoKey')), null, t('hostAccountsNote'))]
+  }
+
+  const spacePanels = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const one = facts.space(data.readings.get(facts.readingKey(agent, 'space'))?.output)
+      return one ? [{ agent, one }] : []
+    })
+    if (!hosts.length) return []
+    const taken = hosts.flatMap(({ agent, one }) => one.parts.map((part) => [box('div', null, element('b', t(`part_${part.kind}`)), element('small', part.kind === 'others' ? '' : (part.name ?? ''), 'muted block-text')), size(part.size), when(one.at), agent]))
+    const left = hosts.flatMap(({ agent, one }) => one.places.map((place) => `${agent} ${place.name} : ${t('spaceLeft').replace('{left}', size(place.left)).replace('{size}', size(place.size))}`))
+    const freed = hosts.flatMap(({ agent, one }) => {
+      const scripts = facts.scripts(data.readings.get(facts.readingKey(agent, 'scripts'))?.output)
+      return one.freed.map((each) => {
+        const item = scripts?.items.find(({ name }) => name === each.script) ?? null
+        const go = item && item.since === null ? button(t('runNow'), () => act.runScript({ agent, item })) : element('span', t(item ? 'running' : each.isOffered ? 'unmeasured' : 'spaceNotOffered'), 'muted')
+        return [box('div', null, element('b', t(`free_${each.script}`)), element('small', t('spaceOlder').replace('{n}', String(each.days ?? '?')), 'muted block-text')), size(each.size), agent, go]
+      })
+    })
+    const missed = hosts.filter(({ one }) => one.missed.length).map(({ agent, one }) => element('p', `${agent} : ${t('spaceMissed').replace('{parts}', one.missed.map((kind) => t(`part_${kind}`)).join(', '))}`, 'notice'))
+    return [
+      panel(t('space'), box('div', null, ...missed, element('p', left.join(' · '), 'muted note'), table(t('space'), ['name', 'spaceTaken', 'seen', 'agent'], taken, 'noMatch')), null, t('spaceNote')),
+      panel(t('spaceFree'), table(t('spaceFree'), ['name', 'spaceBack', 'agent', 'commands'], freed, 'noMatch'), null, t('spaceFreeNote')),
+    ]
+  }
+
   const DISK_BADGES = { bad: 'failed', worn: 'awaiting_approval', unknown: 'unknown', good: 'succeeded' }
+  const NAS_PRODUCTS = { truenas: 'TrueNAS', unraid: 'Unraid' }
+  const nasPanel = (data) => {
+    const now = Date.now() / 1000
+    const rows = data.agents.flatMap(({ agent }) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).nas.map((name) => {
+      const read = facts.nas(data.readings.get(facts.readingKey(agent, `nas ${name}`))?.output, now)
+      if (!read) return [element('span', t('disk_unknown'), 'badge unknown'), element('b', name), '—', '—', '—', agent]
+      const hurt = read.parts.filter(({ state }) => state !== 'good').map((one) => `${t(`nas_${one.kind}`)} ${one.name} : ${one.why}`)
+      const said = [read.answer === 'here' ? null : t(`nas_${read.answer}`), ...hurt, ...read.alerts.map(({ text }) => text), read.canWrite ? t('nasWrites') : null, read.unread.length ? t('nasUnread') : null].filter(Boolean)
+      const held = Object.entries(read.counts).filter(([, count]) => count !== null).map(([kind, count]) => `${t(`nas_${kind}`)} ${count}`)
+      return [
+        element('span', t(`disk_${read.state}`), `badge ${DISK_BADGES[read.state]}`),
+        box('div', null, element('b', name), element('small', NAS_PRODUCTS[read.product] ?? read.product, 'muted block-text')),
+        said.length ? box('div', null, ...said.map((line) => element('span', line, 'block-text'))) : '—',
+        held.join(' · ') || '—',
+        when(read.at),
+        agent,
+      ]
+    }))
+    return rows.length ? [panel(t('nasTitle'), table(t('nasTitle'), ['state', 'name', 'diskSigns', 'nasHolds', 'seen', 'agent'], rows, 'noMatch'), null, t('nasNote'))] : []
+  }
+
   const disksPanel = (data) => {
     const now = Date.now() / 1000
     const rows = data.agents.flatMap(({ agent }) => {
@@ -1400,19 +1941,34 @@ export function screens({ t, element, button, when, soon, act }) {
     return rows.length ? [panel(t('disks'), table(t('disks'), ['state', 'diskName', 'diskSigns', 'atReading', 'seen', 'agent'], rows, 'noMatch'), null, t('disksNote'))] : []
   }
 
+  // Asked of every host at once: a flaw in the news is looked for everywhere.
+  const componentsPanel = (data) => {
+    const hosts = data.agents.filter(({ agent }) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).hasComponents).map(({ agent }) => agent)
+    if (!hosts.length) return []
+    const action = facts.usesAction(act.query())
+    const look = button(t('usesLook'), () => Promise.all(hosts.map((agent) => act.read(agent, action))), 'primary')
+    look.disabled = !action
+    const told = action ? hosts.flatMap((agent) => { const reading = data.readings.get(facts.readingKey(agent, action)); return reading ? [{ agent, ...facts.components(reading.output) }] : [] }) : []
+    const rows = told.flatMap(({ agent, items }) => items.map((one) => [element('b', one.name), element('span', shown(one.version), 'mono'), shown(one.kind), one.application === 'host' ? t('hostSystem') : one.application, agent]))
+    const left = told.reduce((sum, { total, items }) => sum + total - items.length, 0)
+    const more = left > 0 ? [element('p', t('sysMore').replace('{count}', String(left)), 'notice calm')] : []
+    const body = told.length ? box('div', null, table(t('usesTitle'), ['component', 'version', 'usesKind', 'service', 'agent'], rows, 'usesNone'), ...more) : box('div', 'panel-body', nothing(action ? 'usesGo' : 'usesAsk'))
+    return [panel(t('usesTitle'), body, look, t('usesNote'))]
+  }
+
   const securityPage = (data) => {
     const { reports, items, aside } = facts.weaknesses(data.agents, data.readings)
     const mayDecide = (agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).canDecide
     const scanners = data.rows.filter((row) => row.unit === SCAN && row.managed)
     const scan = scanners.map((row) => button(scanners.length > 1 ? `${t('scanNow')} · ${row.agent}` : t('scanNow'), () => act.change(row, `start ${SCAN}`, 'scanNow'), 'primary'))
-    if (!reports.length) return [...hardeningPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan)]
+    if (!reports.length) return [...hardeningPanel(data), ...accountsPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan), ...assistantPanel(data)]
     const isImage = (item) => data.rows.some((row) => row.agent === item.agent && row.name === item.name && row.kind === 'image')
     const many = (level) => String(items.filter((item) => item.urgency === level).length)
     const matching = items.filter((item) => act.matches([item.id, item.package, item.name, item.agent]))
     const rowsOf = (found) => found.slice(0, SHOWN_WEAKNESSES).map((item) => [
       element('span', t(`urgency_${item.urgency}`), `badge ${URGENCY_BADGES[item.urgency]}`),
       box('div', null, outside(item.id, `https://osv.dev/vulnerability/${encodeURIComponent(item.id)}`), element('small', `${[item.package, item.version].filter(Boolean).join(' ')} · ${t(`severity_${item.severity}`)}${item.score ? ` ${item.score}` : ''}`, 'muted block-text')),
-      box('div', null, element('b', item.name), element('small', item.agent, 'muted block-text')),
+      box('div', null, element('b', isOfSystem(item) ? t('hostSystem') : item.name), element('small', item.agent, 'muted block-text')),
       whyOf(item),
       box('div', null, element('p', todoOf(item, isImage(item))), ...(mayDecide(item.agent) ? [button(t('decide'), () => act.decide(item), 'quiet')] : [])),
     ])
@@ -1434,10 +1990,14 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('warning', t('urgency_now'), many('now'), t('urgencyNowNote')), stat('bell', t('urgency_soon'), many('soon'), t('urgencySoonNote')), stat('shield', t('exploited'), String(items.filter((item) => item.isExploited).length), t('whyExploited'))),
       ...hardeningPanel(data),
+      ...accountsPanel(data),
+      ...(reports.some((one) => one.hidesExploited) ? [element('p', t('hidesExploited'), 'notice')] : []),
       searchBar(t('search'), matching.length, ...scan),
+      ...componentsPanel(data),
       flaws('flawsToTreat', matching.filter(facts.isActionable), emptyOf(items.length ? 'noFlawToTreat' : 'noFlaw'), 'flawsToTreatNote'),
       flaws('flawsWaiting', matching.filter((item) => !facts.isActionable(item)), emptyOf('noFlawWaiting'), 'flawsWaitingNote'),
       ...(data.agents.some(({ agent }) => mayDecide(agent)) ? [panel(t('aside'), box('div', 'prose', table(t('aside'), ['flaw', 'service', 'decision', 'untilDate', ''], put, 'noAside')), null, t('asideNote'))] : []),
+      ...assistantPanel(data),
       panel(t('opinion'), box('div', null, ...(opinions.length ? opinions : [nothing('opinionOff')])), null, t('opinionNote')),
       panel(t('scanned'), pairs(seen), null, t('scannedNote')),
     ]
@@ -1461,6 +2021,49 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('keptLogs'), box('div', 'panel-body', shown()), look, t('keptLogsNote'))]
   }
 
+  // What each host offers to run, when it runs by itself, and how it ended.
+  const automationPage = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const one = facts.scripts(data.readings.get(facts.readingKey(agent, 'scripts'))?.output)
+      return one ? [{ agent, one }] : []
+    })
+    if (!hosts.length) return [panel(t('automation'), nothing('scriptsNone'), null, t('scriptsNote'))]
+    const offered = hosts.flatMap(({ agent, one }) => one.items.map((item) => ({ agent, item, last: one.runs.find((run) => run.name === item.name) ?? null })))
+    const all = offered.filter(({ agent, item }) => act.matches([item.name, item.text, agent]))
+    const pace = (item) => {
+      if (item.after) return t('scriptAfter').replace('{name}', item.after)
+      if (!item.schedule) return t('scriptByHand')
+      return box('div', null, element('span', item.schedule, 'mono'), item.isSuspended ? element('span', t('suspendedTask'), 'badge') : element('small', item.next === null ? '—' : t('scriptNext').replace('{date}', when(item.next)), 'muted block-text'))
+    }
+    const state = (item, last) => {
+      if (item.since !== null) return box('div', null, element('span', t('running'), 'badge running'), element('small', when(item.since), 'muted block-text'))
+      return last ? box('div', null, element('span', t(last.end), `badge ${last.end === 'scriptLate' ? 'failed' : last.end}`), element('small', when(last.at), 'muted block-text')) : t('neverRun')
+    }
+    const rows = all.map(({ agent, item, last }) => {
+      const unit = `${facts.SCRIPT_UNIT}${item.name}`
+      const go = item.since === null ? button(t('runNow'), () => act.runScript({ agent, item })) : button(t('scriptStop'), () => act.stopScript({ agent, item }), 'danger')
+      const turn = item.schedule ? [button(t(item.isSuspended ? 'resumeTask' : 'suspendTask'), () => act.turnScript({ agent, item }))] : []
+      return [box('div', null, element('b', item.name), element('small', item.text ?? '', 'muted block-text')), pace(item), state(item, last), agent, box('div', 'actions', go, button(t('logs'), () => act.read(agent, `logs ${unit}`)), ...turn)]
+    })
+    const ran = hosts.flatMap(({ agent, one }) => one.runs.map((run) => ({ agent, ...run }))).sort((a, b) => b.at - a.at)
+    const history = ran.map((run) => [element('b', run.name), element('span', t(run.end), `badge ${run.end === 'scriptLate' ? 'failed' : run.end}`), run.from ? t('scriptAfter').replace('{name}', run.from) : t(`script_${run.why}`), run.values.length ? element('span', run.values.join(' '), 'mono') : '—', lasting(run.seconds), when(run.at), run.agent])
+    const read = all.flatMap(({ agent, item }) => {
+      const reading = data.readings.get(facts.readingKey(agent, `logs ${facts.SCRIPT_UNIT}${item.name}`))
+      if (!reading) return []
+      const log = element('pre', reading.output || t('noOutput'), 'terminal')
+      log.tabIndex = 0
+      return [panel(`${t('logs')} · ${item.name} · ${agent}`, box('div', 'panel-body', log))]
+    })
+    const left = hosts.reduce((sum, { one }) => sum + one.total - one.items.length, 0)
+    const more = left > 0 ? [element('p', t('sysMore').replace('{count}', String(left)), 'notice calm')] : []
+    return [
+      searchBar(t('search'), all.length),
+      panel(t('scriptsTitle'), box('div', null, table(t('scriptsTitle'), ['name', 'scriptWhen', 'state', 'agent', 'commands'], rows, 'scriptsNoMatch'), ...more), null, t('scriptsNote')),
+      ...read,
+      panel(t('scriptsRuns'), table(t('scriptsRuns'), ['name', 'state', 'scriptWhy', 'scriptValues', 'duration', 'date', 'agent'], history, 'scriptsNoRun'), null, t('scriptsRunsNote')),
+    ]
+  }
+
   const logsPage = (data, [agent, name]) => {
     const readable = data.rows.filter((row) => row.readable)
     if (!readable.length) return [nothing('neverMeasured')]
@@ -1471,6 +2074,107 @@ export function screens({ t, element, button, when, soon, act }) {
     const filter = choice(t('service'), options, `${row.agent}/${row.name}`, (value) => act.go(`logs/${value}`))
     const save = reading?.output ? [button(t('download'), () => act.save(`${row.name}.log`, reading.output))] : []
     return [searchBar(t('search'), lines, filter, button(t('read'), () => act.read(row.agent, `logs ${row.unit}`), 'primary'), ...save), box('section', 'panel', journal(reading?.output), element('p', t('logsMasked'), 'muted note')), ...keptPanel(data, row)]
+  }
+
+  // Lines between the moments that were measured; a gap stays a gap.
+  const plotOf = ({ points, least, most }) => {
+    const low = Math.min(least, 0)
+    const height = most - low || 1
+    const runs = [[]]
+    points.forEach((value, index) => {
+      if (value === null) runs.push([])
+      else runs.at(-1).push(`${((index * GRAPH_WIDTH) / (points.length - 1)).toFixed(1)},${(GRAPH_HEIGHT - ((value - low) / height) * GRAPH_HEIGHT).toFixed(1)}`)
+    })
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', `0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}`)
+    svg.setAttribute('preserveAspectRatio', 'none')
+    svg.classList.add('curve-plot')
+    svg.append(...runs.filter((run) => run.length).map((run) => {
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline')
+      line.setAttribute('points', (run.length === 1 ? [run[0], run[0]] : run).join(' '))
+      return line
+    }))
+    return svg
+  }
+  const boardPanel = (data, board, one, index) => {
+    const place = facts.placeOf(one, data.rows, data.agents)
+    const reading = place && data.readings.get(facts.readingKey(place.agent, facts.questionOf(one, place)))
+    const what = one.kind === 'host' ? t({ cpu: 'load', memory: 'memory', disk: 'disk_disk' }[one.measure]) : one.kind === 'journal' ? t('logs') : one.measure
+    const covers = one.hours ? ` · ${t(`last_${one.hours}`)}` : ''
+    const head = box('div', 'series-head', box('div', null, element('h3', one.title), element('p', `${one.application ? `${one.application} · ` : ''}${what}${covers} · ${place?.agent ?? one.host}`, 'muted')))
+    const drawn = one.kind === 'journal' ? null : facts.drawing(reading?.output)
+    const shown = (value) => (one.kind === 'host' ? percent(value) : number(value))
+    let content = element('p', t(place ? 'panelUnread' : 'panelAbsent'), 'muted')
+    if (one.kind === 'journal' && reading) content = journal(reading.output)
+    if (drawn && drawn.most === null) content = element('p', t('panelEmpty'), 'muted')
+    else if (drawn) {
+      const plot = plotOf(drawn)
+      plot.setAttribute('role', 'img')
+      plot.setAttribute('aria-label', `${one.title} · ${t('panelLeast')} ${shown(drawn.least)} · ${t('panelMost')} ${shown(drawn.most)}`)
+      const axis = box('div', 'axis', element('span', shown(drawn.most)), element('span', shown(Math.min(drawn.least, 0))))
+      axis.setAttribute('aria-hidden', 'true')
+      head.append(element('p', drawn.last === null ? '—' : shown(drawn.last), 'number'))
+      content = box('div', null, box('div', 'plot wide', axis, plot), element('p', `${when(drawn.from)} – ${when(drawn.from + drawn.step * (drawn.points.length - 1))}`, 'muted span'))
+    }
+    const first = button(t('panelEarlier'), () => act.movePanel(board, index))
+    first.disabled = index === 0
+    return box('article', 'panel series', head, content, box('div', 'actions', first, button(t('removeVariable'), () => act.removePanel(board, index), 'danger')))
+  }
+  const boardsPage = (data, [name]) => {
+    const create = [button(t('boardNew'), act.newBoard, 'primary'), button(t('boardImport'), act.importBoard)]
+    const board = data.boards.find((one) => one.name === name) ?? data.boards[0]
+    if (!board) return [panel(t('boards'), nothing('noBoards'), ...create)]
+    const chosen = choice(t('boards'), data.boards.map((one) => [one.name, one.name]), board.name, (value) => act.go(`boards/${value}`))
+    const places = board.panels.flatMap((one) => {
+      const place = facts.placeOf(one, data.rows, data.agents)
+      return place ? [{ agent: place.agent, action: facts.questionOf(one, place) }] : []
+    })
+    const read = button(t(act.isMeasuring() ? 'measuring' : 'boardRead'), () => act.readBoard(places), 'primary')
+    read.disabled = act.isMeasuring() || !places.length
+    const add = button(t('panelNew'), () => act.newPanel(board, data))
+    add.disabled = board.panels.length >= facts.MOST_PANELS
+    const tools = box('div', 'actions', read, add, button(t('boardExport'), () => act.save(`${board.name}.json`, `${JSON.stringify(board, null, 2)}\n`)), button(t('boardImport'), act.importBoard), button(t('boardNew'), act.newBoard), button(t('boardRemove'), () => act.removeBoard(board), 'danger'))
+    const grid = board.panels.length ? box('div', 'board-grid', ...board.panels.map((one, index) => boardPanel(data, board, one, index))) : panel(board.name, nothing('noPanels'))
+    return [box('section', 'panel board-bar', chosen, tools), grid]
+  }
+
+  const RECEIVER_BADGES = { good: 'succeeded', silent: 'failed', unusable: 'failed', new: '' }
+  const DELIVERY_BADGES = { sent: 'succeeded', waiting: 'running', failed: 'failed' }
+
+  // What a host sends outside, and what it reads there, gathered from each subject.
+  const integrationsPage = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const one = facts.events(data.readings.get(facts.readingKey(agent, 'events'))?.output)
+      return one ? [{ agent, one }] : []
+    })
+    const receivers = hosts.flatMap(({ agent, one }) => one.receivers.map((each) => [
+      box('div', null, element('b', each.name === 'console' ? t('eventFromConsole') : each.name), element('small', each.kinds.length ? each.kinds.map((kind) => t(`event_${kind.replace('.', '_')}`)).join(' · ') : t('eventAll'), 'muted block-text')),
+      box('div', null, element('span', t(`receiver_${each.state}`), `badge ${RECEIVER_BADGES[each.state]}`), each.waiting ? element('small', t('eventWaiting').replace('{count}', String(each.waiting)), 'muted block-text') : ''),
+      each.state === 'unusable' ? '—' : t(each.isSigned ? 'eventSigned' : 'eventUnsigned'),
+      each.last === null ? '—' : when(each.last),
+      agent,
+    ]))
+    const sent = hosts.flatMap(({ agent, one }) => one.sent.map((each) => ({ agent, ...each }))).sort((a, b) => b.at - a.at)
+    const found = sent.filter((each) => act.matches([each.subject, each.receiver, each.agent, t(`event_${each.kind}`)]))
+    const rows = found.map((each) => [
+      element('b', t(`event_${each.kind}`)),
+      each.subject,
+      each.receiver === 'console' ? t('eventFromConsole') : each.receiver,
+      box('div', null, element('span', t(`delivery_${each.state}`), `badge ${DELIVERY_BADGES[each.state]}`), element('small', [each.code ?? t('eventNoAnswer'), t('eventTries').replace('{count}', String(each.attempts))].join(' · '), 'muted block-text')),
+      when(each.at),
+      each.state === 'waiting' ? '' : button(t('eventResend'), () => act.resend({ agent: each.agent, id: each.id })),
+    ])
+    const given = (isOfIt, name, page) => variablesOf(data).filter(isOfIt).map((one) => [element('b', t(name)), one.agent, element('span', t(one.variables.includes(ALERT_ADDRESS) ? 'channelGiven' : 'channelMissing'), `badge ${one.variables.includes(ALERT_ADDRESS) ? 'succeeded' : ''}`), link(t('integrationSee'), page)])
+    const zones = data.agents.flatMap(({ agent }) => facts.dns(data.readings.get(facts.readingKey(agent, 'dns'))?.output).zones.map((zone) => [element('b', `DNS · ${zone.name}`), agent, zone.provider, link(t('integrationSee'), '#network')]))
+    const forges = variablesOf(data).filter(isOfForge).map((one) => [element('b', `${t('integrationForge')} · ${one.application.slice(0, -OF_FORGE.length)}`), one.agent, element('span', t(one.variables.includes(FORGE_TOKEN) ? 'channelGiven' : 'channelMissing'), `badge ${one.variables.includes(FORGE_TOKEN) ? 'succeeded' : ''}`), link(t('integrationSee'), '#secrets')])
+    const others = [...given(isOfAlerts, 'alertChannel', '#observability'), ...given(isOfJournals, 'logDrain', '#observability'), ...given(isOfTraces, 'traceDrain', '#observability'), ...given(isOfAssistant, 'assistant', '#security'), ...zones, ...forges]
+    return [
+      ...channelTable(data, isOfEvents, act.setReceiver, 'eventReceiverNote', 'eventReceiver'),
+      panel(t('eventReceivers'), table(t('eventReceivers'), ['destination', 'state', 'eventSignature', 'eventLast', 'agent'], receivers, 'eventNobody'), null, t('eventReceiversNote')),
+      searchBar(t('search'), found.length),
+      panel(t('eventSent'), table(t('eventSent'), ['event', 'subject', 'destination', 'state', 'date', ''], rows, 'eventNothing'), null, t('eventSentNote')),
+      panel(t('integrationOthers'), table(t('integrationOthers'), ['service', 'agent', 'state', ''], others, 'noMatch'), null, t('integrationOthersNote')),
+    ]
   }
 
   const mcpPage = () => {
@@ -1507,9 +2211,12 @@ export function screens({ t, element, button, when, soon, act }) {
     backupsPage,
     secrets: secretsPage,
     observability: observabilityPage,
+    boards: boardsPage,
     security: securityPage,
     logs: logsPage,
+    automation: automationPage,
     mcp: mcpPage,
+    integrations: integrationsPage,
     settings: settingsPage,
     measureButton,
   }

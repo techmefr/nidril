@@ -106,7 +106,7 @@ function ask(title, ok, fields = [], text = '') {
   $('dialog-ok').textContent = ok
   $('dialog-ok').hidden = !ok
   const inputs = fields.map((field) => {
-    const label = element('label', t(field.name))
+    const label = element('label', field.label ?? t(field.name))
     const input = element(field.options ? 'select' : field.type === 'area' ? 'textarea' : 'input')
     input.name = field.name
     if (field.options) {
@@ -222,6 +222,25 @@ async function createApp(kind, template = null) {
     }
     const wanted = await wizard({ t, element, button, dialog: $('wizard'), agents: agents.filter((agent) => !closed(agent)), kind, template })
     if (wanted) await send(wanted.agent, wanted.action)
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
+// The repository says what it takes: read by the host, shown here, then done in one go.
+async function createFromRecipe(hosts) {
+  const values = await ask(t('recipeOf'), t('recipeRead'), [{ name: 'agent', options: hosts, isRaw: true, value: hosts[0] }, { name: 'name' }, { name: 'source', value: 'https://' }, { name: 'branch', value: 'main' }], t('recipeOfHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  toast('running', t('recipeReading'), values.source)
+  try {
+    const job = await settle(values.agent, `propose ${values.name} ${values.source} ${values.branch}`)
+    const read = job?.state === 'succeeded' ? facts.proposal(job.output) : null
+    if (!read) return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    const needs = read.needs.length ? ['', t('recipeNeeds'), ...read.needs.map(({ name, text }) => `· ${name} ${text && `(${text})`}`)] : []
+    const left = read.left.length ? ['', t('recipeLeft'), ...read.left.map(({ at, why }) => `· ${at}: ${t(`left_${why}`)}`)] : []
+    const text = [`${values.name} · ${values.agent}`, read.about, '', t('recipeDoes'), ...read.steps.map((step) => `· ${step}`), ...needs, ...left].join('\n')
+    if (await ask(t('recipeOf'), t('recipeDo'), [], text)) await send(values.agent, read.action)
   } catch (error) {
     toast('failed', t('refused'), explain(error))
   }
@@ -429,6 +448,176 @@ async function attachDatabase({ agent, name, databases }) {
   if (values) await send(agent, `attach ${name} ${values.database}`)
 }
 
+async function borrowVariables({ agent, name, owners }) {
+  const fields = [
+    { name: 'borrowOwner', options: owners, value: owners[0], isRaw: true },
+    { name: 'borrowStart', options: facts.PUBLIC_STARTS, value: facts.PUBLIC_STARTS[0], isRaw: true },
+    { name: 'borrowAddress', value: 'API_URL', optional: true },
+    { name: 'borrowNames', value: 'ANON_KEY', optional: true },
+  ]
+  const values = await ask(`${t('borrowed')} · ${name}`, t('borrow'), fields, t('borrowHelp'))
+  if (!values) return
+  const names = facts.borrowing(values.borrowNames, values.borrowStart, values.borrowAddress.trim())
+  if (names === null) return toast('failed', t('refused'), t('badBorrow'))
+  await send(agent, `borrow ${name} ${values.borrowOwner} ${names}`)
+}
+
+async function mountFiles({ agent, name, owners }) {
+  const values = await ask(`${t('mounted')} · ${name}`, t('mount'), [{ name: 'mountOwner', options: owners, value: owners[0], isRaw: true }, { name: 'mountFolder', value: `/${owners[0]}` }], t('mountHelp'))
+  if (!values) return
+  if (!facts.isMountable(values.mountFolder)) return toast('failed', t('refused'), t('badMount'))
+  await send(agent, `mount ${name} ${values.mountOwner} ${values.mountFolder}`)
+}
+
+async function welcome({ agent, name }) {
+  const values = await ask(`${t('brought')} · ${name}`, t('welcome'), [{ name: 'broughtPath', value: '/domains/known' }], t('broughtHelp'))
+  if (!values) return
+  const path = values.broughtPath.trim()
+  if (!facts.isOwnPath(path)) return toast('failed', t('refused'), t('badScrape'))
+  await send(agent, `welcome ${name} ${path}`)
+}
+
+async function scrape({ agent, name }) {
+  const values = await ask(`${t('scraped')} · ${name}`, t('scrape'), [{ name: 'scrapePath', value: '/metrics' }], t('scrapeHelp'))
+  if (!values) return
+  const path = values.scrapePath.trim()
+  if (!facts.isOwnPath(path)) return toast('failed', t('refused'), t('badScrape'))
+  await send(agent, `scrape ${name} ${path}`)
+}
+
+const RULE_HOWS = Object.fromEntries(facts.RECKONINGS.map((how) => [`rule_${how}`, how]))
+const minutes = (count) => new Intl.NumberFormat(document.documentElement.lang, { style: 'unit', unit: 'minute', unitDisplay: 'long' }).format(count)
+const RULE_SIDES = { rule_above: 'above', rule_below: 'below' }
+
+// Tried over what is kept first: nobody turns on an alert that would have rung all week.
+async function ruleMeasure({ agent, name }) {
+  const title = `${t('ruleNew')} · ${name}`
+  const values = await ask(title, t('ruleTry'), [
+    { name: 'name' },
+    { name: 'ruleHow', options: Object.keys(RULE_HOWS), value: 'rule_share' },
+    { name: 'ruleWhat' },
+    { name: 'ruleWhole', optional: true },
+    { name: 'ruleWindow', options: facts.WINDOWS, labels: Object.fromEntries(facts.WINDOWS.map((one) => [one, minutes(Number.parseInt(one, 10))])), value: '5m' },
+    { name: 'ruleSide', options: Object.keys(RULE_SIDES), value: 'rule_above' },
+    { name: 'ruleBound' },
+  ], t('ruleHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  const rule = facts.ruleText({ how: RULE_HOWS[values.ruleHow], measure: values.ruleWhat.trim(), whole: values.ruleWhole.trim(), window: values.ruleWindow, side: RULE_SIDES[values.ruleSide], bound: values.ruleBound.trim().replace(',', '.') })
+  if (!rule) return toast('failed', t('refused'), t('badRule'))
+  let job = null
+  try {
+    job = await settle(agent, `foresee ${name} ${rule}`)
+  } catch (error) {
+    return toast('failed', t('refused'), error.message)
+  }
+  const past = job?.state === 'succeeded' ? facts.foreseen(job.output) : null
+  if (!past) return toast('failed', t('refused'), t('ruleUntried'))
+  const told = past.points
+    ? [`${t('ruleTried')} ${when(past.from)}`, `${t('ruleFired')} ${past.fired}`, `${t('ruleMinutes')} ${minutes(past.minutes)}`, ...(past.last === null ? [] : [`${t('ruleLast')} ${when(past.last)}`]), `${t('ruleRange')} ${past.least} – ${past.most}`]
+    : [t('ruleNothing')]
+  if (await ask(title, t('ruleTurnOn'), [], told.join('\n'))) await send(agent, `rule ${name} ${values.name} ${rule}`)
+}
+
+async function showFigure({ agent, name }) {
+  const fields = [{ name: 'figureLabel' }, { name: 'figurePath', value: '/api/stats' }, { name: 'figureField' }, { name: 'figureHeader', optional: true }, { name: 'figureVariable', optional: true }]
+  const values = await ask(`${t('figureNew')} · ${name}`, t('figureNew'), fields, t('figureHelp'))
+  if (!values) return
+  if (!facts.isName(values.figureLabel)) return toast('failed', t('refused'), t('badName'))
+  const figure = facts.figureText({ path: values.figurePath.trim(), field: values.figureField.trim(), header: values.figureHeader.trim(), variable: values.figureVariable.trim() })
+  if (!figure) return toast('failed', t('refused'), t('badFigure'))
+  await send(agent, `indicate ${name} ${values.figureLabel} ${figure}`)
+}
+
+const keepBoard = (board) => change('board', board)
+const withPanels = (board, panels) => keepBoard({ version: board.version, name: board.name, panels })
+
+async function newBoard() {
+  const values = await ask(t('boardNew'), t('boardNew'), [{ name: 'name' }], t('boardNewHelp'))
+  if (!values) return
+  if (!facts.isBoardName(values.name)) return toast('failed', t('refused'), t('badName'))
+  if (data.boards.some(({ name }) => name === values.name)) return toast('failed', t('refused'), t('boardTaken'))
+  if (await keepBoard({ version: 1, name: values.name, panels: [] })) location.hash = `boards/${values.name}`
+}
+
+// One of the same name is replaced only when it is said so.
+async function importBoard() {
+  const values = await ask(t('boardImport'), t('boardImport'), [{ name: 'boardFile', type: 'file' }], t('boardImportHelp'))
+  if (!values?.boardFile) return
+  const board = facts.boardOfFile(await values.boardFile.text())
+  if (!board) return toast('failed', t('refused'), t('badBoard'))
+  const isTaken = data.boards.some(({ name }) => name === board.name)
+  if (isTaken && !(await ask(t('boardImport'), t('boardReplace'), [], `${board.name}\n${t('boardReplaceHelp')}`))) return
+  if (await keepBoard(board)) location.hash = `boards/${board.name}`
+}
+
+async function removeBoard({ name }) {
+  if (await ask(`${t('boardRemove')} · ${name}`, t('boardRemove'), [], t('boardRemoveHelp'))) await change('unboard', { name })
+}
+
+const PANEL_KINDS = { panelMeasure: 'measure', panelHost: 'host', panelJournal: 'journal' }
+const HOURS_OPTIONS = facts.BOARD_HOURS.map((hours) => `last_${hours}`)
+
+async function newPanel(board, { rows, agents }) {
+  const first = await ask(`${t('panelNew')} · ${board.name}`, t('next'), [{ name: 'panelKind', options: Object.keys(PANEL_KINDS), value: 'panelHost' }])
+  if (!first) return
+  const kind = PANEL_KINDS[first.panelKind]
+  const services = kind === 'journal' ? rows.filter((row) => row.readable) : rows.filter((row) => row.made)
+  const places = kind === 'host' ? agents.map(({ agent }) => ({ agent, label: agent })) : services.map(({ agent, name }) => ({ agent, name, label: `${name} · ${agent}` }))
+  if (!places.length) return toast('failed', t('refused'), t('neverMeasured'))
+  const hours = { name: 'panelHours', options: HOURS_OPTIONS, value: 'last_24' }
+  const own = {
+    host: [{ name: 'panelShare', options: facts.HOST_SHARES, labels: { cpu: t('load'), memory: t('memory'), disk: t('disk_disk') }, value: 'cpu' }, hours],
+    journal: [{ name: 'panelWords', optional: true }],
+    measure: [
+      { name: 'ruleHow', options: Object.keys(RULE_HOWS), value: 'rule_rate' },
+      { name: 'ruleWhat' },
+      { name: 'ruleWhole', optional: true },
+      { name: 'ruleWindow', options: facts.WINDOWS, labels: Object.fromEntries(facts.WINDOWS.map((one) => [one, minutes(Number.parseInt(one, 10))])), value: '5m' },
+      hours,
+    ],
+  }[kind]
+  const values = await ask(`${t('panelNew')} · ${t(first.panelKind)}`, t('panelNew'), [{ name: 'panelTitle' }, { name: 'panelPlace', options: places.map((_, index) => String(index)), labels: places.map(({ label }) => label), value: '0' }, ...own], kind === 'measure' ? t('panelMeasureHelp') : '')
+  if (!values) return
+  const place = places[Number(values.panelPlace)]
+  const panel = { kind, title: values.panelTitle, host: place.agent }
+  if (kind !== 'host') panel.application = place.name
+  if (kind === 'journal') panel.words = values.panelWords
+  else {
+    panel.measure = kind === 'host' ? values.panelShare : facts.reckoningText({ how: RULE_HOWS[values.ruleHow], measure: values.ruleWhat, whole: values.ruleWhole, window: values.ruleWindow })
+    panel.hours = Number(values.panelHours.slice('last_'.length))
+  }
+  if (panel.measure === null) return toast('failed', t('refused'), t('badRule'))
+  await withPanels(board, [...board.panels, panel])
+}
+
+const movePanel = (board, index) => withPanels(board, board.panels.toSpliced(index - 1, 2, board.panels[index], board.panels[index - 1]))
+
+async function removePanel(board, index) {
+  if (await ask(`${t('removeVariable')} · ${board.panels[index].title}`, t('removeVariable'), [], board.name)) await withPanels(board, board.panels.toSpliced(index, 1))
+}
+
+async function readBoard(places) {
+  if (!call || isMeasuring) return
+  isMeasuring = true
+  render()
+  try {
+    await settleAll(places)
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  } finally {
+    isMeasuring = false
+    await load()
+  }
+}
+
+async function connectShare({ agent, name, shares }) {
+  const values = await ask(`${t('netShares')} · ${name}`, t('connectShare'), [{ name: 'shareName', options: shares, value: shares[0], isRaw: true }, { name: 'mountFolder', value: `/${shares[0]}` }], t('sharesHelp'))
+  if (!values) return
+  if (!facts.isMountable(values.mountFolder)) return toast('failed', t('refused'), t('badMount'))
+  await send(agent, `connect ${name} ${values.shareName} ${values.mountFolder}`)
+}
+
 const SLEEPS = { sleep_5: '5', sleep_15: '15', sleep_60: '60', sleep_360: '360' }
 
 async function changeSleep({ agent, name, minutes }) {
@@ -454,6 +643,15 @@ async function movePath({ agent, name, move }) {
   const [from, to] = [move?.from ?? values.movedFrom.trim(), values.movedTo.trim()]
   if (!facts.isMove(from, to)) return toast('failed', t('refused'), t('badMove'))
   await send(agent, `forward ${name} ${from} ${to} ${values.movedFor === 'movedForNow' ? 'temporary' : 'permanent'}`)
+}
+
+async function cachePath({ agent, name, path, seconds }) {
+  const fields = [...(path ? [] : [{ name: 'cachedPath', value: '/assets/*' }]), { name: 'cachedSeconds', value: String(seconds ?? 3600) }]
+  const values = await ask(`${t('cachePath')} · ${name}${path ? ` ${path}` : ''}`, t('cachePath'), fields, t('cacheHelp'))
+  if (!values) return
+  const [wanted, delay] = [path ?? values.cachedPath.trim(), values.cachedSeconds.trim()]
+  if (!facts.isCached(wanted, delay)) return toast('failed', t('refused'), t('badCached'))
+  await send(agent, `cache ${name} ${wanted} ${delay}`)
 }
 
 async function addHeader({ agent, name, header, value }) {
@@ -522,6 +720,52 @@ const USUAL_QUALITY = '75'
 
 const steerBuild = ({ agent, name, id, verb }) => askBuild(agent, name, verb, `${verb} ${name} ${id}`)
 const publishNow = ({ agent, name }) => askBuild(agent, name, 'publishNow', `publish ${name}`)
+const TOGETHER_EVERY = 5000
+const TOGETHER_TURNS = 360
+const TOGETHER_START = 12
+const BUILD_ENDS = ['succeeded', 'failed', 'cancelled', 'unknown']
+let together = null
+
+async function labelService({ agent, name, labels }) {
+  const values = await ask(`${t('labels')} · ${name}`, t('configure'), [{ name: 'labels', value: labels.join(', '), optional: true }], t('labelsHelp'))
+  if (!values) return
+  const wanted = facts.circles(values.labels)
+  if (wanted === null) return toast('failed', t('refused'), t('badLabels'))
+  await send(agent, `label ${name} ${wanted.join(',') || 'none'}`)
+}
+
+// One order for each: each has its own right, its own job and its own end.
+async function followPublication({ agent, name }) {
+  const before = await settle(agent, `builds ${name}`)
+  if (before?.state !== 'succeeded') return 'unread'
+  if (facts.freeze(before.output, Date.now() / 1000)) return 'frozenNow'
+  const last = facts.lastLive(before.output)
+  const asked = await settle(agent, `publish ${name}`)
+  if (asked?.state !== 'succeeded') return asked?.state ?? 'unconfirmed'
+  for (let turn = 0; turn < TOGETHER_TURNS; turn += 1) {
+    await pause(TOGETHER_EVERY)
+    const now = await settle(agent, `builds ${name}`)
+    const state = facts.answered(now?.output, last)
+    if (BUILD_ENDS.includes(state)) return state
+    if (state === null && now?.state === 'succeeded' && turn >= TOGETHER_START) return 'notStarted'
+  }
+  return 'unconfirmed'
+}
+
+async function publishTogether({ label, members }) {
+  const names = members.map(({ agent, name }) => `${name} · ${agent}`).join('\n')
+  if (!(await ask(`${t('together')} · ${label}`, t('publishNow'), [], `${names}\n\n${t('togetherHelp')}`))) return
+  const results = members.map((one) => ({ ...one, state: 'running' }))
+  together = { label, results }
+  render()
+  await Promise.all(results.map(async (one) => {
+    one.state = await followPublication(one).catch(() => 'refused')
+    render()
+  }))
+  const { done, rest } = facts.tally(results)
+  toast(rest ? 'failed' : 'succeeded', `${t('together')} · ${label}`, t('togetherDone').replace('{done}', done).replace('{rest}', rest))
+  await load()
+}
 const thawBuilds = ({ agent, name }) => askBuild(agent, name, 'thaw', `thaw ${name}`)
 
 async function askBuild(agent, name, verb, action) {
@@ -568,6 +812,46 @@ async function pointAddress({ agent, name, mark, zone, now, want, isWild }) {
   const before = now.length && !isWild ? now : [t('dnsNothing')]
   const lines = [`${name} · ${zone}`, `${t('dnsNow')} : ${before.join(', ')}`, `${t('dnsWanted')} : ${want.join(', ')}`, t('pointHereHelp')]
   if (await ask(`${t('pointHere')} · ${name}`, t('pointHere'), [], lines.join('\n'))) await orderRollout(agent, `point ${name} ${mark}`, 'dns')
+}
+
+const SYSTEM = 'system'
+
+async function prepareSystem({ agent }) {
+  if (await ask(`${t('sysPrepare')} · ${agent}`, t('sysPrepare'), [], t('sysPrepareHelp'))) await orderRollout(agent, 'upgrade prepare', SYSTEM)
+}
+
+async function applySystem({ agent, ready, count }) {
+  const lines = [t('sysApplyCount').replace('{count}', String(count)), t('sysApplyHelp'), ...(ready.mustRestart ? [t('sysKernel')] : [])]
+  if (await ask(`${t('sysApply')} · ${agent}`, t('sysApply'), [], lines.join('\n'))) await orderRollout(agent, `upgrade apply ${ready.id}`, SYSTEM)
+}
+
+async function returnSystem({ agent, back }) {
+  if (await ask(`${t('sysBack')} · ${agent}`, t('sysBack'), [], `${t('sysDated').replace('{date}', when(back))}\n${t('sysBackHelp')}`)) await orderRollout(agent, 'upgrade back', SYSTEM)
+}
+
+async function restartHost({ agent }) {
+  if (await ask(`${t('sysRestart')} · ${agent}`, t('sysRestart'), [], t('sysRestartHelp'))) await orderRollout(agent, 'upgrade restart', SYSTEM)
+}
+
+const SCRIPTS = 'scripts'
+
+async function runScript({ agent, item }) {
+  const fields = item.values.map(({ key, type, given, choices }) => ({ name: key, label: key, value: given ?? '', ...(choices ? { options: choices, isRaw: true } : { type: type === 'number' ? 'number' : 'text' }) }))
+  const limits = item.values.filter(({ min, max }) => min !== null || max !== null).map(({ key, min, max }) => `${key} : ${min ?? '…'} – ${max ?? '…'}`)
+  const values = await ask(`${t('runNow')} · ${item.name} · ${agent}`, t('runNow'), fields, [item.text, ...limits, t('scriptRunHelp')].filter(Boolean).join('\n'))
+  if (!values) return
+  const action = facts.scriptAction(item, values)
+  if (!action) return toast('failed', t('refused'), t('scriptBadValue'))
+  await orderRollout(agent, action, SCRIPTS)
+}
+
+async function stopScript({ agent, item }) {
+  if (await ask(`${t('scriptStop')} · ${item.name} · ${agent}`, t('scriptStop'), [], t('scriptStopHelp'))) await orderRollout(agent, `script stop ${item.name}`, SCRIPTS)
+}
+
+async function turnScript({ agent, item }) {
+  const verb = item.isSuspended ? 'resume' : 'suspend'
+  if (await ask(`${t(`${verb}Task`)} · ${item.name} · ${agent}`, t(`${verb}Task`), [], t('scriptTurnHelp'))) await orderRollout(agent, `script ${verb} ${item.name}`, SCRIPTS)
 }
 
 async function unpointAddress({ agent, name }) {
@@ -636,15 +920,15 @@ async function dropRelease({ agent, name, release }) {
   if (await ask(`${t('drop')} · ${name}`, t('drop'), [], `${name} · ${agent}\n${t('dropHelp')}`)) await orderRollout(agent, `drop ${name} ${release}`, 'pages')
 }
 
-async function chooseBefore({ agent, name, script }) {
-  const values = await ask(`${t('before')} · ${name}`, t('before'), [{ name: 'script', value: script ?? 'migrate' }], t('beforeHelp'))
+async function chooseBefore({ agent, name, script, isImage }) {
+  const values = await ask(`${t('before')} · ${name}`, t('before'), [{ name: 'script', value: script ?? 'migrate' }], t(isImage ? 'imageTaskHelp' : 'beforeHelp'))
   if (!values) return
   if (!facts.isScript(values.script)) return toast('failed', t('refused'), t('badScript'))
   await send(agent, `before ${name} ${values.script}`)
 }
 
-async function scheduleTask({ agent, name }) {
-  const values = await ask(`${t('schedule')} · ${name}`, t('schedule'), [{ name: 'script' }, { name: 'pace', options: facts.PACES.map((pace) => `pace_${pace}`), value: 'pace_daily' }], t('scheduleHelp'))
+async function scheduleTask({ agent, name, isImage }) {
+  const values = await ask(`${t('schedule')} · ${name}`, t('schedule'), [{ name: 'script' }, { name: 'pace', options: facts.PACES.map((pace) => `pace_${pace}`), value: 'pace_daily' }], t(isImage ? 'imageTaskHelp' : 'scheduleHelp'))
   if (!values) return
   if (!facts.isScript(values.script)) return toast('failed', t('refused'), t('badScript'))
   await send(agent, `schedule ${name} ${values.script} ${values.pace.slice('pace_'.length)}`)
@@ -732,17 +1016,82 @@ async function setVariable({ agent, key, application, name }) {
 const WEBHOOK = /^https?:\/\/[^\s"'\\`<>{}|^]+$/
 const COLLECTOR_TOKEN = /^[\w.~+/=:-]*$/
 
-async function setChannel({ agent, key, application, name }) {
-  const values = await ask(`${t('alertChannel')} · ${agent}`, t('saveVariable'), [{ name: 'channelAddress', type: 'password' }], t('channelHelp'))
+const CHANNELS = ['channelWebhook', 'channelTelegram', 'channelMail']
+const BOT_TOKEN = /^\d+:[\w-]{20,}$/
+const CHAT = /^(-?\d{1,20}|@\w{5,32})$/
+
+// What each destination asks for, and the address the host recognises it by.
+const CHANNEL_FORMS = {
+  channelWebhook: {
+    fields: () => [{ name: 'channelAddress', type: 'password' }],
+    address: ({ channelAddress }) => (WEBHOOK.test(channelAddress.trim()) ? channelAddress.trim() : null),
+  },
+  channelTelegram: {
+    fields: () => [{ name: 'botToken', type: 'password' }, { name: 'chatId' }],
+    address: ({ botToken, chatId }) => (BOT_TOKEN.test(botToken.trim()) && CHAT.test(chatId.trim()) ? `https://api.telegram.org/bot${botToken.trim()}/sendMessage?chat_id=${chatId.trim()}` : null),
+  },
+  channelMail: {
+    fields: (relays) => [{ name: 'mailTo' }, { name: 'relayGroup', options: relays, isRaw: true }],
+    address: ({ mailTo, relayGroup }) => (ADDRESS.test(mailTo.trim()) ? `mailto:${mailTo.trim()}?relay=${relayGroup}` : null),
+  },
+}
+
+async function setChannel({ agent, key, application, name, relays = [] }) {
+  const title = `${t('alertChannel')} · ${agent}`
+  const chosen = await ask(title, t('next'), [{ name: 'channelKind', options: CHANNELS }])
+  if (!chosen) return
+  const kind = chosen.channelKind
+  if (kind === 'channelMail' && !relays.length) return toast('failed', t('refused'), t('noRelay'))
+  const form = CHANNEL_FORMS[kind]
+  const values = await ask(`${title} · ${t(kind)}`, t('saveVariable'), form.fields(relays), t(`${kind}Help`))
   if (!values) return
-  const address = values.channelAddress.trim()
-  if (!WEBHOOK.test(address)) return toast('failed', t('refused'), t('badChannel'))
+  const address = form.address(values)
+  if (!address) return toast('failed', t('refused'), t(kind === 'channelWebhook' ? 'badChannel' : `${kind}Bad`))
   try {
     await changeVariable(agent, `set ${application} ${name} ${await seal(key, application, name, address)}`, 'channelSaved', 'channelHello')
   } catch {
     toast('failed', t('refused'), t('notSealed'))
   }
 }
+
+const MODEL_NAME = /^[A-Za-z0-9._:/-]+$/
+const MODEL_ADDRESS = /^https?:\/\/[^\s@"'\\]+$/
+const MODEL_KEY = /^[\x21-\x7e]*$/
+const LANGUAGES_SPOKEN = { fr: 'French', en: 'English', de: 'German', es: 'Spanish', it: 'Italian', pt: 'Portuguese', ja: 'Japanese', ko: 'Korean', zh: 'Chinese', ar: 'Arabic' }
+
+// One sealed value holds it all: taking it away leaves nothing behind.
+async function setAssistant({ agent, key, application, name }) {
+  const title = `${t('assistant')} · ${agent}`
+  const values = await ask(title, t('saveVariable'), [{ name: 'modelAddress', value: 'http://127.0.0.1:11434/v1' }, { name: 'modelName' }, { name: 'modelKey', type: 'password', optional: true }], t('assistantHelp'))
+  if (!values) return
+  const [address, model, secret] = [values.modelAddress, values.modelName, values.modelKey ?? ''].map((text) => text.trim())
+  if (!MODEL_ADDRESS.test(address) || !MODEL_NAME.test(model) || !MODEL_KEY.test(secret)) return toast('failed', t('refused'), t('badAssistant'))
+  const language = LANGUAGES_SPOKEN[document.documentElement.lang] ?? LANGUAGES_SPOKEN.en
+  const sealed = await seal(key, application, name, [address, model, language, secret || '-'].join(' ')).catch(() => null)
+  if (!sealed) return toast('failed', t('refused'), t('notSealed'))
+  await changeVariable(agent, `set ${application} ${name} ${sealed}`, 'channelSaved', 'assistantSaved')
+}
+
+const SIGNING_BYTES = 32
+
+// The secret is made here and shown once: whoever receives checks the signature with it.
+async function setReceiver({ agent, key, application }) {
+  const title = `${t('eventReceiver')} · ${agent}`
+  const values = await ask(title, t('saveVariable'), [{ name: 'channelAddress', type: 'password' }], t('eventReceiverHelp'))
+  if (!values) return
+  const address = values.channelAddress.trim()
+  if (!WEBHOOK.test(address)) return toast('failed', t('refused'), t('badChannel'))
+  const secret = `whsec_${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(SIGNING_BYTES))))}`
+  // The secret first: nothing leaves without it.
+  for (const [name, value] of [['SECRET', secret], ['URL', address]]) {
+    const sealed = await seal(key, application, name, value).catch(() => null)
+    if (!sealed) return toast('failed', t('refused'), t('notSealed'))
+    if (!(await changeVariable(agent, `set ${application} ${name} ${sealed}`, 'channelSaved', 'eventReceiverSaved'))) return
+  }
+  await ask(title, '', [], [t('eventSecretOnce'), secret, t('eventSecretUse')].join('\n\n'))
+}
+
+const resend = ({ agent, id }) => orderRollout(agent, `resend ${id}`, 'events')
 
 async function setDrain({ agent, key, application }, words) {
   const fields = [{ name: 'collectorAddress', type: 'password' }, { name: 'collectorToken', type: 'password', optional: true }]
@@ -786,11 +1135,303 @@ async function importVariables({ agent, key, application, variables }) {
   }
 }
 
+const ADDRESS = /^[\w.+-]{1,64}@(?=.{1,190}$)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/
+const RELAY_HOST = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$/
+const MOST_PORT = 65535
+
+// One relay, described once: each application that takes the group sends through it.
+async function setRelay({ agent, key, application }) {
+  const fields = [{ name: 'relayHost' }, { name: 'relayPort', type: 'number', value: '587' }, { name: 'relaySecure', options: ['starttls', 'tls'], value: 'starttls', isRaw: true }, { name: 'relayFrom' }, { name: 'relayUser', optional: true }, { name: 'relayPassword', type: 'password', optional: true }]
+  const values = await ask(`${t('mailRelay')} · ${application}`, t('saveVariable'), fields, `${application} · ${agent}\n${t('mailRelayHelp')}`)
+  if (!values) return
+  const [host, port, from] = [values.relayHost, values.relayPort, values.relayFrom].map((text) => String(text).trim())
+  if (!RELAY_HOST.test(host) || !(Number(port) >= 1 && Number(port) <= MOST_PORT) || !ADDRESS.test(from)) return toast('failed', t('refused'), t('badRelay'))
+  const given = { SMTP_HOST: host, SMTP_PORT: port, SMTP_SECURE: values.relaySecure, SMTP_FROM: from, SMTP_USER: values.relayUser.trim(), SMTP_PASSWORD: values.relayPassword }
+  const entries = Object.entries(given).filter(([, value]) => value)
+  if (!entries.every(([, value]) => isValue(value))) return toast('failed', t('refused'), t('badValue'))
+  const names = entries.map(([name]) => name).join(',')
+  const sealed = await seal(key, application, names, entries.map(([, value]) => value).join('\n')).catch(() => null)
+  if (!sealed) return toast('failed', t('refused'), t('notSealed'))
+  await changeVariable(agent, `import ${application} ${names} ${sealed}`, 'mailRelaySaved')
+}
+
+// The access is made and written on the host: nothing of it passes here.
+async function giveFiles({ agent, application }) {
+  const values = await ask(`${t('filesGive')} · ${application}`, t('filesGive'), [], `${application} · ${agent}\n${t('filesGiveHelp')}`)
+  if (!values) return
+  await changeVariable(agent, `files ${application}`, 'filesGiven', 'filesGivenHelp')
+}
+
+async function tryRelay({ agent, application }) {
+  const values = await ask(`${t('mailTry')} · ${application}`, t('mailTry'), [{ name: 'mailTo' }], `${application} · ${agent}\n${t('mailTryHelp')}`)
+  if (!values) return
+  const to = values.mailTo.trim()
+  if (!ADDRESS.test(to)) return toast('failed', t('refused'), t('badMail'))
+  await changeVariable(agent, `mail ${application} ${to}`, 'mailTaken', 'mailTakenHelp')
+}
+
 async function newGroup(agents) {
   const values = await ask(t('newGroup'), t('newGroup'), [{ name: 'name' }, { name: 'agent', options: agents, value: agents[0] }], t('groupsNote'))
   if (!values) return
   if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
   await send(values.agent, `create group ${values.name}`)
+}
+
+async function watchAddress(agents) {
+  const values = await ask(t('watchNew'), t('watchNew'), [{ name: 'name' }, { name: 'watchAddress' }, { name: 'agent', options: agents, value: agents[0] }], t('watchHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  if (!facts.isCalled(values.watchAddress)) return toast('failed', t('refused'), t('badWatch'))
+  await send(values.agent, `create watch ${values.name} ${values.watchAddress}`)
+}
+
+async function followUnit(agents, known = '') {
+  const values = await ask(t('unitNew'), t('unitNew'), [{ name: 'name', value: facts.nameFrom(known) }, { name: 'unitName', value: known }, { name: 'agent', options: agents, value: agents[0] }], t('unitHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  const unit = values.unitName.trim().replace(/\.service$/, '')
+  if (!facts.isUnit(unit)) return toast('failed', t('refused'), t('badUnit'))
+  await send(values.agent, `create unit ${values.name} ${unit}`)
+}
+
+// The key is drawn here and shown once: the host only ever has its public half.
+async function drawTunnelKey() {
+  const pair = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits'])
+  const inText = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
+  const secret = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey)).slice(-32)
+  return { secret: inText(secret), key: inText(await crypto.subtle.exportKey('raw', pair.publicKey)) }
+}
+
+// Said on both sides: the gateway is told who calls, then the host whom to call.
+async function linkHost(gateways, hidden) {
+  const values = await ask(t('tunnelLink'), t('tunnelLink'), [
+    { name: 'tunnelHidden', options: hidden.map(({ agent }) => agent), isRaw: true, value: hidden[0].agent },
+    { name: 'tunnelGateway', options: gateways.map(({ agent }) => agent), isRaw: true, value: gateways[0].agent },
+  ], t('tunnelHelp'))
+  if (!values) return
+  const host = hidden.find(({ agent }) => agent === values.tunnelHidden)
+  const gateway = gateways.find(({ agent }) => agent === values.tunnelGateway)
+  if (host.agent === gateway.agent) return toast('failed', t('refused'), t('tunnelSame'))
+  if (!facts.isName(host.agent)) return toast('failed', t('refused'), t('badName'))
+  try {
+    const steps = [[gateway.agent, () => `create device ${host.agent} ${host.key}`], [gateway.agent, () => 'declared'], [host.agent, (number) => `create uplink gateway ${gateway.endpoint} ${gateway.key} ${gateway.range.replace(/\d+\/24$/, String(number))}`]]
+    let number = null
+    for (const [agent, action] of steps) {
+      const job = await settle(agent, action(number))
+      if (job?.state !== 'succeeded') return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+      number = facts.declared(job.output).numbered.get(host.agent) ?? number
+    }
+    toast('succeeded', t('sent'), t('sentHelp'))
+  } catch (error) {
+    return toast('failed', t('refused'), explain(error))
+  }
+  await load()
+}
+
+// One after the other, and no further than the first that fails.
+async function inOrder(steps) {
+  try {
+    for (const [agent, action] of steps) {
+      const job = await settle(agent, action)
+      if (job?.state !== 'succeeded') {
+        toast('failed', `${agent} · ${t(job?.state ?? 'unconfirmed')}`, job?.output ?? t('noOutput'))
+        return false
+      }
+    }
+    toast('succeeded', t('sent'), t('sentHelp'))
+    return true
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+    return false
+  } finally {
+    await load()
+  }
+}
+
+// Each is told of the other. One that is visited through a gateway cannot be called.
+async function joinHosts(hosts) {
+  const agents = hosts.map(({ agent }) => agent)
+  const values = await ask(t('meshJoin'), t('meshJoin'), [{ name: 'meshFirst', options: agents, isRaw: true, value: agents[0] }, { name: 'meshSecond', options: agents, isRaw: true, value: agents[1] }], t('meshJoinHelp'))
+  if (!values) return
+  const both = [values.meshFirst, values.meshSecond].map((name) => hosts.find(({ agent }) => agent === name))
+  if (both[0] === both[1]) return toast('failed', t('refused'), t('meshSame'))
+  if (!both.every(({ agent }) => facts.isName(agent))) return toast('failed', t('refused'), t('badName'))
+  if (both.every(({ isHidden }) => isHidden)) return toast('failed', t('refused'), t('meshHidden'))
+  const taken = hosts.flatMap(({ address, peers }) => [address, ...peers.map((peer) => peer.address)]).filter(Boolean)
+  const placed = []
+  for (const host of both) {
+    const address = host.address ?? facts.freeMeshAddress(taken)
+    if (!address) return toast('failed', t('refused'), t('meshFull'))
+    taken.push(address)
+    placed.push({ ...host, address, isNew: !host.address })
+  }
+  const told = ({ agent, key, address, endpoint, isHidden }) => `peer ${agent} ${key} ${address} ${isHidden ? '-' : endpoint}`
+  await inOrder([
+    ...placed.filter(({ isNew }) => isNew).map(({ agent, address }) => [agent, `create mesh ${address}`]),
+    [placed[0].agent, told(placed[1])],
+    [placed[1].agent, told(placed[0])],
+  ])
+}
+
+async function partHosts(one, other) {
+  if (await ask(`${one} ↔ ${other}`, t('meshCut'), [], t('meshCutHelp'))) await inOrder([[one, `part ${other}`], [other, `part ${one}`]])
+}
+
+// The port is asked of the host that serves: it alone knows it.
+async function offerService(offers, takers) {
+  const shown = ({ agent, name }) => `${agent} · ${name}`
+  const values = await ask(t('meshOffer'), t('meshOffer'), [
+    { name: 'meshService', options: offers.map(shown), isRaw: true, value: shown(offers[0]) },
+    { name: 'meshTaker', options: takers.map(shown), isRaw: true, value: shown(takers.find(({ agent }) => offers[0].hosts.includes(agent))) },
+    { name: 'variableName', value: 'SERVICE_URL' },
+  ], t('meshOfferHelp'))
+  if (!values) return
+  const offer = offers.find((one) => shown(one) === values.meshService)
+  const taker = takers.find((one) => shown(one) === values.meshTaker)
+  if (!offer.hosts.includes(taker.agent)) return toast('failed', t('refused'), t('meshUnlinked'))
+  if (!isVariable(values.variableName)) return toast('failed', t('refused'), t('badVariable'))
+  const servedOn = async () => {
+    const { mesh } = facts.declared((await settle(offer.agent, 'declared'))?.output)
+    const served = mesh.served.find(({ name }) => name === offer.name)
+    return served ? { port: served.port, isGiven: served.hosts.includes(taker.agent) } : null
+  }
+  try {
+    const before = await servedOn()
+    if (!before?.isGiven && !(await inOrder([[offer.agent, `serve ${offer.name} ${taker.agent}`]]))) return
+    const served = before?.isGiven ? before : await servedOn()
+    if (!served) return toast('failed', t('refused'), t('noOutput'))
+    await inOrder([[taker.agent, `reach ${taker.name} ${values.variableName} ${offer.name} ${offer.agent} ${served.port}`]])
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
+// What nobody uses any more on a host is no longer lent to it.
+async function stopUse(agent, { name, variable, service, host }, isStillUsed) {
+  if (!(await ask(`${service} · ${host}`, t('meshStop'), [], t('meshStopHelp')))) return
+  await inOrder([[agent, `unreach ${name} ${variable}`], ...(isStillUsed ? [] : [[host, `unserve ${service} ${agent}`]])])
+}
+
+async function publishThrough(gateways) {
+  const among = gateways.flatMap(({ agent, devices }) => devices.map(({ name }) => `${agent} → ${name}`))
+  const values = await ask(t('tunnelPublish'), t('tunnelPublish'), [{ name: 'name' }, { name: 'address' }, { name: 'tunnelBy', options: among, isRaw: true, value: among[0] }, { name: 'tunnelHow', options: ['https', 'http'], isRaw: true, value: 'https' }], t('tunnelPublishHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  const domain = values.address.trim().toLowerCase()
+  if (!facts.isDomain(domain)) return toast('failed', t('refused'), t('badAddress'))
+  const [agent, device] = values.tunnelBy.split(' → ')
+  await send(agent, `create relay ${values.name} ${domain} ${device} ${values.tunnelHow}`)
+}
+
+async function newDevice(hosts) {
+  const agents = hosts.map(({ agent }) => agent)
+  const values = await ask(t('deviceNew'), t('deviceNew'), [{ name: 'name' }, { name: 'agent', options: agents, isRaw: true, value: agents[0] }, { name: 'deviceKey', optional: true }], t('deviceHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  if (values.deviceKey && !facts.isTunnelKey(values.deviceKey)) return toast('failed', t('refused'), t('badDeviceKey'))
+  let drawn = { secret: null, key: values.deviceKey }
+  try {
+    if (!drawn.key) drawn = await drawTunnelKey()
+  } catch {
+    return toast('failed', t('refused'), t('deviceNoDraw'))
+  }
+  let number = null
+  try {
+    const job = await settle(values.agent, `create device ${values.name} ${drawn.key}`)
+    if (job?.state !== 'succeeded') return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    number = facts.declared((await settle(values.agent, 'declared'))?.output).numbered.get(values.name)
+  } catch (error) {
+    return toast('failed', t('refused'), explain(error))
+  }
+  await load()
+  const host = hosts.find(({ agent }) => agent === values.agent)
+  const address = host.range.replace(/\d+\/24$/, String(number))
+  const text = facts.tunnelText({ ...host, address, secret: drawn.secret })
+  if (await ask(`${t('deviceNew')} · ${values.name}`, t('download'), [], `${t(drawn.secret ? 'deviceOnce' : 'deviceOwn')}\n\n${text}`)) download(`${values.name}.conf`, text)
+}
+
+// Created first as any other image, then the host copies what the former one held.
+async function adopt({ agent, item, images }) {
+  const values = await ask(`${t('foundAdopt')} · ${item.name}`, t('foundAdopt'), [{ name: 'name', value: facts.freeName(item.name) }], `${item.image} · ${agent}\n${t('foundAdoptHelp')}`)
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  if (values.name === item.name) return toast('failed', t('refused'), t('foundSameName'))
+  const actions = [`adopt ${item.engine} ${item.name} ${values.name}`]
+  if (!images.includes(values.name)) actions.unshift(['create image', values.name, item.image, item.port, item.folder].filter(Boolean).join(' '))
+  try {
+    for (const action of actions) {
+      const job = await settle(agent, action)
+      if (job?.state === AWAITING) return toast('running', t(AWAITING), t('foundAwaiting'))
+      if (job?.state !== 'succeeded') return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    }
+    toast('succeeded', t('sent'), t('foundStarted'))
+    await load()
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
+const CALLS_EVERY = { every_1h: '1h', every_24h: '24h', every_7d: '7d', every_31d: '31d' }
+
+// The secret is drawn here and shown once: the host only ever has its digest.
+async function expectSignal(hosts) {
+  const agents = hosts.map(({ agent }) => agent)
+  const values = await ask(t('signalNew'), t('signalNew'), [{ name: 'name' }, { name: 'signalEvery', options: Object.keys(CALLS_EVERY), value: 'every_24h' }, { name: 'agent', options: agents, value: agents[0] }], t('signalHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  const secret = inHex(crypto.getRandomValues(new Uint8Array(HOOK_BYTES)))
+  const digest = inHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))
+  if (!(await send(values.agent, `create signal ${values.name} ${CALLS_EVERY[values.signalEvery]} ${digest}`))) return
+  const { address } = hosts.find(({ agent }) => agent === values.agent)
+  const call = `${address}/${values.name}/${secret}`
+  await ask(`${t('signalNew')} · ${values.name}`, '', [], `${t('signalOnce')}\n\ncurl -fsS '${call}'\n\n${t('signalFailed')}\n\ncurl -fsS '${call}/failed'`)
+}
+
+const SILENT_FOR = { hours_1: 1, hours_4: 4, hours_8: 8, hours_24: 24, hours_168: 168 }
+const SILENT_ON = { everyDay: 'mon,tue,wed,thu,fri,sat,sun', workDays: 'mon,tue,wed,thu,fri', weekEnd: 'sat,sun' }
+const whatToSilence = (names) => ({ name: 'silenceWhat', options: names, labels: { ...Object.fromEntries(names.map((name) => [name, name])), host: t('wholeHost') }, value: names[0] })
+
+async function silence({ agent, names }) {
+  const values = await ask(`${t('silenceOnce')} · ${agent}`, t('silenceOnce'), [whatToSilence(names), { name: 'silenceFor', options: Object.keys(SILENT_FOR), value: 'hours_1' }, { name: 'silenceWhy' }], t('silenceHelp'))
+  if (!values) return
+  if (!facts.isReason(values.silenceWhy)) return toast('failed', t('refused'), t('badWhy'))
+  await keepQuiet(agent, `silence ${values.silenceWhat} ${SILENT_FOR[values.silenceFor]}h ${values.silenceWhy.trim()}`, 'silenced', 'silencedHelp')
+}
+
+async function silenceWeekly({ agent, names }) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const values = await ask(`${t('silenceWeekly')} · ${agent}`, t('silenceWeekly'), [whatToSilence(names), { name: 'silenceDays', options: Object.keys(SILENT_ON), value: 'everyDay' }, { name: 'silenceHours', value: '02:00-04:00' }, { name: 'silenceWhy' }], `${t('silenceWeeklyHelp')}\n${zone}`)
+  if (!values) return
+  const span = values.silenceHours.replace(/\s/g, '')
+  if (!facts.isSpan(span)) return toast('failed', t('refused'), t('badSpan'))
+  if (!facts.isReason(values.silenceWhy)) return toast('failed', t('refused'), t('badWhy'))
+  await keepQuiet(agent, `silence ${values.silenceWhat} ${SILENT_ON[values.silenceDays]} ${span} ${zone} ${values.silenceWhy.trim()}`, 'silenced', 'silencedHelp')
+}
+
+const endSilence = ({ agent, name }) => keepQuiet(agent, `unsilence ${name}`, 'silenceOver', 'silenceOverHelp')
+
+async function keepQuiet(agent, action, done, after) {
+  if (!(await changeVariable(agent, action, done, after))) return
+  await settle(agent, 'silences').catch(() => null)
+  await load()
+}
+
+async function newPortal(agents) {
+  const values = await ask(t('newPortal'), t('newPortal'), [{ name: 'name' }, { name: 'agent', options: agents, value: agents[0] }], t('portalsNote'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  await send(values.agent, `create portal ${values.name}`)
+}
+
+async function portalLink(agents) {
+  const values = await ask(t('portalLink'), t('portalLink'), [{ name: 'name' }, { name: 'linkAddress' }, { name: 'circles', value: '', optional: true }, { name: 'agent', options: agents, value: agents[0] }], t('portalLinkHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  if (!facts.isCalled(values.linkAddress) || values.linkAddress.startsWith('tcp:')) return toast('failed', t('refused'), t('badLinkAddress'))
+  const groups = facts.circles(values.circles)
+  if (groups === null) return toast('failed', t('refused'), t('badCircles'))
+  const wanted = `create link ${values.name} ${values.linkAddress}`
+  await send(values.agent, groups.length ? `${wanted} for ${groups.join(',')}` : wanted)
 }
 
 async function newStatusPage(agents) {
@@ -940,11 +1581,13 @@ const drawn = screens({
     allowKey,
     sleep: changeSleep,
     attach: attachDatabase,
+    borrow: borrowVariables,
+    mount: mountFiles,
     addHook,
     linkForge,
     recipe: changeRecipe,
     header: addHeader,
-    movePath,
+    movePath, cachePath, connectShare, scrape, welcome, ruleMeasure, showFigure, newBoard, importBoard, removeBoard, newPanel, movePanel, removePanel, readBoard,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,
@@ -958,10 +1601,20 @@ const drawn = screens({
     lend: lendDatabase,
     point: pointAddress,
     unpoint: unpointAddress,
+    prepareSystem,
+    applySystem,
+    returnSystem,
+    restartHost,
+    runScript,
+    stopScript,
+    turnScript,
     recall: recallDatabase,
     fill: fillDatabase,
     thaw: thawBuilds,
     publish: publishNow,
+    publishTogether,
+    label: labelService,
+    together: () => together,
     copies: changeCopies,
     refresh: refreshPage,
     schedule: scheduleTask,
@@ -973,13 +1626,36 @@ const drawn = screens({
     setVariable,
     setChannel,
     setDrain,
+    setReceiver,
+    resend,
     importVariables,
     unsetVariable,
+    setAssistant,
     newGroup,
+    setRelay,
+    tryRelay,
+    giveFiles,
     newStatusPage,
+    newPortal,
+    silence,
+    silenceWeekly,
+    endSilence,
+    portalLink,
+    watchAddress,
+    expectSignal,
+    followUnit,
+    adopt,
+    newDevice,
+    linkHost,
+    joinHosts,
+    partHosts,
+    offerService,
+    stopUse,
+    publishThrough,
     announce,
     takeGroup,
     create: createApp,
+    createFromRecipe,
     detail,
     place,
     revoke,
@@ -1015,7 +1691,7 @@ function lead() {
   if (!call || page === 'service') return []
   if (!isDrawn(page)) return [...PAGES[page].toolbar(), button(t('refresh'), load)]
   const creates = ['home', 'projects', 'services', 'deployments', 'data']
-  const measures = ['services', 'nixos', 'network', 'observability', 'security', 'catalogue', 'backupsPage', 'secrets']
+  const measures = ['services', 'nixos', 'network', 'observability', 'security', 'catalogue', 'backupsPage', 'secrets', 'automation', 'integrations']
   return [
     ...(page === 'machines' ? [button(t('place'), () => place()), button(t('enrol'), enrol, 'primary')] : []),
     ...(measures.includes(page) ? [drawn.measureButton()] : []),
@@ -1063,8 +1739,8 @@ async function attention() {
 // announced and not built yet.
 const GROUPS = {
   infrastructure: ['machines', 'nixos', 'network', 'data', 'secrets', 'backupsPage'],
-  operations: ['observability', 'security', 'logs', 'jobs', 'alerts', 'automation*'],
-  administration: ['rights', 'teams', 'audit', 'mcp', 'integrations*', 'settings'],
+  operations: ['observability', 'boards', 'security', 'logs', 'jobs', 'alerts', 'automation'],
+  administration: ['rights', 'teams', 'audit', 'mcp', 'integrations', 'settings'],
 }
 
 const groupOf = (name) => Object.keys(GROUPS).find((group) => GROUPS[group].includes(name))
@@ -1282,12 +1958,13 @@ async function gather(wanted) {
   }
   const readings = new Map(latest.map(([key, id]) => [key, { id, output: outputs.get(id) }]))
   const rules = wanted === 'service' ? await call('rules') : []
+  const boards = wanted === 'boards' ? await call('boards') : []
   // Only the sample has a release history: the controller does not collect it yet.
   const releases = sample ? deployments(await (await fetch('sample.json')).json()) : null
   const now = Date.now()
   if (now - (samples.at(-1)?.at ?? 0) >= REFRESH / 2) samples.push(facts.sample(agents, now))
   if (samples.length > SAMPLES_KEPT) samples.shift()
-  return { agents, jobs, services, audit, health, readings, rules, releases }
+  return { agents, jobs, services, audit, health, readings, rules, boards, releases }
 }
 
 async function read(wanted) {

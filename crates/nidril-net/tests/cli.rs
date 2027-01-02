@@ -225,3 +225,91 @@ fn version_one_keeps_its_fields_and_their_types() {
     }
     assert_eq!(lab.api("health", &json!({})).1["api"], 1);
 }
+
+#[test]
+fn a_host_moves_to_another_controller_and_the_former_one_cannot_act() {
+    let (former, next) = (Lab::new(), Lab::new());
+    fs::create_dir(former.dir.join("host")).unwrap();
+    let host = former.dir.join("host");
+    let at = |name: &str| host.join(name).to_str().unwrap().to_string();
+    let ok = |output: Output| {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    };
+    ok(former.fleet(&["agent-keys", "host"]));
+    ok(former.fleet(&["issue", "state", "host/agent.csr", "web", "host/agent.crt"]));
+    let run = |seen: &str| {
+        Command::new(env!("CARGO_BIN_EXE_nidril-fleet"))
+            .args(["agent-run", "host", seen])
+            .current_dir(&former.dir)
+            .spawn()
+            .unwrap()
+    };
+    let wait = |lab: &Lab, job: &str| {
+        (0..100).any(|_| {
+            thread::sleep(Duration::from_millis(50));
+            ok(lab.fleet(&["job", "state", job])) == "Succeeded"
+        })
+    };
+    let mut agent = run(&former.address);
+    let job = ok(former.fleet(&["submit", "state", "web", "a", "diagnose"]));
+    assert!(wait(&former, &job));
+    agent.kill().unwrap();
+    agent.wait().unwrap();
+
+    // Without a request, or not known there, nothing moves.
+    let moving =
+        |ca: &str| former.fleet(&["agent-move", "host", "host/given.crt", ca, &next.address]);
+    assert!(!moving("out/ca.crt").status.success());
+    ok(former.fleet(&["agent-request", "host"]));
+    let before = fs::read(at("ca.crt")).unwrap();
+    ok(former.fleet(&["issue", "state", "host/next.csr", "other", "host/given.crt"]));
+    fs::write(at("ca.crt"), &before).unwrap();
+    assert!(!moving("out/ca.crt").status.success());
+    assert_eq!(fs::read(at("ca.crt")).unwrap(), before);
+    assert!(!host.join("controller").exists());
+
+    let old_key = fs::read(at("agent.key")).unwrap();
+    ok(next.fleet(&["issue", "state", &at("next.csr"), "edge", "out/edge.crt"]));
+    fs::copy(next.dir.join("out/edge.crt"), at("given.crt")).unwrap();
+    let authority = next.dir.join("out/ca.crt");
+    ok(moving(authority.to_str().unwrap()));
+    assert_ne!(fs::read(at("agent.key")).unwrap(), old_key);
+    assert!(!host.join("next.key").exists());
+
+    // The address of the service did not change: what was moved wins.
+    let mut agent = run(&former.address);
+    let job = ok(next.fleet(&["submit", "state", "edge", "a", "diagnose"]));
+    let done = wait(&next, &job);
+    let late = ok(former.fleet(&["submit", "state", "web", "b", "diagnose"]));
+    thread::sleep(Duration::from_secs(1));
+    let state = ok(former.fleet(&["job", "state", &late]));
+    agent.kill().unwrap();
+    agent.wait().unwrap();
+    assert!(done);
+    assert_eq!(state, "Queued");
+}
+
+#[test]
+fn the_client_has_every_call_of_the_description_and_no_key() {
+    let api: Value = serde_json::from_str(include_str!("../openapi.json")).unwrap();
+    let made = Command::new(env!("CARGO_BIN_EXE_nidril-fleet"))
+        .arg("client")
+        .output()
+        .unwrap();
+    assert!(made.status.success());
+    let text = String::from_utf8(made.stdout).unwrap();
+    let calls = api["paths"].as_object().unwrap();
+    for path in calls.keys() {
+        let name = path.strip_prefix("/api/").unwrap();
+        assert!(text.contains(&format!("    def {name}(self")), "{name}");
+    }
+    assert_eq!(text.matches("    def ").count(), calls.len() + 4);
+    assert!(text.contains("def submit(self, agent, key, action):"));
+    assert!(text.contains("before=None"));
+    assert!(!text.contains('@') && !text.contains("BEGIN"));
+}

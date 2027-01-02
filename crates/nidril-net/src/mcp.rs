@@ -2,6 +2,7 @@
 //! only reads, unless it is started to act: then it offers every call of the API.
 //! Either way the controller decides, as for anything else that operator asks.
 
+use crate::{publish_together, Patience};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -12,8 +13,8 @@ const PATIENCE: u32 = 60;
 const SCHEMA: &str = include_str!("../openapi.json");
 
 /// What changes nothing, among the calls of the API.
-const READS: [&str; 9] = [
-    "schema", "me", "health", "agents", "jobs", "job", "rules", "members", "audit",
+const READS: [&str; 10] = [
+    "schema", "me", "health", "agents", "jobs", "job", "rules", "members", "boards", "audit",
 ];
 
 /// A tool for each call of the API, read from its own description: none is forgotten.
@@ -48,6 +49,13 @@ fn offered(is_acting: bool) -> Value {
     let Some(list) = all.as_array_mut().filter(|_| is_acting) else {
         return all;
     };
+    list.push(json!({
+        "name": "publish_together",
+        "description": "Publish every application that bears a label, on all hosts, with the outcome of each. One still unfinished after a minute is told so: read its builds later",
+        "inputSchema": { "type": "object", "required": ["label"],
+            "properties": { "label": { "type": "string" } } },
+        "annotations": { "readOnlyHint": false, "destructiveHint": true },
+    }));
     let calls = api_tools();
     list.retain(|tool| calls.iter().all(|call| call["name"] != tool["name"]));
     list.extend(calls);
@@ -180,6 +188,14 @@ pub fn mcp_message(
                     tool @ ("logs" | "inspect" | "ports" | "capabilities" | "vulnerabilities"
                     | "decisions" | "stages" | "pages" | "copies"),
                 ) => read(call, tool, &params["arguments"], key, wait),
+                Some("publish_together") if is_acting => {
+                    let label = params["arguments"]["label"].as_str().unwrap_or_default();
+                    let patience = Patience {
+                        wait,
+                        ..Patience::SHORT
+                    };
+                    publish_together(label, key, patience, call).map(|(told, _)| told)
+                }
                 Some(name) if is_acting && is_call(name) => {
                     let body = params.get("arguments").cloned().unwrap_or(json!({}));
                     ask(call, name, &body).map(|answer| answer.to_string())

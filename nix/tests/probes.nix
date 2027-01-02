@@ -6,9 +6,33 @@ let
     tag = "latest";
     copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
   };
+  # It ends within days, which a page that answers does not say.
+  certificate = pkgs.runCommand "certificate" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+    mkdir $out
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=ca.test -keyout ca.key -out $out/ca.pem
+    openssl req -newkey rsa:2048 -nodes -subj /CN=partner.test -keyout $out/key.pem -out asked.pem
+    cp ca.key $out/ca.key
+    cp asked.pem $out/asked.pem
+  '';
+  partner = pkgs.writeText "partner.py" ''
+    import ssl, sys
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+    server = HTTPServer(("127.0.0.1", 8443), Page)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain("/var/lib/partner.pem", "${certificate}/key.pem")
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.serve_forever()
+  '';
   declared = tool: pkgs.writeText "declared.json" (builtins.toJSON {
     apps = {
       probes = { kind = "brick"; inherit tool; };
+      partner = { kind = "watch"; address = "https://partner.test:8443/health"; };
+      mail = { kind = "watch"; address = "tcp://mail.test:2626"; };
       open = { kind = "status"; shown = [ "web" ]; domain = "status.home.test"; public = false; };
       api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; database = false; cache = false; };
       web = {
@@ -25,6 +49,31 @@ pkgs.testers.runNixOSTest {
     virtualisation.memorySize = 2048;
     virtualisation.diskSize = 4096;
     environment.systemPackages = [ pkgs.python3 ];
+    networking.hosts."127.0.0.1" = [ "partner.test" "mail.test" ];
+    security.pki.certificateFiles = [ "${certificate}/ca.pem" ];
+    systemd.services.partner = {
+      wantedBy = [ "multi-user.target" ];
+      before = [ "gatus.service" ];
+      preStart = "${pkgs.openssl}/bin/openssl x509 -req -days 5 -in ${certificate}/asked.pem -CA ${certificate}/ca.pem -CAkey ${certificate}/ca.key -extfile <(echo subjectAltName=DNS:partner.test) -out /var/lib/partner.pem";
+      serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${partner}";
+    };
+    systemd.services.mail = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -m http.server 2626 --bind 127.0.0.1 --directory /var/empty";
+    };
+    systemd.services.phone = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${pkgs.writeText "phone.py" ''
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        class Phone(BaseHTTPRequestHandler):
+            def do_POST(self):
+                with open("/tmp/told", "ab") as told:
+                    told.write(self.rfile.read(int(self.headers["Content-Length"])) + b"\n")
+                self.send_response(200)
+                self.end_headers()
+        HTTPServer(("127.0.0.1", 9999), Phone).serve_forever()
+      ''}";
+    };
     services.nidril = {
       enable = true;
       domain = "home.test";
@@ -33,6 +82,7 @@ pkgs.testers.runNixOSTest {
       executor.enable = true;
       declare = { enable = true; file = declared "gatus"; };
       probes.every = "2s";
+      alerts = { enable = true; url = "http://127.0.0.1:9999/"; schedule = "yearly"; };
       containers.web = {
         image = lib.mkForce "localhost/nidril-test:latest";
         imageFile = image;
@@ -104,6 +154,38 @@ pkgs.testers.runNixOSTest {
         machine.succeed("curl -fs -o /dev/null -H 'Host: probes.home.test' http://127.0.0.1/")
         machine.fail("ss -ltn | grep -E '(0.0.0.0|\\*):300[12]'")
         machine.fail(f"runuser -u nobody -- cat {STATUS}")
+
+    def told():
+        machine.succeed("systemctl start nidril-probes.service nidril-alerts.service")
+        return machine.succeed("cat /tmp/told 2>/dev/null || true")
+
+    with subtest("what is elsewhere is watched too, and a certificate that ends is told while the page answers"):
+        seen("^partner up ")
+        seen("^mail up ")
+        seen("^expiring=partner$")
+        assert "the certificate of partner ends within 14 days" in told()
+        assert not any(f"{name} no longer answers" in told() for name in ["partner", "mail"]), told()
+
+    with subtest("one that stops is told once it has missed several calls, and told again when it is over"):
+        machine.succeed("systemctl stop mail.service")
+        seen("^failing=mail ([3-9]|[1-9][0-9])$")
+        assert told().count("mail no longer answers") == 1, told()
+        assert told().count("mail no longer answers") == 1, told()
+        machine.succeed("systemctl start mail.service")
+        seen("^mail up ")
+        assert "over: mail no longer answers" in told(), told()
+
+    with subtest("when nothing elsewhere answers, the host is named and no target is said to be down"):
+        machine.succeed("rm /tmp/told; systemctl stop mail.service partner.service")
+        seen("^cut=yes$")
+        seen("^mail unknown ")
+        seen("^partner unknown ")
+        seen("^web up ")
+        news = told()
+        assert news.count("nothing elsewhere answers this host") == 1 and "mail" not in news and "partner no" not in news, news
+        machine.succeed("systemctl start mail.service partner.service")
+        seen("^partner up ")
+        assert "over: nothing elsewhere answers" in told(), told()
 
     with subtest("when the tool itself is down, nothing is still said to be up"):
         machine.succeed("systemctl stop gatus.service")

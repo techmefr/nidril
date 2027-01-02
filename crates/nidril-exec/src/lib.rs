@@ -20,6 +20,11 @@ use std::{
 };
 
 /// Room for a sealed value.
+/// The host itself, where the name of an application is expected.
+const DOORS: &str = "/run/nidril-doors/status";
+/// One for each web port, and where the former proxy went.
+const MOST_DOORS: usize = 3;
+const HOST: &str = "host";
 const MAX_REQUEST: u64 = 8 * 1024;
 const MAX_REPLY: u64 = 4 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -39,18 +44,29 @@ const SENSITIVE: [&str; 6] = [
     "apikey",
 ];
 
+mod components;
 mod databases;
 mod decisions;
 mod declare;
 mod dns;
+mod figures;
 mod inbox;
+pub mod procfile;
+pub mod proposal;
+mod rules;
+mod script;
+mod silence;
 mod stages;
+mod upgrade;
 mod variables;
 pub use databases::Database;
 pub use decisions::Decision;
 pub use declare::{Change, Kind, Plan};
 pub use dns::Dns;
+pub use script::Script;
+pub use silence::Silence;
 pub use stages::Step;
+pub use upgrade::Upgrade;
 pub use variables::Variable;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -73,10 +89,22 @@ pub enum Action {
         name: String,
         words: String,
     },
+    /// How often a rule would have told something, over the measures kept.
+    Foresee {
+        name: String,
+        rule: String,
+    },
+    /// A measure of an application, or of the host itself, over some hours.
+    Draw {
+        name: String,
+        drawing: String,
+    },
     /// State and resource use of one declared service.
     Inspect(String),
     /// Known vulnerabilities of one application, as last written by the scan.
     Vulnerabilities(String),
+    /// Which applications hold a component of this name.
+    Uses(String),
     /// What was decided of the known flaws, and whether it still stands.
     Decisions,
     /// Put off, accept or open again one known flaw.
@@ -99,6 +127,10 @@ pub enum Action {
     Audit,
     /// How the disks and the arrays of this host are.
     Disks,
+    /// What takes the disk of this host, and what can be freed.
+    Space,
+    /// Who can open a session on this host, and with which keys.
+    Accounts,
     /// What the firewall lets in.
     Firewall,
     /// What is backed up, when, and whether it was restored.
@@ -113,6 +145,57 @@ pub enum Action {
     Dns,
     /// Have one point here, or where it did before.
     Point(Dns),
+    /// Which packages the system runs, and which newer ones were prepared.
+    System,
+    /// Which scripts this host offers, and how the last ones ended.
+    Scripts,
+    /// Who is told what happens here, and what was sent.
+    Events,
+    /// Send one of them again.
+    Resend(String),
+    /// Start, stop or put aside one of them.
+    Script(Script),
+    /// Give a group of variables a space for files, and what opens it.
+    Files(String),
+    /// Send a short message through the relay a group of variables describes.
+    /// Read what a repository asks for itself. Nothing is changed.
+    Propose {
+        name: String,
+        source: String,
+        branch: String,
+    },
+    Mail {
+        group: String,
+        to: String,
+    },
+    /// What is not told for now, and until when.
+    Silences,
+    /// How the services that are only looked at are.
+    Units,
+    /// What tasks that run elsewhere said, and when each is due.
+    Signals,
+    /// The devices of the private network, and when each last came.
+    Devices,
+    /// The key of this host, and the lines to the others.
+    Mesh,
+    /// The key of this host, and the line to its gateway.
+    Uplink,
+    /// How a NAS of the house says it is.
+    Nas(String),
+    /// The domains brought by the customers of an application.
+    Domains,
+    /// What runs on this host without Nidril.
+    Found,
+    /// Take over a container started without Nidril, as a declared application.
+    Adopt {
+        engine: String,
+        container: String,
+        name: String,
+    },
+    /// Keep quiet about something, or tell it again.
+    Silence(Silence),
+    /// Move the whole system to other packages.
+    Upgrade(Upgrade),
     /// Which databases may be opened or filled, and what was done of it.
     Databases,
     /// Open one for a while, shut it, or fill it from a file.
@@ -184,12 +267,44 @@ impl fmt::Display for Refused {
 }
 impl std::error::Error for Refused {}
 
+/// What marks one thing sent to one receiver.
+fn is_delivery(text: &str) -> bool {
+    text.len() == 12 && text.bytes().all(|b| b"0123456789abcdef".contains(&b))
+}
+
+/// Only what needs no quoting anywhere, which nearly all addresses are.
+fn is_address(text: &str) -> bool {
+    let Some((person, domain)) = text.split_once('@') else {
+        return false;
+    };
+    let plain = |part: &str, more: &[u8]| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || more.contains(&b))
+    };
+    person.len() <= 64
+        && domain.len() <= 190
+        && plain(person, b"._+-")
+        && plain(domain, b".-")
+        && domain.contains('.')
+}
+
 fn is_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 63
         && name
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The name a person gave to a container, which is not one of ours.
+fn is_container(name: &str) -> bool {
+    (1..=MOST_CONTAINER).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
 }
 
 /// The copy is always named: by the time it is approved, the last one may be another.
@@ -211,9 +326,24 @@ impl FromStr for Action {
                 name: (*name).into(),
                 words: words.join(" "),
             }),
+            ["foresee", name, words @ ..] if is_name(name) && rules::is_rule(words) => {
+                Ok(Self::Foresee {
+                    name: (*name).into(),
+                    rule: words.join(" "),
+                })
+            }
+            ["draw", name, words @ ..]
+                if is_name(name) && rules::is_drawing(*name == HOST, words) =>
+            {
+                Ok(Self::Draw {
+                    name: (*name).into(),
+                    drawing: words.join(" "),
+                })
+            }
             ["inspect", name] if is_name(name) => Ok(Self::Inspect((*name).into())),
             ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
             ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
+            ["uses", text] if components::is_component(text) => Ok(Self::Uses((*text).into())),
             ["decisions"] => Ok(Self::Decisions),
             words @ ["postpone" | "accept" | "reopen", ..] => {
                 Decision::parse(words).map(Self::Decide).ok_or(Refused)
@@ -226,6 +356,8 @@ impl FromStr for Action {
             ["certificates"] => Ok(Self::Certificates),
             ["audit"] => Ok(Self::Audit),
             ["disks"] => Ok(Self::Disks),
+            ["space"] => Ok(Self::Space),
+            ["accounts"] => Ok(Self::Accounts),
             ["firewall"] => Ok(Self::Firewall),
             ["backups"] => Ok(Self::Backups),
             ["restore", name, what] if is_name(name) && is_restorable(what) => Ok(Self::Restore {
@@ -233,6 +365,47 @@ impl FromStr for Action {
                 what: (*what).into(),
             }),
             ["dns"] => Ok(Self::Dns),
+            ["system"] => Ok(Self::System),
+            ["scripts"] => Ok(Self::Scripts),
+            ["events"] => Ok(Self::Events),
+            ["resend", id] if is_delivery(id) => Ok(Self::Resend((*id).into())),
+            ["files", group] if is_name(group) => Ok(Self::Files((*group).into())),
+            ["propose", name, source, branch]
+                if is_name(name) && declare::is_fetched(source) && declare::is_branch(branch) =>
+            {
+                Ok(Self::Propose {
+                    name: (*name).into(),
+                    source: (*source).into(),
+                    branch: (*branch).into(),
+                })
+            }
+            ["mail", group, to] if is_name(group) && is_address(to) => Ok(Self::Mail {
+                group: (*group).into(),
+                to: (*to).into(),
+            }),
+            ["silences"] => Ok(Self::Silences),
+            ["signals"] => Ok(Self::Signals),
+            ["devices"] => Ok(Self::Devices),
+            ["uplink"] => Ok(Self::Uplink),
+            ["mesh"] => Ok(Self::Mesh),
+            ["nas", name] if is_name(name) => Ok(Self::Nas((*name).into())),
+            ["domains"] => Ok(Self::Domains),
+            ["found"] => Ok(Self::Found),
+            ["adopt", engine @ ("docker" | "podman"), container, name]
+                if is_container(container) && declare::is_name(name) =>
+            {
+                Ok(Self::Adopt {
+                    engine: (*engine).into(),
+                    container: (*container).into(),
+                    name: (*name).into(),
+                })
+            }
+            ["units"] => Ok(Self::Units),
+            words @ ["silence" | "unsilence", ..] => {
+                Silence::parse(words).map(Self::Silence).ok_or(Refused)
+            }
+            ["script", words @ ..] => Script::parse(words).map(Self::Script).ok_or(Refused),
+            ["upgrade", words @ ..] => Upgrade::parse(words).map(Self::Upgrade).ok_or(Refused),
             words @ ["point" | "unpoint", ..] => Dns::parse(words).map(Self::Point).ok_or(Refused),
             ["databases"] => Ok(Self::Databases),
             words @ ["lend" | "recall" | "load", ..] => {
@@ -273,7 +446,9 @@ impl FromStr for Action {
             | ["use", ..]
             | ["route", ..]
             | ["redirect" | "unredirect", _, _]
-            | ["open" | "close", ..]
+            | ["open" | "close" | "warn" | "mount" | "unmount" | "vouch" | "cache"
+            | "uncache" | "purge" | "connect" | "disconnect" | "scrape" | "unscrape"
+            | "welcome" | "unwelcome" | "rule" | "unrule" | "indicate" | "unindicate", ..]
             | ["join" | "leave", ..]
             | ["share" | "unshare" | "announce" | "withdraw", ..]
             | ["previews", _, _]
@@ -285,9 +460,13 @@ impl FromStr for Action {
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit" | "maintain" | "before" | "proxy" | "header"
             | "unheader" | "key" | "unkey" | "sleep" | "attach" | "detach" | "hook"
-            | "unhook" | "recipe" | "forward" | "unforward", ..]
+            | "unhook" | "recipe" | "label" | "protect" | "unprotect" | "borrow"
+            | "unborrow" | "peer" | "part" | "serve" | "unserve" | "reach" | "unreach"
+            | "forward" | "unforward", ..]
             | ["measure" | "audience", _, _]
-            | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
+            | ["remove" | "together", ..]) => {
+                Change::parse(words).map(Self::Declare).ok_or(Refused)
+            }
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
                 from: from.parse().map_err(|_| Refused)?,
@@ -303,9 +482,12 @@ impl fmt::Display for Action {
             Self::Status(name) => write!(f, "status {name}"),
             Self::Logs(name) => write!(f, "logs {name}"),
             Self::Find { name, words } => write!(f, "find {name} {words}"),
+            Self::Foresee { name, rule } => write!(f, "foresee {name} {rule}"),
+            Self::Draw { name, drawing } => write!(f, "draw {name} {drawing}"),
             Self::Inspect(name) => write!(f, "inspect {name}"),
             Self::Vulnerabilities(name) => write!(f, "vulnerabilities {name}"),
             Self::Explanation(name) => write!(f, "explanation {name}"),
+            Self::Uses(text) => write!(f, "uses {text}"),
             Self::Decisions => f.write_str("decisions"),
             Self::Decide(decision) => decision.fmt(f),
             Self::Variable(variable) => variable.fmt(f),
@@ -322,10 +504,40 @@ impl fmt::Display for Action {
             Self::Certificates => f.write_str("certificates"),
             Self::Audit => f.write_str("audit"),
             Self::Disks => f.write_str("disks"),
+            Self::Space => f.write_str("space"),
+            Self::Accounts => f.write_str("accounts"),
             Self::Firewall => f.write_str("firewall"),
             Self::Backups => f.write_str("backups"),
             Self::Restore { name, what } => write!(f, "restore {name} {what}"),
             Self::Dns => f.write_str("dns"),
+            Self::System => f.write_str("system"),
+            Self::Scripts => f.write_str("scripts"),
+            Self::Events => f.write_str("events"),
+            Self::Resend(id) => write!(f, "resend {id}"),
+            Self::Files(group) => write!(f, "files {group}"),
+            Self::Propose {
+                name,
+                source,
+                branch,
+            } => write!(f, "propose {name} {source} {branch}"),
+            Self::Mail { group, to } => write!(f, "mail {group} {to}"),
+            Self::Silences => f.write_str("silences"),
+            Self::Signals => f.write_str("signals"),
+            Self::Devices => f.write_str("devices"),
+            Self::Uplink => f.write_str("uplink"),
+            Self::Mesh => f.write_str("mesh"),
+            Self::Nas(name) => write!(f, "nas {name}"),
+            Self::Domains => f.write_str("domains"),
+            Self::Found => f.write_str("found"),
+            Self::Adopt {
+                engine,
+                container,
+                name,
+            } => write!(f, "adopt {engine} {container} {name}"),
+            Self::Units => f.write_str("units"),
+            Self::Silence(asked) => asked.fmt(f),
+            Self::Script(asked) => asked.fmt(f),
+            Self::Upgrade(asked) => asked.fmt(f),
             Self::Point(asked) => asked.fmt(f),
             Self::Databases => f.write_str("databases"),
             Self::Database(database) => database.fmt(f),
@@ -372,20 +584,41 @@ pub struct Executor {
     /// Where creations asked from the console are written.
     declarations: Option<PathBuf>,
     scans: Option<PathBuf>,
+    components: Option<PathBuf>,
     decisions: Option<PathBuf>,
     explanations: Option<PathBuf>,
     probes: Option<PathBuf>,
     kept: Option<PathBuf>,
+    rules: Option<PathBuf>,
     signin: Option<PathBuf>,
     metrics: Option<PathBuf>,
     requests: Option<PathBuf>,
     certificates: Option<PathBuf>,
+    /// Who holds the web ports, as the host last noted it.
+    doors: PathBuf,
     audit: Option<PathBuf>,
     disks: Option<PathBuf>,
+    space: Option<PathBuf>,
+    accounts: Option<PathBuf>,
     firewall: Option<PathBuf>,
     backups: Option<PathBuf>,
     databases: Option<PathBuf>,
     dns: Option<PathBuf>,
+    system: Option<PathBuf>,
+    scripts: Option<PathBuf>,
+    events: Option<PathBuf>,
+    files: Option<PathBuf>,
+    mail: Option<PathBuf>,
+    proposals: Option<PathBuf>,
+    silences: Option<PathBuf>,
+    signals: Option<PathBuf>,
+    network: Option<PathBuf>,
+    uplink: Option<PathBuf>,
+    mesh: Option<PathBuf>,
+    nas: Option<PathBuf>,
+    domains: Option<PathBuf>,
+    found: Option<PathBuf>,
+    takes: bool,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
@@ -418,20 +651,40 @@ impl Executor {
             net: "/proc/net".into(),
             declarations: None,
             scans: None,
+            components: None,
             decisions: None,
             explanations: None,
             probes: None,
             kept: None,
+            rules: None,
             signin: None,
             metrics: None,
             requests: None,
             certificates: None,
+            doors: DOORS.into(),
             audit: None,
             disks: None,
+            space: None,
+            accounts: None,
             firewall: None,
             backups: None,
             databases: None,
             dns: None,
+            system: None,
+            scripts: None,
+            events: None,
+            files: None,
+            mail: None,
+            proposals: None,
+            silences: None,
+            signals: None,
+            network: None,
+            uplink: None,
+            mesh: None,
+            nas: None,
+            domains: None,
+            found: None,
+            takes: false,
             variables: None,
             guard: None,
             updates: None,
@@ -488,6 +741,12 @@ impl Executor {
         self
     }
 
+    /// Try the rules over the measures kept behind this socket.
+    pub fn with_rules(mut self, socket: PathBuf) -> Self {
+        self.rules = Some(socket);
+        self
+    }
+
     /// Search the journals kept behind this socket.
     pub fn keeping(mut self, socket: PathBuf) -> Self {
         self.kept = Some(socket);
@@ -525,6 +784,12 @@ impl Executor {
         self
     }
 
+    /// Who holds the web ports is noted in this file.
+    pub fn doors(mut self, status: PathBuf) -> Self {
+        self.doors = status;
+        self
+    }
+
     /// Show which certificates are served, kept in this directory.
     pub fn certified(mut self, results: PathBuf) -> Self {
         self.certificates = Some(results);
@@ -537,9 +802,39 @@ impl Executor {
         self
     }
 
+    /// Show what takes the disk of this host, measured in this directory.
+    pub fn with_space(mut self, results: PathBuf) -> Self {
+        self.space = Some(results);
+        self
+    }
+
     /// Show the health of the disks read on this host, kept in this directory.
     pub fn with_disks(mut self, results: PathBuf) -> Self {
         self.disks = Some(results);
+        self
+    }
+
+    /// Show who can open a session on this host, kept in this directory.
+    pub fn with_accounts(mut self, results: PathBuf) -> Self {
+        self.accounts = Some(results);
+        self
+    }
+
+    /// Let containers be given these folders of other machines, and no other.
+    pub fn sharing(mut self, names: Vec<String>) -> Self {
+        self.allowed.shares = names;
+        self
+    }
+
+    /// Let an application ask for a certificate, which the host knows the authority of.
+    pub fn vouching(mut self) -> Self {
+        self.allowed.has_authority = true;
+        self
+    }
+
+    /// Let an application answer the domains its customers bring.
+    pub fn welcoming(mut self) -> Self {
+        self.allowed.has_terms = true;
         self
     }
 
@@ -574,6 +869,107 @@ impl Executor {
     /// Have addresses pointed here, through this directory.
     pub fn pointing(mut self, directory: PathBuf) -> Self {
         self.dns = Some(directory);
+        self
+    }
+
+    /// Give spaces for files through the service of this host, by this directory.
+    pub fn with_files(mut self, directory: PathBuf) -> Self {
+        self.files = Some(directory);
+        self
+    }
+
+    /// Read the recipes of repositories through their service, by this directory.
+    #[must_use]
+    pub fn with_proposals(mut self, directory: PathBuf) -> Self {
+        self.proposals = Some(directory);
+        self
+    }
+
+    /// Try the mail relays of this host through its service, by this directory.
+    pub fn with_mail(mut self, directory: PathBuf) -> Self {
+        self.mail = Some(directory);
+        self
+    }
+
+    /// Keep quiet about what is asked, through this directory.
+    pub fn with_silences(mut self, directory: PathBuf) -> Self {
+        self.silences = Some(directory);
+        self
+    }
+
+    /// Show how the NAS of the house are, from this directory.
+    #[must_use]
+    pub fn with_nas(mut self, directory: PathBuf) -> Self {
+        self.nas = Some(directory);
+        self
+    }
+
+    /// Show the lines to the other hosts, kept in this directory.
+    #[must_use]
+    pub fn with_mesh(mut self, directory: PathBuf) -> Self {
+        self.mesh = Some(directory);
+        self
+    }
+
+    /// Show the line to the gateway, kept in this directory.
+    #[must_use]
+    pub fn with_uplink(mut self, directory: PathBuf) -> Self {
+        self.uplink = Some(directory);
+        self
+    }
+
+    /// Show what runs without Nidril, listed in this directory, and pass on there
+    /// what is asked to be taken over when a service does it.
+    #[must_use]
+    pub fn with_found(mut self, directory: PathBuf, takes: bool) -> Self {
+        self.found = Some(directory);
+        self.takes = takes;
+        self
+    }
+
+    /// Show the domains brought by customers, kept in this directory.
+    #[must_use]
+    pub fn with_domains(mut self, directory: PathBuf) -> Self {
+        self.domains = Some(directory);
+        self
+    }
+
+    /// Show the devices of the private network, kept in this directory.
+    #[must_use]
+    pub fn with_network(mut self, directory: PathBuf) -> Self {
+        self.network = Some(directory);
+        self.allowed.has_network = true;
+        self
+    }
+
+    /// Show what tasks that run elsewhere said of themselves.
+    #[must_use]
+    pub fn with_signals(mut self, directory: PathBuf) -> Self {
+        self.signals = Some(directory);
+        self
+    }
+
+    /// Have what happened sent again, through this directory.
+    pub fn with_events(mut self, directory: PathBuf) -> Self {
+        self.events = Some(directory);
+        self
+    }
+
+    /// Have the scripts of the host started, through this directory.
+    pub fn with_scripts(mut self, directory: PathBuf) -> Self {
+        self.scripts = Some(directory);
+        self
+    }
+
+    /// Have the packages of the system moved, through this directory.
+    pub fn upgrading(mut self, directory: PathBuf) -> Self {
+        self.system = Some(directory);
+        self
+    }
+
+    /// Say what applications are made of, as listed in this directory.
+    pub fn with_components(mut self, lists: PathBuf) -> Self {
+        self.components = Some(lists);
         self
     }
 
@@ -671,16 +1067,8 @@ impl Executor {
         if !self.journals.contains(name) {
             return Err("journal not declared".into());
         }
-        let ask = || -> io::Result<String> {
-            let mut stream = UnixStream::connect(socket)?;
-            stream.set_read_timeout(Some(TIMEOUT))?;
-            stream.set_write_timeout(Some(TIMEOUT))?;
-            stream.write_all(format!("{name} {words}\n").as_bytes())?;
-            let mut told = Vec::new();
-            stream.take(MAX_FOUND).read_to_end(&mut told)?;
-            Ok(String::from_utf8_lossy(&told).into_owned())
-        };
-        let told = ask().map_err(|e| format!("kept journals unreadable: {e}"))?;
+        let told = asked(socket, &format!("{name} {words}"))
+            .map_err(|e| format!("kept journals unreadable: {e}"))?;
         let Some(lines) = told.strip_prefix("ok\n") else {
             return Err("kept journals unreadable".into());
         };
@@ -691,6 +1079,18 @@ impl Executor {
             .filter(|line| line.to_ascii_lowercase().contains(&wanted))
             .collect();
         Ok(newest(&shown.join("\n")))
+    }
+
+    fn foresee(&self, name: &str, rule: &str) -> Result<String, String> {
+        let socket = self
+            .rules
+            .as_ref()
+            .ok_or("this is not enabled on this host")?;
+        let told = asked(socket, &format!("{name} {rule}"))
+            .map_err(|e| format!("kept measures unreadable: {e}"))?;
+        told.strip_prefix("ok\n")
+            .map(|told| told.trim_end().into())
+            .ok_or_else(|| "kept measures unreadable".into())
     }
 
     /// Allow starting, stopping and restarting these services, and no other.
@@ -718,6 +1118,35 @@ impl Executor {
                 format!("{} {name}: {end}", verb.word())
             })
             .ok_or_else(|| format!("{} {name}: failed", verb.word()))
+    }
+
+    /// `<name> <unit> <state> <since>`, where a service that does not exist is `absent`.
+    fn units(&self) -> Result<String, String> {
+        let mut lines = Vec::new();
+        for (name, unit) in declare::units(self.declarations()?)? {
+            let shown = Command::new(&self.systemctl)
+                .args(["show", &format!("{unit}.service"), "--no-pager"])
+                .args([
+                    "--timestamp=unix",
+                    "--property=LoadState,ActiveState,StateChangeTimestamp",
+                ])
+                .output()
+                .map_err(|e| format!("service unreadable: {e}"))?;
+            let text = String::from_utf8_lossy(&shown.stdout);
+            let of = |key: &str| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+                    .filter(|value| !value.is_empty())
+            };
+            let state = match (of("LoadState"), of("ActiveState")) {
+                (Some("not-found"), _) => "absent",
+                (_, Some(state)) if shown.status.success() => state,
+                _ => "unknown",
+            };
+            let since = of("StateChangeTimestamp").map_or("-", |at| at.trim_start_matches('@'));
+            lines.push(format!("{name} {unit} {state} {since}"));
+        }
+        Ok(lines.join("\n"))
     }
 
     /// The program that describes services, and where sockets are listed.
@@ -804,6 +1233,13 @@ impl Executor {
             })
     }
 
+    fn overwritable(&self, name: &str) -> Result<(), String> {
+        match &self.declarations {
+            Some(file) => declare::overwritable(file, name),
+            None => Ok(()),
+        }
+    }
+
     fn previews(&self) -> Result<String, String> {
         let is_label = |name: &String| {
             !name.is_empty()
@@ -867,8 +1303,17 @@ impl Executor {
                 let reach = if open { "all addresses" } else { "one address" };
                 format!("{port} {reach}")
             })
+            .chain(self.doorkeepers())
             .collect();
         Ok(lines.join("\n"))
+    }
+
+    /// `held 443 traefik`, and `former <address>` when both proxies serve.
+    fn doorkeepers(&self) -> Vec<String> {
+        let told = fs::read_to_string(&self.doors).unwrap_or_default();
+        let is_known = |line: &&str| matches!(line.split_once(' '), Some(("held" | "former", _)));
+        let lines = told.lines().filter(is_known);
+        lines.take(MOST_DOORS).map(String::from).collect()
     }
 
     fn capabilities(&self) -> String {
@@ -880,17 +1325,45 @@ impl Executor {
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
                 "before", "proxy", "sleep", "attach", "hook", "recipe", "suspend", "audience",
-                "announce", "forward",
+                "announce", "forward", "label", "warn", "mount", "cache", "scrape", "rule",
+                "indicate", "protect", "borrow", "reach",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
             changes.extend(self.allowed.can_push.then_some("push"));
+            changes.extend(self.allowed.has_authority.then_some("vouch"));
+            changes.extend(self.allowed.has_terms.then_some("welcome"));
+            changes.extend((!self.allowed.shares.is_empty()).then_some("connect"));
             changes.extend(self.allowed.is_public.then_some("public"));
             changes.extend((!self.allowed.ports.is_empty()).then_some("open"));
         }
         changes.extend(self.allowed.has_backup.then_some("restore"));
         if self.dns.is_some() {
             changes.push("point");
+        }
+        if self.events.is_some() {
+            changes.push("resend");
+        }
+        if self.files.is_some() {
+            changes.push("files");
+        }
+        if self.mail.is_some() {
+            changes.push("mail");
+        }
+        if self.proposals.is_some() {
+            changes.push("propose");
+        }
+        if self.takes {
+            changes.push("adopt");
+        }
+        if self.silences.is_some() {
+            changes.push("silence");
+        }
+        if self.scripts.is_some() {
+            changes.push("script");
+        }
+        if self.system.is_some() {
+            changes.push("upgrade");
         }
         if self.databases.is_some() {
             changes.extend(["lend", "load"]);
@@ -922,10 +1395,27 @@ impl Executor {
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
             + self.audit.as_ref().map_or("", |_| "\naudit=on")
             + self.disks.as_ref().map_or("", |_| "\ndisks=on")
+            + self.space.as_ref().map_or("", |_| "\nspace=on")
+            + self.silences.as_ref().map_or("", |_| "\nsilences=on")
+            + self.signals.as_ref().map_or("", |_| "\nsignals=on")
+            + self.network.as_ref().map_or("", |_| "\ndevices=on")
+            + self.uplink.as_ref().map_or("", |_| "\nuplink=on")
+            + self.mesh.as_ref().map_or("", |_| "\nmesh=on")
+            + &self.nas.as_deref().map_or_else(String::new, |directory| {
+                format!("\nnas={}", Self::reported(Some(directory)).join(","))
+            })
+            + self.domains.as_ref().map_or("", |_| "\ndomains=on")
+            + self.found.as_ref().map_or("", |_| "\nfound=on")
+            + self.rules.as_ref().map_or("", |_| "\nrules=on\ndraws=on")
+            + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
             + self.databases.as_ref().map_or("", |_| "\ndatabases=on")
+            + self.components.as_ref().map_or("", |_| "\ncomponents=on")
             + self.dns.as_ref().map_or("", |_| "\ndns=on")
+            + self.system.as_ref().map_or("", |_| "\nsystem=on")
+            + self.scripts.as_ref().map_or("", |_| "\nscripts=on")
+            + self.events.as_ref().map_or("", |_| "\nevents=on")
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
             + self.guard.as_ref().map_or("", |_| "\nguard=on")
             + self.updates.as_ref().map_or("", |_| "\nupdates=on")
@@ -934,6 +1424,11 @@ impl Executor {
             } else {
                 let names: Vec<&str> = self.builds.keys().map(String::as_str).collect();
                 format!("\nbuilds={}", names.join(","))
+            })
+            + &(if self.allowed.shares.is_empty() {
+                String::new()
+            } else {
+                format!("\nshares={}", self.allowed.shares.join(","))
             })
             + if self.previews.is_empty() { "" } else { "\npreviews=on" }
             + if self.desks.is_empty() { "" } else { "\nstages=on" }
@@ -945,9 +1440,17 @@ impl Executor {
         let name = match action {
             Action::Logs(name) => return self.journal(name),
             Action::Find { name, words } => return self.find(name, words),
+            Action::Foresee { name, rule } => return self.foresee(name, rule),
+            Action::Draw { name, drawing } => return self.foresee(name, drawing),
             Action::Inspect(name) => return self.inspect(name),
             Action::Vulnerabilities(name) => return Self::report(self.scans.as_deref(), name),
             Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
+            Action::Uses(text) => {
+                let directory = self.components.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                let found = components::uses(text, &Self::reported(Some(directory)), directory)?;
+                return Ok(first_lines(&found));
+            }
             Action::Decisions => {
                 let (reports, directory) = self.judged()?;
                 return decisions::list(reports, directory);
@@ -964,9 +1467,30 @@ impl Executor {
             Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
             Action::Audit => return Self::report(self.audit.as_deref(), STATUS),
             Action::Disks => return Self::report(self.disks.as_deref(), STATUS),
+            Action::Silences => return Self::report(self.silences.as_deref(), STATUS),
+            Action::Signals => return Self::report(self.signals.as_deref(), STATUS),
+            Action::Devices => return Self::report(self.network.as_deref(), STATUS),
+            Action::Uplink => return Self::report(self.uplink.as_deref(), STATUS),
+            Action::Mesh => return Self::report(self.mesh.as_deref(), STATUS),
+            Action::Nas(name) => return Self::report(self.nas.as_deref(), name),
+            Action::Domains => return Self::report(self.domains.as_deref(), STATUS),
+            Action::Found => return Self::report(self.found.as_deref(), STATUS),
+            Action::Adopt { .. } => {
+                let directory = self.found.as_deref().filter(|_| self.takes);
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
+            }
+            Action::Silence(asked) => {
+                let directory = self.silences.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&asked.to_string(), directory);
+            }
+            Action::Space => return Self::report(self.space.as_deref(), STATUS),
+            Action::Accounts => return Self::report(self.accounts.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
             Action::Backups => return Self::report(self.backups.as_deref(), STATUS),
-            Action::Restore { .. } => {
+            Action::Restore { name, .. } => {
+                self.overwritable(name)?;
                 let directory = self.backups.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&action.to_string(), directory);
@@ -977,10 +1501,46 @@ impl Executor {
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&asked.to_string(), directory);
             }
+            Action::System => return Self::report(self.system.as_deref(), STATUS),
+            Action::Scripts => return Self::report(self.scripts.as_deref(), STATUS),
+            Action::Events => return Self::report(self.events.as_deref(), STATUS),
+            Action::Resend(_) => {
+                let directory = self.events.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
+            }
+            Action::Files(_) => {
+                let directory = self.files.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
+            }
+            Action::Propose { .. } => {
+                let directory = self.proposals.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
+            }
+            Action::Mail { .. } => {
+                let directory = self.mail.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
+            }
+            Action::Script(asked) => {
+                let directory = self.scripts.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&asked.to_string(), directory);
+            }
+            Action::Upgrade(asked) => {
+                let directory = self.system.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&asked.to_string(), directory);
+            }
             Action::Databases => return Self::report(self.databases.as_deref(), STATUS),
             Action::Database(database) => {
                 let directory = self.databases.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
+                if let Database::Load { name, .. } = database {
+                    self.overwritable(name)?;
+                }
                 return inbox::pass(&database.to_string(), directory);
             }
             Action::Variables => return Self::report(self.variables.as_deref(), STATUS),
@@ -1023,8 +1583,13 @@ impl Executor {
             Action::Step(step) => return step.pass(&self.desks),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),
+            // Said to every host when one is revoked, whatever it declares.
+            Action::Declare(Change::Part(host)) if self.declarations.is_none() => {
+                return Ok(declare::not_linked(host));
+            }
             Action::Declare(change) => return change.write(self.declarations()?, &self.allowed),
             Action::Declared => return declare::list(self.declarations()?),
+            Action::Units => return self.units(),
             Action::Service { verb, name } => return self.manage(*verb, name),
             Action::Status(name) => name,
             Action::Rollback { application, .. } => application,
@@ -1038,9 +1603,12 @@ impl Executor {
             Action::Rollback { from, .. } => nidril_static::rollback_from(root, from),
             Action::Logs(_)
             | Action::Find { .. }
+            | Action::Foresee { .. }
+            | Action::Draw { .. }
             | Action::Inspect(_)
             | Action::Vulnerabilities(_)
             | Action::Explanation(_)
+            | Action::Uses(_)
             | Action::Decisions
             | Action::Decide(_)
             | Action::Probes
@@ -1051,11 +1619,32 @@ impl Executor {
             | Action::Certificates
             | Action::Audit
             | Action::Disks
+            | Action::Space
+            | Action::Silences
+            | Action::Signals
+            | Action::Devices
+            | Action::Uplink
+            | Action::Mesh
+            | Action::Nas(_)
+            | Action::Domains
+            | Action::Found
+            | Action::Adopt { .. }
+            | Action::Silence(_)
+            | Action::Accounts
             | Action::Firewall
             | Action::Backups
             | Action::Restore { .. }
             | Action::Dns
             | Action::Point(_)
+            | Action::System
+            | Action::Upgrade(_)
+            | Action::Scripts
+            | Action::Script(_)
+            | Action::Events
+            | Action::Resend(_)
+            | Action::Files(_)
+            | Action::Mail { .. }
+            | Action::Propose { .. }
             | Action::Databases
             | Action::Database(_)
             | Action::Blocked
@@ -1075,6 +1664,7 @@ impl Executor {
             | Action::Capabilities
             | Action::Declare(_)
             | Action::Declared
+            | Action::Units
             | Action::Service { .. } => return Err("not an application action".into()),
         }
         .map_err(|e| e.to_string())?;
@@ -1140,6 +1730,7 @@ const LONG: [&str; 3] = [
     "nidril-backup-trial",
 ];
 const STATUS: &str = "status";
+const MOST_CONTAINER: usize = 63;
 const SPEED: &str = "speed";
 
 const PROPERTIES: [&str; 10] = [
@@ -1169,6 +1760,17 @@ fn first_lines(text: &str) -> String {
 }
 
 /// Plain words, which mean nothing to the tools that look for them.
+/// One question to a service of this host, and all it answers.
+fn asked(socket: &Path, line: &str) -> io::Result<String> {
+    let mut stream = UnixStream::connect(socket)?;
+    stream.set_read_timeout(Some(TIMEOUT))?;
+    stream.set_write_timeout(Some(TIMEOUT))?;
+    stream.write_all(format!("{line}\n").as_bytes())?;
+    let mut told = Vec::new();
+    stream.take(MAX_FOUND).read_to_end(&mut told)?;
+    Ok(String::from_utf8_lossy(&told).into_owned())
+}
+
 fn is_search(words: &[&str]) -> bool {
     let is_word = |word: &&str| {
         (1..=64).contains(&word.len())

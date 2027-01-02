@@ -139,3 +139,18 @@ fn an_invitation_works_once_and_only_in_time() {
         Err(InvitationError::Refused)
     );
 }
+
+#[test]
+fn a_certificate_bears_its_own_name_and_not_that_of_its_authority() {
+    let ca = Authority::generate(hours(-1, 2)).unwrap();
+    let issued = party(&ca, "fleet.internal", Role::Controller, hours(-1, 2));
+    let times = |text: &str| {
+        let bytes = issued.certificate.as_ref();
+        bytes
+            .windows(text.len())
+            .filter(|part| *part == text.as_bytes())
+            .count()
+    };
+    assert_eq!(times("fleet.internal"), 2, "as its subject and as a host");
+    assert_eq!(times("rcgen self signed cert"), 1, "as its issuer alone");
+}

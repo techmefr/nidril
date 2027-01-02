@@ -15,6 +15,7 @@
     checks = forAllSystems (pkgs: {
       package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
       secrets = import ./nix/tests/secrets.nix { inherit pkgs; source = self; };
+      static-analysis = import ./nix/tests/static-analysis.nix { inherit pkgs; source = self; };
       fleet = import ./nix/tests/fleet.nix {
         inherit pkgs;
         module = self.nixosModules.default;
@@ -36,6 +37,30 @@
         module = self.nixosModules.default;
       };
       module = import ./nix/tests/module.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      mounted = import ./nix/tests/mounted.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      clients = import ./nix/tests/clients.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      shares = import ./nix/tests/shares.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      budget = import ./nix/tests/budget.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      authority = import ./nix/tests/authority.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      signals = import ./nix/tests/signals.nix {
         inherit pkgs;
         module = self.nixosModules.default;
       };
@@ -81,6 +106,42 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      ondemand = import ./nix/tests/ondemand.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      found = import ./nix/tests/found.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      beside = import ./nix/tests/beside.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      takeover = import ./nix/tests/takeover.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      proposals = import ./nix/tests/proposals.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      nas = import ./nix/tests/nas.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      uplink = import ./nix/tests/uplink.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      mesh = import ./nix/tests/mesh.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      network = import ./nix/tests/network.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       guard = import ./nix/tests/guard.nix {
         inherit pkgs;
         module = self.nixosModules.default;
@@ -116,6 +177,38 @@
         module = self.nixosModules.default;
       };
       logs = import ./nix/tests/logs.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      files = import ./nix/tests/files.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      mail = import ./nix/tests/mail.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      space = import ./nix/tests/space.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      events = import ./nix/tests/events.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      scripts = import ./nix/tests/scripts.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      upgrade = import ./nix/tests/upgrade.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      signatures = import ./nix/tests/signatures.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
+      accounts = import ./nix/tests/accounts.nix {
         inherit pkgs;
         module = self.nixosModules.default;
       };

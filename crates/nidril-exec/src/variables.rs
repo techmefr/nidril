@@ -22,13 +22,15 @@ pub struct Variable {
 
 /// What the previews of an application are given, and what tells the forge about
 /// it, are apart from what it is given. So is where the alerts of the host go.
-const APART: [&str; 6] = [
+const APART: [&str; 8] = [
     "@previews",
     "@forge",
     "@alerts",
     "@webhook",
     "@journals",
     "@traces",
+    "@events",
+    "@assistant",
 ];
 
 fn owner(text: &str) -> &str {
@@ -42,7 +44,7 @@ fn is_holder(text: &str) -> bool {
     super::is_name(owner(text))
 }
 
-fn is_variable(name: &str) -> bool {
+pub(crate) fn is_variable(name: &str) -> bool {
     name.len() <= 64
         && name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')

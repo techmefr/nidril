@@ -43,8 +43,13 @@ the qualities, then the other hosts accepted, if any. `images shop off` stops.
 application, with its variables and its database: every `5min`, `15min`, `30min`,
 `hourly`, `daily`, `weekly` or `monthly`. `unschedule shop clean` stops it.
 `suspend shop clean` lets its times pass until `resume shop clean`, and `never` in place of
-a pace makes a task that only runs when asked, such as a one-off command. The Tasks
+a pace makes a task that only runs when asked, such as a one-off command. `always` makes a
+worker: it runs beside the application, starts again five seconds after it ends, and is
+restarted with each release. An application that sleeps has none. The Tasks
 tab of the application shows how each ended, its journal, and runs one at once.
+For a Dockerfile, `clean` is a command that the image declares with
+`LABEL nidril.task.clean="<command>"`, see [publishing](publishing.md); one it does not
+declare is refused.
 
 `before shop migrate` runs `npm run migrate` from each release of a Node application
 before it is served, see [publishing](publishing.md#before-a-release). `before shop none`
@@ -61,8 +66,15 @@ and run on the host, under an account of its own. Give that right accordingly.
 `create group company` makes a group of variables, and `share company shop` gives it to an
 application: see [groups](variables.md#groups).
 
+`borrow shop base address=VITE_URL,ANON_KEY=VITE_KEY` gives the address and public keys of a backend to
+its front: see [the keys of a backend](variables.md#the-keys-of-a-backend).
+
 `create status open` makes a page that tells whether the applications given to it by
 `announce open shop` answer: see [status pages](bricks.md#status-pages).
+
+`protect shop` keeps a service from a mistake: it is neither removed, restored over nor loaded
+into, whoever asks and from wherever, until `unprotect shop`. What is refused stays in the
+journal of jobs. A database that several applications share is protected under its own name.
 
 ## An address
 
@@ -121,6 +133,12 @@ It replaces what was said before, and `recipe shop usual` forgets it all.
 
 npm, pnpm or yarn is recognised by its lock file, the one of the folder or the one of the
 whole repository.
+
+`label shop front,night` gives an application built from a repository the labels it is
+published under, in place of those it had; `label shop none` takes them away. What bears
+the same label, on any host, then goes live in one go: from the Deployments page, with
+`nidril-fleet publish <operator-dir> <controller-address> front`, or through an assistant
+that may act, with `publish_together`. See [the API](api.md#publishing-together).
 
 `hook shop cms <SHA-256>` lets whoever calls
 `https://<address>/hooks/git?deploy=<secret>` publish the last commit of an application,
@@ -242,8 +260,81 @@ no memory limit, and reaches the network. Its [variables](variables.md) are for 
 running container, not for the build.
 
 Outside the console, the same is `runtime = "dockerfile"` in
-`services.nidril.servers.<name>`, with `inner`, `data` and `memory`. A database,
-a cache or scheduled tasks are not available there yet.
+`services.nidril.servers.<name>`, with `inner`, `data` and `memory`. A database
+or a cache are not available there yet.
+
+## Answers kept for a time
+
+    cache wiki /assets/* 86400
+    cache wiki /logo.svg 3600
+    uncache wiki /logo.svg
+    purge wiki
+
+The answers of these paths are kept by the host for so many seconds, at most thirty days,
+and given again without asking the application, even while it is down. The networks, the
+sign-in and the limits of the address still decide who may come first. Keep only what is
+the same for everyone. What the application says of an answer wins: one marked private or
+with a shorter life, or that sets a cookie, is not kept beyond it, and neither is that of
+a request with an `Authorization` header.
+
+`purge` forgets them all. A new version of an image starts afresh by itself; after a
+release built from a repository, purge when the names of the files do not change. Up to 20
+paths for an application, and 1 GB in all on a host. A static site has no need of this.
+
+## A certificate asked of visitors
+
+    vouch wiki on
+    vouch wiki off
+
+The address of `wiki` then answers only devices that show a certificate signed by the
+authority of the host, and 403 to any other, before the application and its sign-in. The
+webhook of the forge, which is signed, still passes. The host names that authority:
+
+    services.nidril.declare.clientAuthority = ./clients-ca.crt;
+
+Only its certificate is needed there: keep its key elsewhere. The application has to be
+served over HTTPS, or the change is refused. Routing it to another address, or making it
+public, keeps the rule: only `vouch wiki off` ends it, with an approval where the
+environment asks for one. The previews of its branches have addresses of their own, private,
+which do not ask for it.
+
+## Files shared between containers
+
+    mount gallery photos /srv/photos
+    unmount gallery photos
+
+`gallery` then sees in `/srv/photos` what `photos` keeps, as it is written, and cannot
+change it. Both are a Dockerfile or an image of the same host, and `photos` has to keep
+data. It takes the right to deploy both. `photos` cannot be removed while another one reads
+it; removing `gallery` leaves the files as they are.
+
+The accounts inside the two containers are not made the same: a file that `photos` keeps
+for its own account alone stays unreadable, unless `gallery` runs as root or under the same
+number.
+
+## Folders of another machine
+
+A NAS, or any machine that offers a folder over NFS or SMB. The host says which ones there
+are, and keeps what opens them:
+
+    services.nidril.shares = {
+      library = { kind = "nfs"; host = "nas.home.example"; path = "/volume/library"; };
+      films = { kind = "smb"; host = "nas.home.example"; path = "films";
+        credentialsFile = "/var/lib/films-access"; owner = 1000; };
+    };
+
+`credentialsFile` holds the lines `username=` and `password=`, readable by root alone.
+`owner` is the number of the account that the container runs as. Over NFS, the machine that
+offers the folder decides who may write there. A container is then given one:
+
+    connect wiki library /books
+    disconnect wiki library
+
+It reads and writes it. Without its share, a container does not start, so that nothing it
+writes lands in an empty folder of this disk; a share lost meanwhile answers errors. Each
+is looked at every minute by `nidril-share-<name>`, which fails while the share is away,
+like any service that alerts watch, and starts what was waiting for it when it is back.
+These files are not in the backups of this host.
 
 ## A Compose file
 
@@ -271,6 +362,32 @@ A release holds the images of all its services, 2 GiB at most.
 Its [variables](variables.md) also replace those named in the file.
 Outside the console: `runtime = "compose"` in `services.nidril.servers.<name>`,
 with `entry`, `inner` and `memory`.
+
+## What already runs on the host
+
+Containers started without Nidril, by hand or by Compose, and services of the system that
+open a port are listed at the bottom of the Services screen, and by the reading `found`.
+Looking changes nothing. It is done every fifteen minutes (`services.nidril.found.every`).
+
+A container that stands alone can be taken over, from that screen or with:
+
+    create image notes docker.io/me/notes:3 8080 /data
+    adopt docker old_notes notes
+
+The application is created first, as any other. Once it runs, the former container is
+stopped, its folder is copied, its variables are added to those of the application, which
+then starts with them. The values never leave the host. If the application does not answer
+with this data, the former container starts again. It is stopped, never removed, and its
+own data is not changed: remove it yourself once you are satisfied.
+
+The image is taken at what its tag points to now, which may be newer than what ran. Its
+former port is not kept, and there is a short interruption. `adopt` asks for the right to
+deploy on the whole host, since the container may hold the data of anyone.
+
+Not taken over, and the list says why: a container of a stack, which is created from its
+[Compose file](#a-compose-file); one with rights over the host, a command or an account of
+its own, several folders, a file of the host, several ports, or an image built there. A
+container and an application cannot have the same name.
 
 ## Container images
 

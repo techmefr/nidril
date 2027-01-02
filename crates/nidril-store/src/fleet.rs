@@ -52,12 +52,24 @@ CREATE TABLE operators (
 );
 ";
 
+/// From where an operator may call: anywhere without it.
+pub(crate) const ADD_NETWORKS: &str = "ALTER TABLE operators ADD COLUMN networks TEXT";
+
 pub(crate) const ADD_MEMBERS: &str = "
 CREATE TABLE members (
     organisation TEXT NOT NULL,
     team TEXT NOT NULL,
     principal TEXT NOT NULL,
     PRIMARY KEY (organisation, team, principal)
+);
+";
+
+pub(crate) const ADD_BOARDS: &str = "
+CREATE TABLE boards (
+    principal TEXT NOT NULL,
+    name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (principal, name)
 );
 ";
 
@@ -147,37 +159,56 @@ impl Store {
         Ok(())
     }
 
-    /// An operator's certificate, always with an end.
+    /// An operator's certificate, always with an end. Without networks, it is
+    /// good from anywhere.
     pub fn enrol_operator(
         &mut self,
         fingerprint: &[u8],
         principal: &str,
         expires_at: u64,
+        networks: Option<&str>,
     ) -> Result<(), StoreError> {
         // A rule for a team is written with its mark: nobody is called like one.
         if fingerprint.is_empty() || principal.is_empty() || team_of(principal).is_some() {
             return Err(StoreError::EmptyField);
         }
         self.connection.execute(
-            "INSERT OR REPLACE INTO operators (fingerprint, principal, expires_at)
-             VALUES (?1, ?2, ?3)",
-            params![fingerprint, principal, stored(Some(expires_at))?],
+            "INSERT OR REPLACE INTO operators (fingerprint, principal, expires_at, networks)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![fingerprint, principal, stored(Some(expires_at))?, networks],
         )?;
         Ok(())
     }
 
-    /// The operator this certificate stands for at `now`.
-    pub fn operator_at(&self, fingerprint: &[u8], now: u64) -> Result<Option<String>, StoreError> {
+    /// The operator this certificate stands for at `now`, and the networks it
+    /// is limited to.
+    pub fn operator_at(
+        &self,
+        fingerprint: &[u8],
+        now: u64,
+    ) -> Result<Option<(String, Option<String>)>, StoreError> {
         let mut statement = self.connection.prepare(
-            "SELECT principal FROM operators WHERE fingerprint = ?1 AND expires_at > ?2",
+            "SELECT principal, networks FROM operators WHERE fingerprint = ?1 AND expires_at > ?2",
         )?;
         let mut rows = statement.query(params![fingerprint, stored(Some(now))?])?;
-        Ok(rows.next()?.map(|row| row.get(0)).transpose()?)
+        let found = rows.next()?;
+        Ok(found
+            .map(|row| Ok::<_, rusqlite::Error>((row.get(0)?, row.get(1)?)))
+            .transpose()?)
     }
 
+    /// Their access and what they were allowed go together, so that nobody finds
+    /// it again under the same name. What they were denied stays denied.
     pub fn revoke_operator(&mut self, principal: &str) -> Result<(), StoreError> {
-        self.connection
-            .execute("DELETE FROM operators WHERE principal = ?1", [principal])?;
+        let allowed = word(&EFFECTS, Effect::Allow)?;
+        let tx = self.write()?;
+        tx.execute("DELETE FROM operators WHERE principal = ?1", [principal])?;
+        tx.execute("DELETE FROM members WHERE principal = ?1", [principal])?;
+        tx.execute(
+            "DELETE FROM rules WHERE principal = ?1 AND effect = ?2",
+            params![principal, allowed],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -196,6 +227,16 @@ impl Store {
     }
 
     /// Enrolled agents that have never called.
+    pub fn enrolled_agents(&self) -> Result<Vec<String>, StoreError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT DISTINCT agent FROM enrolments ORDER BY agent")?;
+        let agents = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(agents)
+    }
+
     pub fn never_seen(&self) -> Result<Vec<String>, StoreError> {
         let mut statement = self.connection.prepare(
             "SELECT DISTINCT agent FROM enrolments
@@ -427,6 +468,41 @@ impl Store {
     }
 
     /// Returns whether it was not one already.
+    /// Keep a board of somebody under its name, unless they already have that many.
+    pub fn keep_board(
+        &mut self,
+        principal: &str,
+        name: &str,
+        text: &str,
+        most: usize,
+    ) -> Result<bool, StoreError> {
+        let kept = self.connection.execute(
+            "INSERT INTO boards (principal, name, text)
+             SELECT ?1, ?2, ?3
+             WHERE (SELECT count(*) FROM boards WHERE principal = ?1 AND name <> ?2) < ?4
+             ON CONFLICT (principal, name) DO UPDATE SET text = excluded.text",
+            params![principal, name, text, most as i64],
+        )?;
+        Ok(kept > 0)
+    }
+
+    pub fn drop_board(&mut self, principal: &str, name: &str) -> Result<bool, StoreError> {
+        let dropped = self.connection.execute(
+            "DELETE FROM boards WHERE principal = ?1 AND name = ?2",
+            params![principal, name],
+        )?;
+        Ok(dropped > 0)
+    }
+
+    /// The boards of somebody, as they were kept, by name.
+    pub fn boards(&self, principal: &str) -> Result<Vec<String>, StoreError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT text FROM boards WHERE principal = ?1 ORDER BY name")?;
+        let boards = statement.query_map([principal], |row| row.get(0))?;
+        Ok(boards.collect::<Result<_, _>>()?)
+    }
+
     pub fn add_member(&mut self, member: &Member) -> Result<bool, StoreError> {
         let added = self.connection.execute(
             "INSERT OR IGNORE INTO members (organisation, team, principal) VALUES (?1, ?2, ?3)",

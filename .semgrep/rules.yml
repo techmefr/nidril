@@ -1,0 +1,38 @@
+# What this project promises, checked on every change. Each rule has its
+# counter-example in nix/tests/static-analysis.nix.
+rules:
+  - id: no-markup-from-text
+    message: What a host reports is data. Build nodes and give them text, never markup.
+    severity: ERROR
+    languages: [javascript]
+    paths: { include: ["/web/**"] }
+    pattern-either:
+      - pattern: $NODE.innerHTML = ...
+      - pattern: $NODE.outerHTML = ...
+      - pattern: $NODE.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+      - pattern: $NODE.setHTMLUnsafe(...)
+  - id: no-code-from-text
+    message: Nothing received is run.
+    severity: ERROR
+    languages: [javascript]
+    paths: { include: ["/web/**"] }
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: setTimeout("...", ...)
+  - id: no-shell-from-rust
+    message: No command goes through a shell. Name the program and give it its arguments.
+    severity: ERROR
+    languages: [rust]
+    paths: { include: ["/crates/*/src/**"] }
+    pattern-either:
+      - pattern: Command::new("sh")
+      - pattern: Command::new("bash")
+      - pattern: Command::new("/bin/sh")
+  - id: no-unsafe
+    message: No unsafe code.
+    severity: ERROR
+    languages: [rust]
+    paths: { include: ["/crates/**"] }
+    pattern: unsafe { ... }

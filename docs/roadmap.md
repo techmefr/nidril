@@ -18,13 +18,35 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Speed seen by visitors, without their address or a cookie
 - [x] Publications with their time and journal, a failed build included
 - [x] A build stopped, or tried again, from the console
-- [x] Alerts sent to Slack, Discord, ntfy or a webhook chosen from the console
+- [x] Alerts sent to Slack, Discord, ntfy, Telegram, Gotify, by mail or to a webhook chosen from the console
 - [x] Paths of an application sent elsewhere, for good or for now
 - [x] Pages that tell anyone whether chosen applications answer, with their last thirty days
 - [x] Pages seen and sites visitors came from, without cookie nor address
 - [x] Journals sent as they are written to a collector chosen from the console
 - [x] Traces of the Node applications and load of the host sent to an OpenTelemetry collector
 - [x] Scheduled tasks suspended and resumed, and tasks that only run on demand
+- [x] Workers, which run all the time beside an application
+- [x] The Procfile of a Node project, with what is left aside told line by line
+- [x] Tasks of a Dockerfile application, declared by its image
+- [x] Tasks that run elsewhere waited for, and told when they go silent
+- [x] The memory and the disk Nidril takes, measured with each change
+- [x] What a repository takes, said in its `nidril.json`, shown then made in one go
+- [x] NAS of the house read without an agent, TrueNAS and Unraid
+- [x] Hosts without any open port, visited through a gateway of the fleet
+- [x] Certificates at the first visit for the domains an application says it knows
+- [x] Devices of a private network, registered and revoked from the console
+- [x] Dashboards put together in the console, exported and imported as files
+- [x] Figures an application tells about itself, on its tile of the portal
+- [x] Alerts on the measures of an application, tried over its past first
+- [x] Measures that applications publish, in the format of Prometheus
+- [x] An authority of the host for a private domain
+- [x] Folders of another machine given to containers, over NFS or SMB
+- [x] Answers of chosen paths kept for a time, and purged
+- [x] A certificate asked of the visitors of an address
+- [x] Services outside Nidril copied while stopped, then started again
+- [x] Services of the host that Nidril does not manage, followed and never acted on
+- [x] Files of a container read by others, which cannot change them
+- [x] Usual alerts of a host, in place from the start and turned off one by one
 - [x] A forge linked from the console, without reading a secret on the host
 - [x] Folder, scripts, result and Node version of a build from the console, with npm, pnpm or yarn, in a repository of several packages
 - [x] Secret addresses that publish an application, for a CMS or a script
@@ -34,6 +56,18 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A Node application stopped without visitors, and started by the next one
 - [x] Publish by `git push` to the host, or a folder as it is, without a forge
 - [x] Publish the branch from the console, without a push
+- [x] An operator limited to addresses or networks, and told before their access ends
+- [x] The former proxy of a host kept beside Nidril, and its domains moved one at a time
+- [x] What already runs on a host listed, and a container taken over with its data
+- [x] A host given to another controller, with nothing deployed again
+- [x] An assistant chosen from the console or none, and nothing left once it is removed
+- [x] Direct encrypted lines between hosts, where a service is lent to one application
+- [x] A client made from the description of the API, without a key in it
+- [x] Certificates of a former installation served until they near their end
+- [x] The address and public keys of a backend given to its front, without a copy
+- [x] Variables given to the build: the public ones, and all those of a static site
+- [x] Protect a service from being removed, restored over or loaded into
+- [x] Publish in one go what bears the same label, on every host, with the outcome of each
 - [x] Size of the requests, delay of the answers and HTTP headers of each application
 - [x] A task run before each release of a Node application, which a failure stops
 - [x] Applications put under maintenance, with a page of a few words
@@ -65,6 +99,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 
 ## Next
 
+- [x] A place for the files of applications, reached as S3 is, by a tool that can be changed
 - [x] Variables and secrets set from the console, sealed for their host
 - [x] External secret stores
 - [x] Container, Dockerfile and Compose workloads
@@ -79,8 +114,17 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A flaw put off or accepted, and told again when what was known changes
 - [x] Security settings of each host, read and scored
 - [x] Health of the disks, arrays and volumes of each host, with an alert
-- [ ] Vulnerabilities of the system
+- [x] What takes the disk of each host, and what each clean-up gives back
+- [x] A second tool to look for vulnerabilities
+- [x] What each application is made of, searched on every host (SBOM)
+- [x] Images refused unless signed by who they should be
+- [x] Newer packages for NixOS prepared, shown, applied and taken back from the console
+- [x] Accounts and SSH keys that open a session on each host, and an alert on a new one
+- [x] Vulnerabilities of the packages of the system
 - [x] Availability of applications, by a tool that can be changed
+- [x] Alerts silenced for a while or at the same hours of each week, with a reason
+- [x] A portal where each person finds the applications and links open to them
+- [x] Addresses elsewhere watched from the console, with an alert when one stops answering
 - [x] One sign-in with passkeys before the tools without accounts
 - [x] The same before deployed applications
 - [x] Another provider of sign-in
@@ -106,4 +150,6 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Requests, failures and duration of each application, with an alert
 - [x] Load and memory of each application over time
 - [x] MCP access, to read or to act as an operator
-- [ ] Script catalogue
+- [x] A mail relay given to the applications of your choice, and tried from the console
+- [x] Signed events sent to other tools, tried again and sent again
+- [x] Scripts of each host, started with their values, on a calendar or after another one

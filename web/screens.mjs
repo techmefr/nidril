@@ -1103,11 +1103,41 @@ export function screens({ t, element, button, when, soon, act }) {
     ]
   }
 
+  const LENT = { opened: 'running', expired: 'succeeded', recalled: 'succeeded', loaded: 'succeeded' }
+
+  // Opened to a person for a while, or filled from a dump left on the host.
+  const lendingPanels = (data, agent) => {
+    const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+    const now = Date.now() / 1000
+    const state = facts.databases(read('databases'), now)
+    if (!state?.databases.length) return []
+    const { changes } = facts.capabilities(read('capabilities'))
+    const isBusy = state.load?.state === 'running'
+    const rows = state.databases.map((one) => {
+      const isFilling = isBusy && state.load.name === one.name
+      const badge = isFilling
+        ? element('span', t('filling'), 'badge running')
+        : one.open
+          ? box('span', null, element('span', t(`lent_${one.open.mode}`), 'badge running'), element('small', `${t('untilDate')} ${when(one.open.until)}`, 'muted block-text'))
+          : element('span', t('shut'), 'badge')
+      const lend = changes.includes('lend') && !isFilling ? [button(t('lend'), () => act.lend({ agent, ...one }))] : []
+      const recall = changes.includes('lend') && one.open ? [button(t('recall'), () => act.recall({ agent, name: one.name }), 'danger')] : []
+      const load = changes.includes('load') && !isBusy && !one.open && state.dumps.length ? [button(t('fill'), () => act.fill({ agent, name: one.name, dumps: state.dumps }))] : []
+      return [element('b', one.name), ENGINES[one.engine] ?? one.engine, badge, box('div', 'actions', ...recall, ...lend, ...load)]
+    })
+    const last = state.load && !isBusy ? [element('p', `${t(state.load.state === 'done' ? 'filled' : 'notFilled')} ${state.load.name} · ${state.load.file}${state.load.state === 'done' ? '' : ` · ${state.load.said}`}`, state.load.state === 'done' ? 'notice calm' : 'notice')] : []
+    const done = state.done.map((one) => [when(one.at), element('b', one.name), element('span', t(`lending_${one.kind}`), `badge ${LENT[one.kind]}`), one.kind === 'loaded' ? one.detail : t(`lent_${one.detail}`)])
+    return [
+      panel(`${t('lending')} · ${agent}`, box('div', null, ...last, table(`${t('lending')} ${agent}`, ['name', 'kind', 'state', 'commands'], rows, 'noMatch')), null, t(state.dumps.length ? 'lendingNote' : 'lendingNoDump')),
+      ...(done.length ? [panel(`${t('lendingDone')} · ${agent}`, table(`${t('lendingDone')} ${agent}`, ['date', 'name', 'state', 'detail'], done, 'noMatch'))] : []),
+    ]
+  }
+
   const dataPage = (data) => {
     const rows = data.rows.filter((row) => row.kind === 'database' || row.made?.database || row.made?.cache)
     const engineOf = (row) => (row.kind === 'database' ? facts.declared(data.readings.get(facts.readingKey(row.agent, 'declared'))?.output).items.find((item) => item.name === row.name)?.tool : null) ?? row.made?.engine ?? 'postgresql'
     const kinds = (row) => [row.kind === 'database' || row.made?.database ? ENGINES[engineOf(row)] ?? t('database') : null, row.made?.cache ? t('cache') : null].filter(Boolean).join(' · ')
-    return [panel(t('data'), table(t('data'), ['name', 'kind', 'agent', 'project', 'environment'], rows.map((row) => [link(row.name, serviceHref(row, 'data')), kinds(row), row.agent, shown(row.project), shown(row.environment)]), 'noDatabase'))]
+    return [panel(t('data'), table(t('data'), ['name', 'kind', 'agent', 'project', 'environment'], rows.map((row) => [link(row.name, serviceHref(row, 'data')), kinds(row), row.agent, shown(row.project), shown(row.environment)]), 'noDatabase')), ...data.agents.flatMap(({ agent }) => lendingPanels(data, agent))]
   }
 
   const variablesOf = (data) =>

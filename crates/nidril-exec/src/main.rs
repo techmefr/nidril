@@ -2,10 +2,11 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:backup=<report>|:databases=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const BACKUP: &str = ":backup=";
+const DATABASES: &str = ":databases=";
 const LOGS: &str = ":logs=";
 const SIGNIN: &str = ":signin=";
 const METRICS: &str = ":metrics=";
@@ -63,6 +64,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (variables, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(VARIABLES));
+    let (databases, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(DATABASES));
     let (guard, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with(GUARD));
     let (updates, declarations): (Vec<&String>, Vec<&String>) = declarations
@@ -136,6 +140,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = backups.first().and_then(|d| d.strip_prefix(BACKUP)) {
         executor = executor.saved(PathBuf::from(directory));
+    }
+    if let Some(directory) = databases.first().and_then(|d| d.strip_prefix(DATABASES)) {
+        executor = executor.lending(PathBuf::from(directory));
     }
     if let Some(socket) = kept.first().and_then(|d| d.strip_prefix(LOGS)) {
         executor = executor.keeping(PathBuf::from(socket));

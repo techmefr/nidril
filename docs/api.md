@@ -157,6 +157,12 @@ in, and what is backed up, when, and whether a restore was tried. `restore <appl
 puts one application back, with the right to deploy it; see
 [creating from the console](declarations.md) and [backups](recovery.md).
 
+`databases`, with the same right, tells which databases may be opened or filled, to whom they
+are open, until when, and what was done. `lend <database> <read|write> <hours> <digest>`,
+`recall <database>` and `load <database> <file>` take the right to deploy it; the digest is
+what the database keeps of a password, never the password. See
+[applications and databases](apps.md#a-database-opened-for-a-while).
+
 `variables`, `set` and `unset` are described in [variables](variables.md).
 
 `vulnerabilities <application>` needs the right to read the resource

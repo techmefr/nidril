@@ -34,6 +34,7 @@ fn only_a_plain_declaration_is_an_action() {
         "close 443",
         "use probes gatus",
         "join blog",
+        "join blog for editors,writers",
         "create group company",
         "create status open",
         "announce open blog",
@@ -325,6 +326,14 @@ fn only_a_plain_declaration_is_an_action() {
         "refuse blog 203.0.113.9 203.0.113.10",
         "join",
         "join blog now",
+        "join blog for",
+        "join blog for Editors",
+        "join blog for editors,",
+        "join blog for editors,editors",
+        "join blog for a&b",
+        "join blog for a b",
+        "join blog for a,b,c,d,e,f,g,h,i",
+        "leave blog for editors",
         "create group",
         "create status",
         "create status ../open",
@@ -1379,4 +1388,26 @@ fn a_task_is_suspended_without_losing_its_times() {
     run(&host, "unschedule shop clean").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("suspended="));
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn an_application_opens_to_some_groups_and_back_to_whoever_signs_in() {
+    let (file, host) = lab("among");
+    let host = host.joined(file.with_file_name("report"));
+    run(&host, "use signin pocket-id").unwrap();
+    run(&host, "create site blog https://github.com/me/blog main").unwrap();
+    run(&host, "join blog for writers,editors").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.ends_with("\njoin=blog\namong=blog editors,writers"),
+        "{told}"
+    );
+    assert!(run(&host, "join blog for editors,writers").is_err());
+    run(&host, "join blog").unwrap();
+    assert!(run(&host, "declared").unwrap().ends_with("\njoin=blog"));
+    run(&host, "join blog for editors").unwrap();
+    run(&host, "leave blog").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("among="));
+    run(&host, "join blog").unwrap();
+    assert!(run(&host, "declared").unwrap().ends_with("\njoin=blog"));
 }

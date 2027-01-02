@@ -15,7 +15,7 @@ let
   others = lib.filterAttrs (name: one: !one.signin && name != own.tool) enabled;
   created = lib.attrNames cfg.sites ++ lib.attrNames cfg.servers ++ lib.attrNames cfg.containers;
   # Every address that asks first, and whether something behind it is sent requests.
-  doors = lib.mapAttrs (_: one: { inherit (one) domain; hook = false; isProxied = true; }) guarded // own.joined;
+  doors = lib.mapAttrs (_: one: { inherit (one) domain; hook = false; isProxied = true; groups = one.groups; }) guarded // own.joined;
   isSecure = domain: let host = config.services.nginx.virtualHosts.${domain}; in host.forceSSL || host.onlySSL;
 
   # What differs from one provider to another: where the gate goes, what it makes
@@ -35,6 +35,20 @@ let
         [ -n "$id" ] || id=$(jq -n --arg name "$2" --arg email "''${3:-$2@${cfg.domain}}" '{ username: $name, email: $email, firstName: $name, displayName: $name }' | call POST /users --data @- | jq -r .id)
         token=$(call POST "/users/$id/one-time-access-token" --data '{"ttl":"1h"}' | jq -r .token)
         echo "Good once, for an hour, to add a passkey: ${address}/lc/$token"
+      '';
+      group = ''
+        ${call}
+        id=$(person "$2")
+        [ -n "$id" ] || { echo "nobody has this name" >&2; exit 1; }
+        circle() { call GET "/user-groups?pagination%5Blimit%5D=100&search=$1" | jq -r --arg name "$1" '.data[] | select(.name == $name) | .id'; }
+        one=$(circle "$3")
+        if [ -z "$one" ]; then
+          [ "$1" = group ] || { echo "no group has this name" >&2; exit 1; }
+          one=$(jq -n --arg name "$3" '{ name: $name, friendlyName: $name }' | call POST /user-groups --data @- | jq -er .id)
+        fi
+        call GET "/users/$id" | jq --arg one "$one" --arg verb "$1" '[.userGroups[]?.id] - [$one] | { userGroupIds: (if $verb == "group" then . + [$one] else . end) }' \
+          | call PUT "/users/$id/user-groups" -o /dev/null --data @-
+        echo "done; what is open follows within ${own.recheck}"
       '';
       remove = ''
         ${call}
@@ -72,6 +86,16 @@ let
         for _ in $(seq 30); do token=$(link "$2") && break; token=; again; done
         [ -n "$token" ] || { echo "the sign-in does not answer" >&2; exit 1; }
         echo "Good once, for an hour, to choose a password: ${address}/reset-password/step2?token=$token"
+      '';
+      group = ''
+        ${accountsCall}
+        knows "$2" || { echo "nobody has this name" >&2; exit 1; }
+        change --arg name "$2" --arg one "$3" --arg verb "$1" '.users[$name].groups |= ((. // []) - [$one] | if $verb == "group" then . + [$one] else . end)'
+        again
+        sleep 1
+        # The groups are told when someone comes in: everyone comes back through it now.
+        redis-cli -s /run/redis-nidril-signin/redis.sock flushdb >/dev/null
+        echo "done; everyone is asked again, and has nothing to type"
       '';
       remove = ''
         ${accountsCall}
@@ -171,8 +195,8 @@ let
   people = pkgs.writeShellScriptBin "nidril-signin" ''
     set -euo pipefail
     export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gnugrep pkgs.curl pkgs.jq pkgs.yq-go pkgs.openssl config.services.redis.package ]}
-    usage() { echo "usage: nidril-signin invite <name> [<email>] | remove <name>" >&2; exit 2; }
-    [ $# = 2 ] || [ "$1 $#" = "invite 3" ] || usage
+    usage() { echo "usage: nidril-signin invite <name> [<email>] | remove <name> | group <name> <group> | ungroup <name> <group>" >&2; exit 2; }
+    case "$# ''${1:-}" in "2 invite"|"3 invite"|"2 remove"|"3 group"|"3 ungroup") ;; *) usage ;; esac
     [[ "$2" =~ ^[a-z0-9]([a-z0-9._-]{0,48}[a-z0-9])?$ ]] || { echo "a name is made of lowercase letters, digits, dots and dashes" >&2; exit 2; }
     [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
     case $1 in
@@ -181,6 +205,10 @@ let
         ;;
       remove)
         ${provider.remove}
+        ;;
+      group|ungroup)
+        [[ "$3" =~ ^[a-z][a-z0-9-]{0,39}$ ]] || { echo "a group is named with lowercase letters, digits and dashes" >&2; exit 2; }
+        ${provider.group}
         ;;
       *) usage ;;
     esac
@@ -196,6 +224,7 @@ in
           options = {
             domain = lib.mkOption { type = lib.types.str; };
             hook = lib.mkOption { type = lib.types.bool; default = false; description = "Leave /hooks/git open: a forge signs what it sends, and cannot sign in."; };
+            groups = lib.mkOption { type = lib.types.listOf (lib.types.strMatching "[a-z][a-z0-9-]{0,39}"); default = [ ]; description = "Only who is in one of these groups comes in. Without any, whoever signs in."; };
             isProxied = lib.mkOption { type = lib.types.bool; default = true; description = "Requests are passed on to an application, and not answered from files."; };
           };
         });
@@ -323,7 +352,7 @@ in
           '';
         };
         locations."= /oauth2/auth" = {
-          proxyPass = "http://127.0.0.1:4180";
+          proxyPass = "http://127.0.0.1:4180" + lib.optionalString (one.groups != [ ]) "/oauth2/auth?allowed_groups=${lib.concatStringsSep "," one.groups}";
           extraConfig = ''
             internal;
             auth_request off;

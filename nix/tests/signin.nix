@@ -11,6 +11,7 @@ let
     kind = "image"; image = "docker.io/me/web:1"; port = 8620; inner = 8080; data = "/data"; asked = 1;
     digest = "sha256:${lib.concatStrings (lib.genList (_: "a") 64)}";
   };
+  desk = api // { repository = "me/desk"; source = "https://forge.invalid/me/desk"; port = 8630; copies = { port = 8682; seconds = 600; paths = [ "/blog" ]; }; among = [ "editors" "writers" ]; };
   asks = app: app // { signin = true; };
   declared = apps: { services.nidril.declare = { enable = true; file = pkgs.writeText "declared.json" (builtins.toJSON { inherit apps; }); }; };
   base = {
@@ -40,29 +41,32 @@ let
   # In the place of a release, which this test does not build.
   pages = pkgs.writeText "pages.py" ''
     import http.server
+    import sys
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(f"got:{self.headers.get('Cookie')}".encode())
         do_POST = do_GET
-    http.server.ThreadingHTTPServer(("127.0.0.1", 8610), Handler).serve_forever()
+    http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
   '';
 in
 # What asks for a sign-in is never left open for want of one, or of a certificate.
 assert lib.any (lib.hasInfix "there is none") (refusals { imports = [ covered (declared { web = asks web; }) ]; services.nidril.signin.enable = lib.mkForce false; });
 assert lib.any (lib.hasInfix "only over TLS") (refusals { imports = [ covered (declared { web = asks web // { domain = "web.elsewhere.test"; public = false; }; }) ]; });
 assert refusals { imports = [ covered (declared { web = asks web; api = asks api // { domain = "other.home.test"; public = false; }; }) ]; } == [ ];
+# A group says nothing without the sign-in that knows it.
+assert lib.any (one: !one.assertion && lib.hasInfix "the groups desk opens to" one.message) (pkgs.nixos { imports = [ base covered (declared { inherit desk; }) ]; }).config.assertions;
 assert refusals { } != [ ];
 assert refusals covered == [ ];
 pkgs.testers.runNixOSTest {
   name = "nidril-signin";
   nodes.machine = {
-    imports = [ base covered (declared { web = asks web; api = asks api; }) ];
+    imports = [ base covered (declared { web = asks web; api = asks api; desk = asks desk; }) ];
     virtualisation.diskSize = 4096;
     virtualisation.memorySize = 2048;
     environment.systemPackages = [ pkgs.python3 pkgs.sqlite ];
-    networking.hosts."127.0.0.1" = [ "signin.home.test" "metrics.home.test" "probes.home.test" "forgejo.home.test" "web.home.test" "api.home.test" ];
+    networking.hosts."127.0.0.1" = [ "signin.home.test" "metrics.home.test" "probes.home.test" "forgejo.home.test" "web.home.test" "api.home.test" "desk.home.test" ];
     services.nidril = {
       signin.recheck = "5s";
       apps.forgejo.enable = true;
@@ -158,7 +162,7 @@ pkgs.testers.runNixOSTest {
         assert browse("nobody", "https://api.home.test/")[1].startswith("https://signin.home.test/")
 
     with subtest("a page answered from a copy asks for the sign-in all the same"):
-        machine.succeed("systemd-run --unit stand-in ${pkgs.python3}/bin/python3 ${pages}")
+        machine.succeed("systemd-run --unit stand-in ${pkgs.python3}/bin/python3 ${pages} 8610")
         machine.wait_for_open_port(8610)
         url = "https://api.home.test/blog/a"
         for kept in ["MISS", "HIT"]:
@@ -175,6 +179,28 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed(call) == "401"
         token = machine.succeed("cat /var/lib/nidril-secrets/api/refresh").strip()
         assert machine.succeed(f"{call} -H 'Authorization: Bearer {token}'") == "202"
+
+    with subtest("an application opens to the groups it names, and to nobody else"):
+        machine.succeed("systemd-run --unit stand-in-desk ${pkgs.python3}/bin/python3 ${pages} 8630")
+        machine.wait_for_open_port(8630)
+        url = "https://desk.home.test/"
+        assert browse("nobody", url)[1].startswith("https://signin.home.test/")
+        sign_in("joe")
+        for asked in [url, url + "?allowed_groups=", url + "?allowed_groups=others", url + "blog/a"]:
+            assert browse("joe", asked)[0] == "403", asked
+            machine.fail("grep -q got: /tmp/page")
+        assert browse("joe", "https://api.home.test/blog/a")[0] == "200"
+        machine.succeed("nidril-signin group joe others", "sleep 7")
+        for asked in [url, url + "?allowed_groups=others"]:
+            assert browse("joe", asked)[0] == "403", asked
+        machine.succeed("nidril-signin group joe writers", "sleep 7")
+        assert browse("joe", url) == ["200", url]
+        assert browse("joe", url + "blog/a")[0] == "200"
+        machine.succeed("nidril-signin ungroup joe writers", "sleep 7")
+        for asked in [url, url + "blog/a"]:
+            assert browse("joe", asked)[0] == "403", asked
+        for wrong in ["group nobody editors", "group joe 'a b'", "group joe", "ungroup joe absent"]:
+            machine.fail(f"nidril-signin {wrong}")
 
     with subtest("someone removed is out of everything, sessions included"):
         sign_in("bob")

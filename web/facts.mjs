@@ -77,6 +77,13 @@ export function freeze(output, now) {
 export const FREEZE_HOURS = { freeze_4: 4, freeze_24: 24, freeze_72: 72, freeze_168: 168, freeze_336: 336 }
 
 // One line of a few words, as the host accepts it.
+const MOST_CIRCLES = 8
+// Groups of the sign-in, as the host accepts them. None at all opens to whoever signs in.
+export function circles(text) {
+  const groups = [...new Set(text.split(/[\s,]+/).filter(Boolean))].sort()
+  return groups.length <= MOST_CIRCLES && groups.every((group) => /^[a-z][a-z0-9-]{0,39}$/.test(group)) ? groups : null
+}
+
 export function fewWords(text) {
   const words = text.split(/\s+/).filter(Boolean)
   const isShort = words.length > 0 && words.length <= 24 && words.every((word) => [...word].length <= 32)
@@ -119,6 +126,7 @@ export function declared(output) {
       .map(([name, domain, reach]) => [name, { domain, isPublic: reach === 'public' }]),
   )
   const joined = new Set(lines.filter((line) => line.startsWith('join=')).map((line) => line.slice('join='.length)))
+  const among = new Map(lines.filter((line) => line.startsWith('among=')).map((line) => line.slice('among='.length).split(' ')).filter(([name, groups]) => name && groups).map(([name, groups]) => [name, groups.split(',')]))
   const followed = new Set(lines.filter((line) => line.startsWith('follow=')).map((line) => line.slice('follow='.length)))
   const previewed = new Set(lines.filter((line) => line.startsWith('previews=')).map((line) => line.slice('previews='.length)))
   const staged = new Map(lines.filter((line) => line.startsWith('stages=')).map((line) => line.slice('stages='.length).split(' ')).filter(([name, steps, pace]) => name && steps && pace).map(([name, steps, pace]) => [name, { steps, pace }]))
@@ -148,7 +156,7 @@ export function declared(output) {
   const isPage = (item) => item.kind === 'status'
   const shown = lines.filter((line) => line.startsWith('shown=')).map((line) => line.slice('shown='.length).split(' '))
   const statusPages = items.filter(isPage).map(({ name }) => ({ name, applications: shown.filter(([page]) => page === name).map(([, application]) => application) }))
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item)), statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item)), statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {

@@ -75,6 +75,8 @@ On the host, as root:
 
     nidril-signin invite ana ana@example.org
     nidril-signin remove ana
+    nidril-signin group ana editors
+    nidril-signin ungroup ana editors
 
 The tool wants an address for each person; without one, `ana@<services.nidril.domain>`
 is noted, and nothing is sent to it.
@@ -92,6 +94,7 @@ An application deployed from the console asks for it once told to, from the Netw
 screen or with
 
     join shop
+    join shop for editors,writers
     leave shop
 
 which need the right to deploy it. Its address must be covered by a certificate. The
@@ -99,6 +102,12 @@ webhook of the forge stays open, since it signs what it sends. The previews of a
 do not ask for the sign-in: they stay on the private networks. The sign-in cannot be
 removed while an application asks for it. A public application needs a sign-in that
 its visitors can reach: `services.nidril.apps.pocket-id.public = true`.
+
+With `for`, only the members of one of these groups come in, and the others are refused:
+the sign-in tells who they are, and the host checks it at each request. A group that
+nobody is in lets nobody in. `group` makes the group the first time; the accounts and
+the groups can also be managed in the tool itself. For an application of the catalogue,
+say it in `services.nidril.apps.<name>.groups`.
 
 An application never receives the session of its visitors, only its own cookies.
 
@@ -109,7 +118,7 @@ add that folder to `services.nidril.backup.paths` if the repository suits you.
 If the sign-in is down, what it guards stays closed.
 
 `authelia` holds passwords of at least 12 characters instead of passkeys: prefer
-`pocket-id` unless passkeys are not an option. The commands are the same, with three
+`pocket-id` unless passkeys are not an option. The commands are the same, with four
 differences:
 
 - the link of `invite` chooses a password. Nobody can ask for one from outside, since
@@ -117,6 +126,7 @@ differences:
 - `remove` closes every open session at once; the others come back without typing
   anything. An account taken out of `/var/lib/authelia/users.yml` by hand keeps what it
   had open for up to 12 hours;
+- `group` and `ungroup` ask everyone again at once, for the same reason;
 - a second factor is not offered: adding one is confirmed by mail.
 
 Accounts do not move from one tool to the other: invite people again after a change.

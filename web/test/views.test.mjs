@@ -56,7 +56,7 @@ test('the token leaves the address bar and travels in a header only', async () =
 })
 
 test('the sample shows every screen and changes nothing', async () => {
-  for (const name of ['me', 'agents', 'jobs', 'rules', 'audit', 'services']) assert.ok(await demo(name))
+  for (const name of ['me', 'agents', 'jobs', 'rules', 'members', 'audit', 'services']) assert.ok(await demo(name))
   await assert.rejects(demo('revoke'), { status: 403 })
 })
 

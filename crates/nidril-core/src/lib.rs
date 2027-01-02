@@ -38,6 +38,7 @@ pub mod script;
 pub mod session;
 pub mod signals;
 pub mod source;
+pub mod teams;
 pub mod template;
 pub mod tenancy;
 pub mod tokens;

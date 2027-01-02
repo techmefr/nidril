@@ -54,6 +54,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 
 - [x] Controller and agents over mutual TLS, certificate renewal and revocation
 - [x] Inventory, heartbeat, dated rights, durable jobs
+- [x] Teams: rights given to several people at once, and lost on leaving
 - [x] Operator API, command line, local web console
 - [x] Backup, restore and NixOS virtual machine tests
 - [x] Approval of a plan by someone else, in a protected environment

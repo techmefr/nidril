@@ -80,7 +80,14 @@ const DATA = {
     { id: 1, agent: 'web-1', action: 'diagnose', key: 'a', state: 'succeeded' },
   ],
   job: { id: 1, agent: 'web-1', action: 'diagnose', key: 'a', state: 'succeeded', output: 'os=linux arch=x86_64', cancel_requested: false },
-  rules: [{ principal: 'demo', effect: 'allow', verb: 'read', organisation: 'exemple' }],
+  rules: [
+    { principal: 'demo', effect: 'allow', verb: 'read', organisation: 'exemple' },
+    { principal: '@web', effect: 'allow', verb: 'deploy', organisation: 'exemple', project: 'site' },
+  ],
+  members: [
+    { organisation: 'exemple', team: 'web', principal: 'ana' },
+    { organisation: 'exemple', team: 'web', principal: 'demo' },
+  ],
   audit: [
     { at: NOW, actor: 'demo', verb: 'read', target: 'web-1', resource: 'blog', reference: 'c', allowed: true },
     { at: NOW - 600, actor: 'demo', verb: 'deploy', target: 'web-1', resource: 'nidril-app-shop', reference: 'f', allowed: true },

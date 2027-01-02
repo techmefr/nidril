@@ -3,11 +3,12 @@
 //! removed on the controller's host only, so the API cannot mint an identity
 //! that speaks for someone else.
 
-use super::{fingerprint, need, now, Caller, Controller, ControllerError};
+use super::{fingerprint, held, need, now, Caller, Controller, ControllerError};
 use crate::wire;
 use nidril_core::{
-    access::{decide, may_add, Effect, Object, Rule, Scope, Verb},
+    access::{decide, Effect, Object, Rule, Scope, Verb},
     job::{JobState, Observation},
+    teams::{expand, governs, is_team, may_give, team_of, Member},
 };
 use nidril_exec::shown;
 use nidril_pki::{Role, Validity};
@@ -128,6 +129,30 @@ struct Submit {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct MemberBody {
+    organisation: String,
+    team: String,
+    principal: String,
+}
+
+impl MemberBody {
+    fn member(self) -> Result<Member, Failure> {
+        let is_known = !self.organisation.is_empty()
+            && is_team(&self.team)
+            && !self.principal.is_empty()
+            && team_of(&self.principal).is_none();
+        is_known
+            .then_some(Member {
+                organisation: self.organisation,
+                team: self.team,
+                principal: self.principal,
+            })
+            .ok_or(Failure::Bad)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ById {
     id: i64,
 }
@@ -213,6 +238,9 @@ impl RuleBody {
             .find_map(|(verb, word)| (*word == self.verb).then_some(*verb))
             .ok_or(Failure::Bad)?;
         if self.principal.is_empty() || self.organisation.is_empty() {
+            return Err(Failure::Bad);
+        }
+        if team_of(&self.principal).is_some_and(|team| !is_team(team)) {
             return Err(Failure::Bad);
         }
         Ok(Rule {
@@ -389,6 +417,12 @@ impl Controller {
                 self.remove_rule_as(caller, &rule)?;
                 Ok(json!({}))
             }
+            "members" => self.api_members(caller),
+            "join" | "leave" => {
+                let member = parse::<MemberBody>(body)?.member()?;
+                self.change_member_as(caller, &member, call == "join")?;
+                Ok(json!({}))
+            }
             "audit" => self.api_audit(caller, parse(body)?),
             _ => Err(Failure::Missing),
         }
@@ -409,7 +443,7 @@ impl Controller {
     }
 
     fn all_rules(&self) -> Result<Vec<Rule>, Failure> {
-        Ok(self.state().store.rules()?)
+        Ok(held(&self.state().store)?)
     }
 
     fn api_agents(&self, caller: Caller<'_>) -> Result<Value, Failure> {
@@ -544,7 +578,7 @@ impl Controller {
             environment,
         };
         let mut state = self.state();
-        let rules = state.store.rules()?;
+        let rules = held(&state.store)?;
         let holds = |place: &Place| {
             let object = object(place, &agent, "agent");
             decide(&rules, caller.principal, Verb::Grant, &object, caller.now)
@@ -604,17 +638,58 @@ impl Controller {
 
     /// One's own rules, and those one could have written.
     fn api_rules(&self, caller: Caller<'_>) -> Result<Value, Failure> {
-        let rules = self.all_rules()?;
+        let (rules, members) = {
+            let state = self.state();
+            (state.store.rules()?, state.store.members()?)
+        };
         let list: Vec<RuleBody> = rules
             .iter()
             .filter(|rule| {
-                rule.principal == caller.principal
-                    || may_add(&rules, caller.principal, rule, caller.now)
+                expand(std::slice::from_ref(*rule), &members)
+                    .iter()
+                    .any(|one| one.principal == caller.principal)
+                    || may_give(&rules, &members, caller.principal, rule, caller.now)
             })
             .cloned()
             .map(RuleBody::from)
             .collect();
         serde_json::to_value(list).map_err(|_| Failure::Unavailable)
+    }
+
+    /// The teams one is in, and those of the organisations one governs.
+    fn api_members(&self, caller: Caller<'_>) -> Result<Value, Failure> {
+        let (rules, members) = {
+            let state = self.state();
+            (state.store.rules()?, state.store.members()?)
+        };
+        let is_in = |team: &Member| {
+            members.iter().any(|one| {
+                one.principal == caller.principal
+                    && one.team == team.team
+                    && one.organisation == team.organisation
+            })
+        };
+        let list: Vec<Value> = members
+            .iter()
+            .filter(|one| {
+                is_in(one)
+                    || governs(
+                        &rules,
+                        &members,
+                        caller.principal,
+                        &one.organisation,
+                        caller.now,
+                    )
+            })
+            .map(|one| {
+                json!({
+                    "organisation": one.organisation,
+                    "team": one.team,
+                    "principal": one.principal,
+                })
+            })
+            .collect();
+        Ok(list.into())
     }
 
     /// One's own decisions, and those on what one may read. Newest first.

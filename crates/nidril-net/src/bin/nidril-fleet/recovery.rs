@@ -224,6 +224,17 @@ pub fn export(dir: &Path) -> Outcome {
             })
         })
         .collect();
+    let members: Vec<_> = store
+        .members()?
+        .into_iter()
+        .map(|m| {
+            serde_json::json!({
+                "organisation": m.organisation,
+                "team": m.team,
+                "principal": m.principal,
+            })
+        })
+        .collect();
     let operators: Vec<_> = store
         .operators()?
         .into_iter()
@@ -236,6 +247,7 @@ pub fn export(dir: &Path) -> Outcome {
         "schema": SCHEMA_VERSION,
         "places": places,
         "rules": rules,
+        "members": members,
         "operators": operators,
     });
     println!("{}", serde_json::to_string_pretty(&settings)?);

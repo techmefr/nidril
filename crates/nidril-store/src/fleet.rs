@@ -3,6 +3,7 @@
 
 use crate::{Store, StoreError};
 use nidril_core::access::{Effect, Rule, Scope, Verb};
+use nidril_core::teams::{team_of, Member};
 use rusqlite::{params, types::Type};
 
 pub(crate) const ADD_FLEET: &str = "
@@ -48,6 +49,15 @@ CREATE TABLE operators (
     fingerprint BLOB PRIMARY KEY,
     principal TEXT NOT NULL,
     expires_at INTEGER NOT NULL
+);
+";
+
+pub(crate) const ADD_MEMBERS: &str = "
+CREATE TABLE members (
+    organisation TEXT NOT NULL,
+    team TEXT NOT NULL,
+    principal TEXT NOT NULL,
+    PRIMARY KEY (organisation, team, principal)
 );
 ";
 
@@ -144,7 +154,8 @@ impl Store {
         principal: &str,
         expires_at: u64,
     ) -> Result<(), StoreError> {
-        if fingerprint.is_empty() || principal.is_empty() {
+        // A rule for a team is written with its mark: nobody is called like one.
+        if fingerprint.is_empty() || principal.is_empty() || team_of(principal).is_some() {
             return Err(StoreError::EmptyField);
         }
         self.connection.execute(
@@ -415,6 +426,39 @@ impl Store {
         Ok(())
     }
 
+    /// Returns whether it was not one already.
+    pub fn add_member(&mut self, member: &Member) -> Result<bool, StoreError> {
+        let added = self.connection.execute(
+            "INSERT OR IGNORE INTO members (organisation, team, principal) VALUES (?1, ?2, ?3)",
+            params![member.organisation, member.team, member.principal],
+        )?;
+        Ok(added > 0)
+    }
+
+    pub fn remove_member(&mut self, member: &Member) -> Result<bool, StoreError> {
+        let removed = self.connection.execute(
+            "DELETE FROM members WHERE organisation = ?1 AND team = ?2 AND principal = ?3",
+            params![member.organisation, member.team, member.principal],
+        )?;
+        Ok(removed > 0)
+    }
+
+    pub fn members(&self) -> Result<Vec<Member>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT organisation, team, principal FROM members
+             ORDER BY organisation, team, principal",
+        )?;
+        let members = statement.query_map([], |row| {
+            Ok(Member {
+                organisation: row.get(0)?,
+                team: row.get(1)?,
+                principal: row.get(2)?,
+            })
+        })?;
+        Ok(members.collect::<Result<_, _>>()?)
+    }
+
+    /// The rules as they were written, those for a team included.
     pub fn rules(&self) -> Result<Vec<Rule>, StoreError> {
         let mut statement = self.connection.prepare(
             "SELECT principal, effect, verb, organisation, project, environment, host,

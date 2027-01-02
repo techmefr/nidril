@@ -5,7 +5,7 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 
 | Call | Body |
 | --- | --- |
-| `schema`, `me`, `health`, `agents`, `rules` | `{}` |
+| `schema`, `me`, `health`, `agents`, `rules`, `members` | `{}` |
 | `jobs` | `{}` or `before`, `limit` (at most 100), `state`, `agent`, `abandoned` |
 | `audit` | `{}` or `skip`, `limit` (at most 200), `actor`, `allowed` |
 | `job`, `cancel` | `{"id"}` |
@@ -16,11 +16,23 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 | `enrol` | `{"agent","request","days"}`, request in hexadecimal |
 | `revoke` | `{"agent"}` |
 | `grant`, `ungrant` | `{"principal","effect","verb","organisation"}` and optional `project`, `environment`, `host`, `resource`, `not_before`, `expires_at` |
+| `join`, `leave` | `{"organisation","team","principal"}` |
 
 `schema` answers the OpenAPI description of every call.
 
 Answers: 200, 400 unreadable, 403 not allowed, 404 not found or not visible,
 409 not possible in this state, 500.
+
+## Teams
+
+A rule whose `principal` is `@web` is for the members of the team `web` of the organisation
+the rule is about, a denial included. Who is in it changes with `join` and `leave`, and is
+effective at the next call; jobs already asked for go on.
+
+It takes the right to grant in the whole organisation, and every right the team holds.
+Nobody adds themselves to a team, nor gives a right to one they are in, and leaving a team
+never lifts a denial one could not lift. A team exists as long as someone is in it or a rule
+names it. `members` tells the teams one is in, and those of the organisations one governs.
 
 ## Jobs
 

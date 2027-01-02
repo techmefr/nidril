@@ -804,13 +804,24 @@ async function addRule() {
     { name: 'organisation' },
     ...['project', 'environment', 'host', 'resource'].map((name) => ({ name, optional: true })),
   ]
-  const values = await ask(t('addRule'), t('addRule'), fields, t('scopeHelp'))
+  const values = await ask(t('addRule'), t('addRule'), fields, `${t('scopeHelp')} ${t('teamHint')}`)
   if (values) await change('grant', views.ruleBody(values))
 }
 
 async function removeRule(rule) {
   const text = `${rule.principal} : ${t(rule.effect)} ${t(rule.verb)} — ${views.scopeText(rule)}`
   if (await ask(t('removeRule'), t('removeRule'), [], text)) await change('ungrant', views.ruleBody(rule))
+}
+
+async function addMember() {
+  const fields = [{ name: 'organisation' }, { name: 'team' }, { name: 'principal' }]
+  const values = await ask(t('addMember'), t('addMember'), fields, t('memberHelp'))
+  if (values) await change('join', { ...values, team: values.team.replace(/^@/, '') })
+}
+
+async function removeMember(member) {
+  const text = `${member.principal} — ${member.organisation} / ${member.team}. ${t('removeMemberHelp')}`
+  if (await ask(t('removeMember'), t('removeMember'), [], text)) await change('leave', member)
 }
 
 const soon = () => element('em', t('soon'), 'soon')
@@ -976,7 +987,7 @@ async function attention() {
 const GROUPS = {
   infrastructure: ['machines', 'nixos', 'network', 'data', 'secrets', 'backupsPage'],
   operations: ['observability', 'security', 'logs', 'jobs', 'alerts', 'automation*'],
-  administration: ['rights', 'audit', 'mcp', 'integrations*', 'settings'],
+  administration: ['rights', 'teams', 'audit', 'mcp', 'integrations*', 'settings'],
 }
 
 const groupOf = (name) => Object.keys(GROUPS).find((group) => GROUPS[group].includes(name))
@@ -1056,6 +1067,19 @@ const PAGES = {
       element('td', t(rule.verb)),
       cell(element('code', views.scopeText(rule))),
       cell(button(t('removeRule'), () => removeRule(rule), 'danger')),
+    ],
+  },
+  teams: {
+    call: 'members',
+    columns: ['team', 'organisation', 'principal', 'commands'],
+    toolbar: () => [button(t('addMember'), addMember, 'primary')],
+    texts: (m) => [m.team, m.organisation, m.principal],
+    stats: (list) => [[t('teams'), new Set(list.map((m) => `${m.organisation}/${m.team}`)).size]],
+    row: (member) => [
+      cell(element('code', `@${member.team}`)),
+      element('td', member.organisation),
+      element('td', member.principal),
+      cell(button(t('removeMember'), () => removeMember(member), 'danger')),
     ],
   },
   audit: {

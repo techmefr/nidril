@@ -66,8 +66,15 @@ Ce qui était là est gardé jusqu'à votre choix :
     nidril-restore keep boutique    l'effacer et garder ce qui a été restauré
 
 Il faut la place des deux. Ne sont pas repris : le code et la version de
-l'application, ses variables, son cache Redis, une base MariaDB. Un fichier de base copié pendant une
+l'application, ses variables, son cache Redis. Un fichier de base copié pendant une
 écriture (SQLite, ou la base d'une pile Compose) peut être incomplet.
+
+Une base créée à part revient seule, par son nom : `nidril-restore app ledger`. Pendant
+l'échange, quelques secondes, ceux à qui elle est donnée n'y entrent pas. Pour MariaDB, la
+copie est d'abord chargée par un serveur fait pour cela, puis par un compte qui n'a accès
+qu'à cette base ; ce qui était là est gardé écrit dans
+`/var/lib/nidril-backup/aside-mariadb`. Une copie qui contient une vue ou un déclencheur au
+nom d'un administrateur de MariaDB est refusée.
 
 ## Reprendre un fichier
 

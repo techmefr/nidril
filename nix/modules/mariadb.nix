@@ -24,6 +24,8 @@ let
         echo "$1" >>${state}/users
       fi
       sql "create user if not exists '$1'@localhost identified via unix_socket"
+      # A restore stopped by a cut leaves it locked.
+      sql "alter user '$1'@localhost account unlock"
       sql "select Db from mysql.db where User = '$1' and Host = 'localhost'" | while IFS= read -r db; do
         [ "$db" = "$2" ] || sql "revoke all privileges on \`$db\`.* from '$1'@localhost"
       done
@@ -46,6 +48,7 @@ in
       default = [ ];
       description = "MariaDB databases, in the backups, reached by the local socket by the applications they are given to.";
     };
+    socket = lib.mkOption { type = lib.types.str; default = socket; internal = true; readOnly = true; description = "Where it listens."; };
     access = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
       default = { };

@@ -105,6 +105,10 @@ fn run() -> Outcome<()> {
             say(&format!("{state:?}\n{report}"))?;
             Ok(())
         }
+        ["halt", config, secrets, id] => {
+            say(&format!("{:?}", load(config, secrets)?.halt(id.parse()?)?))?;
+            Ok(())
+        }
         ["retry", config, secrets, id] => {
             say(&format!(
                 "job {}",

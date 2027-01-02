@@ -209,6 +209,11 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("test -e /var/lib/nidril-sites/blog/builds/board", timeout=60)
         assert execute("builds blog").startswith("ok")
         assert execute("build blog 1").startswith("failed")
+        for name in ["api", "blog"]:
+            for action in ["halt", "rebuild"]:
+                told = execute(f"{action} {name} 1")
+                assert told.startswith("failed") and "in time" not in told and "passed on" not in told, told
+        assert "not enabled for it" in execute("halt nobody 1")
         machine.succeed("test \"$(stat -c %a-%U-%G /var/lib/nidril-servers/api/builds)\" = 2750-nidril-ship-api-nidril-exec")
 
     with subtest("the releases of a declared application go by steps, and its publisher tells where they are"):

@@ -6,7 +6,7 @@ use nidril_core::Revision;
 use rustix::process::{kill_process_group, Pid, Signal};
 use std::{
     collections::BTreeMap,
-    fs,
+    fmt, fs,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
@@ -14,11 +14,37 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// How often a build is asked whether it must go on.
+const ASKED: Duration = Duration::from_millis(500);
+
+/// Someone asked for the build to stop.
+#[derive(Debug)]
+pub(crate) struct Halted;
+
+impl fmt::Display for Halted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the build was stopped on request")
+    }
+}
+
+impl std::error::Error for Halted {}
+
 /// Wait at most `limit`, then kill the whole group. `None` means out of time.
 pub(crate) fn bounded(command: &mut Command, limit: Duration) -> Outcome<Option<ExitStatus>> {
+    watched(command, limit, &|| false)
+}
+
+/// The same, which also ends with `Halted` as soon as `is_halted`.
+fn watched(
+    command: &mut Command,
+    limit: Duration,
+    is_halted: &dyn Fn() -> bool,
+) -> Outcome<Option<ExitStatus>> {
     // Its own group, so that nothing left hanging survives it.
     let mut child = command.process_group(0).spawn()?;
     let started = Instant::now();
+    let mut asked = Instant::now();
+    let mut halted = false;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break Some(status);
@@ -26,12 +52,22 @@ pub(crate) fn bounded(command: &mut Command, limit: Duration) -> Outcome<Option<
         if started.elapsed() >= limit {
             break None;
         }
+        if asked.elapsed() >= ASKED {
+            asked = Instant::now();
+            halted = is_halted();
+            if halted {
+                break None;
+            }
+        }
         thread::sleep(Duration::from_millis(20));
     };
     if let Some(group) = i32::try_from(child.id()).ok().and_then(Pid::from_raw) {
         let _ = kill_process_group(group, Signal::KILL);
     }
     let _ = child.wait();
+    if halted {
+        return Err(Halted.into());
+    }
     Ok(status)
 }
 
@@ -134,6 +170,7 @@ pub fn run(
     secrets: &BTreeMap<String, String>,
     tree: &Path,
     log: &Path,
+    is_halted: &dyn Fn() -> bool,
 ) -> Outcome<PathBuf> {
     let log = fs::File::create(log)?;
     let directory = within(tree, &tree.join(&config.directory))?;
@@ -157,7 +194,8 @@ pub fn run(
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
-    match bounded(&mut command, Duration::from_secs(config.timeout_seconds))? {
+    let limit = Duration::from_secs(config.timeout_seconds);
+    match watched(&mut command, limit, is_halted)? {
         Some(status) if status.success() => within(tree, &directory.join(&config.output)),
         Some(_) => Err("the build failed".into()),
         None => Err("the build ran out of time".into()),

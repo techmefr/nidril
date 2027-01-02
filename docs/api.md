@@ -146,7 +146,9 @@ pages: `copies`, and `refresh`, which takes the right to deploy.
 `builds <application>` lists its last publications, with the right to read it: number,
 state, `live` or the preview, commit, then when it was asked, started and ended, in
 seconds. `build <application> <number>` gives the end of its journal, with the right to
-read `logs`.
+read `logs`. `halt <application> <number>` stops one that waits or is being built, and
+`rebuild <application> <number>` tries again one that failed or was stopped; both take
+the right to deploy it.
 
 ## Services and containers
 

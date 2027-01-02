@@ -477,7 +477,7 @@ impl Publisher {
         let stages = self.config.stages.as_ref().map(|stages| &stages.desk);
         let pages = self.config.pages.as_ref().map(|pages| &pages.desk);
         let copies = self.config.copies.as_ref().map(|copies| &copies.desk);
-        stages.or(pages).or(copies)
+        stages.or(pages).or(copies).or(self.config.desk.as_ref())
     }
 
     /// Answer what the console asks, and say where the rollout is.
@@ -523,6 +523,22 @@ impl Publisher {
             ["refresh", _, path] => {
                 self.ask_copies(&[path.to_string()])?;
                 return Ok("asked".into());
+            }
+            ["halt", _, id] => {
+                let is_over = self.halt(id.parse()?)? == JobState::Cancelled;
+                let said = if is_over {
+                    "taken out of the queue"
+                } else {
+                    "asked to stop"
+                };
+                return Ok(said.into());
+            }
+            ["rebuild", _, id] => {
+                let id = id.parse()?;
+                if !Self::is_build(&self.store()?.job(id)?) {
+                    return Err("this is not a publication".into());
+                }
+                return Ok(format!("asked, job {}", self.retry(id)?));
             }
             _ => return Err("not a request".into()),
         };

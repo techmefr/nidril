@@ -29,6 +29,10 @@ pub enum Step {
         application: String,
         release: Revision,
     },
+    /// Stop a publication waiting or being built.
+    Halt { application: String, build: u32 },
+    /// Try again one that failed or was stopped.
+    Rebuild { application: String, build: u32 },
 }
 
 impl Step {
@@ -50,6 +54,18 @@ impl Step {
                 application: (*name).into(),
                 release: release.parse().ok()?,
             }),
+            [word @ ("halt" | "rebuild"), name, build] if is_name(name) => {
+                let application = (*name).into();
+                let build = build
+                    .parse()
+                    .ok()
+                    .filter(|number: &u32| number.to_string() == *build)?;
+                Some(if *word == "halt" {
+                    Self::Halt { application, build }
+                } else {
+                    Self::Rebuild { application, build }
+                })
+            }
             ["refresh", name, path] if is_name(name) && is_address(path) => Some(Self::Refresh {
                 application: (*name).into(),
                 path: (*path).into(),
@@ -63,6 +79,8 @@ impl Step {
             Self::Advance { application, .. }
             | Self::Abandon { application, .. }
             | Self::Drop { application, .. }
+            | Self::Halt { application, .. }
+            | Self::Rebuild { application, .. }
             | Self::Refresh { application, .. } => application,
         }
     }
@@ -91,6 +109,8 @@ impl fmt::Display for Step {
                 application,
                 release,
             } => write!(f, "drop {application} {release}"),
+            Self::Halt { application, build } => write!(f, "halt {application} {build}"),
+            Self::Rebuild { application, build } => write!(f, "rebuild {application} {build}"),
             Self::Refresh { application, path } => write!(f, "refresh {application} {path}"),
         }
     }

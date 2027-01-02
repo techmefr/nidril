@@ -638,6 +638,8 @@ export default {
   variableValue: "値",
   hiddenValue: "非表示",
   noVariable: "変数なし",
+  halt: "公開を停止",
+  rebuild: "もう一度公開",
   redirect: "アドレスを追加",
   unredirect: "このアドレスを削除",
   redirects: "その他のアドレス",

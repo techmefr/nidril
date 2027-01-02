@@ -71,12 +71,22 @@ impl Publisher {
         Ok((job.state, store.output(id)?.unwrap_or_default()))
     }
 
-    /// Ask again for a publication that failed.
+    /// Stop a build, or take it out of the queue. Once built, a release is not
+    /// stopped half way: it is checked, then kept or undone as usual.
+    pub fn halt(&self, id: i64) -> Outcome<JobState> {
+        let mut store = self.store()?;
+        if !Self::is_build(&store.job(id)?) {
+            return Err("this is not a publication".into());
+        }
+        Ok(store.request_cancel(id)?.state)
+    }
+
+    /// Ask again for a publication that failed or was stopped.
     pub fn retry(&self, id: i64) -> Outcome<i64> {
         let mut store = self.store()?;
         let job = store.job(id)?;
-        if job.state != JobState::Failed {
-            return Err("only a failed publication can be tried again".into());
+        if !matches!(job.state, JobState::Failed | JobState::Cancelled) {
+            return Err("only a failed or stopped publication can be tried again".into());
         }
         let key = format!("{} retry {id}", job.action);
         let new = store
@@ -111,7 +121,12 @@ impl Publisher {
             Err(e) => {
                 // What was built stays in the report, above what went wrong.
                 let done = store.output(job.id)?.unwrap_or_default();
-                (JobState::Failed, format!("{done}\n{e}").trim().to_string())
+                let state = if e.is::<build::Halted>() {
+                    JobState::Cancelled
+                } else {
+                    JobState::Failed
+                };
+                (state, format!("{done}\n{e}").trim().to_string())
             }
         };
         store.set_output(job.id, &report)?;
@@ -291,7 +306,14 @@ impl Publisher {
         release: &Revision,
         prefix: &str,
     ) -> Outcome<String> {
-        let output = build::run(&self.config, &self.secrets.build, tree, &self.log(job.id))?;
+        let is_halted = || store.cancel_requested(job.id).unwrap_or(false);
+        let output = build::run(
+            &self.config,
+            &self.secrets.build,
+            tree,
+            &self.log(job.id),
+            &is_halted,
+        )?;
         let marker = output.join(RELEASE_FILE);
         // Never write through a link the build may have left there.
         let _ = fs::remove_file(&marker);

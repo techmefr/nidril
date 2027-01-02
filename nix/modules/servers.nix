@@ -95,6 +95,7 @@ let
     exec ${config.systemd.package}/bin/systemctl "$verb" "${unit}.service"
   '';
 
+  desk = import ../desk.nix { inherit lib; hasExecutor = cfg.executor.enable; };
   settings = name: app: pkgs.writeText "nidril-server-${name}.json" (builtins.toJSON ({
     listen = "127.0.0.1:${toString app.hookPort}";
     inherit (app) repository branch source build directory output;
@@ -107,6 +108,7 @@ let
     restart = [ "${config.systemd.package}/bin/systemctl" "restart" "${service name}.service" ];
     readiness = [ { type = "http"; path = app.healthPath; } ];
     builds = "${base name}/builds";
+    desk = "${base name}/desk";
   } // lib.optionalAttrs app.statuses.enable {
     statuses = "${base name}/statuses/board";
   } // lib.optionalAttrs app.previews.enable {
@@ -501,7 +503,7 @@ in
         "d ${base name}/root 0755 ${ship name} ${ship name} -"
         # Its journals are for the console, which masks them, and nobody else.
         "d ${base name}/builds 2750 ${ship name} ${if cfg.executor.enable then "nidril-exec" else ship name} -"
-      ]) apps)
+      ] ++ desk (base name) (ship name)) apps)
       ++ lib.mapAttrsToList (name: _: "d ${base name}/app 0700 ${service name} ${service name} -") composed
       ++ lib.optional (lib.any (app: app.data != null) (lib.attrValues boxed)) "d /var/lib/nidril-containers 0700 root root -"
       ++ lib.mapAttrsToList (name: _: "d ${containerData name} 0755 - - -") (lib.filterAttrs (_: app: app.data != null) boxed);

@@ -18,7 +18,7 @@ fn word(state: JobState) -> Option<&'static str> {
             Some("pending")
         }
         JobState::Succeeded => Some("success"),
-        JobState::Failed => Some("failure"),
+        JobState::Failed | JobState::Cancelled => Some("failure"),
         // In doubt, or given up: nothing is claimed.
         _ => None,
     }

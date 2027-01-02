@@ -574,3 +574,48 @@ fn publications_are_read_by_application_and_their_journals_are_masked() {
     }
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_build_is_stopped_and_tried_again_by_its_own_publisher() {
+    let root = std::env::temp_dir().join(format!("nidril-halt-{}", std::process::id()));
+    for name in ["builds", "desk/drafts", "desk/inbox", "desk/done"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+    }
+    let text = format!("shop={}", root.join("builds").display());
+    let executor = Executor::new([]).unwrap().building(&text).unwrap();
+    let host = root.join("desk");
+    let publisher = thread::spawn(move || {
+        for wanted in ["halt shop 41\n", "rebuild shop 41\n"] {
+            let request = loop {
+                if let Some(Ok(entry)) = fs::read_dir(host.join("inbox")).unwrap().next() {
+                    break entry;
+                }
+                thread::yield_now();
+            };
+            assert_eq!(fs::read_to_string(request.path()).unwrap(), wanted);
+            fs::remove_file(request.path()).unwrap();
+            fs::write(host.join("next"), "ok\nasked\n").unwrap();
+            fs::rename(
+                host.join("next"),
+                host.join("done").join(request.file_name()),
+            )
+            .unwrap();
+        }
+    });
+    for text in ["halt shop 41", "rebuild shop 41"] {
+        let action: Action = text.parse().unwrap();
+        assert_eq!(action.to_string(), text);
+        assert_eq!(executor.execute(&action), Ok("asked".into()));
+    }
+    publisher.join().unwrap();
+    assert!(executor.execute(&"halt wiki 41".parse().unwrap()).is_err());
+    for wrong in [
+        "halt shop",
+        "halt shop 041",
+        "halt shop -1",
+        "rebuild ../x 1",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

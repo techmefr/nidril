@@ -638,6 +638,8 @@ export default {
   variableValue: "القيمة",
   hiddenValue: "مخفية",
   noVariable: "لا متغيرات",
+  halt: "إيقاف النشر",
+  rebuild: "إعادة النشر",
   redirect: "إضافة عنوان",
   unredirect: "إزالة هذا العنوان",
   redirects: "عناوين أخرى",

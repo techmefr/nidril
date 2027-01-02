@@ -4,9 +4,6 @@
 let
   cfg = config.services.nidril;
   apps = lib.filterAttrs (_: app: app.pages.enable) cfg.servers;
-  # The console leaves its requests to a publisher there, and reads its state.
-  asked = lib.filterAttrs (_: app: app.pages.enable || app.stages.enable || app.copies.enable) cfg.servers;
-
   base = name: "/var/lib/nidril-servers/${name}";
   ship = name: "nidril-ship-${name}";
   unit = name: "nidril-past-${name}";
@@ -19,17 +16,6 @@ let
 in
 {
   config = lib.mkMerge [
-    (lib.mkIf (asked != { }) {
-      systemd.tmpfiles.rules = lib.concatLists (lib.mapAttrsToList (name: _: [
-        "d ${base name}/desk 0755 ${ship name} ${ship name} -"
-        "d ${base name}/desk/done 0755 ${ship name} ${ship name} -"
-      ] ++ lib.optionals cfg.executor.enable [
-        # What is left there belongs to the group of the publisher, which reads it.
-        "d ${base name}/desk/drafts 2770 nidril ${ship name} -"
-      ] ++ [
-        "d ${base name}/desk/inbox 0770 ${if cfg.executor.enable then "nidril" else ship name} ${ship name} -"
-      ]) asked);
-    })
     (lib.mkIf (apps != { }) {
       assertions = lib.concatLists (lib.mapAttrsToList (name: app: [
         { assertion = !(lib.elem app.runtime [ "dockerfile" "compose" ]);

@@ -102,9 +102,12 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             Ok((Verb::Read, "logs".into()))
         }
         // Neither is knowing where an application is weak.
-        Ok(Action::Vulnerabilities(_) | Action::Explanation(_) | Action::Decisions) => {
-            Ok((Verb::Read, "vulnerabilities".into()))
-        }
+        Ok(
+            Action::Vulnerabilities(_)
+            | Action::Uses(_)
+            | Action::Explanation(_)
+            | Action::Decisions,
+        ) => Ok((Verb::Read, "vulnerabilities".into())),
         // Living with a flaw is not for whoever deploys the application.
         Ok(Action::Decide(_)) => Ok((Verb::Deploy, "vulnerabilities".into())),
         // Changing a running service takes the same right as deploying it.
@@ -1027,6 +1030,10 @@ mod tests {
             (Verb::Deploy, "dns".to_string())
         );
         assert_eq!(need("dns").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("uses log4j").unwrap(),
+            (Verb::Read, "vulnerabilities".to_string())
+        );
         assert_eq!(need("system").unwrap(), (Verb::Read, "host".to_string()));
         let whole = (Verb::Deploy, "system".to_string());
         assert_eq!(need("upgrade prepare").unwrap(), whole);

@@ -57,11 +57,34 @@ let
       done | jq -nR -f ${../vulnerabilities/inventory.jq}
     }
 
+    # Everything an application holds, flawed or not: a list to search in, and the
+    # same as a CycloneDX document to hand over. Without it the scan goes on.
+    made_of() {
+      local name=$1 parts
+      shift
+      parts=$(mktemp -d)
+      for target in "$@"; do
+        case $target in
+          sbom:*) cp "''${target#sbom:}" "$parts/$RANDOM$RANDOM.json" ;;
+          *) ${own.lister} "$target" >"$parts/$RANDOM$RANDOM.json" ;;
+        esac || { echo "the components of $name were not listed"; failed=1; rm -rf "$parts"; return 0; }
+      done
+      if jq -cs '.[0] + { components: (map(.components // []) | add | unique_by([.type, .name, .version])) }' "$parts"/*.json >"$parts/whole" \
+        && jq -r -f ${../vulnerabilities/components.jq} "$parts/whole" | sort -u >"$parts/list"; then
+        cat "$parts/whole" >"${state}/documents/$name.cdx.json"
+        cat "$parts/list" >"${state}/components/$name.next" && mv "${state}/components/$name.next" "${state}/components/$name"
+      else
+        echo "the components of $name were not listed"; failed=1
+      fi
+      rm -rf "$parts"
+    }
+
     # report <name> <exposure> <target>...
     report() {
       local name=$1 exposure=$2 found
       shift 2
       found=$(mktemp -d)
+      ${lib.optionalString own.components ''made_of "$name" "$@"''}
       for target in "$@"; do
         look "$target" >"$found/$RANDOM$RANDOM.json" || { echo "$name was not scanned"; failed=1; rm -rf "$found"; return; }
       done
@@ -104,8 +127,8 @@ let
     '') containers)}
 
     # What is no longer there has no report.
-    for file in ${state}/reports/*; do
-      case " ${toString (builtins.attrNames (servers // containers) ++ lib.optional own.system "host")} " in *" $(basename "$file") "*) ;; *) rm -f "$file" ;; esac
+    for file in ${state}/reports/* ${state}/components/* ${state}/documents/*; do
+      case " ${toString (builtins.attrNames (servers // containers) ++ lib.optional own.system "host")} " in *" $(basename "$file" .cdx.json) "*) ;; *) rm -f "$file" ;; esac
     done
     # What was published meanwhile started nothing: a scan was already at work.
     declare -A seen
@@ -144,6 +167,13 @@ in
       defaultText = "grype --output json";
       description = "Called with dir:, oci-archive:, docker-archive: or sbom: and a path; prints what it found, as Grype does.";
     };
+    components = lib.mkOption { type = lib.types.bool; default = true; description = "Keep the list of what each application is made of, to search in it."; };
+    lister = lib.mkOption {
+      type = lib.types.str;
+      default = "${pkgs.syft}/bin/syft scan --quiet --output cyclonedx-json";
+      defaultText = "syft scan --output cyclonedx-json";
+      description = "Called with dir:, oci-archive: or docker-archive: and a path; prints what it is made of, as CycloneDX.";
+    };
     database = lib.mkOption {
       type = lib.types.str;
       default = "${pkgs.writeShellScript "nidril-scan-database" ''
@@ -165,6 +195,8 @@ in
     systemd.tmpfiles.rules = [
       "d ${state} 0750 nidril-scan ${reader} -"
       "d ${state}/reports 2750 nidril-scan ${reader} -"
+      "d ${state}/components 2750 nidril-scan ${reader} -"
+      "d ${state}/documents 0700 nidril-scan nidril-scan -"
     ] ++ lib.optional cfg.executor.enable "d /var/lib/nidril-decisions 0700 nidril nidril -";
     systemd.services.nidril-scan = {
       description = "Known vulnerabilities of what runs";
@@ -174,6 +206,7 @@ in
         GRYPE_DB_AUTO_UPDATE = "false";
         GRYPE_DB_VALIDATE_AGE = "false";
         GRYPE_CHECK_FOR_APP_UPDATE = "false";
+        SYFT_CHECK_FOR_APP_UPDATE = "false";
       };
       startLimitIntervalSec = 0;
       serviceConfig = {

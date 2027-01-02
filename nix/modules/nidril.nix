@@ -172,6 +172,7 @@ in {
               ++ lib.optional (cfg.declare.enable && cfg.declare.allowPublic) ":public"
               ++ lib.optional (cfg.declare.enable && cfg.push.enable) ":push"
               ++ lib.optional cfg.vulnerabilities.enable "!/var/lib/nidril-scan/reports"
+              ++ lib.optional (cfg.vulnerabilities.enable && cfg.vulnerabilities.components) ":components=/var/lib/nidril-scan/components"
               ++ lib.optional cfg.vulnerabilities.enable ":decisions=/var/lib/nidril-decisions"
               ++ lib.optional cfg.explanations.enable "?/var/lib/nidril-explain/answers"
               ++ lib.optional cfg.probes.enable "^/var/lib/nidril-probes"

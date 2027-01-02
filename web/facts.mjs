@@ -2,7 +2,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'accounts', 'system', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'accounts', 'system', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
 const CHANGES = ['upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasAccounts: values.accounts === 'on', hasSystem: values.system === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasAccounts: values.accounts === 'on', hasSystem: values.system === 'on', hasComponents: values.components === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
 }
 
 export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly', 'never']
@@ -435,6 +435,17 @@ export function probes(output, now) {
     .filter((words) => words.length === 5)
     .map(([name, state, latency, share, count]) => ({ name, state: isFresh && (state === 'up' || state === 'down') ? state : 'unknown', latency: quantity(latency), share: quantity(share), count: quantity(count) }))
   return { tool: facts.tool ?? null, at, items }
+}
+
+const COMPONENT = /^[A-Za-z0-9._/@+-]{2,64}$/
+
+// Which applications hold a component whose name holds this text, or nothing.
+export const usesAction = (text) => (COMPONENT.test((text ?? '').trim()) ? `uses ${text.trim()}` : null)
+
+export function components(output) {
+  const lines = (output ?? '').split('\n')
+  const items = lines.map((line) => line.split(' ')).filter((words) => words.length === 4).map(([application, name, version, kind]) => ({ application, name, version: version === '-' ? null : version, kind: kind === '-' ? null : kind }))
+  return { total: quantity(pairs(lines[0]).total) ?? items.length, items }
 }
 
 const WORD = /^[A-Za-z0-9._:/@=-]{1,64}$/

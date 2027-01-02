@@ -158,7 +158,10 @@ line: `good`, `bad` or `unknown`, and what was seen. See
 `accounts`, with the same right, tells which accounts open a session and which SSH keys they accept:
 type, fingerprint, limits, origin and last use. See [the settings of a host](hardening.md#who-can-enter).
 
-`system`, with the same right, tells which packages the system runs, the newer ones prepared and the
+`uses <name>`, with the right on `vulnerabilities`, tells which applications hold a component whose
+name holds this text, 60 at most, after their total.
+
+`system`, with the right on `host`, tells which packages the system runs, the newer ones prepared and the
 systems kept. `upgrade prepare`, `upgrade apply <mark>`, `upgrade back` and `upgrade restart` take
 `deploy` on `system`. See [updating the system](updates.md).
 

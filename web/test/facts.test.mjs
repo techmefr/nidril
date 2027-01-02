@@ -698,3 +698,13 @@ test('a prepared system is told with what changes, and how the last attempt ende
   assert.equal(facts.system(undefined), null)
   assert.ok(facts.measures('web-1', 'system=on').some((one) => one.action === 'system'))
 })
+
+test('a component is looked for by its name only, and told with who holds it', () => {
+  assert.equal(facts.usesAction(' openssl '), 'uses openssl')
+  assert.equal(facts.usesAction('@scope/name'), 'uses @scope/name')
+  for (const text of ['', 'a', 'two words', 'x;id', 'a'.repeat(65), null]) assert.equal(facts.usesAction(text), null)
+  const { total, items } = facts.components('total=70\nshop lodash 4.17.15 npm\nhost openssl 3.5.9 -\nodd line')
+  assert.equal(total, 70)
+  assert.deepEqual(items, [{ application: 'shop', name: 'lodash', version: '4.17.15', kind: 'npm' }, { application: 'host', name: 'openssl', version: '3.5.9', kind: null }])
+  assert.deepEqual(facts.components(undefined), { total: 0, items: [] })
+})

@@ -39,6 +39,7 @@ const SENSITIVE: [&str; 6] = [
     "apikey",
 ];
 
+mod components;
 mod databases;
 mod decisions;
 mod declare;
@@ -79,6 +80,8 @@ pub enum Action {
     Inspect(String),
     /// Known vulnerabilities of one application, as last written by the scan.
     Vulnerabilities(String),
+    /// Which applications hold a component of this name.
+    Uses(String),
     /// What was decided of the known flaws, and whether it still stands.
     Decisions,
     /// Put off, accept or open again one known flaw.
@@ -222,6 +225,7 @@ impl FromStr for Action {
             ["inspect", name] if is_name(name) => Ok(Self::Inspect((*name).into())),
             ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
             ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
+            ["uses", text] if components::is_component(text) => Ok(Self::Uses((*text).into())),
             ["decisions"] => Ok(Self::Decisions),
             words @ ["postpone" | "accept" | "reopen", ..] => {
                 Decision::parse(words).map(Self::Decide).ok_or(Refused)
@@ -317,6 +321,7 @@ impl fmt::Display for Action {
             Self::Inspect(name) => write!(f, "inspect {name}"),
             Self::Vulnerabilities(name) => write!(f, "vulnerabilities {name}"),
             Self::Explanation(name) => write!(f, "explanation {name}"),
+            Self::Uses(text) => write!(f, "uses {text}"),
             Self::Decisions => f.write_str("decisions"),
             Self::Decide(decision) => decision.fmt(f),
             Self::Variable(variable) => variable.fmt(f),
@@ -386,6 +391,7 @@ pub struct Executor {
     /// Where creations asked from the console are written.
     declarations: Option<PathBuf>,
     scans: Option<PathBuf>,
+    components: Option<PathBuf>,
     decisions: Option<PathBuf>,
     explanations: Option<PathBuf>,
     probes: Option<PathBuf>,
@@ -434,6 +440,7 @@ impl Executor {
             net: "/proc/net".into(),
             declarations: None,
             scans: None,
+            components: None,
             decisions: None,
             explanations: None,
             probes: None,
@@ -604,6 +611,12 @@ impl Executor {
     /// Have the packages of the system moved, through this directory.
     pub fn upgrading(mut self, directory: PathBuf) -> Self {
         self.system = Some(directory);
+        self
+    }
+
+    /// Say what applications are made of, as listed in this directory.
+    pub fn with_components(mut self, lists: PathBuf) -> Self {
+        self.components = Some(lists);
         self
     }
 
@@ -959,6 +972,7 @@ impl Executor {
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
             + self.databases.as_ref().map_or("", |_| "\ndatabases=on")
+            + self.components.as_ref().map_or("", |_| "\ncomponents=on")
             + self.dns.as_ref().map_or("", |_| "\ndns=on")
             + self.system.as_ref().map_or("", |_| "\nsystem=on")
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
@@ -983,6 +997,12 @@ impl Executor {
             Action::Inspect(name) => return self.inspect(name),
             Action::Vulnerabilities(name) => return Self::report(self.scans.as_deref(), name),
             Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
+            Action::Uses(text) => {
+                let directory = self.components.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                let found = components::uses(text, &Self::reported(Some(directory)), directory)?;
+                return Ok(first_lines(&found));
+            }
             Action::Decisions => {
                 let (reports, directory) = self.judged()?;
                 return decisions::list(reports, directory);
@@ -1083,6 +1103,7 @@ impl Executor {
             | Action::Inspect(_)
             | Action::Vulnerabilities(_)
             | Action::Explanation(_)
+            | Action::Uses(_)
             | Action::Decisions
             | Action::Decide(_)
             | Action::Probes

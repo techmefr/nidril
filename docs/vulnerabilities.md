@@ -31,6 +31,17 @@ alarms remain: `accept` them with the reason `mistaken`.
 Who can reach the system is `unknown`, treated as public, unless `exposure.host` says it.
 `services.nidril.vulnerabilities.system = false` turns this off.
 
+## Where a component is used
+
+At each scan, everything an application or an image holds is listed with
+[Syft](https://github.com/anchore/syft), flawed or not. When a flaw makes the news, type the
+name of the component on the Security screen: each host answers with the applications that
+hold it, and their version.
+
+The same list is kept as a CycloneDX document (an SBOM) in
+`/var/lib/nidril-scan/documents/<name>.cdx.json`, which only root can read, for whoever asks
+for it. `services.nidril.vulnerabilities.components = false` turns this off.
+
 ## Who can reach it
 
 The same flaw does not have the same urgency everywhere. Each report says who can

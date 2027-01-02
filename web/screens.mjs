@@ -1464,6 +1464,21 @@ export function screens({ t, element, button, when, soon, act }) {
     return rows.length ? [panel(t('disks'), table(t('disks'), ['state', 'diskName', 'diskSigns', 'atReading', 'seen', 'agent'], rows, 'noMatch'), null, t('disksNote'))] : []
   }
 
+  // Asked of every host at once: a flaw in the news is looked for everywhere.
+  const componentsPanel = (data) => {
+    const hosts = data.agents.filter(({ agent }) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).hasComponents).map(({ agent }) => agent)
+    if (!hosts.length) return []
+    const action = facts.usesAction(act.query())
+    const look = button(t('usesLook'), () => Promise.all(hosts.map((agent) => act.read(agent, action))), 'primary')
+    look.disabled = !action
+    const told = action ? hosts.flatMap((agent) => { const reading = data.readings.get(facts.readingKey(agent, action)); return reading ? [{ agent, ...facts.components(reading.output) }] : [] }) : []
+    const rows = told.flatMap(({ agent, items }) => items.map((one) => [element('b', one.name), element('span', shown(one.version), 'mono'), shown(one.kind), one.application === 'host' ? t('hostSystem') : one.application, agent]))
+    const left = told.reduce((sum, { total, items }) => sum + total - items.length, 0)
+    const more = left > 0 ? [element('p', t('sysMore').replace('{count}', String(left)), 'notice calm')] : []
+    const body = told.length ? box('div', null, table(t('usesTitle'), ['component', 'version', 'usesKind', 'service', 'agent'], rows, 'usesNone'), ...more) : box('div', 'panel-body', nothing(action ? 'usesGo' : 'usesAsk'))
+    return [panel(t('usesTitle'), body, look, t('usesNote'))]
+  }
+
   const securityPage = (data) => {
     const { reports, items, aside } = facts.weaknesses(data.agents, data.readings)
     const mayDecide = (agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).canDecide
@@ -1500,6 +1515,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ...hardeningPanel(data),
       ...accountsPanel(data),
       searchBar(t('search'), matching.length, ...scan),
+      ...componentsPanel(data),
       flaws('flawsToTreat', matching.filter(facts.isActionable), emptyOf(items.length ? 'noFlawToTreat' : 'noFlaw'), 'flawsToTreatNote'),
       flaws('flawsWaiting', matching.filter((item) => !facts.isActionable(item)), emptyOf('noFlawWaiting'), 'flawsWaitingNote'),
       ...(data.agents.some(({ agent }) => mayDecide(agent)) ? [panel(t('aside'), box('div', 'prose', table(t('aside'), ['flaw', 'service', 'decision', 'untilDate', ''], put, 'noAside')), null, t('asideNote'))] : []),

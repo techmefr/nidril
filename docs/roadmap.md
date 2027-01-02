@@ -55,6 +55,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] MariaDB beside PostgreSQL, for what needs MySQL
 - [x] A database opened for a while through SSH, and filled from a dump, from the console
 - [x] A Node application stopped without visitors, and started by the next one
+- [x] Private repositories, each read with a key made on the host, from a forge whose key was checked
 - [x] Publish by `git push` to the host, or a folder as it is, without a forge
 - [x] Publish the branch from the console, without a push
 - [x] An operator limited to addresses or networks, and told before their access ends

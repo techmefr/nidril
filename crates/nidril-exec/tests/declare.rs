@@ -82,6 +82,12 @@ fn only_a_plain_declaration_is_an_action() {
         "create site blog push main",
         "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
         "unkey shop ana",
+        "create site blog ssh://git@github.com/me/blog.git main",
+        "create node api ssh://git@forge.example:2222/me/team/api main database",
+        "reader shop new",
+        "reader shop none",
+        "trust shop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "distrust shop",
         "header shop Content-Security-Policy default-src 'self'; img-src *",
         "unheader shop X-Frame-Options",
         "redirect blog www.example.org",
@@ -126,6 +132,25 @@ fn only_a_plain_declaration_is_an_action() {
         "create site blog http://github.com/me/blog main",
         "create site blog https://user@github.com/me/blog main",
         "create site blog https://github.com/me main",
+        "create site blog ssh://github.com/me/blog main",
+        "create site blog ssh://root@github.com/me/blog main",
+        "create site blog ssh://git@-oProxyCommand=x/me/blog main",
+        "create site blog ssh://git@forge.example:0/me/blog main",
+        "create site blog ssh://git@forge.example:22:22/me/blog main",
+        "create site blog ssh://git@forge.example/blog main",
+        "create site blog ssh://git@forge.example//me/blog main",
+        "create site blog ssh://git@forge.example/me/../blog main",
+        "create site blog git@forge.example main",
+        "create site blog root@forge.example:me/blog main",
+        "create site blog git@forge.example:me/blog;reboot main",
+        "reader shop",
+        "reader shop again",
+        "reader ../shop new",
+        "trust shop",
+        "trust shop ssh-dss AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "trust shop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBB",
+        "trust shop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\nB",
+        "distrust shop now",
         "create site blog https://github.com/me/blog;reboot main",
         "create site blog https://github.com/me/blog -main",
         "create site blog https://github.com/me/blog main database",
@@ -2358,5 +2383,71 @@ fn a_path_never_opens_more_than_the_application_behind_it() {
     assert!(run(&host, "vouch shop off").is_err());
     run(&host, "unpath shop /api").unwrap();
     run(&host, "vouch shop off").unwrap();
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_private_repository_is_read_with_a_key_of_its_own_and_only_its_public_part_is_told() {
+    const KEY: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+    const OTHER: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
+    let (file, host) = lab("reader");
+    assert!(run(&host, "create site blog git@github.com:me/blog.git main").is_err());
+    let readers = file.with_file_name("readers");
+    fs::create_dir_all(readers.join("seen")).unwrap();
+    let host = host.with_readers(readers.clone());
+    let told = |host: &Executor| run(host, "declared").unwrap();
+    assert!(run(&host, "capabilities").unwrap().contains(",reader"));
+
+    run(&host, "create site blog git@github.com:me/blog.git main").unwrap();
+    run(
+        &host,
+        "create site shop ssh://git@git.test:2222/me/shop main",
+    )
+    .unwrap();
+    run(&host, "create site open https://github.com/me/open main").unwrap();
+    let written = fs::read_to_string(&file).unwrap();
+    assert!(written.contains("\"source\":\"ssh://git@github.com/me/blog.git\""));
+    assert!(written.contains("\"repository\":\"me/blog\""));
+    assert!(written.contains("\"repository\":\"me/shop\""));
+    let first = told(&host);
+    assert!(first.contains("\nreader=blog awaited\nforge=blog github.com known"));
+    assert!(first.contains("\nreader=shop awaited\nforge=shop git.test:2222 unseen"));
+    assert!(!first.contains("reader=open"));
+
+    fs::write(readers.join("shop.pub"), format!("{KEY} nidril-shop\n")).unwrap();
+    // Something else than a public key is never repeated.
+    let private = "-----BEGIN OPENSSH PRIVATE KEY----- canary-private";
+    fs::write(readers.join("blog.pub"), private).unwrap();
+    fs::write(readers.join("seen/shop"), format!("other.test {OTHER}\n")).unwrap();
+    let second = told(&host);
+    assert!(second.contains(&format!("\nreader=shop {KEY}\n")));
+    assert!(second.contains("forge=shop git.test:2222 unseen"));
+    assert!(!second.contains("canary-private") && second.contains("reader=blog awaited"));
+    fs::write(
+        readers.join("seen/shop"),
+        format!("git.test:2222 {OTHER}\n"),
+    )
+    .unwrap();
+    assert!(told(&host).contains(&format!("forge=shop git.test:2222 seen {OTHER}")));
+
+    assert!(run(&host, &format!("trust blog {OTHER}")).is_err());
+    assert!(run(&host, &format!("trust open {OTHER}")).is_err());
+    assert!(run(&host, "distrust shop").is_err());
+    run(&host, &format!("trust shop {OTHER}")).unwrap();
+    assert!(run(&host, &format!("trust shop {OTHER}")).is_err());
+    assert!(told(&host).contains(&format!("forge=shop git.test:2222 trusted {OTHER}")));
+    run(&host, "distrust shop").unwrap();
+
+    assert!(run(&host, "reader open new").is_err());
+    run(&host, "reader shop none").unwrap();
+    assert!(run(&host, "reader shop none").is_err());
+    assert!(told(&host).contains("\nreader=shop none\n"));
+    run(&host, "reader shop new").unwrap();
+    assert!(fs::read_to_string(&file).unwrap().contains("\"reader\":2"));
+    assert!(!told(&host).contains("reader=shop none"));
+    run(&host, "remove shop").unwrap();
+    assert!(!told(&host).contains("reader=shop"));
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

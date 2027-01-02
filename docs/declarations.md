@@ -61,6 +61,19 @@ webhook secret is made on the host, in `/var/lib/nidril-secrets/<name>/webhook`.
 replaces it with one it shows once, to [link the forge](variables.md).
 `remove <name>` stops serving it; its files and database stay.
 
+A private repository is created from its SSH address, `ssh://git@forge/owner/name` or
+`git@forge:owner/name`, and read [with a key of its own](publishing.md#a-private-repository):
+
+    reader shop new
+    reader shop none
+    trust shop ssh-ed25519 AAAA...
+    distrust shop
+
+`reader shop new` makes another key in place of the one before, and `none` erases it. `trust`
+accepts the key of a forge that Nidril does not know, once it was compared, and `distrust`
+takes that back. `declared` tells the public key of each application, with the state of its
+forge. No verb answers with the private key. Removing the application erases it.
+
 Whoever may deploy from the console can have the code of any repository built
 and run on the host, under an account of its own. Give that right accordingly.
 

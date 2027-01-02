@@ -14,7 +14,7 @@ use std::{
     fmt, fs, io,
     net::{IpAddr, Ipv4Addr},
     ops::RangeInclusive,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// Stands for where the application answers, in place of one of its variables.
@@ -96,6 +96,20 @@ const KEYS: [(&str, &str, usize); 3] = [
     ),
 ];
 const LONGEST_KEY: usize = 200;
+/// How a repository read with a key of its own is written.
+const SSH: &str = "ssh://git@";
+/// Forges whose keys come with Nidril, in `nix/forges.nix`.
+const KNOWN_FORGES: [&str; 3] = ["github.com", "gitlab.com", "codeberg.org"];
+/// The same as `KEYS`, for a forge.
+const FORGE_KEYS: [(&str, &str, RangeInclusive<usize>); 3] = [
+    ("ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5AAAAI", 68..=68),
+    (
+        "ecdsa-sha2-nistp256",
+        "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABB",
+        140..=140,
+    ),
+    ("ssh-rsa", "AAAAB3NzaC1yc2E", 360..=1500),
+];
 /// Megabytes a visitor may send at once.
 const BODIES: RangeInclusive<u32> = 1..=2048;
 /// Seconds an application may take to answer.
@@ -184,6 +198,8 @@ pub(crate) struct Allowed {
     pub(crate) has_authority: bool,
     pub(crate) has_terms: bool,
     pub(crate) shares: Vec<String>,
+    /// Where the host tells the public part of the keys it reads repositories with.
+    pub(crate) readers: Option<PathBuf>,
 }
 
 /// The shares of the visitors a release goes through, and how it does.
@@ -652,6 +668,16 @@ pub enum Change {
     },
     /// Forget the answers kept so far: what is asked next is asked of the application.
     Purge(String),
+    /// Make another key to read the repository with, or keep none.
+    Reader {
+        name: String,
+        is_made: bool,
+    },
+    /// Accept the key of a forge, as someone compared it, or no longer.
+    Trust {
+        name: String,
+        key: Option<String>,
+    },
     /// Ask visitors for a certificate of the authority of the host, or stop doing so.
     Vouch {
         name: String,
@@ -923,17 +949,98 @@ fn is_key(kind: &str, key: &str) -> bool {
 
 /// A repository this host can go and read.
 pub(crate) fn is_fetched(source: &str) -> bool {
-    source != PUSHED && is_source(source)
-}
-
-fn is_source(source: &str) -> bool {
-    if source == PUSHED {
-        return true;
-    }
     source.len() <= 200
         && source
             .strip_prefix("https://")
             .is_some_and(|rest| is_plain(rest) && repository(source).contains('/'))
+}
+
+/// The host and the port of a forge, as they are in the address.
+fn is_forge(text: &str) -> bool {
+    let (host, port) = match text.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (text, None),
+    };
+    let is_label = |label: &str| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    host.split('.').all(is_label) && port.is_none_or(|port| port_of(port).is_some())
+}
+
+/// Where the code is, written in one way only: `git@host:owner/name` is the same
+/// as `ssh://git@host/owner/name`.
+fn address(source: &str) -> Option<String> {
+    if source == PUSHED || is_fetched(source) {
+        return Some(source.into());
+    }
+    let address = match source.strip_prefix("git@") {
+        Some(rest) => format!("{SSH}{}", rest.replacen(':', "/", 1)),
+        None => source.into(),
+    };
+    let (forge, path) = address.strip_prefix(SSH)?.split_once('/')?;
+    let is_right = address.len() <= 200
+        && is_forge(forge)
+        && is_plain(path)
+        && path.split('/').all(|part| !part.is_empty())
+        && repository(&address).contains('/');
+    is_right.then_some(address)
+}
+
+/// The forge of an application read with a key.
+fn forge_of(app: &Value) -> Option<&str> {
+    let (forge, _) = app["source"].as_str()?.strip_prefix(SSH)?.split_once('/')?;
+    Some(forge)
+}
+
+fn keyed<'a>(
+    apps: &'a mut Map<String, Value>,
+    name: &str,
+) -> Result<(&'a mut Value, String), String> {
+    let app = apps.get_mut(name).ok_or("no application under this name")?;
+    let forge = forge_of(app)
+        .ok_or("only an application whose source starts with ssh:// is read with a key")?
+        .to_string();
+    Ok((app, forge))
+}
+
+fn is_forge_key(kind: &str, key: &str) -> bool {
+    FORGE_KEYS.iter().any(|(name, start, lengths)| {
+        *name == kind && key.starts_with(start) && lengths.contains(&key.len())
+    }) && key
+        .trim_end_matches('=')
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+}
+
+/// What the host tells of the key it reads a repository with, and of its forge:
+/// only public parts, and only in the shape they have.
+fn told_reader(name: &str, app: &Value, readers: &Path) -> Option<[String; 2]> {
+    let forge = forge_of(app)?;
+    let told = |file: String| fs::read_to_string(readers.join(file)).unwrap_or_default();
+    let public = told(format!("{name}.pub"));
+    let key = match public.split_whitespace().collect::<Vec<_>>()[..] {
+        _ if app["unread"] == true => "none".into(),
+        [kind, key, ..] if is_key(kind, key) => format!("{kind} {key}"),
+        _ => "awaited".into(),
+    };
+    let seen = told(format!("seen/{name}"));
+    let state = match seen.split_whitespace().collect::<Vec<_>>()[..] {
+        _ if KNOWN_FORGES.contains(&forge) => "known".into(),
+        _ if app["trusted"].is_string() => format!("trusted {}", app["trusted"].as_str()?),
+        [from, kind, key] if from == forge && is_forge_key(kind, key) => {
+            format!("seen {kind} {key}")
+        }
+        _ => "unseen".into(),
+    };
+    Some([
+        format!("reader={name} {key}"),
+        format!("forge={name} {forge} {state}"),
+    ])
 }
 
 pub(crate) fn is_branch(branch: &str) -> bool {
@@ -1137,6 +1244,7 @@ fn named(source: &str, name: &str) -> String {
 fn repository(source: &str) -> &str {
     let path = source
         .strip_prefix("https://")
+        .or_else(|| source.strip_prefix(SSH))
         .and_then(|rest| rest.split_once('/'))
         .map_or("", |(_, path)| path);
     let path = path.trim_end_matches('/');
@@ -1643,6 +1751,20 @@ impl Change {
                 })
             }
             ["purge", name] if is_name(name) => Some(Self::Purge((*name).into())),
+            ["reader", name, word @ ("new" | "none")] if is_name(name) => Some(Self::Reader {
+                name: (*name).into(),
+                is_made: *word == "new",
+            }),
+            ["trust", name, kind, key] if is_name(name) && is_forge_key(kind, key) => {
+                Some(Self::Trust {
+                    name: (*name).into(),
+                    key: Some(format!("{kind} {key}")),
+                })
+            }
+            ["distrust", name] if is_name(name) => Some(Self::Trust {
+                name: (*name).into(),
+                key: None,
+            }),
             ["vouch", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Vouch {
                 name: (*name).into(),
                 is_asked: *word == "on",
@@ -1695,29 +1817,29 @@ impl Change {
                 })
             }
             ["create", "compose", name, source, branch, entry, port]
-                if is_name(name) && is_source(source) && is_branch(branch) && is_entry(entry) =>
+                if is_name(name) && is_branch(branch) && is_entry(entry) =>
             {
                 Some(Self::Compose {
                     name: (*name).into(),
-                    source: (*source).into(),
+                    source: address(source)?,
                     branch: (*branch).into(),
                     entry: (*entry).into(),
                     port: port_of(port)?,
                 })
             }
             ["create", "dockerfile", name, source, branch, port, data @ ..]
-                if is_name(name) && is_source(source) && is_branch(branch) =>
+                if is_name(name) && is_branch(branch) =>
             {
                 Some(Self::Dockerfile {
                     name: (*name).into(),
-                    source: (*source).into(),
+                    source: address(source)?,
                     branch: (*branch).into(),
                     port: port_of(port)?,
                     data: kept(data)?,
                 })
             }
             ["create", kind, name, source, branch, options @ ..]
-                if is_name(name) && is_source(source) && is_branch(branch) =>
+                if is_name(name) && is_branch(branch) =>
             {
                 let kind = match *kind {
                     "site" => Kind::Site,
@@ -1731,7 +1853,7 @@ impl Change {
                 Some(Self::Application {
                     kind,
                     name: (*name).into(),
-                    source: (*source).into(),
+                    source: address(source)?,
                     branch: (*branch).into(),
                     database: options.contains(&"database"),
                     cache: options.contains(&"cache"),
@@ -1757,6 +1879,8 @@ impl Change {
             | Self::Measure { name, .. }
             | Self::Audience { name, .. }
             | Self::Vouch { name, .. }
+            | Self::Reader { name, .. }
+            | Self::Trust { name, .. }
             | Self::Cache { name, .. }
             | Self::Path { name, .. }
             | Self::Purge(name)
@@ -1904,6 +2028,10 @@ impl Change {
     fn apply(&self, apps: &mut Map<String, Value>, allowed: &Allowed) -> Result<(), String> {
         if self.source() == Some(PUSHED) && !allowed.can_push {
             return Err("nothing can be pushed to this host".into());
+        }
+        if self.source().is_some_and(|source| source.starts_with(SSH)) && allowed.readers.is_none()
+        {
+            return Err("this host makes no key to read a repository with".into());
         }
         match self {
             Self::Together { changes, .. } => {
@@ -2816,6 +2944,26 @@ impl Change {
                 }
                 app["purged"] = json!(app["purged"].as_u64().unwrap_or(0) + 1);
             }
+            Self::Reader { name, is_made } => {
+                let (app, _) = keyed(apps, name)?;
+                if !is_made && app["unread"] == true {
+                    return Err("this is already so".into());
+                }
+                if *is_made {
+                    app["reader"] = json!(app["reader"].as_u64().unwrap_or(1) + 1);
+                }
+                app["unread"] = json!(!is_made);
+            }
+            Self::Trust { name, key } => {
+                let (app, forge) = keyed(apps, name)?;
+                if KNOWN_FORGES.contains(&forge.as_str()) {
+                    return Err("the key of this forge comes with Nidril".into());
+                }
+                if app["trusted"] == json!(key) {
+                    return Err("this is already so".into());
+                }
+                app["trusted"] = json!(key);
+            }
             Self::Vouch { name, is_asked } => {
                 if *is_asked && !allowed.has_authority {
                     return Err("this host has no authority to ask certificates of".into());
@@ -3262,7 +3410,7 @@ fn quiet(apps: &Map<String, Value>) -> Vec<String> {
 }
 
 /// What is declared, and how the last application of it ended.
-pub(crate) fn list(file: &Path) -> Result<String, String> {
+pub(crate) fn list(file: &Path, readers: Option<&Path>) -> Result<String, String> {
     let apps = read(file)?;
     let mut lines: Vec<String> = apps
         .iter()
@@ -3554,6 +3702,12 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter_map(|(setting, value)| Some(format!(" {setting}={}", value.as_str()?)));
         Some(format!("recipe={name}{}", told.collect::<String>()))
     }));
+    if let Some(readers) = readers {
+        let told = apps
+            .iter()
+            .filter_map(|(name, app)| told_reader(name, app, readers));
+        lines.extend(told.flatten());
+    }
     let pushed = || apps.iter().filter(|(_, app)| app["source"] == PUSHED);
     lines.extend(pushed().filter_map(|(name, app)| {
         let branch = app["branch"].as_str()?;
@@ -3902,6 +4056,13 @@ impl fmt::Display for Change {
                 None => write!(f, "disconnect {name} {share}"),
             },
             Self::Purge(name) => write!(f, "purge {name}"),
+            Self::Reader { name, is_made } => {
+                write!(f, "reader {name} {}", if *is_made { "new" } else { "none" })
+            }
+            Self::Trust { name, key } => match key {
+                Some(key) => write!(f, "trust {name} {key}"),
+                None => write!(f, "distrust {name}"),
+            },
             Self::Vouch { name, is_asked } => {
                 write!(f, "vouch {name} {}", if *is_asked { "on" } else { "off" })
             }

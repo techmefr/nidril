@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['found', 'mesh', 'draw', 'nas', 'uplink', 'domains', 'devices', 'capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'support', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['after', 'adopt', 'peer', 'part', 'serve', 'unserve', 'reach', 'unreach', 'borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'path', 'unpath', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['reader', 'trust', 'distrust', 'after', 'adopt', 'peer', 'part', 'serve', 'unserve', 'reach', 'unreach', 'borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'path', 'unpath', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -208,6 +208,8 @@ export function declared(output) {
   const headers = lines.map((line) => /^header=(\S+) (\S+) (.+)$/.exec(line)).filter(Boolean).map(([, name, header, value]) => ({ name, header, value }))
   const pushed = new Map(lines.filter((line) => line.startsWith('push=')).map((line) => line.slice('push='.length).split(' ')))
   const keys = lines.map((line) => /^key=(\S+) (\S+) (\S+)$/.exec(line)).filter(Boolean).map(([, name, label, kind]) => ({ name, label, kind }))
+  const forges = new Map(lines.map((line) => /^forge=(\S+) (\S+) (known|trusted|seen|unseen)(?: (\S+ \S+))?$/.exec(line)).filter(Boolean).map(([, name, host, state, key = null]) => [name, { host, state, key }]))
+  const readers = new Map(lines.map((line) => /^reader=(\S+) (none|awaited|\S+ \S+)$/.exec(line)).filter(Boolean).filter(([, name]) => forges.has(name)).map(([, name, key]) => [name, { key: key.includes(' ') ? key : null, isNone: key === 'none', forge: forges.get(name) }]))
   const recipes = new Map(lines.filter((line) => line.startsWith('recipe=')).map((line) => line.slice('recipe='.length).split(' ')).map(([name, ...given]) => [name, Object.fromEntries(given.map((one) => one.split('=')))]))
   const labels = new Map(lines.filter((line) => line.startsWith('labels=')).map((line) => line.slice('labels='.length).split(' ')).filter(([name, all]) => name && all).map(([name, all]) => [name, all.split(',')]))
   const guarded = new Set(lines.filter((line) => line.startsWith('protected=')).map((line) => line.slice('protected='.length)))
@@ -247,7 +249,7 @@ export function declared(output) {
   const portals = items.filter(isPortal).map(({ name }) => name)
   const shown = lines.filter((line) => line.startsWith('shown=')).map((line) => line.slice('shown='.length).split(' '))
   const statusPages = items.filter(isPage).map(({ name }) => ({ name, applications: shown.filter(([page]) => page === name).map(([, application]) => application) }))
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isDevice(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), mesh, labels, guarded, borrowed, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, after, proxied, headers, pushed, keys, recipes, hooks, attached, mounted, vouched, cached, answered, connected, scraped, ruled, indicated, relayed, uplink, numbered, admitted, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isDevice(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), mesh, labels, guarded, borrowed, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, after, proxied, headers, pushed, keys, readers, recipes, hooks, attached, mounted, vouched, cached, answered, connected, scraped, ruled, indicated, relayed, uplink, numbered, admitted, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {
@@ -322,15 +324,36 @@ export function creation(jobs, agent, name) {
   const [, kind, , source = null, branch = null, ...options] = job.action.split(' ')
   if (kind === 'image') return { kind, image: source, source: null, branch: null, database: false, cache: false }
   if (kind === 'database') return { kind, engine: source ?? 'postgresql', source: null, branch: null, database: true, cache: false }
-  return { kind, source, branch, database: options.includes('database'), cache: options.includes('cache') }
+  return { kind, source: source && sourceOf(source), branch, database: options.includes('database'), cache: options.includes('cache') }
 }
 
 // Stopped for want of visitors, and not by someone.
 const isAsleep = (row, inspected, sleeping) => sleeping.has(row.name) && pairs(inspected?.output).ActiveState === 'inactive'
 
+// `git@host:owner/name` says the same as `ssh://git@host/owner/name`.
+export const sourceOf = (text) => text.replace(/^git@([^:/]+):/, 'ssh://git@$1/')
+
+// The page of a repository, whichever way it is read.
+export const repositoryPage = (source) => source.replace(/^ssh:\/\/git@([^:/]+)(:\d+)?\//, 'https://$1/').replace(/(\.git)?\/?$/, '')
+
+// Where a forge takes the keys that only read one repository.
+export function deployKeys(source) {
+  const address = repositoryPage(source)
+  const { hostname } = new URL(address)
+  if (hostname === 'github.com') return `${address}/settings/keys/new`
+  return hostname.includes('gitlab') ? `${address}/-/settings/repository` : `${address}/settings/keys`
+}
+
+// As forges print it, to be compared by eye.
+export async function fingerprint(key) {
+  const bytes = Uint8Array.from(atob(key.split(' ')[1]), (one) => one.charCodeAt(0))
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return `SHA256:${btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/=+$/, '')}`
+}
+
 // Where a forge lists the webhooks of a repository.
 export function webhookSettings(source) {
-  const address = source.replace(/(\.git)?\/?$/, '')
+  const address = repositoryPage(source)
   const { hostname } = new URL(address)
   if (hostname === 'github.com') return `${address}/settings/hooks/new`
   return hostname.includes('gitlab') ? `${address}/-/hooks` : `${address}/settings/hooks`
@@ -433,7 +456,7 @@ export function reaches(rule, row, agent) {
 const NAME = /^[a-z][a-z0-9-]{0,18}$/
 export const isName = (text) => NAME.test(text)
 const BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$/
-const SOURCE = /^https:\/\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+$/
+const SOURCE = /^(https:\/\/[A-Za-z0-9._-]+\/|ssh:\/\/git@[a-z0-9][a-z0-9.-]*(:[1-9]\d{0,4})?\/)[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+$/
 const SOURCE_MAX = 200
 export const PUSHED = 'push'
 
@@ -461,7 +484,7 @@ function imageProblem(values) {
 export function wizardProblem(step, values) {
   if (step === 0 && values.kind === 'image') return imageProblem(values)
   if (step === 0 && values.kind !== 'database') {
-    if (values.source !== PUSHED && (!SOURCE.test(values.source) || values.source.includes('..') || values.source.length > SOURCE_MAX)) return 'badSource'
+    if (values.source !== PUSHED && (!SOURCE.test(sourceOf(values.source)) || values.source.includes('..') || values.source.length > SOURCE_MAX)) return 'badSource'
     if (!BRANCH.test(values.branch || 'main') || values.branch.includes('..')) return 'badBranch'
     if (values.kind === 'compose' && !ENTRY.test(values.entry)) return 'badEntry'
     if (values.kind === 'compose') return containerProblem({ innerPort: values.innerPort })

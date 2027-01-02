@@ -61,7 +61,7 @@ export function wizard({ t, element, button, dialog, agents, kind, template = nu
   const sourceFields = (draw) => {
     if (isDatabase()) return [element('p', t('databaseHelp'), 'muted'), select('engine', Object.entries(ENGINES))]
     if (isImage()) return [element('p', t('imageHelp'), 'muted'), text('imageName', null, 'nginx:1.27'), ...containerFields(), select('memory', MEMORIES.map((size) => [size, inMemory(size)]))]
-    const git = [originField(draw), isPushed() ? element('p', t('fromPushHelp'), 'muted') : text('source', null, 'https://'), text('branch')]
+    const git = [originField(draw), isPushed() ? element('p', t('fromPushHelp'), 'muted') : text('source', 'sourceHelp', 'https://'), text('branch')]
     if (isCompose()) return [element('p', t('composeHelp'), 'muted'), ...git, text('entry', 'entryHelp', 'web'), text('innerPort')]
     return isDockerfile() ? [element('p', t('dockerfileHelp'), 'muted'), ...git, ...containerFields()] : git
   }

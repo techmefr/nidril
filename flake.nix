@@ -269,6 +269,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      readers = import ./nix/tests/readers.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       servers = import ./nix/tests/servers.nix {
         inherit pkgs;
         module = self.nixosModules.default;

@@ -367,6 +367,33 @@ for `dockerfile` and `compose`; a static site is replaced at once.
 From the console: **Steps** in the Deployments tab of a Node application. Going
 further takes the right to deploy it, giving up the right to roll it back.
 
+### A private repository
+
+With an SSH address, this host makes an Ed25519 key for that application alone:
+
+    services.nidril.sites.blog.source = "ssh://git@github.com/owner/blog.git";
+    services.nidril.readers.blog = { };
+
+It works the same for `services.nidril.servers`, and an application created from the console
+has it without these lines.
+
+- The public part is in `/var/lib/nidril-readers/blog.pub`, and in the Deployments tab of the
+  application. Add it to the repository as a deploy key, read only: Settings, Deploy keys
+  on GitHub, Gitea and Forgejo; Settings, Repository, Deploy keys on GitLab. Then publish.
+- The private part stays in `/var/lib/nidril-reader-keys`, readable by root and by the
+  publisher of that application. Without `isolateBuilds`, the build runs as that publisher and
+  can read it too: it opens nothing but the repository being built, provided the key is not
+  given to another one.
+- The keys of github.com, gitlab.com and codeberg.org come with Nidril, from the fingerprints
+  they publish. For any other forge, the host shows the key it was answered with, and reads
+  nothing until someone accepts it: compare the fingerprint with the one given by whoever
+  runs the forge, then accept it in the console or write it in `readers.blog.trusted`. A
+  forge that later answers with another key is refused.
+- `readers.blog.number = 2;` makes another key, and `made = false;` keeps none. A key that is
+  lost or erased is not found again: a change that is undone also needs the new key added.
+
+The repository is always read as `git`, and [recipes](apps.md) are only read over HTTPS.
+
 ### Pages already open
 
     pages = { enable = true; port = 8303; minutes = 60; };

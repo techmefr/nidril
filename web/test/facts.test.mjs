@@ -1086,3 +1086,20 @@ test('the paths of an address that other applications answer', () => {
   for (const path of ['/api', '/a.b/c~d', '/a/b/c/d']) assert.ok(facts.isAnswered(path), path)
   for (const path of ['/', 'api', '/api/', '/api/*', '/a/../b', '/%61', '/a;b', '/a/b/c/d/e', '/hooks/git', '/_nidril', '/oauth2', '/.well-known/a']) assert.ok(!facts.isAnswered(path), path)
 })
+
+test('a private repository is read with a key, from a forge someone accepted', async () => {
+  const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
+  const { readers } = facts.declared(`shop node\nblog site\nreader=shop ${KEY}\nforge=shop git.test:2222 seen ${KEY}\nreader=blog none\nforge=blog github.com known\nreader=wiki awaited`)
+  assert.deepEqual(readers.get('shop'), { key: KEY, isNone: false, forge: { host: 'git.test:2222', state: 'seen', key: KEY } })
+  assert.deepEqual(readers.get('blog'), { key: null, isNone: true, forge: { host: 'github.com', state: 'known', key: null } })
+  assert.equal(readers.has('wiki'), false)
+  assert.equal(await facts.fingerprint(KEY), 'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU')
+  assert.equal(facts.sourceOf('git@github.com:me/shop.git'), 'ssh://git@github.com/me/shop.git')
+  assert.equal(facts.deployKeys('ssh://git@github.com/me/shop.git'), 'https://github.com/me/shop/settings/keys/new')
+  assert.equal(facts.deployKeys('ssh://git@gitlab.com/me/shop'), 'https://gitlab.com/me/shop/-/settings/repository')
+  assert.equal(facts.deployKeys('ssh://git@git.test:2222/me/shop'), 'https://git.test/me/shop/settings/keys')
+  assert.equal(facts.webhookSettings('ssh://git@git.test:2222/me/shop.git'), 'https://git.test/me/shop/settings/hooks')
+  const values = { kind: 'site', branch: 'main' }
+  for (const source of ['git@github.com:me/shop.git', 'ssh://git@git.test:2222/me/shop']) assert.equal(facts.wizardProblem(0, { ...values, source }), null, source)
+  for (const source of ['ssh://root@git.test/me/shop', 'ssh://git.test/me/shop', 'ssh://git@-x/me/shop', 'git@git.test:shop']) assert.equal(facts.wizardProblem(0, { ...values, source }), 'badSource', source)
+})

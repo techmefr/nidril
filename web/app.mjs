@@ -426,6 +426,18 @@ async function changeRecipe({ agent, name, settings, given }) {
   await send(agent, `recipe ${name} ${recipe}`)
 }
 
+async function changeReader({ agent, name }, verb, action) {
+  if (await ask(`${t(verb)} · ${name}`, t(verb), [], t(`${verb}Help`))) await send(agent, action)
+}
+
+// What a forge answered with is accepted by someone who compared it, and only so.
+async function trustForge({ agent, name, forge }) {
+  const print = await facts.fingerprint(forge.key).catch(() => null)
+  if (!print) return toast('failed', t('refused'), t('forge_unseen'))
+  const text = [`${forge.host} · ${forge.key.split(' ')[0]}`, print, t('trustForgeHelp')].join('\n\n')
+  if (await ask(`${t('trustForge')} · ${name}`, t('trustForge'), [], text)) await send(agent, `trust ${name} ${forge.key}`)
+}
+
 const HOOK_BYTES = 32
 const inHex = (bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 
@@ -1641,6 +1653,8 @@ const drawn = screens({
     mount: mountFiles,
     addHook,
     linkForge,
+    changeReader,
+    trustForge,
     recipe: changeRecipe,
     header: addHeader,
     movePath, cachePath, path: answerPath, connectShare, scrape, welcome, ruleMeasure, showFigure, newBoard, importBoard, removeBoard, newPanel, movePanel, removePanel, readBoard,

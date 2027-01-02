@@ -52,6 +52,8 @@ let
     ++ map container (builtins.attrNames images)
     ++ lib.concatLists (lib.mapAttrsToList (name: app: map (script: "nidril-job-${name}-${script}") (builtins.attrNames (app.schedules or { }))) (lib.filterAttrs (_: app: lib.elem app.kind tasked) served));
 
+  # Read over SSH, with a key of its own.
+  isKeyed = app: lib.isString (app.source or null) && builtins.match "ssh://git@[a-z0-9][a-z0-9.-]*(:[0-9]{1,5})?/[A-Za-z0-9._/-]+" app.source != null;
   sourceOf = name: app: if app.source == "push" then "/var/lib/nidril-push/${name}.git" else app.source;
 
   # Where it is reached. The certificate of the parent domain covers one level.
@@ -223,7 +225,11 @@ let
       while read -r name kind source branch; do
         if [ "$kind" = site ]; then tool=nidril-site root=/var/lib/nidril-sites/$name; else tool=nidril-server root=/var/lib/nidril-servers/$name; fi
         [ -e "$root/root/current" ] && continue
-        commit=$(git ls-remote "$source" "refs/heads/$branch" | cut -f1)
+        case "$source" in
+        # Read as its publisher does. Until the forge knows the key, nothing comes.
+        ssh://*) commit=$(timeout 60 runuser -u "nidril-$([ "$kind" = site ] && echo site || echo ship)-$name" -- env HOME=/ GIT_SSH="/etc/nidril/readers/$name" GIT_SSH_VARIANT=ssh git ls-remote "$source" "refs/heads/$branch" </dev/null | cut -f1) ;;
+        *) commit=$(git ls-remote "$source" "refs/heads/$branch" | cut -f1) ;;
+        esac
         [ -n "$commit" ] && command -v "$tool" >/dev/null && "$tool" "$name" publish "$commit"
       done
 
@@ -466,7 +472,8 @@ in
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
         && (lib.elem app.kind [ "database" "image" "brick" "firewall" "alerts" "group" "status" "watch" "unit" "device" "relay" "uplink" "mesh" "signal" "portal" "link" ] || (
-          (builtins.match "https://[A-Za-z0-9._/-]+" app.source != null || (app.source == "push" && cfg.push.enable))
+          (builtins.match "https://[A-Za-z0-9._/-]+" app.source != null || isKeyed app || (app.source == "push" && cfg.push.enable))
+          && lib.isInt (app.reader or 1) && lib.isBool (app.unread or false)
           && lib.all (key: lib.isString key && builtins.match "[a-z0-9@.-]+ [A-Za-z0-9+/]+=*" key != null) (builtins.attrValues (app.keys or { }))
           && lib.all (digest: lib.isString digest && builtins.match "[0-9a-f]{64}" digest != null) (builtins.attrValues (app.hooks or { }))
           && builtins.match "[A-Za-z0-9._/-]+" app.repository != null
@@ -638,6 +645,7 @@ in
     services.nidril.signals.expected = lib.mapAttrs (_: one: { inherit (one) every digest; }) signals;
     services.nidril.links = lib.mapAttrs (_: one: { inherit (one) address; groups = one.among or [ ]; }) links;
     services.nidril.push.applications = lib.mapAttrs (_: app: { keys = app.keys or { }; }) (lib.filterAttrs (_: app: app.source == "push") published);
+    services.nidril.readers = lib.mapAttrs (_: app: { number = app.reader or 1; made = !(app.unread or false); trusted = app.trusted or null; }) (lib.filterAttrs (_: isKeyed) published);
     services.nidril.requests.applications = lib.mapAttrs domainOf reached;
     services.nidril.dns.addresses = lib.mapAttrs' (name: app: lib.nameValuePair (domainOf name app) { public = isPublic app; }) reached
       // lib.listToAttrs (map (one: lib.nameValuePair one.from { public = isPublic one.app; }) sent);

@@ -2559,3 +2559,36 @@ fn a_build_reads_its_variables_and_a_preview_only_those_for_everyone() {
     fs::write(secrets.join("build"), "#").unwrap();
     assert!(load().public.is_empty() && load().build.is_empty());
 }
+
+#[test]
+fn a_private_repository_is_read_by_its_own_program_or_not_at_all() {
+    use std::os::unix::fs::PermissionsExt;
+    let lab = Lab::new();
+    let commit = lab.git(&["rev-parse", "HEAD"]);
+    let program = lab.dir.join("read");
+    let source = format!("ssh://git@git.test{}", lab.dir.join("repo").display());
+    let publisher = |script: &str| {
+        fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = lab.config();
+        config.source = source.clone();
+        config.reader = Some(program.clone());
+        Publisher::new(config, lab.secrets()).unwrap()
+    };
+    let refused = publisher("echo 'Host key verification failed.' >&2; exit 255");
+    let (id, _) = refused
+        .accept(&Event::Git(commit.parse().unwrap()))
+        .unwrap();
+    refused.run_next().unwrap();
+    let (state, report) = refused.job(id).unwrap();
+    assert_eq!(state, JobState::Failed);
+    assert!(report.contains("the repository was not read"), "{report}");
+    assert_eq!(lab.live(), "");
+
+    let allowed = publisher("for last; do :; done; eval \"$last\"");
+    let id = allowed.retry(id).unwrap();
+    allowed.run_next().unwrap();
+    let (state, report) = allowed.job(id).unwrap();
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert_eq!(lab.live(), "one");
+}

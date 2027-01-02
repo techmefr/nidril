@@ -40,6 +40,10 @@ pub struct Config {
     pub probe_seconds: u64,
     /// What `git clone` is given.
     pub source: String,
+    /// What git calls in place of `ssh`: it holds the key of this repository and
+    /// the only one its forge may answer with.
+    #[serde(default)]
+    pub reader: Option<PathBuf>,
     /// The build command and its arguments, run in the checked out tree.
     /// Empty: found from the lock file.
     #[serde(default)]

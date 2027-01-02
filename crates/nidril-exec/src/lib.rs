@@ -466,7 +466,7 @@ impl FromStr for Action {
             | "header" | "unheader" | "key" | "unkey" | "sleep" | "attach" | "detach"
             | "hook" | "unhook" | "recipe" | "label" | "protect" | "unprotect"
             | "borrow" | "unborrow" | "peer" | "part" | "serve" | "unserve" | "reach"
-            | "unreach" | "forward" | "unforward", ..]
+            | "unreach" | "forward" | "unforward" | "reader" | "trust" | "distrust", ..]
             | ["measure" | "audience", _, _]
             | ["remove" | "together", ..]) => {
                 Change::parse(words).map(Self::Declare).ok_or(Refused)
@@ -860,6 +860,12 @@ impl Executor {
     /// Let code be pushed to this host itself, by the holders of the keys declared.
     pub fn pushing(mut self) -> Self {
         self.allowed.can_push = true;
+        self
+    }
+
+    /// Read repositories with keys of this host, whose public parts are told there.
+    pub fn with_readers(mut self, directory: PathBuf) -> Self {
+        self.allowed.readers = Some(directory);
         self
     }
 
@@ -1344,6 +1350,7 @@ impl Executor {
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
             changes.extend(self.allowed.can_push.then_some("push"));
+            changes.extend(self.allowed.readers.is_some().then_some("reader"));
             changes.extend(self.allowed.has_authority.then_some("vouch"));
             changes.extend(self.allowed.has_terms.then_some("welcome"));
             changes.extend((!self.allowed.shares.is_empty()).then_some("connect"));
@@ -1603,7 +1610,9 @@ impl Executor {
                 return Ok(declare::not_linked(host));
             }
             Action::Declare(change) => return change.write(self.declarations()?, &self.allowed),
-            Action::Declared => return declare::list(self.declarations()?),
+            Action::Declared => {
+                return declare::list(self.declarations()?, self.allowed.readers.as_deref())
+            }
             Action::Units => return self.units(),
             Action::Service { verb, name } => return self.manage(*verb, name),
             Action::Status(name) => name,

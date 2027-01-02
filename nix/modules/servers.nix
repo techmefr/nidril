@@ -164,6 +164,8 @@ let
       log = "${base name}/told/after";
       seconds = app.after.timeoutSeconds;
     };
+  } // lib.optionalAttrs (cfg.readers ? ${name}) {
+    reader = cfg.readers.${name}.program;
   } // lib.optionalAttrs app.statuses.enable {
     statuses = "${base name}/statuses/board";
   } // lib.optionalAttrs app.previews.enable {

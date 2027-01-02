@@ -475,7 +475,7 @@ export function screens({ t, element, button, when, soon, act }) {
       const target = { agent: row.agent, name: row.name }
       const freezing = freezesOf(data).some(isHere) ? null : box('div', 'actions', button(t('publishNow'), () => act.publish(target), 'primary'), button(t('freeze'), () => act.freeze(target)))
       const published = isBuilt ? [...freezesPanel(data, isHere), buildsPanel(data, buildsOf(data).filter(isHere), freezing), ...buildJournal(data, isHere)] : []
-      return [...pushPanel(data, row), ...forgeLinkPanel(data, row), ...published, ...labelsPanel(data, row), ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
+      return [...pushPanel(data, row), ...readerPanel(data, row), ...forgeLinkPanel(data, row), ...published, ...labelsPanel(data, row), ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },
     logs: (row, data) => {
       if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
@@ -541,7 +541,7 @@ export function screens({ t, element, button, when, soon, act }) {
   const originOf = (made) => {
     if (made?.kind === 'image') return [[t('imageName'), made.image ? element('code', made.image) : '—']]
     return [
-      [t('source'), made?.source ? outside(made.source, made.source) : '—'],
+      [t('source'), made?.source ? outside(made.source, facts.repositoryPage(made.source)) : '—'],
       [t('branch'), shown(made?.branch)],
     ]
   }
@@ -996,6 +996,28 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('pushed'), ways, null, t('pushedNote')), panel(t('pushKeys'), table(t('pushKeys'), ['keyLabel', 'kind', ''], rows, 'noKey'), allow, t('pushKeysNote'))]
   }
 
+  // How a private repository is read: a key the forge has to know, and a forge the
+  // host has to know.
+  const FORGE_BADGES = { known: 'succeeded', trusted: 'succeeded', seen: 'failed', unseen: 'unknown' }
+  const readerPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const reader = facts.declared(read('declared')).readers.get(row.name)
+    if (!reader) return []
+    const { key, isNone, forge } = reader
+    const canChange = facts.capabilities(read('capabilities')).changes.includes('reader')
+    const target = { agent: row.agent, name: row.name }
+    const shown = key ? element('code', `${key} nidril-${row.name}`) : t(isNone ? 'readerNone' : 'readerAwaited')
+    const place = key && row.made?.source ? [[t('readerPlace'), outside(t('readerAdd'), facts.deployKeys(row.made.source))]] : []
+    const state = pairs([[t('readerKey'), shown], ...place, [t('readerForge'), box('span', null, `${forge.host} `, element('span', t(`forge_${forge.state}`), `badge ${FORGE_BADGES[forge.state]}`))]])
+    const changes = [
+      forge.state === 'seen' ? button(t('trustForge'), () => act.trustForge({ ...target, forge }), 'primary') : null,
+      forge.state === 'trusted' ? button(t('distrustForge'), () => act.changeReader(target, 'distrustForge', `distrust ${row.name}`)) : null,
+      button(t(isNone ? 'readerMake' : 'readerReplace'), () => act.changeReader(target, isNone ? 'readerMake' : 'readerReplace', `reader ${row.name} new`)),
+      isNone ? null : button(t('readerRemove'), () => act.changeReader(target, 'readerRemove', `reader ${row.name} none`), 'danger'),
+    ]
+    return [panel(t('readerTitle'), state, canChange ? box('div', 'actions', ...changes.filter(Boolean)) : null, t('readerNote'))]
+  }
+
   // What makes a push publish: the forge calls an address, with a secret both know.
   const forgeLinkPanel = (data, row) => {
     const one = variablesOf(data).find((found) => found.agent === row.agent && found.application === `${row.name}${OF_WEBHOOK}`)
@@ -1005,7 +1027,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const isLinked = one.variables.includes(WEBHOOK_SECRET)
     const settings = facts.webhookSettings(row.made.source)
     const join = one.key && host ? button(t(isLinked ? 'forgeRelink' : 'forgeLink'), () => act.linkForge({ agent: row.agent, key: one.key, application: one.application, name: row.name, host, settings })) : null
-    const state = pairs([[t('state'), element('span', t(isLinked ? 'forgeLinked' : 'forgeUnlinked'), `badge ${isLinked ? 'succeeded' : ''}`)], [t('source'), outside(row.made.source, row.made.source)]])
+    const state = pairs([[t('state'), element('span', t(isLinked ? 'forgeLinked' : 'forgeUnlinked'), `badge ${isLinked ? 'succeeded' : ''}`)], [t('source'), outside(row.made.source, facts.repositoryPage(row.made.source))]])
     return [panel(t('forgeLinkTitle'), state, join, t(host ? 'forgeLinkNote' : 'hookNeedsAddress'))]
   }
 

@@ -3,7 +3,7 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
-  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null || one.proxy != null || one.headers != { } || one.authority != null || one.cached != { } || one.moved != { } || one.hidden != [ ]) cfg.traffic;
+  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null || one.proxy != null || one.headers != { } || one.authority != null || one.cached != { } || one.moved != { } || one.hidden != [ ] || one.paths != { }) cfg.traffic;
   word = builtins.replaceStrings [ "-" ] [ "_" ];
   # Read from the address as it was sent: decoded, it could hold another line.
   # What is below is kept, without a second slash that would name another site.
@@ -30,6 +30,40 @@ let
       }
     '';
   in table "moved" arrival + table "kept" (from: if one.moved.${from}.permanent then "1" else "0");
+  signin = cfg.signin;
+  isSignedIn = one: signin.enable && lib.any (joined: joined.domain == one.domain) (lib.attrValues signin.joined);
+  ownOf = other: cfg.traffic.${other.application} or { refused = [ ]; maintenance = null; hidden = [ ]; };
+  # What the one behind a path hides at its own address is hidden there too.
+  behind = one: lib.concatLists (lib.mapAttrsToList (path: other: if other.strip
+    then map (hidden: path + hidden) (ownOf other).hidden
+    else lib.filter (hidden: hidden == path || lib.hasPrefix "${path}/" hidden) (ownOf other).hidden) one.paths);
+  # The rules of the address come first, and hold here as they do elsewhere on it. What
+  # the one that answers refuses at its own address, it refuses here too.
+  answered = one: path: other: {
+    proxyPass = "http://127.0.0.1:${toString other.port}";
+    proxyWebsockets = true;
+    recommendedProxySettings = true;
+    # A static site has folders it reads from its files: this path is no longer one.
+    tryFiles = lib.mkForce null;
+    extraConfig = lib.optionalString one.private ''
+      ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}
+      deny all;
+    '' + lib.optionalString ((ownOf other).refused != [ ]) ''
+      if ($nidril_refused_${word other.application}) { return 403; }
+    '' + lib.optionalString ((ownOf other).maintenance != null) ''
+      return 503;
+    '' + lib.optionalString (isSignedIn one) ''
+      proxy_set_header Cookie $nidril_cookie;
+    '' + lib.optionalString other.strip ''
+      rewrite "(?s)^${lib.escapeRegex path}/?(.*)$" /$1 break;
+    '' + ''
+      # Where it is, for who writes links; a visitor does not say it.
+      proxy_set_header X-Forwarded-Prefix "${lib.optionalString other.strip path}";
+      # What another application fails to answer does not count for the steps of this one.
+      access_log /var/log/nginx/access.log;
+      ${cfg.requests.journal}
+    '';
+  };
   page = name: notice: pkgs.writeText "nidril-maintenance-${name}.html"
     (lib.replaceStrings [ "@notice@" ] [ (lib.escapeXML notice) ] (builtins.readFile ./maintenance.html));
 in
@@ -60,6 +94,18 @@ in
           example = { "/assets/*" = 3600; };
           description = "Seconds for which the answers of these paths are kept and given to everyone who may come. One that ends with /* takes all there is below it.";
         };
+        paths = lib.mkOption {
+          default = { };
+          example = { "/api" = { application = "api"; port = 8610; strip = true; }; };
+          description = "Paths that another application of this host answers, each with all there is below it. The longest comes first.";
+          type = lib.types.attrsOf (lib.types.submodule {
+            options = {
+              application = lib.mkOption { type = lib.types.strMatching "[a-z][a-z0-9-]*"; };
+              port = lib.mkOption { type = lib.types.port; description = "Where it answers on the loopback."; };
+              strip = lib.mkOption { type = lib.types.bool; default = false; description = "It is asked without the path, which it reads in X-Forwarded-Prefix."; };
+            };
+          });
+        };
         turn = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9: -]*"; default = ""; description = "Another word here, and nothing kept before is given."; };
         private = lib.mkOption { type = lib.types.bool; default = true; description = "Who is not in a private network is not told where a path is sent."; };
         moved = lib.mkOption {
@@ -87,6 +133,9 @@ in
       assertion = lib.all (path: builtins.match "(/[A-Za-z0-9._~%-]+)+(/\\*)?" path != null && builtins.match "/(hooks|oauth2|_nidril|\\.well-known)(/.*)?" path == null) (lib.attrNames one.cached)
         && (one.cached == { } || (config.services.nginx.virtualHosts.${one.domain}.locations."/" or { proxyPass = null; }).proxyPass != null);
       message = "services.nidril.traffic: the paths kept for ${name} have to be its own, and it has to answer itself.";
+    }) applications ++ lib.mapAttrsToList (name: one: {
+      assertion = lib.all (path: builtins.match "(/[A-Za-z0-9._~-]+){1,4}" path != null && builtins.match "/(hooks|oauth2|_nidril|\\.well-known)(/.*)?" path == null) (lib.attrNames one.paths);
+      message = "services.nidril.traffic: a path of ${name} that another application answers is not acceptable.";
     }) applications;
     services.nginx.commonHttpConfig = lib.optionalString (lib.any (one: one.cached != { }) (lib.attrValues applications)) ''
       proxy_cache_path /var/cache/nginx/nidril-answers levels=1:2 keys_zone=nidril_answers:10m max_size=1g inactive=30d use_temp_path=off;
@@ -136,7 +185,7 @@ in
       '' + lib.concatMapStrings (path: ''
         # However it is written: many applications answer all of these the same.
         if ($uri ~* "^${lib.escapeRegex path}/*$") { return 404; }
-      '') one.hidden + lib.optionalString (one.refused != [ ]) ''
+      '') (lib.unique (one.hidden ++ behind one)) + lib.optionalString (one.refused != [ ]) ''
         if ($nidril_refused_${word name}) { return 403; }
       '' + lib.optionalString (one.limit != null) ''
         limit_req zone=nidril_${word name}${lib.optionalString (one.limit > 1) " burst=${toString (one.limit - 1)} nodelay"};
@@ -172,7 +221,10 @@ in
           add_header_inherit merge;
           add_header X-Nidril-Cache $upstream_cache_status;
         '';
-      }) one.cached // { "= /_nidril/maintenance" = lib.mkIf (one.maintenance != null) {
+      }) one.cached // lib.concatMapAttrs (path: other: {
+        "= ${path}" = answered one path other;
+        "^~ ${path}/" = answered one path other;
+      }) one.paths // { "= /_nidril/maintenance" = lib.mkIf (one.maintenance != null) {
         alias = "${page name one.maintenance}";
         extraConfig = ''
           internal;

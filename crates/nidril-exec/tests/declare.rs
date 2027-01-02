@@ -497,7 +497,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,after,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,after,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach,path,public\n"
         ),
         "{told}"
     );
@@ -634,7 +634,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,after,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,after,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach,path\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -2247,4 +2247,116 @@ fn a_host_that_declares_nothing_has_no_line_to_cut() {
     ] {
         assert!(bad.parse::<Action>().is_err(), "{bad}");
     }
+}
+
+#[test]
+fn a_path_of_an_address_is_answered_by_another_application() {
+    let (file, host) = lab("paths");
+    for name in ["shop", "api", "deep"] {
+        run(
+            &host,
+            &format!("create image {name} ghcr.io/me/{name}:1 80"),
+        )
+        .unwrap();
+    }
+    run(
+        &host,
+        "create site blog https://github.com/me/blog.git main",
+    )
+    .unwrap();
+    run(&host, "create database notes").unwrap();
+    run(&host, "path shop /api api").unwrap();
+    assert!(run(&host, "path shop /api api").is_err());
+    run(&host, "path shop /api api strip").unwrap();
+    run(&host, "path shop /api/v2 deep").unwrap();
+    run(&host, "path blog /api api").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("path=shop /api api strip\n"), "{told}");
+    assert!(told.ends_with("path=shop /api/v2 deep"), "{told}");
+    for refused in [
+        "path shop /a absent",
+        "path shop /a notes",
+        "path shop /a blog",
+        "path notes /a api",
+        "path api /a deep",
+        "path deep /a shop",
+        "unpath shop /a",
+        "remove api",
+        "cache shop /api/* 60",
+        "cache shop /api/v1/list 60",
+    ] {
+        assert!(run(&host, refused).is_err(), "{refused}");
+    }
+    run(&host, "cache shop /assets/* 60").unwrap();
+    assert!(run(&host, "path shop /assets api").is_err());
+    run(&host, "path shop /assets/live api").unwrap();
+    for number in 0..17 {
+        run(&host, &format!("path shop /{number} api")).unwrap();
+    }
+    assert!(run(&host, "path shop /more api").is_err());
+    run(&host, "remove shop").unwrap();
+    assert!(run(&host, "remove api").is_err());
+    run(&host, "unpath blog /api").unwrap();
+    run(&host, "remove api").unwrap();
+
+    let change: Action = "path shop /api api strip public".parse().unwrap();
+    assert_eq!(change.to_string(), "path shop /api api strip public");
+    assert!(matches!(change, Action::Declare(change) if change.lender() == Some("api")));
+    for wrong in [
+        "path shop / api",
+        "path shop /* api",
+        "path shop /api/ api",
+        "path shop /api/* api",
+        "path shop api api",
+        "path shop //api api",
+        "path shop /a/../b api",
+        "path shop /%61pi api",
+        "path shop /a;b api",
+        "path shop /(a|b) api",
+        "path shop /a/b/c/d/e api",
+        "path shop /_nidril api",
+        "path shop /hooks/git api",
+        "path shop /oauth2 api",
+        "path shop /.well-known/acme-challenge api",
+        "path shop /api shop",
+        "path shop /api",
+        "path shop /api api public strip",
+        "path shop /api api whole",
+        "unpath shop",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_path_never_opens_more_than_the_application_behind_it() {
+    let (file, host) = lab("guarded-paths");
+    let host = host.publishing().vouching().joined(file.clone());
+    run(&host, "create image shop ghcr.io/me/shop:1 80").unwrap();
+    run(&host, "create image api ghcr.io/me/api:1 80").unwrap();
+    run(&host, "path shop /api api").unwrap();
+    assert!(run(&host, "route shop www.example.org public").is_err());
+    run(&host, "path shop /api api public").unwrap();
+    run(&host, "route shop www.example.org public").unwrap();
+    assert!(run(&host, "path shop /api api").is_err());
+    run(&host, "route api api.example.org public").unwrap();
+    run(&host, "path shop /api api").unwrap();
+    assert!(run(&host, "route api api.example.org private").is_err());
+
+    assert!(run(&host, "join api").is_err());
+    run(&host, "join shop").unwrap();
+    run(&host, "join api").unwrap();
+    assert!(run(&host, "leave shop").is_err());
+    assert!(run(&host, "join api for editors,writers").is_err());
+    run(&host, "join shop for editors").unwrap();
+    run(&host, "join api for editors,writers").unwrap();
+    assert!(run(&host, "join shop for editors,guests").is_err());
+    assert!(run(&host, "vouch api on").is_err());
+    run(&host, "vouch shop on").unwrap();
+    run(&host, "vouch api on").unwrap();
+    assert!(run(&host, "vouch shop off").is_err());
+    run(&host, "unpath shop /api").unwrap();
+    run(&host, "vouch shop off").unwrap();
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

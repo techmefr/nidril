@@ -665,6 +665,17 @@ async function cachePath({ agent, name, path, seconds }) {
   await send(agent, `cache ${name} ${wanted} ${delay}`)
 }
 
+async function answerPath({ agent, name, targets, closed }) {
+  const fields = [{ name: 'answeredPath', value: '/api' }, { name: 'answeredBy', options: targets, value: targets[0], isRaw: true }, { name: 'answeredSees', options: ['seesWhole', 'seesRest'], value: 'seesWhole' }]
+  const values = await ask(`${t('answeredPaths')} · ${name}`, t('path'), fields, t('pathHelp'))
+  if (!values) return
+  const [path, target] = [values.answeredPath.trim(), values.answeredBy]
+  if (!facts.isAnswered(path)) return toast('failed', t('refused'), t('badPath'))
+  const isOpening = closed.includes(target)
+  if (isOpening && !(await ask(`${t('path')} · ${name}${path}`, t('pathOpen'), [], t('pathOpenHelp').replace('{name}', target).replace('{path}', path)))) return
+  await send(agent, `path ${name} ${path} ${target}${values.answeredSees === 'seesRest' ? ' strip' : ''}${isOpening ? ' public' : ''}`)
+}
+
 async function addHeader({ agent, name, header, value }) {
   const values = await ask(`${t('header')} · ${name}`, t('header'), [{ name: 'headerName', value: header ?? '' }, { name: 'headerValue', value: value ?? '' }], t('headerHelp'))
   if (!values) return
@@ -1632,7 +1643,7 @@ const drawn = screens({
     linkForge,
     recipe: changeRecipe,
     header: addHeader,
-    movePath, cachePath, connectShare, scrape, welcome, ruleMeasure, showFigure, newBoard, importBoard, removeBoard, newPanel, movePanel, removePanel, readBoard,
+    movePath, cachePath, path: answerPath, connectShare, scrape, welcome, ruleMeasure, showFigure, newBoard, importBoard, removeBoard, newPanel, movePanel, removePanel, readBoard,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,

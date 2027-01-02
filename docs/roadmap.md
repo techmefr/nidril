@@ -20,6 +20,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A build stopped, or tried again, from the console
 - [x] Alerts sent to Slack, Discord, ntfy, Telegram, Gotify, by mail or to a webhook chosen from the console
 - [x] Paths of an application sent elsewhere, for good or for now
+- [x] Paths of an address answered by another application of the host
 - [x] Pages that tell anyone whether chosen applications answer, with their last thirty days
 - [x] Pages seen and sites visitors came from, without cookie nor address
 - [x] Journals sent as they are written to a collector chosen from the console

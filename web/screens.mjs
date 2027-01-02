@@ -524,7 +524,7 @@ export function screens({ t, element, button, when, soon, act }) {
       }
       return [...around('before', 'noBefore'), ...around('after', 'noAfter'), panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t(isImage ? 'imageTasksNote' : 'tasksNote'))]
     },
-    network: (row, data) => [...broughtPanel(data, row), ...vouchedPanel(data, row), panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
+    network: (row, data) => [...answeredPanel(data, row), ...broughtPanel(data, row), ...vouchedPanel(data, row), panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row, data) => [
       ...attachedPanel(data, row),
       ...mountedPanel(data, row), ...sharesPanel(data, row),
@@ -1141,6 +1141,23 @@ export function screens({ t, element, button, when, soon, act }) {
     const choose = button(t('configure'), () => act.sleep({ agent: row.agent, name: row.name, minutes }))
     const state = pairs([[t('sleepAfter'), minutes ? lasting(minutes * 60) : t('neverSleeps')]])
     return [panel(t('sleep'), state, canChange ? choose : null, t('sleepNote'))]
+  }
+
+  const answeredPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { items, answered, routes } = facts.declared(read('declared'))
+    const canChange = ROUTED.includes(row.made?.kind) && facts.capabilities(read('capabilities')).changes.includes('path')
+    const own = answered.filter((one) => one.name === row.name)
+    const others = answered.filter((one) => one.to === row.name)
+    const isFree = (item) => ROUTED.includes(item.kind) && item.kind !== 'site' && item.name !== row.name && !answered.some((one) => one.name === item.name)
+    const targets = others.length ? [] : items.filter(isFree).map((item) => item.name)
+    const isPublic = (name) => routes.get(name)?.isPublic ?? false
+    const closed = isPublic(row.name) ? targets.filter((name) => !isPublic(name)) : []
+    if (!own.length && !others.length && !(canChange && targets.length)) return []
+    const end = (one) => (canChange ? button(t('removeVariable'), () => act.change({ name: one.name, agent: row.agent }, `unpath ${one.name} ${one.path}`, 'unpath'), 'danger') : '')
+    const rows = [...own, ...others].map((one) => [element('b', one.name), element('code', one.path), element('b', one.to), t(one.isStripped ? 'seesRest' : 'seesWhole'), end(one)])
+    const add = canChange && targets.length ? button(t('path'), () => act.path({ agent: row.agent, name: row.name, targets, closed })) : null
+    return [panel(t('answeredPaths'), table(t('answeredPaths'), ['name', 'answeredPath', 'answeredBy', 'answeredSees', 'commands'], rows, 'noAnswered'), add, t('answeredNote'))]
   }
 
   const answersPanel = (data, row) => {

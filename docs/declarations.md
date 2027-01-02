@@ -198,6 +198,40 @@ A path is sent once, so a rule that leads to another is refused, like one over w
 answers itself (`/hooks`, `/_nidril`, `/.well-known`, `/oauth2`). None applies during
 maintenance, nor to previews.
 
+### Paths answered by another application
+
+    path shop /api api strip
+    path shop /api/v2 next
+    unpath shop /api
+
+At the address of `shop`, `/api` and all there is below it are then answered by `api`, an
+application of the same host, and the rest by `shop`. The longest path wins. Without
+`strip`, `api` is asked for `/api/list`; with it, for `/list`, and it reads `/api` in
+`X-Forwarded-Prefix`. Connections that stay open, like WebSocket, go through. A slash
+written `%2F` reaches a stripped application as a plain slash, and the redirections it
+answers are not rewritten.
+
+The rules of the address hold on the path: who may come, sign-in, certificate, refusals,
+limits, headers, redirections, maintenance. What the application behind it refuses, hides
+or closes at its own address, it does there too; its own limits, headers, redirections and
+kept answers are not applied. One that asks for more than the address is not reached:
+
+- it asks for the sign-in or a certificate, and the address does not;
+- it opens to some groups, and the address lets in others;
+- it is private, and the address public. Here `public` at the end of the line opens it,
+  knowingly: `path shop /api api strip public`.
+
+This is checked at each change: a change of `shop` or `api` that would break it is refused
+until the path is removed, or opened.
+
+Both applications are then one site for a browser, which sends each the cookies of the
+other: only join those that trust each other. A path has one to four parts, of letters,
+digits and `. _ ~ -`, never what the host answers itself (`/hooks`, `/_nidril`,
+`/.well-known`, `/oauth2`) nor a path whose answers are kept for `shop`. Up to 20 for an
+address. A static site can have such paths but answers none, and an application that
+answers one has none itself. It is not removed while a path leads to it. Its live release
+answers, never one shown by steps, and previews do not have these paths.
+
 ## Visitors
 
     limit shop 120

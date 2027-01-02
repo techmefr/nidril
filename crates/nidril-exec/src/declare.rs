@@ -56,6 +56,10 @@ const MOST_MOVED: usize = 200;
 const MOST_RULES: usize = 10;
 const MOST_INDICATORS: usize = 4;
 const MOST_CACHED: usize = 20;
+const MOST_PATHS: usize = 20;
+/// Parts and characters of a path that another application answers.
+const MOST_PARTS: usize = 4;
+const LONGEST_PATH: usize = 100;
 const MOST_CACHED_SECONDS: u32 = 30 * 24 * 3600;
 /// Everything under a path, and not this path alone.
 const BELOW: &str = "/*";
@@ -309,6 +313,15 @@ impl fmt::Display for Plan {
             .map_or(BY_HAND.into(), |minutes| minutes.to_string());
         write!(f, "{} {pace}", steps.join(","))
     }
+}
+
+/// Who answers a path. Without `is_stripped`, it sees the path whole. With
+/// `is_opened`, a private one is meant to be reached by a public address.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Answer {
+    target: String,
+    is_stripped: bool,
+    is_opened: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -630,6 +643,13 @@ pub enum Change {
         path: String,
         seconds: Option<u32>,
     },
+    /// Let another application of the host answer a path of this address and all
+    /// there is below it, or no longer.
+    Path {
+        name: String,
+        path: String,
+        answer: Option<Answer>,
+    },
     /// Forget the answers kept so far: what is asked next is asked of the application.
     Purge(String),
     /// Ask visitors for a certificate of the authority of the host, or stop doing so.
@@ -717,6 +737,14 @@ fn is_moved(text: &str) -> bool {
     let path = text.strip_suffix(BELOW).unwrap_or(text);
     let first = path.split('/').nth(1).unwrap_or_default();
     path != "/" && is_path(path) && !path.ends_with('/') && !OWN_PATHS.contains(&first)
+}
+
+/// A path that another application answers. Nothing in it is read in two ways.
+fn is_answered(text: &str) -> bool {
+    is_moved(text)
+        && !text.contains(['%', '*'])
+        && text.len() <= LONGEST_PATH
+        && text.matches('/').count() <= MOST_PARTS
 }
 
 /// Where it is sent: another path, or one of another site.
@@ -1589,6 +1617,31 @@ impl Change {
                     (1..=MOST_CACHED_SECONDS).contains(number) && number.to_string() == *delay
                 })?),
             }),
+            ["unpath", name, path] if is_name(name) && is_answered(path) => Some(Self::Path {
+                name: (*name).into(),
+                path: (*path).into(),
+                answer: None,
+            }),
+            ["path", name, path, target, words @ ..]
+                if is_name(name) && is_answered(path) && is_name(target) && name != target =>
+            {
+                let (is_stripped, is_opened) = match words {
+                    [] => (false, false),
+                    ["strip"] => (true, false),
+                    ["public"] => (false, true),
+                    ["strip", "public"] => (true, true),
+                    _ => return None,
+                };
+                Some(Self::Path {
+                    name: (*name).into(),
+                    path: (*path).into(),
+                    answer: Some(Answer {
+                        target: (*target).into(),
+                        is_stripped,
+                        is_opened,
+                    }),
+                })
+            }
             ["purge", name] if is_name(name) => Some(Self::Purge((*name).into())),
             ["vouch", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Vouch {
                 name: (*name).into(),
@@ -1705,6 +1758,7 @@ impl Change {
             | Self::Audience { name, .. }
             | Self::Vouch { name, .. }
             | Self::Cache { name, .. }
+            | Self::Path { name, .. }
             | Self::Purge(name)
             | Self::Connect { name, .. }
             | Self::Scrape { name, .. }
@@ -1803,6 +1857,7 @@ impl Change {
             Self::Borrow { owner, names, .. } if !names.is_empty() => Some(owner),
             Self::Announce { page, .. } => Some(page),
             Self::Attach { database, .. } => database.as_deref(),
+            Self::Path { answer, .. } => answer.as_ref().map(|one| one.target.as_str()),
             Self::Connect {
                 share,
                 folder: Some(_),
@@ -1835,7 +1890,7 @@ impl Change {
             }
         }
         self.apply(&mut apps, allowed)?;
-        if let Some(reason) = unfit(&apps) {
+        if let Some(reason) = unfit(&apps).or_else(|| astray(&apps)) {
             return Err(reason.into());
         }
         let text = format!("{}\n", json!({ "apps": apps }));
@@ -2033,6 +2088,9 @@ impl Change {
                 }
                 if apps.values().any(|app| app["mounted"][name].is_string()) {
                     return Err("applications still read the files of this one".into());
+                }
+                if apps.values().any(|app| leads_to(app, name)) {
+                    return Err("a path of another application still leads to this one".into());
                 }
                 apps.remove(name)
                     .ok_or("nothing declared under this name")?;
@@ -2727,6 +2785,30 @@ impl Change {
                 };
                 app["cached"] = json!(kept);
             }
+            Self::Path { name, path, answer } => {
+                if let Some(answer) = answer {
+                    let target = reached(apps, &answer.target)?;
+                    if target["kind"] == "site" {
+                        return Err("a static site has no service to answer a path".into());
+                    }
+                }
+                let app = reached(apps, name)?;
+                let mut paths = app["paths"].as_object().cloned().unwrap_or_default();
+                let wanted = answer.as_ref().map(|one| {
+                    json!({ "to": one.target, "strip": one.is_stripped, "open": one.is_opened })
+                });
+                if paths.get(path) == wanted.as_ref() {
+                    return Err("this is already so".into());
+                }
+                match wanted {
+                    Some(_) if !paths.contains_key(path) && paths.len() >= MOST_PATHS => {
+                        return Err("too many paths of this address are answered by others".into());
+                    }
+                    Some(one) => paths.insert(path.clone(), one),
+                    None => paths.remove(path),
+                };
+                app["paths"] = json!(paths);
+            }
             Self::Purge(name) => {
                 let app = reached(apps, name)?;
                 if app["cached"].as_object().is_none_or(Map::is_empty) {
@@ -3101,6 +3183,61 @@ fn unfit(apps: &Map<String, Value>) -> Option<&'static str> {
         .then_some("an application that sleeps cannot say which domains it knows")
 }
 
+/// The paths of an address that others answer, each with who does.
+fn answers(app: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    app["paths"].as_object().into_iter().flatten()
+}
+
+fn leads_to(app: &Value, name: &str) -> bool {
+    answers(app).any(|(_, one)| one["to"] == name)
+}
+
+/// Why a path could not be answered by another application any more. The rules of the
+/// address are the ones that hold there: whoever asks more by its own is not reached.
+fn astray(apps: &Map<String, Value>) -> Option<&'static str> {
+    apps.values().find_map(|app| {
+        answers(app).find_map(|(path, one)| {
+            let target = one["to"].as_str().and_then(|to| apps.get(to))?;
+            less_guarded(app, target, one["open"] == true).or_else(|| claimed(app, path))
+        })
+    })
+}
+
+fn less_guarded(app: &Value, target: &Value, is_opened: bool) -> Option<&'static str> {
+    if answers(target).next().is_some() {
+        return Some("an application that answers a path of another has no such path itself");
+    }
+    if app["public"] == true && target["public"] != true && !is_opened {
+        return Some("a private application would answer a path of a public address: say public at the end of this path, or remove it");
+    }
+    if target["signin"] == true && app["signin"] != true {
+        return Some("an application that asks for the sign-in answers only the paths of one that asks for it too");
+    }
+    let (asked, admitted) = (circles_of(target), circles_of(app));
+    if !asked.is_empty()
+        && (admitted.is_empty() || admitted.iter().any(|group| !asked.contains(group)))
+    {
+        return Some("this path would let in groups that the application behind it does not");
+    }
+    (target["vouched"] == true && app["vouched"] != true).then_some(
+        "an application that asks for a certificate answers only the paths of one that asks for it too",
+    )
+}
+
+/// Kept or copied by the host, this path would not reach the one that answers it.
+fn claimed(app: &Value, path: &str) -> Option<&'static str> {
+    let below = format!("{path}{BELOW}");
+    let copied = app["copies"]["paths"].as_array().into_iter().flatten();
+    app["cached"]
+        .as_object()
+        .into_iter()
+        .flat_map(Map::keys)
+        .map(String::as_str)
+        .chain(copied.filter_map(Value::as_str))
+        .any(|one| is_covered(one, &below))
+        .then_some("the answers of this path are already kept for the application itself")
+}
+
 /// The services of the host that are only looked at, by the name they were given.
 pub(crate) fn units(file: &Path) -> Result<Vec<(String, String)>, String> {
     Ok(read(file)?
@@ -3223,6 +3360,16 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         let kept = app["cached"].as_object().cloned().unwrap_or_default();
         kept.into_iter()
             .map(move |(path, delay)| format!("cached={name} {path} {delay}"))
+    }));
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        answers(app).filter_map(move |(path, one)| {
+            let strip = if one["strip"] == true { " strip" } else { "" };
+            let open = if one["open"] == true { " public" } else { "" };
+            Some(format!(
+                "path={name} {path} {}{strip}{open}",
+                one["to"].as_str()?
+            ))
+        })
     }));
     lines.extend(
         apps.iter().filter_map(|(name, app)| {
@@ -3717,6 +3864,14 @@ impl fmt::Display for Change {
             } => match seconds {
                 Some(delay) => write!(f, "cache {name} {path} {delay}"),
                 None => write!(f, "uncache {name} {path}"),
+            },
+            Self::Path { name, path, answer } => match answer {
+                Some(one) => {
+                    let strip = if one.is_stripped { " strip" } else { "" };
+                    let open = if one.is_opened { " public" } else { "" };
+                    write!(f, "path {name} {path} {}{strip}{open}", one.target)
+                }
+                None => write!(f, "unpath {name} {path}"),
             },
             Self::Indicate {
                 name,

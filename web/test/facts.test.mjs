@@ -1076,3 +1076,13 @@ test('whoever may deploy an application takes care of it, unless it is denied', 
   const rules = [rule('@web'), rule('bob', { verb: 'read' }), rule('eve', { resource: 'wiki' }), rule('max'), rule('max', { effect: 'deny' }), rule('ana', { resource: 'shop' })]
   assert.deepEqual(facts.keepers(rules, { name: 'shop', unit: null }, agent), ['@web', 'ana'])
 })
+
+test('the paths of an address that other applications answer', () => {
+  const told = facts.declared('shop node\napi node\npath=shop /api api strip public\npath=shop /v2 api\npath=shop /odd').answered
+  assert.deepEqual(told, [
+    { name: 'shop', path: '/api', to: 'api', isStripped: true, isOpened: true },
+    { name: 'shop', path: '/v2', to: 'api', isStripped: false, isOpened: false },
+  ])
+  for (const path of ['/api', '/a.b/c~d', '/a/b/c/d']) assert.ok(facts.isAnswered(path), path)
+  for (const path of ['/', 'api', '/api/', '/api/*', '/a/../b', '/%61', '/a;b', '/a/b/c/d/e', '/hooks/git', '/_nidril', '/oauth2', '/.well-known/a']) assert.ok(!facts.isAnswered(path), path)
+})

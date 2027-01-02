@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'certificates', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies']
-const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['create', 'update', 'use', 'route', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -76,7 +76,8 @@ export function declared(output) {
   const limits = new Map(lines.filter((line) => line.startsWith('limit=')).map((line) => line.slice('limit='.length).split(' ')).map(([name, rate]) => [name, quantity(rate)]))
   const refused = lines.filter((line) => line.startsWith('refused=')).map((line) => line.slice('refused='.length).split(' ')).map(([name, address]) => ({ name, address }))
   const isBrick = (item) => item.kind === 'brick'
-  return { items: items.filter((item) => !isBrick(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, copied, schedules, limits, refused, status }
+  const isGroup = (item) => item.kind === 'group'
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, copied, schedules, limits, refused, status }
 }
 
 export function openPorts(output) {
@@ -217,6 +218,7 @@ export function reaches(rule, row, agent) {
 }
 
 const NAME = /^[a-z][a-z0-9-]{0,18}$/
+export const isName = (text) => NAME.test(text)
 const BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$/
 const SOURCE = /^https:\/\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+$/
 const SOURCE_MAX = 200
@@ -571,7 +573,9 @@ export function variables(reading, agent, jobs) {
   const lines = reading.output.split('\n').filter(Boolean)
   const key = lines.find((line) => line.startsWith('key='))?.slice('key='.length) ?? null
   const words = lines.filter((line) => !line.startsWith('key=')).map((line) => line.split(' '))
-  const applications = new Map(words.filter(([kind]) => kind === 'app').map(([, name]) => [name, new Set()]))
+  const applications = new Map(words.filter(([kind]) => kind === 'app' || kind === 'group').map(([, name]) => [name, new Set()]))
+  const isGroup = new Set(words.filter(([kind]) => kind === 'group').map(([, name]) => name))
+  const isApart = new Set(words.filter(([kind]) => kind === 'apart').map(([, name]) => name))
   for (const [kind, name, variable] of words) if (kind === 'set') applications.get(name)?.add(variable)
   const since = newestFirst(jobs.filter((job) => job.agent === agent && job.id > reading.id && job.state === 'succeeded')).reverse()
   for (const job of since) {
@@ -580,7 +584,14 @@ export function variables(reading, agent, jobs) {
     if (verb === 'import') for (const one of (variable ?? '').split(',')) applications.get(name)?.add(one)
     if (verb === 'unset') applications.get(name)?.delete(variable)
   }
-  return { key, applications: [...applications].map(([name, names]) => ({ name, variables: [...names].sort() })) }
+  const groupsOf = (name) => words.filter(([kind, taker]) => kind === 'from' && taker === name).map(([, , group]) => group)
+  // The last group given prevails, and its own variable over them all.
+  const inheritedBy = (name, own) => {
+    const given = new Map(groupsOf(name).flatMap((group) => [...(applications.get(group) ?? [])].map((variable) => [variable, group])))
+    return [...given].filter(([variable]) => !own.has(variable)).map(([variable, group]) => ({ name: variable, group })).sort((a, b) => a.name.localeCompare(b.name))
+  }
+  const listed = [...applications].map(([name, names]) => ({ name, variables: [...names].sort(), isGroup: isGroup.has(name), isApart: isApart.has(name), groups: groupsOf(name), inherited: inheritedBy(name, names) }))
+  return { key, applications: listed }
 }
 
 const KEPT = ['database', 'files', 'controller']

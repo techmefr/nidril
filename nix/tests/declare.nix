@@ -19,10 +19,12 @@ let
   declarations = pkgs.writeText "declared.json" (builtins.toJSON {
     apps = {
       blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; };
-      api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; stages = { port = 8660; steps = [ 20 100 ]; minutes = null; }; pages = { port = 8670; minutes = 30; }; images = { port = 8680; widths = [ 640 ]; qualities = [ 75 ]; origins = [ ]; }; copies = { port = 8681; seconds = 60; paths = [ "/" ]; }; schedules.clean = "daily"; database = false; cache = false; };
+      api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; stages = { port = 8660; steps = [ 20 100 ]; minutes = null; }; pages = { port = 8670; minutes = 30; }; images = { port = 8680; widths = [ 640 ]; qualities = [ 75 ]; origins = [ ]; }; copies = { port = 8681; seconds = 60; paths = [ "/" ]; }; schedules.clean = "daily"; groups = [ "company" "staging" ]; database = false; cache = false; };
       shop = { kind = "database"; };
       box = { kind = "dockerfile"; source = "https://forge.invalid/me/box"; repository = "me/box"; branch = "main"; port = 8630; inner = 3000; data = "/data"; previews = 8690; };
-      stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; previews = 8700; };
+      stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; previews = 8700; groups = [ "company" ]; };
+      company = { kind = "group"; };
+      staging = { kind = "group"; };
       web = webApp;
     };
   });
@@ -347,6 +349,28 @@ pkgs.testers.runNixOSTest {
         machine.fail("systemctl cat nidril-ship-api nidril-app-api | grep -F secrets/api/forge")
         machine.succeed("systemctl cat nidril-tell-nidril-ship-api | grep -F token:/var/lib/nidril-secrets/api/forge")
 
+    with subtest("a group gives its values to those who take it, in order, and never to their previews"):
+        for group, name, value in [("company", "ZONE", "zone-of-company"), ("company", "TOKEN", "hidden"), ("staging", "ZONE", "zone-of-staging")]:
+            said = execute(f"set {group} {name} {seal(group, name, value)}")
+            assert said.startswith("ok"), said
+        api = "/var/lib/nidril-secrets/api/together.env"
+        machine.succeed(f"test \"$(stat -c %a-%U {api})\" = 600-root")
+        for unit in ["nidril-app-api", "nidril-job-api-clean"]:
+            read = machine.succeed(f"systemctl show -p EnvironmentFiles --value {unit}")
+            assert api in read and "api/env" not in read, read
+        read = machine.succeed(f"systemd-run --quiet --wait --pipe -p EnvironmentFile={api} printenv ZONE TOKEN")
+        assert read.split() == ["zone-of-staging", "real-9b1"], read
+        ship = "/run/credentials/nidril-ship-stack.service"
+        machine.wait_until_succeeds(f"grep -qx ZONE=zone-of-company {ship}/env", timeout=60)
+        machine.succeed("systemctl cat nidril-app-stack | grep -F secrets/stack/together.env || grep -rqF secrets/stack/together.env $(systemctl show -p ExecStart --value nidril-app-stack | grep -o '/nix/store/[^ ;]*' | head -1)")
+        machine.fail("grep -r zone-of- /var/lib/nidril-secrets/api/previews.env /var/lib/nidril-secrets/web /var/lib/nidril-secrets/box /var/lib/nidril-variables")
+        machine.wait_until_succeeds(f"{inside} | grep -qx STAGE=trial-4c2", timeout=60)
+        machine.fail(f"{inside} | grep zone-of-")
+        told = execute("variables")
+        assert "from api company\nfrom api staging" in told and "group company" in told, told
+        assert execute("remove company").startswith("failed")
+        assert execute(f"set company PORT {seal('company', 'PORT', '1')}").startswith("failed")
+
     with subtest("the branches of a Compose file are built and run with variables of their own"):
         assert execute(f"set stack@previews STAGE {seal('stack@previews', 'STAGE', 'trial-8d1')}").startswith("ok")
         machine.succeed("grep -q trial-8d1 /var/lib/nidril-secrets/stack/previews.env")
@@ -377,7 +401,7 @@ pkgs.testers.runNixOSTest {
             assert said.startswith("ok"), said
         read = machine.succeed("systemd-run --quiet --wait --pipe -p EnvironmentFile=/var/lib/nidril-secrets/api/env printenv TOKEN")
         assert read.strip() == canary, read
-        plan = json.loads(machine.succeed("docker-compose --file ${reader} --env-file /var/lib/nidril-secrets/stack/env config --format json"))
+        plan = json.loads(machine.succeed("docker-compose --file ${reader} --env-file /var/lib/nidril-secrets/stack/together.env config --format json"))
         assert plan["services"]["web"]["environment"]["READ"].replace("$$", "$") == canary, plan
 
     with subtest("a value sealed for another application or name is refused, a removed one is gone"):

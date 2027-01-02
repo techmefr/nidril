@@ -17,7 +17,14 @@ impl Lab {
         let root =
             std::env::temp_dir().join(format!("nidril-variables-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        for directory in ["base/inbox", "base/done", "shop"] {
+        for directory in [
+            "base/inbox",
+            "base/done",
+            "shop",
+            "wiki",
+            "company",
+            "staging",
+        ] {
             fs::create_dir_all(root.join(directory)).unwrap();
         }
         let systemctl = root.join("systemctl");
@@ -35,6 +42,10 @@ impl Lab {
     fn host(&self) -> Host {
         let apps = serde_json::json!({
             "shop": { "file": self.0.join("shop/env"), "style": "raw", "unit": "podman-shop.service" },
+            "company": { "file": self.0.join("company/env"), "style": "raw" },
+            "staging": { "file": self.0.join("staging/env"), "style": "raw" },
+            "wiki": { "file": self.0.join("wiki/env"), "style": "quoted", "unit": "wiki.service",
+                "groups": ["company", "staging"], "together": self.0.join("wiki/together.env") },
             "shop@previews": { "file": self.0.join("shop/previews.env"), "style": "quoted", "unit": "nidril-preview-shop@*.service" },
         });
         Host {
@@ -279,4 +290,70 @@ fn previews_have_their_own_variables_and_never_those_of_the_application() {
         lab.read("calls"),
         "try-restart --no-block nidril-preview-shop@*.service\n"
     );
+}
+
+#[test]
+fn groups_are_given_in_order_and_its_own_value_prevails() {
+    let lab = Lab::new("groups");
+    let set = |id: &str, app: &str, name: &str, value: &str| {
+        let sealed = lab.sealed(app, name, value);
+        lab.ask(id, &format!("set {app} {name} {sealed}"))
+    };
+    for (id, app, name, value) in [
+        ("1-0", "company", "MAIL", "mail.company"),
+        ("2-0", "company", "ZONE", "company"),
+        ("3-0", "staging", "ZONE", "staging zone"),
+        ("4-0", "company", "OWN", "company"),
+        ("5-0", "wiki", "OWN", "wiki"),
+    ] {
+        assert!(set(id, app, name, value).starts_with("ok\n"));
+    }
+    let together = lab.read("wiki/together.env");
+    assert_eq!(
+        together,
+        "MAIL=mail.company\nZONE='staging zone'\nOWN=wiki\n"
+    );
+    let mode = fs::metadata(lab.0.join("wiki/together.env")).unwrap();
+    assert_eq!(mode.permissions().mode() & 0o777, 0o600);
+    // Those who did not ask for a group never have it.
+    assert_eq!(lab.read("shop/env"), "");
+    let status = lab.read("base/status");
+    assert!(
+        status.contains("group company\n")
+            && status.contains("from wiki company\nfrom wiki staging\n")
+    );
+    assert!(!status.contains("staging zone") && !status.contains("mail.company"));
+
+    // Nothing restarts when nothing changed, and only who takes the group otherwise.
+    fs::write(lab.0.join("calls"), "").unwrap();
+    lab.host().run().unwrap();
+    assert_eq!(lab.read("calls"), "");
+    assert!(set("6-0", "company", "MAIL", "other").starts_with("ok\n"));
+    assert!(lab
+        .read("calls")
+        .contains("restart --no-block wiki.service"));
+    assert!(!lab.read("calls").contains("podman-shop"));
+
+    // Taken back, the value of the group shows again.
+    assert!(lab.ask("7-0", "unset wiki OWN").starts_with("ok\n"));
+    assert!(lab.read("wiki/together.env").contains("OWN=company\n"));
+}
+
+#[test]
+fn a_group_takes_no_value_that_one_of_its_applications_cannot_read() {
+    let lab = Lab::new("unread");
+    let sealed = lab.sealed("company", "MOTTO", "it's ours");
+    let answer = lab.ask("1-0", &format!("set company MOTTO {sealed}"));
+    assert!(answer.starts_with("failed\nwiki: "), "{answer}");
+    assert_eq!(lab.read("company/env"), "");
+    // Written by hand, it is told, and the application keeps what it had.
+    fs::write(lab.0.join("wiki/together.env"), "MAIL=before\n").unwrap();
+    fs::write(lab.0.join("company/env"), "MOTTO=it's ours\n").unwrap();
+    lab.host().run().unwrap();
+    assert_eq!(lab.read("wiki/together.env"), "MAIL=before\n");
+    assert!(lab.read("base/status").contains("apart wiki\n"));
+    // Names the host decides are never taken from a group.
+    fs::write(lab.0.join("company/env"), "PORT=1\nMAIL=now\n").unwrap();
+    lab.host().run().unwrap();
+    assert_eq!(lab.read("wiki/together.env"), "MAIL=now\n");
 }

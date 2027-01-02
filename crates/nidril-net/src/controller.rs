@@ -136,6 +136,14 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
     }
 }
 
+/// What is given to the resource of this action takes a right of its own.
+fn lender(action: &str) -> Option<String> {
+    match action.parse::<Action>() {
+        Ok(Action::Declare(change)) => change.lender().map(String::from),
+        _ => None,
+    }
+}
+
 struct Renewal {
     authority: Authority,
     lifetime: Duration,
@@ -536,6 +544,9 @@ impl Controller {
     ) -> Result<i64, ControllerError> {
         let (verb, resource) = need(action)?;
         self.authorise(caller, verb, agent, &resource, key)?;
+        if let Some(lender) = lender(action) {
+            self.authorise(caller, verb, agent, &lender, key)?;
+        }
         self.submit_from(agent, key, action, caller.principal)
     }
 
@@ -937,6 +948,12 @@ mod tests {
             need("variables").unwrap(),
             (Verb::Read, "variables".to_string())
         );
+        assert_eq!(
+            need("share company shop").unwrap(),
+            (Verb::Deploy, "shop".to_string())
+        );
+        assert_eq!(lender("share company shop").as_deref(), Some("company"));
+        assert_eq!(lender("join shop"), None);
         assert!(need("set shop TOKEN plain").is_err());
     }
 

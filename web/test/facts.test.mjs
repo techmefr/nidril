@@ -300,11 +300,22 @@ test('the firewall says who opened a port, and which ones may still be opened', 
   assert.deepEqual(facts.firewall(undefined), { isEnabled: null, rules: [], trusted: [], closed: [] })
 })
 
+test('what a group gives is told with its origin, and its own variable hides it', () => {
+  const output = 'key=k\ngroup company\nset company A\nset company B\nset company C\ngroup staging\nset staging B\napp shop\nfrom shop company\nfrom shop staging\nset shop C\napp wiki\napart wiki'
+  const [company, , shop, wiki] = facts.variables({ id: 1, output }, 'web', []).applications
+  assert.ok(company.isGroup && !shop.isGroup)
+  assert.deepEqual(shop.groups, ['company', 'staging'])
+  assert.deepEqual(shop.inherited, [{ name: 'A', group: 'company' }, { name: 'B', group: 'staging' }])
+  assert.ok(wiki.isApart && wiki.inherited.length === 0)
+  assert.deepEqual(facts.declared('shop node\ncompany group\nshare=shop company').items.map((item) => item.name), ['shop'])
+})
+
 test('names of variables are those of the host, then what changed since', () => {
+  const alone = { isGroup: false, isApart: false, groups: [], inherited: [] }
   const reading = { id: 5, output: 'key=abc-_\napp shop\nset shop A\nset shop B\napp wiki' }
   const job = (id, action, state = 'succeeded', agent = 'web') => ({ id, agent, action, state })
   const jobs = [job(9, 'unset shop C'), job(8, 'set shop C …'), job(7, 'unset shop A'), job(6, 'set wiki D …'), job(4, 'set shop OLD …'), job(10, 'set shop E …', 'failed'), job(11, 'set shop F …', 'succeeded', 'other')]
-  assert.deepEqual(facts.variables(reading, 'web', jobs), { key: 'abc-_', applications: [{ name: 'shop', variables: ['B'] }, { name: 'wiki', variables: ['D'] }] })
+  assert.deepEqual(facts.variables(reading, 'web', jobs), { key: 'abc-_', applications: [{ name: 'shop', variables: ['B'], ...alone }, { name: 'wiki', variables: ['D'], ...alone }] })
   assert.equal(facts.variables(undefined, 'web', jobs), null)
 })
 

@@ -584,6 +584,46 @@ fn abandoned_jobs_are_listed_apart() {
 }
 
 #[test]
+fn giving_a_group_of_variables_takes_a_right_on_both_sides() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let _agent = lab.agent("host");
+    lab.controller
+        .place(
+            "host",
+            nidril_net::Place {
+                organisation: "home".into(),
+                project: "site".into(),
+                environment: "production".into(),
+            },
+        )
+        .unwrap();
+    let allow = |resource: &str| {
+        lab.controller
+            .add_rule(&nidril_core::access::Rule {
+                principal: "ana".into(),
+                effect: nidril_core::access::Effect::Allow,
+                verb: nidril_core::access::Verb::Deploy,
+                scope: nidril_core::access::Scope {
+                    organisation: "home".into(),
+                    resource: Some(resource.into()),
+                    ..Default::default()
+                },
+                not_before: None,
+                expires_at: None,
+            })
+            .unwrap();
+    };
+    let share = json!({ "agent": "host", "key": "g1", "action": "share company shop" });
+    allow("shop");
+    assert_eq!(call(&ana, "submit", share.clone()).0, 403);
+    let (_, entries) = call(&ana, "audit", json!({ "actor": "ana", "allowed": false }));
+    assert!(entries.to_string().contains("company"), "{entries}");
+    allow("company");
+    assert_eq!(call(&ana, "submit", share).0, 200);
+}
+
+#[test]
 fn restarting_a_service_takes_the_right_to_deploy_it_and_a_refusal_is_audited() {
     let lab = Lab::new();
     let ana = lab.administrator();

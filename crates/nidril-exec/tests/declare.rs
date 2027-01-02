@@ -32,6 +32,9 @@ fn only_a_plain_declaration_is_an_action() {
         "close 443",
         "use probes gatus",
         "join blog",
+        "create group company",
+        "share company blog",
+        "unshare company blog",
         "leave blog",
         "follow wiki",
         "previews shop on",
@@ -202,6 +205,11 @@ fn only_a_plain_declaration_is_an_action() {
         "refuse blog 203.0.113.9 203.0.113.10",
         "join",
         "join blog now",
+        "create group",
+        "create group ../blog",
+        "share company",
+        "share company blog now",
+        "share company@forge blog",
         "join ../blog",
         "use proxy gatus",
         "use metrics gatus",
@@ -352,7 +360,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,public\n"
         ),
         "{told}"
     );
@@ -477,7 +485,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -821,4 +829,38 @@ fn copies_of_pages_are_kept_for_an_application_built_here() {
     }
     run(&host, "copies shop off").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("copies=shop"));
+}
+
+#[test]
+fn a_group_of_variables_is_given_in_order_to_those_who_take_it() {
+    let (file, host) = lab("groups");
+    for line in [
+        "create group company",
+        "create group staging",
+        "create node shop https://github.com/me/shop main",
+        "create site blog https://github.com/me/blog main",
+    ] {
+        run(&host, line).unwrap();
+    }
+    assert!(run(&host, "create group shop").is_err());
+    assert!(run(&host, "share absent shop").is_err());
+    assert!(run(&host, "share shop shop").is_err());
+    // A static site reads no variable, and a group takes none from another.
+    assert!(run(&host, "share company blog").is_err());
+    assert!(run(&host, "share company staging").is_err());
+    run(&host, "share company shop").unwrap();
+    run(&host, "share staging shop").unwrap();
+    assert!(run(&host, "share company shop").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("company group\n"), "{told}");
+    assert!(
+        told.ends_with("\nshare=shop company\nshare=shop staging"),
+        "{told}"
+    );
+    assert!(run(&host, "remove company").is_err());
+    run(&host, "unshare company shop").unwrap();
+    assert!(run(&host, "unshare company shop").is_err());
+    run(&host, "remove company").unwrap();
+    let written = fs::read_to_string(file).unwrap();
+    assert!(written.contains("\"groups\":[\"staging\"]"), "{written}");
 }

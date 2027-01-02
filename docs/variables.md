@@ -44,6 +44,28 @@ value on its standard input and prints it sealed.
 [tells the forge](publishing.md#status-in-the-forge) what became of each commit. The
 application never receives it.
 
+## Groups
+
+A value used by several applications is given once, in a group:
+
+    create group company
+    set company MAIL_HOST <sealed value>
+    share company shop
+
+`shop` then receives every variable of `company`, and restarts when one changes. Nothing
+is given without being asked: an application receives the groups shared with it, at most
+eight, and no other. For a same name, the last group shared prevails, and the own variable
+of the application over them all. The console shows where each name comes from.
+
+`unshare company shop` takes them back. A group still given cannot be removed. Sharing takes
+the right to deploy both the application and the group: who can change the code of `shop`
+can read what it is given. Previews and the token of the forge never receive a group.
+
+Groups are made for a company, a project or an environment alike; each host has its own. On
+the host, `/var/lib/nidril-secrets/<name>/together.env` is what an application with groups
+reads. It is written again when something changes: after a change by hand in `env`, run
+`systemctl start nidril-variables`.
+
 ## Variables of the previews
 
 A preview never receives the variables of its application: a branch nobody reviewed

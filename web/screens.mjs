@@ -830,7 +830,7 @@ export function screens({ t, element, button, when, soon, act }) {
   const variablesOf = (data) =>
     data.agents.flatMap(({ agent, online }) => {
       const state = facts.variables(data.readings.get(facts.readingKey(agent, 'variables')), agent, data.jobs)
-      return (state?.applications ?? []).map((one) => ({ agent, key: online ? state.key : null, application: one.name, variables: one.variables }))
+      return (state?.applications ?? []).map(({ name, ...one }) => ({ ...one, agent, key: online ? state.key : null, application: name }))
     })
 
   const OF_PREVIEWS = '@previews'
@@ -838,17 +838,45 @@ export function screens({ t, element, button, when, soon, act }) {
   const FORGE_TOKEN = 'TOKEN'
   const isOfForge = ({ application }) => application.endsWith(OF_FORGE)
   const isOfPreviews = ({ application }) => application.endsWith(OF_PREVIEWS)
+  const isConfigured = (one) => !one.isGroup && !isOfForge(one) && !isOfPreviews(one)
   const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
 
-  const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application) => {
+  const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application, more = []) => {
     const { agent, key, application, variables } = one
     const note = isOfPreviews(one) ? `${agent} · ${t('previewVariablesNote')}` : agent
-    const add = key ? box('div', 'actions', button(t('importVariables'), () => act.importVariables({ agent, key, application, variables })), button(t('addVariable'), () => act.setVariable({ agent, key, application }))) : null
+    const add = key ? box('div', 'actions', button(t('importVariables'), () => act.importVariables({ agent, key, application, variables })), button(t('addVariable'), () => act.setVariable({ agent, key, application })), ...more) : null
     const rows = variables.map((name) => {
       const commands = key ? [button(t('replaceVariable'), () => act.setVariable({ agent, key, application, name })), button(t('removeVariable'), () => act.unsetVariable({ agent, application, name }), 'danger')] : []
       return [element('code', name), element('span', t('hiddenValue'), 'muted'), box('div', 'actions', ...commands)]
     })
-    return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], rows, 'noVariable'), add, note)
+    const inherited = one.inherited.map(({ name, group }) => [element('code', name), element('span', t('fromGroup').replace('{group}', group), 'muted'), ''])
+    return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], [...rows, ...inherited], 'noVariable'), add, note)
+  }
+
+  const canShare = (data, agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('share')
+
+  // Who takes which group, in the order that decides which value prevails.
+  const groupsPanel = (data, list) => {
+    const hosts = data.agents.map(({ agent }) => agent).filter((agent) => canShare(data, agent))
+    if (!hosts.length) return []
+    const change = ({ agent, application }, action, verb) => act.change({ name: application, agent }, action, verb)
+    const rows = list.filter(isConfigured).filter(({ agent, groups }) => hosts.includes(agent) && (groups.length || list.some((one) => one.isGroup && one.agent === agent))).map((one) => {
+      const free = list.filter(({ isGroup, agent, application }) => isGroup && agent === one.agent && !one.groups.includes(application)).map(({ application }) => application)
+      const taken = one.groups.map((group) => button(`${t('untakeGroup')} ${group}`, () => change(one, `unshare ${group} ${one.application}`, 'untakeGroup')))
+      const order = one.groups.length ? [...one.groups, one.application].join(' < ') : '—'
+      const state = one.isApart ? element('span', t('groupUnread'), 'badge failed') : ''
+      return [element('b', one.application), box('div', null, element('code', order), state), one.agent, box('div', 'actions', ...(free.length ? [button(t('takeGroup'), () => act.takeGroup({ agent: one.agent, application: one.application, groups: free }))] : []), ...taken)]
+    })
+    const add = button(t('newGroup'), () => act.newGroup(hosts))
+    return [panel(t('groups'), table(t('groups'), ['service', 'groupOrder', 'agent', 'commands'], rows, 'noGroup'), add, t('groupsNote'))]
+  }
+
+  // A group still given is not removed: nothing proposes it.
+  const groupPanel = (data, one, list) => {
+    const isTaken = list.some(({ agent, groups }) => agent === one.agent && groups.includes(one.application))
+    const isRemovable = !isTaken && canShare(data, one.agent)
+    const remove = button(t('removeGroup'), () => act.change({ name: one.application, agent: one.agent }, `remove ${one.application}`, 'removeGroup'), 'danger')
+    return variablesPanel(one, `${t('group')} · ${one.application}`, isRemovable ? [remove] : [])
   }
 
   // The token is the only thing given here: its name is not asked.
@@ -870,9 +898,10 @@ export function screens({ t, element, button, when, soon, act }) {
     if (!every.length) return [nothing('neverMeasured')]
     const found = all.filter((one) => act.matches([one.application, one.agent, ...one.variables]))
     return [
-      stats(stat('key', t('secrets'), String(all.reduce((total, one) => total + one.variables.length, 0)), t('allMachines')), stat('package', t('services'), String(all.filter((one) => !isOfPreviews(one)).length), t('allMachines'))),
+      stats(stat('key', t('secrets'), String(all.reduce((total, one) => total + one.variables.length, 0)), t('allMachines')), stat('package', t('services'), String(all.filter(isConfigured).length), t('allMachines'))),
       element('p', t('secretsNote'), 'notice calm'),
-      ...(found.length || forges.length ? found.map((one) => variablesPanel(one)) : [nothing('noMatch')]),
+      ...(found.length || forges.length ? found.map((one) => (one.isGroup ? groupPanel(data, one, every) : variablesPanel(one))) : [nothing('noMatch')]),
+      ...groupsPanel(data, every),
       ...(forges.length ? [forgePanel(forges)] : []),
     ]
   }

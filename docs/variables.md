@@ -51,6 +51,9 @@ one the host made.
 `host@journals` holds `URL` and, if the collector wants one, `TOKEN`: where the host sends the
 [journals of its services](bricks.md) as they are written.
 
+`host@traces` holds the same two for an OpenTelemetry collector: where the
+[traces of its applications](bricks.md#traces) go.
+
 `host@alerts` holds one variable, `URL`: where the host sends its [alerts](alerts.md). It
 takes the right to deploy `host`.
 

@@ -1120,17 +1120,19 @@ export function screens({ t, element, button, when, soon, act }) {
   const OF_ALERTS = '@alerts'
   const OF_WEBHOOK = '@webhook'
   const OF_JOURNALS = '@journals'
+  const OF_TRACES = '@traces'
   const WEBHOOK_SECRET = 'SECRET'
   const FORGE_TOKEN = 'TOKEN'
   const ALERT_ADDRESS = 'URL'
   const isOfAlerts = ({ application }) => application.endsWith(OF_ALERTS)
   const isOfJournals = ({ application }) => application.endsWith(OF_JOURNALS)
+  const isOfTraces = ({ application }) => application.endsWith(OF_TRACES)
   const isOfWebhook = ({ application }) => application.endsWith(OF_WEBHOOK)
   const isOfForge = ({ application }) => application.endsWith(OF_FORGE)
   const isOfPreviews = ({ application }) => application.endsWith(OF_PREVIEWS)
   // What the host holds for itself is no group to take.
   const isShared = (one) => one.isGroup && !one.application.includes('@')
-  const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfJournals(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
+  const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
   const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
 
   const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application, more = []) => {
@@ -1184,7 +1186,7 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const secretsPage = (data) => {
-    const every = variablesOf(data).filter((one) => !isOfAlerts(one) && !isOfJournals(one) && !isOfWebhook(one))
+    const every = variablesOf(data).filter((one) => !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfWebhook(one))
     const forges = every.filter((one) => isOfForge(one) && act.matches([one.application, one.agent]))
     const all = every.filter((one) => !isOfForge(one))
     if (!every.length) return [nothing('neverMeasured')]
@@ -1272,7 +1274,8 @@ export function screens({ t, element, button, when, soon, act }) {
   }
   const channelPanel = (data) => [
     ...channelTable(data, isOfAlerts, act.setChannel, 'alertChannelNote', 'alertChannel'),
-    ...channelTable(data, isOfJournals, act.setDrain, 'logDrainNote', 'logDrain'),
+    ...channelTable(data, isOfJournals, (one) => act.setDrain(one, 'logDrain'), 'logDrainNote', 'logDrain'),
+    ...channelTable(data, isOfTraces, (one) => act.setDrain(one, 'traceDrain'), 'traceDrainNote', 'traceDrain'),
   ]
 
   const observabilityPage = (data) => {

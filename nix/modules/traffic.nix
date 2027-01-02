@@ -1,10 +1,12 @@
 # What a visitor may ask of an application: so many requests in a minute, or
 # nothing at all. Settled before the application, and before the sign-in.
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
-  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ]) cfg.traffic;
+  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null) cfg.traffic;
   word = builtins.replaceStrings [ "-" ] [ "_" ];
+  page = name: notice: pkgs.writeText "nidril-maintenance-${name}.html"
+    (lib.replaceStrings [ "@notice@" ] [ (lib.escapeXML notice) ] (builtins.readFile ./maintenance.html));
 in
 {
   options.services.nidril.traffic = lib.mkOption {
@@ -14,6 +16,7 @@ in
       options = {
         domain = lib.mkOption { type = lib.types.str; description = "An address already served by this host."; };
         limit = lib.mkOption { type = lib.types.nullOr (lib.types.ints.between 1 100000); default = null; description = "Requests a visitor may make in a minute; more are answered 429."; };
+        maintenance = lib.mkOption { type = lib.types.nullOr lib.types.singleLineStr; default = null; description = "What visitors read while everything is answered 503. The webhook of the forge still works."; };
         refused = lib.mkOption { type = lib.types.listOf (lib.types.strMatching "[0-9a-f.:]+(/[0-9]+)?"); default = [ ]; description = "Addresses and networks answered 403, webhooks included."; };
       };
     });
@@ -25,6 +28,15 @@ in
       map $uri $nidril_visitor {
         default $binary_remote_addr;
         /hooks/git "";
+      }
+      # A release still goes live meanwhile, and a certificate is still renewed.
+      # Asked again once the page itself is served, by a redirection of its own.
+      map $uri $nidril_closed {
+        volatile;
+        default 1;
+        /hooks/git 0;
+        /_nidril/maintenance 0;
+        ~^/\.well-known/acme-challenge/ 0;
       }
     '' + lib.concatStrings (lib.mapAttrsToList (name: one: lib.optionalString (one.limit != null) ''
       limit_req_zone $nidril_visitor zone=nidril_${word name}:2m rate=${toString one.limit}r/m;
@@ -40,7 +52,22 @@ in
       '' + lib.optionalString (one.limit != null) ''
         limit_req zone=nidril_${word name}${lib.optionalString (one.limit > 1) " burst=${toString (one.limit - 1)} nodelay"};
         limit_req_status 429;
+      '' + lib.optionalString (one.maintenance != null) ''
+        if ($nidril_closed) { return 503; }
+        error_page 503 /_nidril/maintenance;
       '';
+      # Apart from the requests counted: it is not a failure of the application.
+      locations."= /_nidril/maintenance" = lib.mkIf (one.maintenance != null) {
+        alias = "${page name one.maintenance}";
+        extraConfig = ''
+          internal;
+          auth_request off;
+          access_log off;
+          default_type "text/html; charset=utf-8";
+          add_header Cache-Control no-store always;
+          add_header Retry-After 600 always;
+        '';
+      };
     }) applications;
   };
 }

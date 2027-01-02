@@ -539,6 +539,12 @@ test('a freeze is told with its reason until it ends, and a reason is a few word
   assert.equal(facts.freeze('41 failed live - 1 2 3', 100), null)
   assert.equal(facts.freeze(undefined, 100), null)
   assert.equal(facts.builds(output, 100).length, 1)
-  assert.equal(facts.freezeReason('  semaine  des soldes '), 'semaine des soldes')
-  for (const wrong of ['', '  ', 'a'.repeat(33), 'a '.repeat(25)]) assert.equal(facts.freezeReason(wrong), null)
+  assert.equal(facts.fewWords('  semaine  des soldes '), 'semaine des soldes')
+  for (const wrong of ['', '  ', 'a'.repeat(33), 'a '.repeat(25)]) assert.equal(facts.fewWords(wrong), null)
+})
+
+test('an application under maintenance is told, with its words or none', () => {
+  const { closed } = facts.declared('blog site\nmaintenance=blog back at 6 pm\nmaintenance=wiki')
+  assert.deepEqual([...closed], [['blog', 'back at 6 pm'], ['wiki', '']])
+  assert.equal(facts.declared('blog site').closed.size, 0)
 })

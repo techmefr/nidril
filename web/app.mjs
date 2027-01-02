@@ -352,6 +352,14 @@ async function changeLimit({ agent, name, rate }) {
   await send(agent, `limit ${name} ${wanted || 'none'}`)
 }
 
+async function closeService({ agent, name, notice }) {
+  const values = await ask(`${t('maintain')} · ${name}`, t('maintain'), [{ name: 'notice', value: notice ?? '', optional: true }], t('maintainHelp'))
+  if (!values) return
+  const words = values.notice.trim() === '' ? '' : facts.fewWords(values.notice)
+  if (words === null) return toast('failed', t('refused'), t('badReason'))
+  await send(agent, `maintain ${name} on ${words}`.trim())
+}
+
 const STEP_PACES = { step_hand: 'by-hand', step_15: '15', step_60: '60', step_360: '360', step_1440: '1440' }
 const USUAL_STEPS = '10, 50, 100'
 
@@ -417,7 +425,7 @@ async function freezeBuilds({ agent, name }) {
   const fields = [{ name: 'freezeTime', options: Object.keys(facts.FREEZE_HOURS), value: 'freeze_24' }, { name: 'freezeReason' }]
   const values = await ask(`${t('freeze')} · ${name}`, t('freeze'), fields, t('freezeHelp'))
   if (!values) return
-  const reason = facts.freezeReason(values.freezeReason)
+  const reason = facts.fewWords(values.freezeReason)
   if (reason === null) return toast('failed', t('refused'), t('badReason'))
   await orderRollout(agent, `freeze ${name} ${facts.FREEZE_HOURS[values.freezeTime]} ${reason}`, `builds ${name}`)
 }
@@ -702,6 +710,7 @@ const drawn = screens({
     route: changeRoute,
     port: changePort,
     limit: changeLimit,
+    maintain: closeService,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,

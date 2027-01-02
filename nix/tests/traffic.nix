@@ -20,7 +20,9 @@ let
     shop = app 8620 { limit = 5; };
     wiki = app 8630 { refused = [ "192.168.1.2" ]; };
     free = app 8640 { };
+    shut = app 8650 { maintenance = "Back at 6 <b>pm</b>"; refused = [ "192.168.1.2" ]; };
     blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; limit = 1; };
+    notes = { kind = "site"; source = "https://forge.invalid/me/notes"; repository = "me/notes"; branch = "main"; port = 8660; database = false; cache = false; maintenance = ""; };
   };
   base = apps: {
     imports = [ module ];
@@ -39,6 +41,7 @@ in
 assert accepts declared;
 assert !accepts { shop = app 8620 { limit = 0; }; };
 assert !accepts { shop = app 8620 { limit = "5r/m; }"; }; };
+assert !accepts { shop = app 8620 { maintenance = "two\nlines"; }; };
 assert !accepts { shop = app 8620 { refused = [ "1.2.3.4 0; } server {" ]; }; };
 pkgs.testers.runNixOSTest {
   name = "nidril-traffic";
@@ -47,7 +50,7 @@ pkgs.testers.runNixOSTest {
     virtualisation.diskSize = 4096;
     virtualisation.memorySize = 2048;
     networking.firewall.allowedTCPPorts = [ 80 ];
-    services.nidril.containers = lib.genAttrs [ "shop" "wiki" "free" ] (_: box);
+    services.nidril.containers = lib.genAttrs [ "shop" "wiki" "free" "shut" ] (_: box);
   };
   nodes.calm = { };
   nodes.hasty = { };
@@ -59,7 +62,7 @@ pkgs.testers.runNixOSTest {
 
     start_all()
     machine.wait_for_unit("nginx.service")
-    for name, port in [("shop", 8620), ("wiki", 8630), ("free", 8640)]:
+    for name, port in [("shop", 8620), ("wiki", 8630), ("free", 8640), ("shut", 8650)]:
         machine.wait_for_unit(f"podman-{name}.service")
         machine.wait_until_succeeds(f"curl -fs -o /dev/null http://127.0.0.1:{port}/echo", 60)
     for node in [calm, hasty]:
@@ -89,5 +92,19 @@ pkgs.testers.runNixOSTest {
         assert ask(calm, "blog", "/hooks/git", 6, "--data '{}'") == ["401"] * 6
         assert ask(calm, "blog", times=4)[1:] == ["429"] * 3
         machine.succeed("for i in $(seq 30); do curl -fs -o /dev/null http://127.0.0.1:8620/echo || exit 1; done")
+
+    with subtest("an application under maintenance says so, to who may see it, and still takes what the forge sends"):
+        assert ask(calm, "shut", times=2) == ["503"] * 2
+        assert ask(calm, "shut", more="--data x=1") == ["503"]
+        assert ask(hasty, "shut") == ["403"]
+        told = calm.succeed("curl -4s -i -H 'Host: shut.home.test' http://machine/any/page")
+        assert "Back at 6 &lt;b&gt;pm&lt;/b&gt;" in told and "text/html" in told, told
+        assert "Retry-After: 600" in told and "no-store" in told, told
+        assert ask(calm, "shut", "/_nidril/maintenance") == ["404"]
+        machine.succeed("curl -fs -o /dev/null http://127.0.0.1:8650/echo")
+        machine.wait_for_unit("nidril-site-notes.service")
+        assert ask(calm, "notes") == ["503"]
+        assert ask(calm, "notes", "/hooks/git", 1, "--data '{}'") == ["401"]
+        assert ask(calm, "free") == ["200"]
   '';
 }

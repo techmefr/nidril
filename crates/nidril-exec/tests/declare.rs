@@ -53,6 +53,9 @@ fn only_a_plain_declaration_is_an_action() {
         "unschedule shop clean-up",
         "previews shop off",
         "hold wiki",
+        "maintain blog on",
+        "maintain blog on de retour à 18 h",
+        "maintain blog off",
         "redirect blog www.example.org",
         "unredirect blog www.example.org",
         "measure blog on",
@@ -192,6 +195,9 @@ fn only_a_plain_declaration_is_an_action() {
         "schedule shop --help daily",
         "unschedule shop",
         "previews ../shop on",
+        "maintain blog",
+        "maintain blog off now",
+        "maintain ../x on",
         "redirect blog",
         "redirect blog example",
         "redirect blog www.example.org public",
@@ -371,7 +377,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,public\n"
         ),
         "{told}"
     );
@@ -504,7 +510,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -919,4 +925,24 @@ fn other_addresses_are_sent_to_the_one_of_the_application() {
     run(&host, "remove shop").unwrap();
     run(&host, "redirect blog www.example.org").unwrap();
     drop(file);
+}
+
+#[test]
+fn an_application_is_closed_for_a_while_with_a_few_words() {
+    let (file, host) = lab("maintain");
+    run(&host, "create site blog https://forge.test/me/blog main").unwrap();
+    run(&host, "create database data").unwrap();
+    assert!(run(&host, "maintain data on").is_err());
+    assert!(run(&host, "maintain absent on").is_err());
+    assert!(run(&host, "maintain blog off").is_err());
+    run(&host, "maintain blog on").unwrap();
+    assert!(run(&host, "maintain blog on").is_err());
+    assert!(format!("{}\n", run(&host, "declared").unwrap()).contains("\nmaintenance=blog\n"));
+    run(&host, "maintain blog on back at 6 <b>pm</b>").unwrap();
+    assert!(run(&host, "declared")
+        .unwrap()
+        .contains("\nmaintenance=blog back at 6 <b>pm</b>"));
+    run(&host, "maintain blog off").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("maintenance"));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

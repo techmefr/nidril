@@ -157,7 +157,7 @@ impl fmt::Display for Step {
 /// Hours, a month at most.
 const LONGEST_FREEZE: u16 = 720;
 
-fn is_reason(words: &[&str]) -> bool {
+pub(crate) fn is_reason(words: &[&str]) -> bool {
     const MOST_WORDS: usize = 24;
     const LONGEST_WORD: usize = 32;
     const LONGEST: usize = 800;

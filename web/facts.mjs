@@ -2,7 +2,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
 const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
 }
 
 export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly', 'never']
@@ -375,7 +375,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...can.built.map((name) => `builds ${name}`), ...can.followed.map((name) => `visits ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCounted ? ['requests'] : []), ...(can.isTimed ? ['speed'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.isAudited ? ['audit'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.isLending ? ['databases'] : []), ...(can.isPointing ? ['dns'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : []), ...(can.hasCopies ? ['copies'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...can.built.map((name) => `builds ${name}`), ...can.followed.map((name) => `visits ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCounted ? ['requests'] : []), ...(can.isTimed ? ['speed'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.isAudited ? ['audit'] : []), ...(can.hasDisks ? ['disks'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.isLending ? ['databases'] : []), ...(can.isPointing ? ['dns'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : []), ...(can.hasCopies ? ['copies'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -883,6 +883,22 @@ export function hardening(output, now) {
   const score = Math.floor((PERCENT * sum(points.filter((one) => one.state === 'good'))) / sum(points))
   const left = points.filter((one) => one.state !== 'good').sort((a, b) => POINT_STATES.indexOf(a.state) - POINT_STATES.indexOf(b.state) || b.weight - a.weight)
   return { at, score, left }
+}
+
+const HEALTHS = ['bad', 'worn', 'unknown', 'good']
+const SIGNS = ['failing', 'critical', 'pending', 'unreadable', 'replaced', 'errors', 'used', 'missing', 'repairing', 'asleep', 'degraded', 'faulted', 'unavail', 'suspended', 'removed']
+
+// The worst first. What was read long ago no longer says that a disk is well.
+export function disks(output, now) {
+  const at = quantity(pairs(output).at)
+  if (at === null) return null
+  const isOld = now - at > DAY
+  const found = output.split('\n').map((line) => line.split(' ')).filter(([kind]) => ['disk', 'array', 'volume'].includes(kind)).map(([kind, name, state, why, heat, hours, used, model]) => {
+    const known = HEALTHS.includes(state) ? state : 'unknown'
+    const signs = (why ?? '').split(',').map((sign) => sign.split(':')).filter(([sign]) => SIGNS.includes(sign)).map(([sign, count]) => ({ sign, count: quantity(count) }))
+    return { kind, name, state: isOld && known === 'good' ? 'unknown' : known, signs, heat: quantity(heat), hours: quantity(hours), used: quantity(used), model: model && model !== '-' ? model.replaceAll('_', ' ') : null }
+  })
+  return { at, found: found.sort((a, b) => HEALTHS.indexOf(a.state) - HEALTHS.indexOf(b.state)) }
 }
 
 // Each line says whose it is: ">" was sent, "<" is the answer, "+" goes on.

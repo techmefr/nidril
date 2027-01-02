@@ -152,6 +152,9 @@ and its end.
 line: `good`, `bad` or `unknown`, and what was seen. See
 [the settings of a host](hardening.md).
 
+`disks`, with the same right, tells how each disk, array and volume is: `good`, `worn`, `bad` or
+`unknown`, and the signs seen. See [alerts](alerts.md#disks).
+
 `firewall` and `backups`, with the same right, tell which ports the configuration lets
 in, and what is backed up, when, and whether a restore was tried. `restore <application> <copy>`
 puts one application back, with the right to deploy it; see

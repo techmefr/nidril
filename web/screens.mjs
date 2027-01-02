@@ -1341,6 +1341,7 @@ export function screens({ t, element, button, when, soon, act }) {
       speedPanel(data),
       metricsPanel(data),
       loadsPanel(data),
+      ...disksPanel(data),
       resources(data),
       everything(data),
     ]
@@ -1376,6 +1377,27 @@ export function screens({ t, element, button, when, soon, act }) {
       agent,
     ]))
     return [panel(t('hostAudit'), box('div', 'prose', pairs(scores), table(t('hostAudit'), ['state', 'point', 'todo', 'agent'], rows, 'noPoint')), null, t('hostAuditNote'))]
+  }
+
+  const DISK_BADGES = { bad: 'failed', worn: 'awaiting_approval', unknown: 'unknown', good: 'succeeded' }
+  const disksPanel = (data) => {
+    const now = Date.now() / 1000
+    const rows = data.agents.flatMap(({ agent }) => {
+      const read = facts.disks(data.readings.get(facts.readingKey(agent, 'disks'))?.output, now)
+      return (read?.found ?? []).map((one) => {
+        const signs = one.signs.map(({ sign, count }) => t(`disk_${sign}`).replace('{n}', String(count ?? '')))
+        const seen = [one.heat === null ? null : `${one.heat} °C`, one.hours === null ? null : t('diskHours').replace('{n}', String(one.hours)), one.used === null ? null : t('disk_used').replace('{n}', String(one.used))].filter(Boolean)
+        return [
+          element('span', t(`disk_${one.state}`), `badge ${DISK_BADGES[one.state]}`),
+          box('div', null, element('b', one.name), element('small', [t(`disk_${one.kind}`), one.model].filter(Boolean).join(' · '), 'muted block-text')),
+          signs.join(' · ') || '—',
+          seen.join(' · ') || '—',
+          when(read.at),
+          agent,
+        ]
+      })
+    })
+    return rows.length ? [panel(t('disks'), table(t('disks'), ['state', 'diskName', 'diskSigns', 'atReading', 'seen', 'agent'], rows, 'noMatch'), null, t('disksNote'))] : []
   }
 
   const securityPage = (data) => {

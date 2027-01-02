@@ -15,6 +15,20 @@ its answers of the last ten minutes are failures (5xx), from 20 requests on:
 So are an application created from the console that does not stay up, and one whose last
 publication failed.
 
+## Disks
+
+Every hour, each disk is asked how it is (SMART), the arrays of Linux whether one of their disks
+is missing, and the Btrfs and ZFS volumes whether they met errors. Nothing is started or repaired, and a
+disk that sleeps is not woken. Observability shows it, and an alert names the disk:
+
+- `bad`: it says it is failing, or an array lost a disk. Replace it.
+- `worn`: sectors it could not read or had to replace, errors, or 90 % of the life its
+  maker gives it (`services.nidril.disks.wearPercent`). Check the backups.
+- `unknown`: it says nothing. This is usual for the virtual disk of a VPS: the provider
+  watches the real one.
+
+`services.nidril.disks.enable = false` stops it.
+
 ## Where it is told
 
 A ntfy topic, a Slack or Discord webhook, recognised by its address, or anything that

@@ -203,12 +203,12 @@ let
       Group = ship name;
       UMask = "0022";
       ExecStart = "${cfg.package}/bin/nidril-publish serve ${settings name app} %d";
-      LoadCredential = [ "webhook:${app.secretsDirectory}/webhook" ]
+      LoadCredential = [ "webhook:${app.secretsDirectory}/webhook" "forge:${app.secretsDirectory}/given-webhook" ]
         ++ lib.optional app.copies.enable "refresh:${app.secretsDirectory}/refresh"
         ++ lib.optional (composed ? ${name} && app.environmentFile != null) "env:${app.environmentFile}"
         ++ lib.optional (hasOwnVariables name app) "previews:${app.previews.environmentFile}";
-      # Taken when that file does not exist yet: a comment, so no variable.
-      SetCredential = lib.optional (hasOwnVariables name app) "previews:#";
+      # Taken when these files do not exist yet: a comment, so no variable.
+      SetCredential = [ "forge:#" ] ++ lib.optional (hasOwnVariables name app) "previews:#";
       # A build is the only thing heavy there: it gives way to what is served.
       MemoryMax = cfg.buildMemory;
       MemorySwapMax = 0;

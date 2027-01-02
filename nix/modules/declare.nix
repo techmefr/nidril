@@ -486,7 +486,12 @@ in
         file = "${secrets name}/forge";
         style = "raw";
         unit = "nidril-tell-${if app.kind == "site" then "nidril-site" else "nidril-ship"}-${name}.service";
-      }) (of "site" // of "node" // boxed // composed);
+      }) (of "site" // of "node" // boxed // composed) // lib.mapAttrs' (name: app: lib.nameValuePair "${name}@webhook" {
+        # What the forge signs with, held by the publisher.
+        file = "${secrets name}/given-webhook";
+        style = "raw";
+        unit = "${if app.kind == "site" then "nidril-site" else "nidril-ship"}-${name}.service";
+      }) (lib.filterAttrs (_: app: app.source != "push") published);
     };
 
     networking.firewall.allowedTCPPorts = own.openedPorts;

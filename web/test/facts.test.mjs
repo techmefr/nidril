@@ -602,3 +602,9 @@ test('build settings are sent without what is usual, and refused when they lead 
   for (const wrong of [{ folder: '../other' }, { folder: '/etc' }, { folder: '-x' }, { script: 'a b' }, { node: '8' }, { watch: 'a, ..' }]) assert.equal(facts.recipe(wrong), null)
   assert.deepEqual(facts.declared('shop node\nrecipe=shop folder=apps/web node=22').recipes.get('shop'), { folder: 'apps/web', node: '22' })
 })
+
+test('each forge has its own page for webhooks', () => {
+  assert.equal(facts.webhookSettings('https://github.com/me/shop.git'), 'https://github.com/me/shop/settings/hooks/new')
+  assert.equal(facts.webhookSettings('https://gitlab.example.org/me/shop'), 'https://gitlab.example.org/me/shop/-/hooks')
+  assert.equal(facts.webhookSettings('https://git.example.org/me/shop/'), 'https://git.example.org/me/shop/settings/hooks')
+})

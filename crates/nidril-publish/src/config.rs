@@ -377,6 +377,27 @@ impl Config {
     }
 }
 
+/// What `SECRET=` holds in a file of variables, if that file says something.
+fn given(file: &Path) -> Outcome<Option<Vec<u8>>> {
+    let text = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let last = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("SECRET="))
+        .next_back();
+    match last.map(str::trim) {
+        // One bad value must not stop what is served: the host's own still holds.
+        Some(secret) if secret.len() < 16 => {
+            eprintln!("the secret given for the forge is too short, and is not used");
+            Ok(None)
+        }
+        secret => Ok(secret.map(Into::into)),
+    }
+}
+
 /// Read from files given by the operator, never from the configuration.
 #[derive(Clone)]
 pub struct Secrets {
@@ -399,8 +420,13 @@ impl Secrets {
                 Err(e) => Err(e.into()),
             }
         };
+        // Given from the console, it takes the place of the one the host made.
+        let webhook = match given(&dir.join("forge"))? {
+            Some(secret) => secret,
+            None => read("webhook")?.ok_or("no webhook secret")?,
+        };
         Ok(Self {
-            webhook: read("webhook")?.ok_or("no webhook secret")?,
+            webhook,
             cms: read("cms")?,
             refresh: read("refresh")?,
             build: BTreeMap::new(),

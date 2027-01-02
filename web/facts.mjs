@@ -214,6 +214,14 @@ export function creation(jobs, agent, name) {
 // Stopped for want of visitors, and not by someone.
 const isAsleep = (row, inspected, sleeping) => sleeping.has(row.name) && pairs(inspected?.output).ActiveState === 'inactive'
 
+// Where a forge lists the webhooks of a repository.
+export function webhookSettings(source) {
+  const address = source.replace(/(\.git)?\/?$/, '')
+  const { hostname } = new URL(address)
+  if (hostname === 'github.com') return `${address}/settings/hooks/new`
+  return hostname.includes('gitlab') ? `${address}/-/hooks` : `${address}/settings/hooks`
+}
+
 // What may be said of a build, for each kind of application.
 export const RECIPES = {
   site: ['folder', 'script', 'result', 'node', 'watch'],

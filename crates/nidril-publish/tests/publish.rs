@@ -577,6 +577,22 @@ fn a_package_of_a_larger_repository_is_built_with_the_lock_file_above_it() {
 }
 
 #[test]
+fn the_secret_given_from_the_console_takes_the_place_of_the_one_of_the_host() {
+    let lab = Lab::new();
+    let secrets = lab.dir.join("secrets");
+    fs::create_dir(&secrets).unwrap();
+    fs::write(secrets.join("webhook"), "made-by-the-host-itself\n").unwrap();
+    let webhook = || Secrets::load(&secrets).map(|secrets| secrets.webhook);
+    assert_eq!(webhook().unwrap(), b"made-by-the-host-itself");
+    fs::write(secrets.join("forge"), "#").unwrap();
+    assert_eq!(webhook().unwrap(), b"made-by-the-host-itself");
+    fs::write(secrets.join("forge"), "SECRET=given-from-the-console\n").unwrap();
+    assert_eq!(webhook().unwrap(), b"given-from-the-console");
+    fs::write(secrets.join("forge"), "SECRET=short\n").unwrap();
+    assert_eq!(webhook().unwrap(), b"made-by-the-host-itself");
+}
+
+#[test]
 fn old_releases_are_removed_but_never_the_live_one_or_the_one_before() {
     let lab = Lab::new();
     let mut commits = vec![lab.git(&["rev-parse", "HEAD"])];

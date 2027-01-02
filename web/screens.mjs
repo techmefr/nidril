@@ -1205,6 +1205,26 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(agent, box('div', null, details, box('div', 'panel-body', commands)))
   }
 
+  const restoreState = ({ name, asideSince }, asked) => {
+    const isLast = asked?.name === name
+    if (isLast && asked.state === 'running') return element('span', t('restoring'), 'badge running')
+    const failed = isLast && asked.state === 'failed' ? [element('span', t('restoreFailed'), 'badge failed')] : []
+    const aside = asideSince === null ? [] : [element('span', t('restoreDone'), 'badge succeeded'), element('small', when(asideSince), 'muted block-text')]
+    return failed.length || aside.length ? box('span', null, ...failed, ...aside) : '—'
+  }
+
+  const restorePanel = (data, { agent, state }) => {
+    const { changes } = facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output)
+    if (!changes.includes('restore') || !state.restorable.length) return []
+    const isBusy = state.asked?.state === 'running'
+    const rows = state.restorable.map((one) => {
+      const choose = one.asideSince === null && state.known.length ? [button(t('restoreIt'), () => act.restoreData({ agent, name: one.name, copies: state.known }))] : []
+      const decide = one.asideSince === null ? [] : [button(t('restoreUndo'), () => act.decideRestore({ agent, name: one.name, what: 'undo' })), button(t('restoreKeep'), () => act.decideRestore({ agent, name: one.name, what: 'keep' }), 'danger')]
+      return [element('b', one.name), restoreState(one, state.asked), box('div', 'actions', ...(isBusy ? [] : [...choose, ...decide]))]
+    })
+    return [panel(`${t('restoreOne')} · ${agent}`, table(`${t('restoreOne')} ${agent}`, ['name', 'state', 'commands'], rows, 'noMatch'), null, t('restoreOneNote'))]
+  }
+
   const backupsPage = (data) => {
     const saved = savedOf(data)
     const off = data.agents.map(({ agent }) => ({ agent, output: data.readings.get(facts.readingKey(agent, 'capabilities'))?.output })).filter((one) => one.output && !facts.capabilities(one.output).isSaved).map((one) => one.agent)
@@ -1216,6 +1236,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ...without,
       stats(stat('download', t('backups'), String(saved.filter(isProven).length), t('backupsNote'), data.agents.length), stat('warning', t('toFix'), String(saved.filter((one) => one.state.problem).length), t('allMachines')), stat('data', t('keptData'), String(saved.reduce((total, one) => total + one.state.kept.length, 0)), t('allMachines'))),
       ...saved.map((one) => hostBackup(data, one)),
+      ...saved.flatMap((one) => restorePanel(data, one)),
       panel(t('keptData'), table(t('keptData'), ['name', 'kind', 'agent'], rows, 'noMatch'), null, t('keptNote')),
       element('p', t('restoreNote'), 'notice calm'),
     ]

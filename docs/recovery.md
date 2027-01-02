@@ -44,7 +44,13 @@ tout seul.
 
 ## Restaurer une seule application
 
-Sur la machine, en root :
+Depuis l'écran Sauvegardes, « Restaurer » demande quelle copie reprendre. L'action est
+`restore boutique 1a2b3c4d`, puis `restore boutique undo` ou `restore boutique keep` ;
+elle prend le droit de déployer l'application, et une seule tourne à la fois. La copie
+est toujours nommée. L'issue se lit dans l'écran, et le détail dans le journal
+`nidril-restoring`.
+
+Ou sur la machine, en root :
 
     nidril-restore copies
     nidril-restore app boutique 1a2b3c4d

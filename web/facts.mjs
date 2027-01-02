@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -746,6 +746,7 @@ export function variables(reading, agent, jobs) {
 }
 
 const KEPT = ['database', 'files', 'controller']
+const RESTORE_STATES = ['running', 'done', 'failed']
 const TRIAL_ENDS = ['ok', 'unreadable', 'space', 'restore', 'database']
 const LATE_HOURS = 26
 const HOUR = 3600
@@ -759,6 +760,8 @@ export function backups(output, now) {
   const last = quantity(values.last)
   const missed = words.filter(([kind, , , met]) => kind === 'goal' && met === 'missed').map(([, name]) => name)
   const failed = quantity(values.failed)
+  const since = (kind, name) => quantity(words.find((line) => line[0] === kind && line[1] === name)?.[2])
+  const asked = words.find(([kind, , , state]) => kind === 'restore' && RESTORE_STATES.includes(state))
   const problem = () => {
     if (values.storage !== 'ok') return 'unreadable'
     if (failed !== null) return 'failed'
@@ -774,6 +777,9 @@ export function backups(output, now) {
     trial: TRIAL_ENDS.includes(end) ? { isGood: end === 'ok', end, at: quantity(at) } : null,
     kept: words.filter(([kind, name]) => KEPT.includes(kind) && name).map(([kind, name]) => ({ kind, name })),
     missed,
+    restorable: words.filter(([kind, name]) => kind === 'restorable' && name).map(([, name]) => ({ name, asideSince: since('aside', name) })),
+    known: words.filter(([kind, id, at]) => kind === 'copy' && /^[0-9a-f]{8,64}$/.test(id) && quantity(at) !== null).map(([, id, at]) => ({ id, at: quantity(at) })).sort((a, b) => b.at - a.at),
+    asked: asked ? { name: asked[1], what: asked[2], state: asked[3], at: quantity(asked[4]) } : null,
     problem: problem(),
   }
 }

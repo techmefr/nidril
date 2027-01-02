@@ -110,7 +110,7 @@ function ask(title, ok, fields = [], text = '') {
     input.name = field.name
     if (field.options) {
       for (const value of field.options) {
-        const option = element('option', field.isRaw ? value : t(value))
+        const option = element('option', field.labels?.[value] ?? (field.isRaw ? value : t(value)))
         option.value = value
         input.append(option)
       }
@@ -515,6 +515,18 @@ async function askBuild(agent, name, verb, action) {
   if (await ask(`${t(verb)} · ${name}`, t(verb), [], `${name} · ${agent}\n${t(`${verb}Help`)}`)) await orderRollout(agent, action, `builds ${name}`)
 }
 
+// What is there now is set aside by the host: going back stays possible until it is erased.
+async function restoreData({ agent, name, copies }) {
+  const field = { name: 'restoreCopy', options: copies.map((one) => one.id), labels: Object.fromEntries(copies.map((one) => [one.id, `${when(one.at)} · ${one.id}`])), value: copies[0].id }
+  const values = await ask(`${t('restoreIt')} · ${name}`, t('restoreIt'), [field], `${name} · ${agent}\n${t('restoreHelp')}`)
+  if (values) await orderRollout(agent, `restore ${name} ${values.restoreCopy}`, 'backups')
+}
+
+async function decideRestore({ agent, name, what }) {
+  const verb = what === 'undo' ? 'restoreUndo' : 'restoreKeep'
+  if (await ask(`${t(verb)} · ${name}`, t(verb), [], `${name} · ${agent}\n${t(`${verb}Help`)}`)) await orderRollout(agent, `restore ${name} ${what}`, 'backups')
+}
+
 async function freezeBuilds({ agent, name }) {
   const fields = [{ name: 'freezeTime', options: Object.keys(facts.FREEZE_HOURS), value: 'freeze_24' }, { name: 'freezeReason' }]
   const values = await ask(`${t('freeze')} · ${name}`, t('freeze'), fields, t('freezeHelp'))
@@ -872,6 +884,8 @@ const drawn = screens({
     images: changeImages,
     steer: steerBuild,
     freeze: freezeBuilds,
+    restoreData,
+    decideRestore,
     thaw: thawBuilds,
     publish: publishNow,
     copies: changeCopies,

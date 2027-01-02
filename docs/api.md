@@ -134,7 +134,8 @@ line: `good`, `bad` or `unknown`, and what was seen. See
 [the settings of a host](hardening.md).
 
 `firewall` and `backups`, with the same right, tell which ports the configuration lets
-in, and what is backed up, when, and whether a restore was tried; see
+in, and what is backed up, when, and whether a restore was tried. `restore <application> <copy>`
+puts one application back, with the right to deploy it; see
 [creating from the console](declarations.md) and [backups](recovery.md).
 
 `variables`, `set` and `unset` are described in [variables](variables.md).

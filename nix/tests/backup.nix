@@ -38,6 +38,7 @@ pkgs.testers.runNixOSTest {
       ''}";
       serviceConfig.PrivateTmp = false;
     };
+    environment.systemPackages = [ pkgs.socat ];
     environment.etc."notify-token".text = "test-token";
     # Read everything, so that any damage is found at once.
     services.restic.backups.nidril.checkOpts = lib.mkForce [ "--read-data" ];
@@ -222,6 +223,43 @@ pkgs.testers.runNixOSTest {
         assert wiki() == "newer" and shop() == "canary-shop"
         host.succeed("systemctl is-active podman-wiki.service")
         host.fail("ls -d /var/lib/nidril-containers/wiki.* /var/lib/nidril-backup/restore.*")
+
+    def ask(action):
+        return host.succeed(f"echo '{action}' | runuser -u nidril-agent -- socat -,ignoreeof UNIX-CONNECT:/run/nidril-executor/socket")
+
+    def restored(name, what, end):
+        host.wait_until_succeeds(f"grep -q '^{name} {what} {end} ' /var/lib/nidril-backup/last-asked", timeout=120)
+        ended("nidril-restoring")
+        return report()
+
+    with subtest("the console puts an application back, then decides, with a copy this host knows"):
+        told = report()
+        assert {"restorable wiki", "restorable shop"} <= set(told) and any(line.startswith(f"copy {copy} ") for line in told), told
+        host.succeed("echo newest > /var/lib/nidril-containers/wiki/page")
+        for wrong in ["restore wiki 0123456789", "restore absent undo", "restore wiki undo", "restore wiki keep"]:
+            assert ask(wrong).startswith("failed"), wrong
+        assert wiki() == "newest"
+        said = ask(f"restore wiki {copy}")
+        assert said.startswith("ok"), said
+        told = restored("wiki", copy, "done")
+        assert wiki() == "canary-wiki" and shop() == "canary-shop"
+        assert any(line.startswith("aside wiki ") for line in told) and any(line.startswith(f"restore wiki {copy} done ") for line in told), told
+        assert "already restored" in ask(f"restore wiki {copy}")
+        assert ask("restore wiki undo").startswith("ok")
+        restored("wiki", "undo", "done")
+        assert wiki() == "newest"
+
+    with subtest("one restore at a time, and one that fails changes nothing and says so"):
+        host.succeed("mv /var/lib/nidril-backup/password /tmp/key && echo wrong > /var/lib/nidril-backup/password")
+        assert ask(f"restore wiki {copy}").startswith("ok")
+        host.succeed("cp /tmp/key /var/lib/nidril-backup/password.next")
+        told = restored("wiki", copy, "failed")
+        host.succeed("mv /var/lib/nidril-backup/password.next /var/lib/nidril-backup/password")
+        assert wiki() == "newest" and not any(line.startswith("aside ") for line in told), told
+        host.succeed("systemctl reset-failed; touch /run/nidril-restoring")
+        assert "under way" in ask(f"restore wiki {copy}")
+        host.succeed("rm /run/nidril-restoring; echo newer > /var/lib/nidril-containers/wiki/page")
+        host.fail("runuser -u nobody -- touch /var/lib/nidril-backup-report/inbox/1-1")
 
     with subtest("a dump that does not load fails the trial"):
         host.succeed("mkdir -p /var/lib/nidril-backup/staging/dumps && echo 'select broken from nowhere;' > /var/lib/nidril-backup/staging/dumps/postgres")

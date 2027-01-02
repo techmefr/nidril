@@ -103,6 +103,8 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Decide(_)) => Ok((Verb::Deploy, "vulnerabilities".into())),
         // Changing a running service takes the same right as deploying it.
         Ok(Action::Service { name, .. }) => Ok((Verb::Deploy, name)),
+        // What is written since the copy is set aside, then erased.
+        Ok(Action::Restore { name, .. }) => Ok((Verb::Deploy, name)),
         Ok(Action::Inspect(_) | Action::Ports | Action::Capabilities) => {
             Ok((Verb::Read, "host".into()))
         }
@@ -967,6 +969,8 @@ mod tests {
             need("share company shop").unwrap(),
             (Verb::Deploy, "shop".to_string())
         );
+        assert_eq!(need("restore shop 1a2b3c4d").unwrap(), deploy);
+        assert!(need("restore shop latest").is_err());
         assert_eq!(lender("share company shop").as_deref(), Some("company"));
         assert_eq!(lender("announce open shop").as_deref(), Some("open"));
         assert_eq!(lender("attach shop ledger").as_deref(), Some("ledger"));

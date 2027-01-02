@@ -207,6 +207,7 @@ in {
           ++ lib.optional cfg.declare.enable "/var/lib/nidril-declare"
           ++ lib.optional cfg.variables.enable "/var/lib/nidril-variables"
           ++ lib.optional cfg.guard.enable "/var/lib/nidril-guard"
+          ++ lib.optional cfg.backup.enable "/var/lib/nidril-backup-report"
           ++ lib.optional cfg.vulnerabilities.enable "/var/lib/nidril-decisions"
           ++ lib.concatLists (lib.mapAttrsToList (kind: apps: map (name: "/var/lib/nidril-${kind}/${name}/desk") (builtins.attrNames apps)) { inherit (cfg) servers sites; });
         RestrictAddressFamilies = [ "AF_UNIX" ];

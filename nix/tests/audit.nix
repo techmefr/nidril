@@ -98,6 +98,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the same host, set right, shows nothing"):
         switch("sound")
+        machine.wait_for_unit("firewall.service")
         machine.succeed("chmod 0600 /var/lib/shop/secret")
         machine.wait_for_open_port(6379)
         machine.succeed("date -s '2020-01-11 12:00:00'")

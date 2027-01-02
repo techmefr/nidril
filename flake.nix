@@ -123,6 +123,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      signatures = import ./nix/tests/signatures.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       accounts = import ./nix/tests/accounts.nix {
         inherit pkgs;
         module = self.nixosModules.default;

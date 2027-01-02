@@ -140,6 +140,9 @@ let
       [[ "$image" =~ ^${imageShape}$ ]] || back "failed: the image of $name is not acceptable, nothing changed"
       digest=$(${own.resolve} "$image") || back "failed: the image of $name was not found, nothing changed"
       [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || back "failed: the registry gave no digest for $name, nothing changed"
+      ${lib.optionalString (cfg.signed != null) ''
+        ${cfg.signed} "$image@$digest" >/dev/null || back "failed: the image of $name is not signed by who it should be, nothing changed"
+      ''}
       next=$(jq --arg name "$name" --arg digest "$digest" '.apps[$name].digest = $digest' "$wanted")
       echo "$next" >"$wanted"
     done

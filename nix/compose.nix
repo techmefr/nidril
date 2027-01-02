@@ -60,7 +60,9 @@ in
         while IFS= read -r arg; do options+=(--build-arg "$arg"); done < <(of '.build.args // {} | to_entries[] | "\(.key)=\(.value // "")"')
         podman build --pull=newer "''${options[@]}" --tag "localhost/nidril/$service:live" "$(of .build.context)"
       else
-        image=$(podman pull --quiet --policy=newer "$(of .image)")
+        wanted=$(of .image)
+        ${lib.optionalString (config.services.nidril.signed != null) ''wanted=$(${config.services.nidril.signed} "$wanted")''}
+        image=$(podman pull --quiet --policy=newer "$wanted")
         podman tag "$image" "localhost/nidril/$service:live"
       fi
       names+=("localhost/nidril/$service:live")

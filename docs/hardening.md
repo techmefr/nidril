@@ -30,6 +30,30 @@ not seen, and one that only a VPN can reach is still shown.
 `services.nidril.audit.days` changes the 30 days, `services.nidril.audit.enable = false`
 turns the reading off.
 
+## Who signs the images
+
+An image can be refused unless it was signed by who it should be, with
+[Cosign](https://github.com/sigstore/cosign). Name each origin, registry included:
+
+```nix
+services.nidril.signatures = {
+  rules."registry.example.org/team".key = ./cosign.pub;
+  rules."ghcr.io/me/app" = {
+    identity = "https://github[.]com/me/app/[.]github/workflows/release[.]yml@refs/tags/.*";
+    issuer = "https://token.actions.githubusercontent.com";
+  };
+  others = "refuse"; # "allow" by default: an image no rule names is taken as it is
+};
+```
+
+The most precise name counts. The signature is checked before anything is fetched: when an
+application is created from an image, when it follows its tag, and for each image a Compose
+file names. What is then fetched is the very image that was signed, by its digest. Without a
+good signature nothing changes, and the application keeps running as it was.
+
+Three things are not checked: the `FROM` of a Dockerfile, a container written by hand in the
+configuration, and, with a key, the public log of signatures, which a private key does not need.
+
 ## Who can enter
 
 Every fifteen minutes, the host reads which accounts open a session, whether they have a

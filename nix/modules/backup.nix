@@ -121,6 +121,10 @@ let
     for _ in $(seq 60); do mariadb-admin --no-defaults --socket=/tmp/trial.sock -u root ping >/dev/null 2>&1 && break; sleep 1; done
     mariadb --no-defaults --socket=/tmp/trial.sock -u root -e 'create database trial'
     mariadb --no-defaults --socket=/tmp/trial.sock -u root trial <dump.sql
+    # In whose name its views, triggers and routines run.
+    mariadb --no-defaults --socket=/tmp/trial.sock -u root -N -r information_schema -e "
+      select definer from views where table_schema = 'trial' union select definer from triggers where trigger_schema = 'trial'
+      union select definer from routines where routine_schema = 'trial' union select definer from events where event_schema = 'trial'"
   '';
 
   # One database of the dump, given back by a server made for this: taking it out
@@ -141,9 +145,14 @@ let
   databaseOf = builtins.replaceStrings [ "-" ] [ "_" ];
   served = lib.filterAttrs (_: app: app.database) nidril.servers;
   alone = lib.subtractLists (map databaseOf (lib.attrNames served)) nidril.databases;
-  targets = lib.genAttrs (lib.unique (lib.attrNames folders ++ lib.optionals hasDatabases (lib.attrNames served ++ alone))) (name: {
+  # Said as the console names them, and never one for the other.
+  called = builtins.replaceStrings [ "_" ] [ "-" ];
+  marias = lib.subtractLists nidril.databases nidril.mariadb.databases;
+  hasMaria = marias != [ ];
+  targets = lib.genAttrs (lib.unique (lib.attrNames folders ++ lib.optionals hasDatabases (lib.attrNames served ++ map called alone) ++ map called marias)) (name: {
     folder = folders.${name} or "";
-    database = lib.optionalString hasDatabases (if served ? ${name} then databaseOf name else if lib.elem name alone then name else "");
+    database = lib.optionalString hasDatabases (if served ? ${name} || lib.elem (databaseOf name) alone then databaseOf name else "");
+    maria = lib.optionalString (lib.elem (databaseOf name) marias) (databaseOf name);
     unit =
       if nidril.servers ? ${name} then "nidril-app-${name}.service"
       else if images ? ${name} then "${config.virtualisation.oci-containers.backend}-${name}.service"
@@ -154,8 +163,9 @@ let
   # was there stays until someone says it can go.
   restore = pkgs.writeShellScriptBin "nidril-restore" ''
     set -euo pipefail
-    export PATH=${lib.makeBinPath ([ pkgs.coreutils pkgs.util-linux pkgs.jq config.systemd.package ]
-      ++ lib.optional hasDatabases config.services.postgresql.finalPackage)}
+    export PATH=${lib.makeBinPath ([ pkgs.coreutils pkgs.gnugrep pkgs.util-linux pkgs.jq config.systemd.package ]
+      ++ lib.optional hasDatabases config.services.postgresql.finalPackage
+      ++ lib.optional hasMaria config.services.mysql.package)}
     usage() {
       echo "usage: nidril-restore copies" >&2
       echo "       nidril-restore look <copy|latest> [<path>]" >&2
@@ -172,10 +182,10 @@ let
     is_copy() { [[ "$1" =~ ^(latest|[0-9a-f]{8,64})$ ]] || { echo "a copy is latest, or what nidril-restore copies shows" >&2; exit 2; }; }
     about() {
       case "$1" in ${lib.concatStrings (lib.mapAttrsToList (name: one: ''
-        ${name}) folder=${one.folder}; database=${one.database}; unit=${one.unit} ;;
+        ${name}) folder=${one.folder}; database=${one.database}; maria=${one.maria}; unit=${one.unit} ;;
       '') targets)}
       *) echo "nothing of this name is kept on this host: ${lib.concatStringsSep " " (lib.attrNames targets)}" >&2; exit 1 ;; esac
-      [ -n "$unit" ] || [ -n "$database" ] || exit 1
+      [ -n "$unit" ] || [ -n "$database" ] || [ -n "$maria" ] || exit 1
     }
     sql() { ( cd /; runuser -u postgres -- psql -d postgres -v ON_ERROR_STOP=1 -Atq "$@" ); }
     has() { [ -n "$(sql -c "select 1 from pg_database where datname = '$1'")" ]; }
@@ -185,6 +195,31 @@ let
       sql -c "alter database \"$1\" allow_connections false" -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1'" >/dev/null
       sql -c "alter database \"$1\" rename to \"$2\"" -c "alter database \"$2\" allow_connections true"
     }
+    # MariaDB renames no database: what was there is kept written out instead.
+    kept=${work}/aside-mariadb
+    msql() { mariadb --no-defaults --socket=${nidril.mariadb.socket} -N -r -e "$1"; }
+    users() { msql "select User from mysql.db where replace(Db, char(92), ''') = '$maria' and Host = 'localhost' and User <> 'nidril_restore'"; }
+    shut() { users | while IFS= read -r one; do msql "alter user '$one'@localhost account lock"; msql "kill user '$one'@localhost"; done; }
+    open_again() { users | while IFS= read -r one; do msql "alter user '$one'@localhost account unlock"; done; }
+    # By a user made for this, let into this database only: a copy is not trusted
+    # with the rest of the server.
+    put() {
+      local pass
+      pass=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+      printf '[client]\nuser=nidril_restore\npassword=%s\n' "$pass" >"$work_files/client"
+      mariadb --no-defaults --socket=${nidril.mariadb.socket} <<<"create or replace user nidril_restore@localhost identified by '$pass'; grant set user on *.* to nidril_restore@localhost;"
+      msql "grant all privileges on \`''${maria//_/\\_}\`.* to nidril_restore@localhost"
+      msql "drop database if exists \`$maria\`"
+      msql "create database \`$maria\` character set utf8mb4"
+      local said=0
+      mariadb --defaults-file="$work_files/client" --socket=${nidril.mariadb.socket} --sandbox "$maria" <"$1" || said=1
+      msql "drop user nidril_restore@localhost"
+      return $said
+    }
+    work_files=$(mktemp -d ${work}/restore.XXXXXX)
+    maria=
+    leave() { rm -rf "$work_files"; [ -z "$maria" ] || open_again || true; }
+    trap leave EXIT
     was_on=
     pause() { [ -n "$unit" ] || return 0; ! systemctl is-active --quiet "$unit" || was_on=1; systemctl stop "$unit"; }
     resume() {
@@ -197,6 +232,12 @@ let
       if [ -n "$folder" ] && [ -e "$folder.before" ]; then rm -rf "$folder.restored"; [ ! -e "$folder" ] || mv "$folder" "$folder.restored"; mv "$folder.before" "$folder"; rm -rf "$folder.restored"; fi
       if [ -n "$database" ] && has "''${database}_before"; then drop "$database"; rename "''${database}_before" "$database"; fi
       [ -z "$database" ] || sql -c "alter database \"$database\" allow_connections true"
+      if [ -n "$maria" ] && [ -e "$kept/$maria" ]; then
+        shut
+        put "$kept/$maria" || { echo "what was there could not be put back: it is in $kept/$maria" >&2; exit 1; }
+        rm "$kept/$maria"
+        open_again
+      fi
       rm -f "$aside/$1"
     }
     exec 9>"$aside/.lock"
@@ -220,8 +261,8 @@ let
         copy=''${3:-latest}
         is_copy "$copy"
         [ ! -e "$aside/$2" ] || { echo "$2 was already restored: first say undo or keep" >&2; exit 1; }
-        fresh=$(mktemp -d ${work}/restore.XXXXXX)
-        trap 'rm -rf "$fresh"; [ -z "$folder" ] || rm -rf "$folder.fresh"; [ -z "$database" ] || drop "''${database}_fresh" || true' EXIT
+        fresh=$work_files
+        trap 'leave; [ -z "$folder" ] || rm -rf "$folder.fresh"; [ -z "$database" ] || drop "''${database}_fresh" || true' EXIT
         # As long as this is not done, nothing has changed.
         if [ -n "$folder" ]; then
           rm -rf "$folder.fresh"
@@ -240,6 +281,21 @@ let
             ( cd /; runuser -u postgres -- pg_restore --exit-on-error -d "''${database}_fresh" ) <"$fresh/one" || { echo "the database of $2 could not be loaded, nothing changed" >&2; exit 1; }
           fi
         ''}
+        ${lib.optionalString hasMaria ''
+          if [ -n "$maria" ]; then
+            ${restic} --no-cache ${wait} dump "$copy" "${staging}/dumps/mariadb-$maria" >"$fresh/maria" || { echo "the database $2 is not in this copy, nothing changed" >&2; exit 1; }
+            systemd-run --wait --collect --quiet --pipe -p DynamicUser=yes -p PrivateNetwork=yes -p PrivateTmp=yes \
+              -p ProtectHome=yes -p ProtectSystem=strict -p NoNewPrivileges=yes -p InaccessiblePaths=-/run/mysqld \
+              ${loadMaria} <"$fresh/maria" >"$fresh/definers" || { echo "the database $2 could not be loaded, nothing changed" >&2; exit 1; }
+            # An application only ever makes them in its own name.
+            while IFS= read -r one; do
+              one=''${one%@*}
+              [[ "$one" =~ ^[a-z][a-z0-9_]*$ ]] && { grep -qx "$one" /var/lib/nidril-mariadb/users || [ -z "$(msql "select 1 from mysql.user where User = '$one'")" ]; } \
+                || { echo "$2 holds something that runs in the name of $one, nothing changed" >&2; exit 1; }
+            done <"$fresh/definers"
+            mkdir -p "$kept"
+          fi
+        ''}
         date -Is >"$aside/$2"
         undone() { back "$2"; resume || true; echo "$1: what was there is back" >&2; exit 1; }
         pause || undone "$2 did not stop" "$2"
@@ -248,6 +304,13 @@ let
         fi
         if [ -n "$database" ]; then
           rename "$database" "''${database}_before" && rename "''${database}_fresh" "$database" || undone "the database could not be put in place" "$2"
+        fi
+        if [ -n "$maria" ]; then
+          shut
+          mariadb-dump --no-defaults --socket=${nidril.mariadb.socket} --single-transaction --routines --triggers --events "$maria" >"$kept/$maria.part" \
+            && mv "$kept/$maria.part" "$kept/$maria" || { rm -f "$kept/$maria.part" "$aside/$2"; echo "what is there could not be kept, nothing changed" >&2; exit 1; }
+          put "$fresh/maria" || undone "the database could not be put in place" "$2"
+          open_again
         fi
         resume || { systemctl stop "$unit" || true; undone "$2 does not hold with this copy" "$2"; }
         echo "$2 is as it was in this copy. What was there is kept: nidril-restore undo $2, or keep $2 to erase it" ;;
@@ -263,6 +326,7 @@ let
         [ -e "$aside/$2" ] || { echo "nothing is set aside for $2" >&2; exit 1; }
         [ -z "$folder" ] || rm -rf "$folder.before"
         [ -z "$database" ] || drop "''${database}_before"
+        [ -z "$maria" ] || rm -f "$kept/$maria"
         rm "$aside/$2"
         echo "$2 keeps what was restored" ;;
       *) usage ;;
@@ -271,7 +335,7 @@ let
 
   # What the console may ask for: a name and a copy this host knows, one at a time.
   asking = "/run/nidril-restoring";
-  restorable = lib.attrNames (lib.filterAttrs (_: one: one.unit != "" || one.database != "") targets);
+  restorable = lib.attrNames (lib.filterAttrs (_: one: one.unit != "" || one.database != "" || one.maria != "") targets);
   receive = pkgs.writeShellScript "nidril-restore-asked" ''
     set -euo pipefail
     export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.findutils pkgs.gnugrep config.systemd.package ]}
@@ -353,7 +417,7 @@ let
     ${lib.concatMapStrings (name: ''
       systemd-run --wait --collect --quiet --pipe -p DynamicUser=yes -p PrivateNetwork=yes -p PrivateTmp=yes \
         -p ProtectHome=yes -p ProtectSystem=strict -p NoNewPrivileges=yes -p InaccessiblePaths=-/run/mysqld \
-        ${loadMaria} < "$target${staging}/dumps/mariadb-${name}" || end database
+        ${loadMaria} < "$target${staging}/dumps/mariadb-${name}" >/dev/null || end database
     '') nidril.mariadb.databases}
     end ok
   '';

@@ -107,6 +107,37 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl start nidril-backup-trial.service")
         machine.succeed("grep -q '^ok ' /var/lib/nidril-backup/last-trial")
 
+    with subtest("one database comes back alone from a copy, and can be put back as it was"):
+        copy = machine.succeed("nidril-restore copies | tail -n 1 | cut -d' ' -f1").strip()
+        known = machine.succeed("cat /var/lib/nidril-backup-report/status").split("\n")
+        assert {"restorable ledger", "restorable my-app", "restorable books"} <= set(known), known
+        told("shop", "insert into bills(word) values ('later')")
+        told("other", "insert into kept values (7)")
+        machine.succeed(f"nidril-restore app ledger {copy}")
+        assert admin("select count(*) from ledger.bills") == ["1"]
+        assert "caf\u00e9 \U0001F600" in told("till", "select word from words")
+        assert admin("select count(*) from my_app.kept") == ["1"]
+        assert asked("other", "select 1", "ledger")[0] != 0
+        told("shop", "insert into bills(word) values ('again')")
+        assert "AGAIN" in told("shop", "select word from bills")
+        assert "nidril_restore" not in admin("select User from mysql.user")
+        machine.fail(f"nidril-restore app ledger {copy}")
+        machine.succeed("nidril-restore undo ledger")
+        said = told("shop", "select word from bills")
+        assert "caf\u00e9 \U0001F600" in said and "LATER" in said and "AGAIN" not in said, said
+        machine.succeed("nidril-restore app my-app " + copy, "nidril-restore keep my-app")
+        assert admin("select count(*) from my_app.kept") == ["0"]
+        machine.succeed("test -z \"$(find /var/lib/nidril-backup/aside-mariadb /var/lib/nidril-backup/aside -type f ! -name .lock)\"", "! ls -d /var/lib/nidril-backup/restore.*")
+
+    with subtest("a copy that runs something as the administrator is refused, and changes nothing"):
+        admin("use my_app; create trigger high before insert on kept for each row set new.id = 1")
+        machine.succeed("systemctl start restic-backups-nidril.service")
+        said = machine.fail("nidril-restore app my-app 2>&1")
+        assert "in the name of root, nothing changed" in said, said
+        assert admin("select count(*) from my_app.kept") == ["0"]
+        told("other", "select 1")
+        admin("drop trigger my_app.high; delete from ledger.bills where word = 'LATER'")
+
     with subtest("a dump that stopped halfway fails the trial"):
         machine.succeed("mkdir -p /var/lib/nidril-backup/staging/dumps && cp /tmp/drill/var/lib/nidril-backup/staging/dumps/* /var/lib/nidril-backup/staging/dumps/")
         machine.succeed("sed -i '$d' /var/lib/nidril-backup/staging/dumps/mariadb-ledger")

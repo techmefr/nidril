@@ -51,6 +51,7 @@ pkgs.testers.runNixOSTest {
       agent.enable = true;
       executor = { enable = true; journals = [ "nginx" ]; };
       requests.applications = { shop = "shop.test"; wiki = "wiki.test"; };
+      requests.speed.shop = { };
       alerts = { enable = true; url = "http://127.0.0.1:9999/servers"; schedule = "yearly"; };
     };
     # The tests turn it off; a host has it.
@@ -127,6 +128,30 @@ pkgs.testers.runNixOSTest {
         visit("shop.test", "/200/0", 200)
         count()
         assert alert().count("over: shop fails to answer") == 1
+
+    with subtest("pages say how fast they showed, and nothing else"):
+        SPEED = "/var/log/nidril-requests/speed.log"
+        before = count()["day", "shop"][0]
+        script = machine.succeed("curl -fsi -H 'Host: shop.test' http://127.0.0.1/_nidril/speed.js")
+        assert "javascript" in script and "PerformanceObserver" in script, script
+        for wanted in ["lcp=1000&inp=40&cls=0", "lcp=1200&cls=0", "lcp=2000&inp=90&cls=0", "lcp=x%0aforged&inp=123456&cls=-1&page=canary-91b2"]:
+            visit("shop.test", f"/_nidril/speed?{wanted}")
+        lines = machine.succeed(f"cat {SPEED}").splitlines()
+        assert [line.split(" ")[1:] for line in lines] == [["shop", "1000", "40", "0"], ["shop", "1200", "-", "0"], ["shop", "2000", "90", "0"], ["shop", "-", "-", "-"]], lines
+        machine.fail("grep -rq canary-91b2 /var/log/nginx /var/log/nidril-requests")
+        machine.fail(f"runuser -u nobody -- cat {SPEED}")
+        assert count()["day", "shop"][0] == before
+        seen = {tuple(line.split(" ")[:2]): line.split(" ")[2:] for line in ask("speed").splitlines()}
+        visits, main, gesture, moved = seen["week", "shop"]
+        assert visits == "3" and 2000 <= int(main) <= 2200 and 90 <= int(gesture) <= 99 and moved == "0", seen
+        assert seen["days", "shop"][0].count(",") == 6, seen
+        assert "speed=on" in ask("capabilities")
+        machine.succeed("test $(curl -s -o /dev/null -w '%{http_code}' -H 'Host: wiki.test' 'http://127.0.0.1/_nidril/speed?lcp=1') = 200")
+        assert ("week", "wiki") not in seen and "wiki" not in machine.succeed(f"cat {SPEED}")
+
+    with subtest("whoever sends too many measures is stopped"):
+        codes = machine.succeed("for i in $(seq 60); do curl -s -o /dev/null -w '%{http_code} ' -H 'Host: shop.test' 'http://127.0.0.1/_nidril/speed?lcp=1'; done").split()
+        assert codes.count("429") > 20, codes
 
     with subtest("a few failures among a few requests are not an outage"):
         machine.succeed("systemctl stop nginx && rm -f /var/lib/nidril-requests/counts && systemctl start nginx")

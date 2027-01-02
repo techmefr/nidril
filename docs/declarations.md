@@ -94,6 +94,9 @@ address: they can be made at once, then come back little by little. Beyond, the 
 is 429. `refuse` answers 403 to an address or a network, up to 200 of them. Both are
 settled before the application and before the sign-in.
 
+`measure <application> on` lets its pages say
+[how fast they showed](publishing.md#speed-for-visitors); `off` stops it.
+
 The webhook of the forge is not counted, and is refused like the rest to a refused
 address. The probes do not pass there. Visitors behind one address, an office for
 example, share the same count. The previews of a site are neither limited nor refused.

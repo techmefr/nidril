@@ -116,6 +116,11 @@ hours: how many requests, the answers in 2xx, 3xx, 4xx and 5xx, the bytes sent, 
 95 answers in 100 take (in milliseconds, up to a tenth over), then both counts hour by hour.
 See [publishing](publishing.md#visits).
 
+`speed`, with the same right, tells how fast pages showed over seven days: for each
+application the visits measured, then the main content and the answer to a gesture in
+milliseconds and the page shift in thousandths, as three visits in four do at least; then
+the main content day by day. `-` is unknown. See [publishing](publishing.md#speed-for-visitors).
+
 `certificates`, with the same right, tells which certificate the host serves for
 each HTTPS address: `valid`, `expired`, `untrusted` (a browser warns) or `absent`,
 and its end.

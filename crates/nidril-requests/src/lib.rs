@@ -2,6 +2,8 @@
 //! server keeps for this: a date, an application, a status, a duration and a size.
 //! Never an address, a page or a visitor.
 
+pub mod speed;
+
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -67,14 +69,23 @@ impl Count {
 
     /// The duration that 95 answers in 100 do not exceed, in milliseconds.
     fn late(&self) -> Option<u64> {
-        let total: u64 = self.durations.values().sum();
-        let wanted = (total as f64 * LATE).ceil() as u64;
-        let mut seen = 0;
-        self.durations.iter().find_map(|(step, count)| {
-            seen += count;
-            (seen >= wanted).then(|| STEP.powi(i32::from(*step)).round() as u64)
-        })
+        reached(&self.durations, LATE).map(value)
     }
+}
+
+/// The step that this share of the values does not exceed.
+fn reached(steps: &BTreeMap<u16, u64>, share: f64) -> Option<u16> {
+    let total: u64 = steps.values().sum();
+    let wanted = (total as f64 * share).ceil() as u64;
+    let mut seen = 0;
+    steps.iter().find_map(|(step, count)| {
+        seen += count;
+        (seen >= wanted).then_some(*step)
+    })
+}
+
+fn value(step: u16) -> u64 {
+    STEP.powi(i32::from(step)).round() as u64
 }
 
 struct Line<'a> {
@@ -100,29 +111,18 @@ fn line(text: &str) -> Option<Line<'_>> {
     })
 }
 
-/// What was counted, and up to where the journal was read.
+/// Up to where a journal was read.
 #[derive(Debug, Default, Serialize, Deserialize)]
-pub struct Counts {
-    #[serde(default)]
-    since: Option<u64>,
+struct Place {
     #[serde(default)]
     file: u64,
     #[serde(default)]
     read: u64,
-    #[serde(default)]
-    slots: BTreeMap<String, BTreeMap<u64, Count>>,
 }
 
-impl Counts {
-    pub fn load(path: &Path) -> Self {
-        fs::read(path)
-            .ok()
-            .and_then(|text| serde_json::from_slice(&text).ok())
-            .unwrap_or_default()
-    }
-
+impl Place {
     /// Reads from where it stopped. A line still being written is left for later.
-    fn follow(&mut self, file: File, oldest: u64, now: u64) -> io::Result<()> {
+    fn follow(&mut self, file: File, take: &mut impl FnMut(&str)) -> io::Result<()> {
         let mut reader = BufReader::new(file);
         reader.seek(SeekFrom::Start(self.read))?;
         let mut text = Vec::new();
@@ -136,31 +136,15 @@ impl Counts {
                 return Ok(());
             }
             self.read += length as u64;
-            let Some(line) = std::str::from_utf8(&text)
-                .ok()
-                .and_then(|text| line(text.trim_end()))
-            else {
-                continue;
-            };
-            if line.at < oldest || line.at > now + SLOT {
-                continue;
-            }
-            if let Some(slots) = self.slots.get_mut(line.application) {
-                slots.entry(line.at / SLOT * SLOT).or_default().take(&line);
+            if let Ok(text) = std::str::from_utf8(&text) {
+                take(text.trim_end());
             }
         }
     }
 
     /// The journal is changed for a new one from time to time: the end of the one
     /// before is read first.
-    pub fn read(&mut self, journal: &Path, names: &[&str], now: u64) -> io::Result<()> {
-        let oldest = (now / HOUR + 1).saturating_sub(HOURS) * HOUR;
-        self.since.get_or_insert(now);
-        self.slots.retain(|name, _| names.contains(&name.as_str()));
-        for name in names {
-            let slots = self.slots.entry((*name).into()).or_default();
-            slots.retain(|at, _| *at >= oldest);
-        }
+    fn read(&mut self, journal: &Path, mut take: impl FnMut(&str)) -> io::Result<()> {
         let mut before = journal.as_os_str().to_owned();
         before.push(".1");
         for path in [PathBuf::from(before), journal.to_path_buf()] {
@@ -178,9 +162,49 @@ impl Counts {
                 self.file = about.ino();
                 self.read = 0;
             }
-            self.follow(file, oldest, now)?;
+            self.follow(file, &mut take)?;
         }
         Ok(())
+    }
+}
+
+/// What was counted, and up to where the journal was read.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Counts {
+    #[serde(default)]
+    since: Option<u64>,
+    #[serde(flatten)]
+    place: Place,
+    #[serde(default)]
+    slots: BTreeMap<String, BTreeMap<u64, Count>>,
+}
+
+impl Counts {
+    pub fn load(path: &Path) -> Self {
+        fs::read(path)
+            .ok()
+            .and_then(|text| serde_json::from_slice(&text).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn read(&mut self, journal: &Path, names: &[&str], now: u64) -> io::Result<()> {
+        let oldest = (now / HOUR + 1).saturating_sub(HOURS) * HOUR;
+        self.since.get_or_insert(now);
+        self.slots.retain(|name, _| names.contains(&name.as_str()));
+        for name in names {
+            let slots = self.slots.entry((*name).into()).or_default();
+            slots.retain(|at, _| *at >= oldest);
+        }
+        let slots = &mut self.slots;
+        self.place.read(journal, |text| {
+            let Some(line) = line(text).filter(|line| (oldest..=now + SLOT).contains(&line.at))
+            else {
+                return;
+            };
+            if let Some(slots) = slots.get_mut(line.application) {
+                slots.entry(line.at / SLOT * SLOT).or_default().take(&line);
+            }
+        })
     }
 
     fn sum(slots: &BTreeMap<u64, Count>, from: u64, to: u64) -> Count {

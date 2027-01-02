@@ -363,6 +363,25 @@ needs a wildcard DNS record, and `previews.certificate` a wildcard certificate.
 The build still runs as the publisher: enable previews only for a repository
 whose branch authors you trust. Forks are never built.
 
+### Status in the forge
+
+    services.nidril.sites.blog.statuses.enable = true;
+
+The same for `servers`; applications created from the console have it. GitHub, GitLab,
+Gitea or Forgejo then shows beside each commit, and so beside its pull request, whether it
+is under way, online or failed, with its address or the one of its preview.
+
+It needs a token that may write commit statuses of this repository, and nothing else, as
+`TOKEN=...` in `secretsDirectory/forge`, readable by root. From the console: Secrets,
+Status in the forge. Without one, nothing is sent.
+
+The token is held by a service of its own, never by the publisher: a build runs the code of
+a branch, which could read it. Such a branch can at most claim a status it did not earn, on
+this repository. What the forge did not take is sent again every five minutes.
+
+The forge is found from the host of `source`. For one at home, `statuses.forge` says
+`github`, `gitlab` or `forgejo`, and `statuses.api` where its API answers.
+
 ### Show a preview to someone
 
     nidril-site <name> access link <preview> [hours]

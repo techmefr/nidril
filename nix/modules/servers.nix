@@ -106,6 +106,8 @@ let
     check_host = app.domain;
     restart = [ "${config.systemd.package}/bin/systemctl" "restart" "${service name}.service" ];
     readiness = [ { type = "http"; path = app.healthPath; } ];
+  } // lib.optionalAttrs app.statuses.enable {
+    statuses = "${base name}/statuses/board";
   } // lib.optionalAttrs app.previews.enable {
     previews = {
       root = "${base name}/previews";
@@ -437,6 +439,7 @@ in
           minutes = lib.mkOption { type = lib.types.ints.positive; default = 60; description = "How long a replaced release goes on for its pages."; };
           port = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "Loopback port of the replaced release."; };
         };
+        statuses = import ../statuses.nix { inherit lib config; };
         previews = {
           enable = lib.mkEnableOption "every other branch run beside the application, private, without its secrets, its database or a network";
           domain = lib.mkOption { type = lib.types.str; default = "preview.${config.domain}"; defaultText = "preview.<domain>"; };

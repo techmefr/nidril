@@ -20,11 +20,19 @@ pub struct Variable {
     sealed: Option<String>,
 }
 
-/// What the previews of an application are given is apart from what it is given.
-const PREVIEWS: &str = "@previews";
+/// What the previews of an application are given, and what tells the forge about
+/// it, are apart from what it is given.
+const APART: [&str; 2] = ["@previews", "@forge"];
+
+fn owner(text: &str) -> &str {
+    APART
+        .iter()
+        .find_map(|suffix| text.strip_suffix(suffix))
+        .unwrap_or(text)
+}
 
 fn is_holder(text: &str) -> bool {
-    super::is_name(text.strip_suffix(PREVIEWS).unwrap_or(text))
+    super::is_name(owner(text))
 }
 
 fn is_variable(name: &str) -> bool {
@@ -78,10 +86,9 @@ impl Variable {
         })
     }
 
-    /// Whose variable it is, for itself or for its previews.
+    /// Whose variable it is, for itself, its previews or the forge.
     pub fn application(&self) -> &str {
-        let holder = &self.application;
-        holder.strip_suffix(PREVIEWS).unwrap_or(holder)
+        owner(&self.application)
     }
 }
 

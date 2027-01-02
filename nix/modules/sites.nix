@@ -16,6 +16,8 @@ let
     state = "${base name}/state";
     check = "127.0.0.1:${toString site.checkPort}";
     check_host = site.domain;
+  } // lib.optionalAttrs site.statuses.enable {
+    statuses = "${base name}/statuses/board";
   } // lib.optionalAttrs site.previews.enable {
     previews = {
       root = "${base name}/previews";
@@ -147,6 +149,7 @@ in
           description = "Where the files of the release before are still answered: a page already open asks for them by name.";
         };
         images = import ../image-options.nix lib;
+        statuses = import ../statuses.nix { inherit lib config; };
         previews = {
           enable = lib.mkEnableOption "a preview of every other branch, private";
           domain = lib.mkOption { type = lib.types.str; default = "preview.${config.domain}"; defaultText = "preview.<domain>"; };

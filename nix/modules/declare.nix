@@ -314,6 +314,7 @@ in
       hookPort = app.port;
       checkPort = app.port + 1;
       secretsDirectory = secrets name;
+      statuses.enable = true;
       packages = [ pkgs.nodejs ];
     } // previewed name app // resized app // route name app) (of "site");
 
@@ -323,6 +324,7 @@ in
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
+      statuses.enable = true;
       environmentFile = "${secrets name}/env";
       schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; }) (app.schedules or { });
     } // branched name app // lib.optionalAttrs (app.stages or null != null) {
@@ -335,6 +337,7 @@ in
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
+      statuses.enable = true;
       environmentFile = "${secrets name}/env";
     } // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
@@ -342,6 +345,7 @@ in
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
+      statuses.enable = true;
       environmentFile = "${secrets name}/env";
     } // branched name app // resized app // copied app // route name app) composed;
 
@@ -388,7 +392,12 @@ in
         style = if boxed ? ${name} then "raw" else "quoted";
         unit = "nidril-preview-${name}@*.service";
         publisher = if composed ? ${name} then "nidril-ship-${name}.service" else null;
-      }) (lib.filterAttrs (_: app: app.previews or null != null) (of "node" // boxed // composed));
+      }) (lib.filterAttrs (_: app: app.previews or null != null) (of "node" // boxed // composed)) // lib.mapAttrs' (name: app: lib.nameValuePair "${name}@forge" {
+        # Held by the service that tells the forge; the application never has it.
+        file = "${secrets name}/forge";
+        style = "raw";
+        unit = "nidril-tell-${if app.kind == "site" then "nidril-site" else "nidril-ship"}-${name}.service";
+      }) (of "site" // of "node" // boxed // composed);
     };
 
     networking.firewall.allowedTCPPorts = own.openedPorts;

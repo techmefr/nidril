@@ -15,6 +15,7 @@ mod pipeline;
 mod secrets_import;
 mod server;
 mod stages;
+mod statuses;
 
 pub use access::{Access, LINK_HOURS, TOKEN_DAYS};
 pub use config::{Config, Copies, Pages, Previews, Probe, Secrets, Stages};

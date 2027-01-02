@@ -157,6 +157,17 @@ pkgs.testers.runNixOSTest {
     host.fail("grep -qE 'memory|processors|broken' /var/lib/nidril-alerts/now")
     host.succeed("umount /proc/meminfo /proc/loadavg; /run/booted-system/bin/switch-to-configuration test >&2; systemctl reset-failed; " + check)
 
+    # What was changed without Nidril is told once it stays, and until it is settled.
+    host.succeed("systemctl stop nidril-generations.timer nidril-generations.path")
+    drifts = lambda since: host.succeed(f"printf 'at=1000\\ndrift running {since}\\n' >/var/lib/nidril-generations/status; {check}")
+    drifts(900)
+    assert count("not the one this host starts with") == 0
+    drifts(100)
+    drifts(100)
+    assert count("not the one this host starts with") == 1
+    host.succeed("echo at=1000 >/var/lib/nidril-generations/status; " + check)
+    assert count("over: the system that runs is not the one this host starts with") == 1
+
     # The access of an operator is told once before it ends, until it is renewed.
     fleet = "runuser -u nidril-controller -- nidril-fleet"
     state = "/var/lib/nidril-controller"

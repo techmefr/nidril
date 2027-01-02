@@ -141,6 +141,7 @@ let
   routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues (reached // pages))) ++ map (one: one.from) sent;
 
   inbox = "/var/lib/nidril-declare";
+  written = "/var/lib/nidril-declare-written";
   madeBy = tool: map (builtins.replaceStrings [ "-" ] [ "_" ]) (builtins.attrNames (lib.filterAttrs (_: app: app.tool or null == tool) (of "database")));
   imageShape = "[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)+:[A-Za-z0-9_][A-Za-z0-9._-]*";
 
@@ -158,9 +159,12 @@ let
     cp ${inbox}/declared.json "$asked"
     jq -e '.apps | type == "object"' "$asked" >/dev/null || { say "refused: not a declaration"; exit 1; }
 
+    # What was written here last, to know when someone else did since.
+    mark() { jq -S . "$1" | sha256sum; }
     # What is refused is taken back, and what was asked since then is kept.
     back() {
       install -m 0644 "$before" "$target"
+      mark "$target" >${written}/mark
       later=$(mktemp)
       jq --slurpfile before "$before" --slurpfile asked "$asked" '.apps as $now | $before[0].apps as $was | $asked[0].apps as $refused
         | .apps = (reduce (($now + $was + $refused) | keys[]) as $name ({};
@@ -182,6 +186,10 @@ let
       | if .kind == "image" and .image == $was.image and .asked == $was.asked and $was.digest != null
         then .digest = $was.digest else . end))' "$asked" >"$wanted"
     [ "$(jq -S . "$wanted")" = "$(jq -S . "$before")" ] && exit 0
+    # Changed on the host: this is not overwritten, and what comes next starts from it.
+    if [ -f "$target" ] && [ -s ${written}/mark ] && [ "$(mark "$before")" != "$(cat ${written}/mark)" ]; then
+      back "failed: the declarations were changed on the host and are kept, ask again, nothing changed"
+    fi
     say applying
     # Starting a container removes the one of the same name: that of someone else stays.
     while read -r name; do
@@ -201,6 +209,7 @@ let
       echo "$next" >"$wanted"
     done
     install -m 0644 "$wanted" "$target"
+    mark "$target" >${written}/mark
     running=$(readlink -f /run/current-system)
     rebuild() { ${own.rebuild} "$1" --flake ${lib.escapeShellArg own.flake}; }
 
@@ -743,6 +752,7 @@ in
 
     systemd.tmpfiles.rules = [
       "d ${inbox} 0755 nidril nidril -"
+      "d ${written} 0700 root root -"
       "d /var/lib/nidril-secrets 0700 root root -"
     ] ++ lib.mapAttrsToList (name: app:
       # Turned off, nothing is left to come back with the next ones.

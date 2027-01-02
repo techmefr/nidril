@@ -269,6 +269,12 @@ how the last ones ended. `script run <name> [<value>=...]`, `script stop <name>`
 systems kept. `upgrade prepare`, `upgrade apply <mark>`, `upgrade back` and `upgrade restart` take
 `deploy` on `system`. See [updating the system](updates.md).
 
+`generations`, with the right on `host`, tells the systems the host keeps
+(`generation <number> <date> <version> <roles> <name>`, where the roles are `runs`, `boots`, `started` and
+`apart`) and what was changed without Nidril (`drift running|declared <since>`).
+`generation keep <number> <name>` and `generation release <number>` take `deploy` on `system`. See
+[the systems a host keeps](updates.md#the-systems-a-host-keeps).
+
 `firewall` and `backups`, with the same right, tell which ports the configuration lets
 in, and what is backed up, when, and whether a restore was tried. `restore <application> <copy>`
 puts one application back, with the right to deploy it; see

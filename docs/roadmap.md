@@ -130,6 +130,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] What each application is made of, searched on every host (SBOM)
 - [x] Images refused unless signed by who they should be
 - [x] Newer packages for NixOS prepared, shown, applied and taken back from the console
+- [x] The systems each host keeps, one set apart from the clean-ups, and what was changed without Nidril
 - [x] Accounts and SSH keys that open a session on each host, and an alert on a new one
 - [x] Vulnerabilities of the packages of the system
 - [x] End of security fixes of each system, language and framework, told before it comes

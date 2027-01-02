@@ -978,6 +978,21 @@ async function restartHost({ agent }) {
   if (await ask(`${t('sysRestart')} · ${agent}`, t('sysRestart'), [], t('sysRestartHelp'))) await orderRollout(agent, 'upgrade restart', SYSTEM)
 }
 
+const GENERATIONS = 'generations'
+
+async function keepGeneration({ agent, item }) {
+  const title = `${t('genKeep')} · ${item.number}`
+  const values = await ask(title, t('genKeep'), [{ name: 'name' }], `${agent}\n${t('genKeepHelp')}`)
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  await orderRollout(agent, `generation keep ${item.number} ${values.name}`, GENERATIONS)
+}
+
+async function releaseGeneration({ agent, item }) {
+  const lines = [`${item.name} · ${agent}`, t('genReleaseHelp'), ...(item.isApart ? [t('genReleaseApart')] : [])]
+  if (await ask(`${t('genRelease')} · ${item.number}`, t('genRelease'), [], lines.join('\n'))) await orderRollout(agent, `generation release ${item.number}`, GENERATIONS)
+}
+
 const SCRIPTS = 'scripts'
 
 async function runScript({ agent, item }) {
@@ -1813,6 +1828,8 @@ const drawn = screens({
     applySystem,
     returnSystem,
     restartHost,
+    keepGeneration,
+    releaseGeneration,
     runScript,
     stopScript,
     turnScript,

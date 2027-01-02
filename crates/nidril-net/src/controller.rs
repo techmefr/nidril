@@ -129,7 +129,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         // A right of its own: deploying an application never gives this one.
         Ok(Action::Point(_)) => Ok((Verb::Deploy, "dns".into())),
         // Neither does it give the whole host.
-        Ok(Action::Upgrade(_)) => Ok((Verb::Deploy, "system".into())),
+        Ok(Action::Upgrade(_) | Action::Generation(_)) => Ok((Verb::Deploy, "system".into())),
         Ok(Action::Events) => Ok((Verb::Read, "host".into())),
         // Who may choose where it goes may have it sent there again.
         Ok(Action::Resend(_)) => Ok((Verb::Deploy, "host".into())),
@@ -185,6 +185,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Accounts
             | Action::Support
             | Action::System
+            | Action::Generations
             | Action::Firewall
             | Action::Backups
             | Action::Dns
@@ -1178,6 +1179,13 @@ mod tests {
         assert_eq!(need("upgrade prepare").unwrap(), whole);
         assert_eq!(need("upgrade restart").unwrap(), whole);
         assert!(need("upgrade apply latest").is_err());
+        assert_eq!(
+            need("generations").unwrap(),
+            (Verb::Read, "host".to_string())
+        );
+        assert_eq!(need("generation keep 42 before-move").unwrap(), whole);
+        assert_eq!(need("generation release 42").unwrap(), whole);
+        assert!(need("generation keep 42 ../etc").is_err());
         assert_eq!(need("events").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(
             need("resend 0123456789ab").unwrap(),

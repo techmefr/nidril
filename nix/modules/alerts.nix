@@ -18,6 +18,7 @@ let
 
   # Told early enough to ask for the next certificate without hurry.
   accessDays = 7;
+  driftSeconds = 300;
 
   # Where it is told. The address of a webhook is a secret: it goes by the
   # standard input, never as an argument others could read.
@@ -169,6 +170,17 @@ let
           worn) problem "health $kind $name" "$kind $name shows signs of wear ($why): check its backups" ;;
         esac
       done < <(grep -E '^(disk|array|volume) ' /var/lib/nidril-disks/status 2>/dev/null)
+    ''}
+    ${lib.optionalString config.services.nidril.generations.enable ''
+      # A change under way is over at the next reading: only what stays is told.
+      seen=$(sed -n 's/^at=//p' /var/lib/nidril-generations/status 2>/dev/null)
+      while read -r _ what since; do
+        [ "$((''${seen:-0} - since))" -ge ${toString driftSeconds} ] || continue
+        case "$what" in
+          running) problem "drift running" "the system that runs is not the one this host starts with: a restart would change it, and nothing was put back" ;;
+          declared) problem "drift declared" "the file of the declarations is not the one the running system was made from: nothing was overwritten, apply it or undo the change" ;;
+        esac
+      done < <(grep '^drift ' /var/lib/nidril-generations/status 2>/dev/null)
     ''}
     ${lib.optionalString config.services.nidril.support.enable ''
       while read -r _ state what version until who; do

@@ -253,6 +253,19 @@ pkgs.testers.runNixOSTest {
         kept = ask({"web": {**web, "asked": 3, "port": 8699}}, "failed")
         assert kept["web"]["digest"].endswith("02") and kept["web"]["port"] == 8620, kept
 
+    with subtest("what was changed on the host is told, and never overwritten"):
+        was = json.loads(machine.succeed("cat /var/lib/applied.json"))["apps"]
+        machine.succeed("${pkgs.jq}/bin/jq '.apps.byhand = {kind: \"database\"}' /var/lib/applied.json >/tmp/byhand && cp /tmp/byhand /var/lib/applied.json")
+        machine.succeed("systemctl start nidril-generations.service")
+        assert "drift declared " in asked_of_host("generations"), asked_of_host("generations")
+        machine.succeed("cmp /tmp/byhand /var/lib/applied.json")
+        kept = ask({**was, "later": {"kind": "database"}}, "failed: the declarations were changed on the host")
+        assert sorted(kept) == ["byhand", "web"], kept
+        assert sorted(json.loads(machine.succeed("cat /var/lib/nidril-declare/declared.json"))["apps"]) == ["byhand", "web"]
+        kept = ask({**kept, "later": {"kind": "database"}}, "applied")
+        assert sorted(kept) == ["byhand", "later", "web"], kept
+        assert ask(was, "applied") == was
+
     with subtest("an unknown image changes nothing"):
         machine.succeed("touch /var/lib/no-registry")
         kept = ask({"web": {**web, "asked": 4}}, "failed")

@@ -744,6 +744,19 @@ test('a prepared system is told with what changes, and how the last attempt ende
   assert.ok(facts.measures('web-1', 'system=on').some((one) => one.action === 'system'))
 })
 
+test('the systems of a host are told with what they are for, and what was changed without Nidril', () => {
+  const output = 'at=9\ndrift running 4\ndrift invented 4\ngeneration 42 7 26.11.1 boots -\ngeneration 41 6 26.11.0 runs,started -\ngeneration 7 1 - apart before-move\ngeneration odd'
+  const { at, drifts, items: [next, running, kept], items } = facts.generations(output)
+  assert.deepEqual([at, drifts, items.length], [9, [{ what: 'running', since: 4 }], 3])
+  assert.deepEqual([next.number, next.isNext, next.isRunning, next.name], [42, true, false, null])
+  assert.deepEqual([running.isRunning, running.isStarted, running.isApart], [true, true, false])
+  assert.deepEqual([kept.version, kept.name, kept.isApart, kept.isRunning], [null, 'before-move', true, false])
+  assert.equal(facts.generations(undefined), null)
+  assert.deepEqual(facts.generations('at=9'), { at: 9, drifts: [], items: [] })
+  assert.ok(facts.measures('web-1', 'generations=on').some((one) => one.action === 'generations'))
+  assert.ok(!facts.measures('web-1', 'system=on').some((one) => one.action === 'generations'))
+})
+
 test('a component is looked for by its name only, and told with who holds it', () => {
   assert.equal(facts.usesAction(' openssl '), 'uses openssl')
   assert.equal(facts.usesAction('@scope/name'), 'uses @scope/name')

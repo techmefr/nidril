@@ -98,6 +98,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      stores = import ./nix/tests/stores.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       vault = import ./nix/tests/vault.nix {
         inherit pkgs;
         module = self.nixosModules.default;

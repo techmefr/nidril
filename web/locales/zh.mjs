@@ -639,6 +639,8 @@ export default {
   variableValue: "值",
   hiddenValue: "已隐藏",
   noVariable: "没有变量",
+  fromStore: "来自 {store}",
+  storeUnread: "{store} 未正常响应：保留上次读取的值",
   admitted: "允许进入的人",
   circles: "允许进入的组",
   circlesHelp: "留空则允许所有已登录的人进入。否则只有其中某个组的成员可以进入，其他人会被拒绝。在主机上：nidril-signin group <名称> <组>。",

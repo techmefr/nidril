@@ -456,7 +456,7 @@ in
     services.nidril.containers = lib.mapAttrs (name: app: {
       image = "${builtins.head (builtins.match "(.*):[^:]*" app.image)}@${app.digest}";
       ports = [ "127.0.0.1:${toString app.port}:${toString app.inner}" ];
-      environmentFiles = [ (variablesOf name app) ] ++ lib.optional cfg.vault.enable cfg.vault.applications.${name}.file;
+      environmentFiles = [ (variablesOf name app) ] ++ lib.optional ((cfg.outside.${name}.store or null) != null) cfg.outside.${name}.file ++ lib.optional cfg.vault.enable cfg.vault.applications.${name}.file;
       volumes = lib.optional (app.data != null)
         "${data name}:${app.data}${lib.optionalString (backend == "podman") ":U"}";
     } // lib.optionalAttrs (app.memory or null != null) { memory = "${toString app.memory}m"; }) images;
@@ -537,6 +537,8 @@ in
       // lib.listToAttrs (map (one: lib.nameValuePair one.from { public = isPublic one.app; }) sent);
     services.nidril.requests.speed = lib.mapAttrs (_: app: { public = app.public or false; }) (lib.filterAttrs (_: app: app.measured or false == true) reached);
     services.nidril.requests.audience = lib.mapAttrs (_: app: { public = app.public or false; }) (lib.filterAttrs (_: app: app.audience or false == true) reached);
+    # Who takes secrets from elsewhere is said in the configuration of the host.
+    services.nidril.outside = lib.mapAttrs (name: _: lib.mapAttrs (_: lib.mkDefault) { inherit (cfg.variables.applications.${name}) style unit publisher; }) (of "node" // boxed // composed // images);
     services.nidril.vault = {
       enable = lib.mkIf (of "brick" ? vault) true;
       tool = lib.mkIf (of "brick" ? vault) (of "brick").vault.tool;

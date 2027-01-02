@@ -1186,14 +1186,15 @@ export function screens({ t, element, button, when, soon, act }) {
 
   const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application, more = []) => {
     const { agent, key, application, variables } = one
-    const note = [agent, ...(one.isKept ? [t('inVault')] : []), ...(isOfPreviews(one) ? [t('previewVariablesNote')] : [])].join(' · ')
+    const note = [agent, ...(one.isKept ? [t('inVault')] : []), ...(one.outside && !one.outside.isRead ? [t('storeUnread').replace('{store}', one.outside.store)] : []), ...(isOfPreviews(one) ? [t('previewVariablesNote')] : [])].join(' · ')
     const add = key ? box('div', 'actions', button(t('importVariables'), () => act.importVariables({ agent, key, application, variables })), button(t('addVariable'), () => act.setVariable({ agent, key, application })), ...more) : null
     const rows = variables.map((name) => {
       const commands = key ? [button(t('replaceVariable'), () => act.setVariable({ agent, key, application, name })), button(t('removeVariable'), () => act.unsetVariable({ agent, application, name }), 'danger')] : []
       return [element('code', name), element('span', t('hiddenValue'), 'muted'), box('div', 'actions', ...commands)]
     })
     const inherited = one.inherited.map(({ name, group }) => [element('code', name), element('span', t('fromGroup').replace('{group}', group), 'muted'), ''])
-    return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], [...rows, ...inherited], 'noVariable'), add, note)
+    const outside = (one.outside?.names ?? []).map((name) => [element('code', name), element('span', t('fromStore').replace('{store}', one.outside.store), 'muted'), ''])
+    return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], [...rows, ...inherited, ...outside], 'noVariable'), add, note)
   }
 
   const canShare = (data, agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('share')

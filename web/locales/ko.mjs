@@ -639,6 +639,8 @@ export default {
   variableValue: "값",
   hiddenValue: "숨김",
   noVariable: "변수 없음",
+  fromStore: "{store}에서 제공",
+  storeUnread: "{store}이(가) 제대로 응답하지 않았습니다. 마지막으로 읽은 값을 유지합니다",
   admitted: "들어올 수 있는 사람",
   circles: "들어올 수 있는 그룹",
   circlesHelp: "비워 두면 로그인한 모든 사람이 들어옵니다. 지정하면 이 그룹 중 하나의 구성원만 들어오고 나머지는 거부됩니다. 호스트에서: nidril-signin group <이름> <그룹>.",

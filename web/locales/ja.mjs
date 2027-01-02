@@ -639,6 +639,8 @@ export default {
   variableValue: "値",
   hiddenValue: "非表示",
   noVariable: "変数なし",
+  fromStore: "{store} から",
+  storeUnread: "{store} が正しく応答しませんでした。最後に読んだ値を使い続けます",
   admitted: "入れる人",
   circles: "入れるグループ",
   circlesHelp: "空欄にすると、サインインした全員が入れます。指定すると、いずれかのグループのメンバーだけが入れ、ほかの人は拒否されます。ホスト上で: nidril-signin group <名前> <グループ>。",

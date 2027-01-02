@@ -639,6 +639,8 @@ export default {
   variableValue: "Wert",
   hiddenValue: "Verborgen",
   noVariable: "Keine Variable",
+  fromStore: "Von {store}",
+  storeUnread: "{store} hat nicht richtig geantwortet: Die zuletzt gelesenen Werte bleiben",
   admitted: "Zugelassene Personen",
   circles: "Zugelassene Gruppen",
   circlesHelp: "Leer lassen, um alle angemeldeten Personen zuzulassen. Sonst kommen nur Mitglieder einer dieser Gruppen hinein, alle anderen werden abgewiesen. Auf dem Host: nidril-signin group <Name> <Gruppe>.",

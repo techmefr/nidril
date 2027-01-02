@@ -24,7 +24,7 @@ const NEEDS_ATTENTION = ['failed', 'offline']
 
 export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'tasks', 'network', 'data', 'permissions']
 export const COPY_DELAYS = { copy_60: '60', copy_600: '600', copy_3600: '3600', copy_86400: '86400' }
-export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions', 'stages', 'pages', 'copies']
+export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'flaws', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions', 'stages', 'pages', 'copies']
 const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
   { kind: 'node', letter: 'N', help: 'nodeHelp' },
@@ -58,6 +58,7 @@ const SCAN = 'nidril-scan'
 const SAVE = 'restic-backups-nidril'
 const TRIAL = 'nidril-backup-trial'
 const SHOWN_WEAKNESSES = 200
+const SHOWN_IN_COLUMN = 30
 const URGENCY_BADGES = { now: 'failed', soon: 'awaiting_approval', plan: 'cancelled', watch: '' }
 
 const STATES = {
@@ -412,10 +413,39 @@ export function screens({ t, element, button, when, soon, act }) {
     return lines.length ? log : nothing(text ? 'noMatch' : 'noJournal')
   }
 
+  // The four questions anyone may ask about an application, without opening anything.
+  const inShortPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const text = (...lines) => box('div', null, ...lines.filter(Boolean).map((line) => (typeof line === 'string' ? element('p', line) : line)))
+    const scanned = read(`vulnerabilities ${row.name}`)
+    const report = scanned === undefined ? null : facts.report(scanned)
+    const isJoined = facts.signin(read('signin')).items.some((one) => one.name === row.name && one.join !== 'none')
+    const reach = report ? t({ public: 'whyPublic', private: 'whyPrivate', none: 'whyNone', unknown: 'whyUnknown' }[report.exposure]) : t('reachUnread')
+    const { made } = row
+    const origin = made?.image ? element('code', made.image) : made?.source ? outside(made.source, made.source) : null
+    const parts = [t(row.kind), made?.database ? t('ownDatabase') : null, made?.cache ? t('cache') : null].filter(Boolean).join(' · ')
+    const own = facts.followed(data.flaws, { application: row.name }).filter((one) => one.agent === row.agent)
+    const open = own.filter(facts.isOpenFlaw)
+    const people = [...new Set(open.map((one) => one.person).filter(Boolean))].sort()
+    const keepers = facts.keepers(data.rules, row, data.agents.find((one) => one.agent === row.agent))
+    const care = [keepers.length ? t('careRights').replace('{names}', keepers.join(', ')) : null, people.length ? t('careFlaws').replace('{names}', people.join(', ')) : null].filter(Boolean)
+    const none = !report ? t('flawsUnread') : report.total ? t('flawsSettled') : t('flawsNone')
+    const told = open.length ? `${count('flawsOpen', open.length)} ${t('flawsWorst').replace('{urgency}', t(`urgency_${open[0].urgency}`).toLocaleLowerCase(act.language()))}` : none
+    const more = own.length ? link(t('followUp'), `#security/${encodeURIComponent(row.name)}`, 'quiet') : null
+    const answers = [
+      [t('askReach'), text(reach, isJoined ? t('withSignin') : null)],
+      [t('askBuilt'), text(parts, origin)],
+      [t('askCare'), text(...(care.length ? care : [t('careNobody')]))],
+      [t('askFlaws'), text(told, report?.scanned ? `${t('lastScan')} ${when(report.scanned)}` : null, more)],
+    ]
+    return panel(t('inShort'), box('dl', 'questions', ...answers.map(([question, answer]) => box('div', null, element('dt', question), box('dd', null, answer)))))
+  }
+
   const serviceBody = {
     summary: (row, data) => {
       const history = data.changes.filter((change) => change.agent === row.agent && change.name === row.name)
       return [
+        inShortPanel(data, row),
         stats(
           stat('check', t('state'), stateBadge(row.state), t('measuredState')),
           stat('data', t('memory'), size(row.memory), t('usageNote')),
@@ -1989,12 +2019,80 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('usesTitle'), body, look, t('usesNote'))]
   }
 
-  const securityPage = (data) => {
+  const FLAW_BADGES = { new: 'failed', todo: 'awaiting_approval', progress: 'running', partial: 'awaiting_approval', fixed: 'succeeded', not_applicable: 'cancelled' }
+  const canDecide = (data, agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).canDecide
+
+  // Left and right move a flaw from its button; the button alone asks for the rest.
+  const moveButton = (data, one) => {
+    const states = facts.FLAW_STATES.filter((state) => state !== facts.NOT_APPLICABLE || canDecide(data, one.agent) || one.state === state)
+    const node = button(t('moveFlaw'), () => act.followFlaw(one, states), 'quiet')
+    node.dataset.flaw = `${one.agent} ${one.name} ${one.id}`
+    node.setAttribute('aria-label', `${t('moveFlaw')} · ${one.id} · ${one.name} · ${t(`flaw_${one.state}`)}`)
+    node.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight')
+    node.addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return
+      event.preventDefault()
+      const isForward = (event.key === 'ArrowRight') !== (document.documentElement.dir === 'rtl')
+      const state = facts.besideFlaw(one.state, isForward ? 1 : -1)
+      if (states.includes(state)) act.moveFlaw(one, state)
+    })
+    return node
+  }
+
+  const flawFacts = (one) => {
+    const where = one.name === 'host' ? t('hostSystem') : one.name
+    const why = one.reason ? `${t(`reason_${one.reason}`)} · ${t('untilDate')} ${when(one.until)}` : one.state === 'fixed' && !one.changedBy ? t('scanGone') : null
+    return {
+      title: box('div', null, outside(one.id, `https://osv.dev/vulnerability/${encodeURIComponent(one.id)}`), element('small', [`${one.package} ${one.version ?? ''}`.trim(), t(`severity_${one.severity}`)].join(' · '), 'muted block-text')),
+      place: box('div', null, element('b', where), element('small', one.agent, 'muted block-text')),
+      person: element('span', one.person ?? t('nobodyInCharge'), one.person ? null : 'muted'),
+      urgency: facts.isOpenFlaw(one) ? element('span', t(`urgency_${one.urgency}`), `badge ${URGENCY_BADGES[one.urgency]}`) : null,
+      why: why ? element('small', why, 'muted block-text') : null,
+    }
+  }
+
+  const followPanel = (data, [application = '', person = '']) => {
+    const names = [...new Set(data.flaws.map((one) => one.application))].sort()
+    const people = [...new Set(data.flaws.map((one) => one.person).filter(Boolean))].sort()
+    const found = facts.followed(data.flaws, { application, person }).filter((one) => act.matches([one.id, one.package, one.name, one.agent, one.person ?? '']))
+    const isList = act.look('flaws') === 'list'
+    const go = (name, who) => act.go(`security/${encodeURIComponent(name)}/${encodeURIComponent(who)}`)
+    const views = box('div', 'segmented', ...['columns', 'list'].map((view) => {
+      const node = button(t(`flaws_${view}`), () => act.prefer('flaws', view))
+      node.setAttribute('aria-pressed', String(act.look('flaws') === view))
+      return node
+    }))
+    views.setAttribute('role', 'group')
+    views.setAttribute('aria-label', t('followUp'))
+    const tools = box('div', 'actions flaw-tools',
+      choice(t('service'), [['', t('allApplications')], ...names.map((name) => [name, name === 'host' ? t('hostSystem') : name])], application, (name) => go(name, person)),
+      choice(t('inCharge'), [['', t('allPeople')], [facts.NOBODY, t('nobodyInCharge')], ...people.map((name) => [name, name])], person, (who) => go(application, who)),
+      views)
+    const column = (state) => {
+      const ones = found.filter((one) => one.state === state)
+      const cards = ones.slice(0, SHOWN_IN_COLUMN).map((one) => {
+        const { title, place, person: who, urgency, why } = flawFacts(one)
+        return box('li', 'flaw-card', title, place, box('p', null, element('small', `${t('inCharge')} : `, 'muted'), who), why, box('div', 'flaw-foot', urgency, moveButton(data, one)))
+      })
+      const more = ones.length > cards.length ? element('p', t('sysMore').replace('{count}', String(ones.length - cards.length)), 'muted note') : null
+      return box('section', 'flaw-column', box('h3', null, element('span', t(`flaw_${state}`)), element('small', String(ones.length), 'muted')), cards.length ? box('ul', null, ...cards) : null, more)
+    }
+    const rows = () => found.slice(0, SHOWN_WEAKNESSES).map((one) => {
+      const { title, place, person: who, urgency, why } = flawFacts(one)
+      return [box('div', null, element('span', t(`flaw_${one.state}`), `badge ${FLAW_BADGES[one.state]}`), why), title, place, urgency ?? '—', who, moveButton(data, one)]
+    })
+    const list = () => box('div', 'prose', table(t('followUp'), ['state', 'flaw', 'service', 'urgency', 'inCharge', ''], rows()))
+    const content = () => (isList ? list() : box('div', 'flaw-board', ...facts.FLAW_STATES.map(column)))
+    const body = found.length ? content() : nothing(data.flaws.length ? 'noMatch' : 'noFollowUp')
+    return [panel(t('followUp'), body, data.flaws.length ? tools : null, t('followUpNote'))]
+  }
+
+  const securityPage = (data, params = []) => {
     const { reports, items, aside } = facts.weaknesses(data.agents, data.readings)
     const mayDecide = (agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).canDecide
     const scanners = data.rows.filter((row) => row.unit === SCAN && row.managed)
     const scan = scanners.map((row) => button(scanners.length > 1 ? `${t('scanNow')} · ${row.agent}` : t('scanNow'), () => act.change(row, `start ${SCAN}`, 'scanNow'), 'primary'))
-    if (!reports.length) return [...hardeningPanel(data), ...supportPanel(data), ...accountsPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan), ...assistantPanel(data)]
+    if (!reports.length) return [...hardeningPanel(data), ...supportPanel(data), ...accountsPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan), ...(data.flaws.length ? followPanel(data, params) : []), ...assistantPanel(data)]
     const isImage = (item) => data.rows.some((row) => row.agent === item.agent && row.name === item.name && row.kind === 'image')
     const many = (level) => String(items.filter((item) => item.urgency === level).length)
     const matching = items.filter((item) => act.matches([item.id, item.package, item.name, item.agent]))
@@ -2027,6 +2125,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ...accountsPanel(data),
       ...(reports.some((one) => one.hidesExploited) ? [element('p', t('hidesExploited'), 'notice')] : []),
       searchBar(t('search'), matching.length, ...scan),
+      ...followPanel(data, params),
       ...componentsPanel(data),
       flaws('flawsToTreat', matching.filter(facts.isActionable), emptyOf(items.length ? 'noFlawToTreat' : 'noFlaw'), 'flawsToTreatNote'),
       flaws('flawsWaiting', matching.filter((item) => !facts.isActionable(item)), emptyOf('noFlawWaiting'), 'flawsWaitingNote'),

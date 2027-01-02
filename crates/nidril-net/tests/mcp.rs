@@ -37,7 +37,7 @@ fn tool(name: &str, arguments: Value) -> Value {
 fn logs_are_read_through_the_operator_api_and_nothing_else_is_done() {
     let mut calls = Vec::new();
     let list = send(json!({ "id": 1, "method": "tools/list" }), &mut calls).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 12);
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 13);
     assert!(send(json!({ "method": "notifications/initialized" }), &mut calls).is_none());
 
     let read = send(
@@ -70,6 +70,10 @@ fn logs_are_read_through_the_operator_api_and_nothing_else_is_done() {
     calls.clear();
     for bad in [
         tool("accept", json!({ "agent": "lab", "unit": "shop" })),
+        tool(
+            "flaw",
+            json!({ "agent": "lab", "application": "shop", "flaw": "CVE-2021-1", "state": "fixed" }),
+        ),
         tool("advance", json!({ "agent": "lab", "unit": "shop" })),
         tool(
             "vulnerabilities",
@@ -82,6 +86,8 @@ fn logs_are_read_through_the_operator_api_and_nothing_else_is_done() {
         assert_eq!(reply["result"]["isError"], true);
     }
     assert!(calls.is_empty(), "{calls:?}");
+    send(tool("flaws", json!({})), &mut calls).unwrap();
+    assert_eq!(calls, ["flaws {}"]);
     let refused = send(tool("audit", json!({})), &mut calls).unwrap();
     assert_eq!(refused["result"]["isError"], true);
 }
@@ -104,6 +110,8 @@ fn started_to_act_it_offers_every_call_of_the_api_once() {
     }
     let told = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap();
     assert_eq!(told("agents")["annotations"]["readOnlyHint"], true);
+    assert_eq!(told("flaws")["annotations"]["readOnlyHint"], true);
+    assert_eq!(told("flaw")["annotations"]["destructiveHint"], true);
     assert_eq!(told("grant")["annotations"]["destructiveHint"], true);
 }
 

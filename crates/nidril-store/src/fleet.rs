@@ -411,6 +411,8 @@ impl Store {
             .execute("DELETE FROM enrolments WHERE agent = ?1", [agent])?;
         self.connection
             .execute("DELETE FROM heartbeats WHERE agent = ?1", [agent])?;
+        self.connection
+            .execute("DELETE FROM flaws WHERE agent = ?1", [agent])?;
         Ok(())
     }
 

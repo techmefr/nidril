@@ -96,8 +96,14 @@ test('every drawn screen has a name and a sentence in every language', () => {
   for (const name of Object.keys(drawn)) for (const words of Object.values(messages)) assert.ok(words[name] && words[`${name}Help`], name)
 })
 
+test('the sample tells its flaws as the controller does', async () => {
+  const api = JSON.parse(readFileSync(new URL('../../crates/nidril-net/openapi.json', import.meta.url), 'utf8'))
+  const { required } = api.components.schemas.Flaw
+  for (const one of await demo('flaws')) assert.deepEqual(Object.keys(one).sort(), [...required].sort(), one.flaw)
+})
+
 test('the sample answers what the drawn screens ask', async () => {
-  for (const name of ['agents', 'jobs', 'services', 'audit', 'health', 'rules', 'boards']) assert.ok(await demo(name), name)
+  for (const name of ['agents', 'jobs', 'services', 'audit', 'health', 'rules', 'boards', 'flaws']) assert.ok(await demo(name), name)
   const read = async (id) => (await demo('job', { id })).output
   assert.match(await read(8), /changes=.*create/)
   assert.match(await read(12), /ActiveState=active/)

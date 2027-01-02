@@ -186,6 +186,46 @@ Only `held` hides a flaw, and only when the decisions were read after the report
 They are kept in `/var/lib/nidril-decisions`, as many as fit in one reply, about 50
 for a host. MCP offers the list, and no way to decide.
 
+## Following the corrections
+
+The Security screen shows where the correction of each flaw stands, in columns or as a list,
+with the person in charge. It narrows to an application, a person or a few words.
+
+| State | Meaning |
+| --- | --- |
+| `new` | found by a scan, and nobody has said anything yet |
+| `todo`, `progress`, `partial` | to fix, being fixed, fixed in part |
+| `fixed` | said by someone, or no longer found |
+| `not_applicable` | accepted for the reason `protected`, `unused` or `mistaken` |
+
+**Move** changes the state and the person. From the keyboard, the left and right arrows on that
+button move the flaw by one column. It takes the right to deploy `vulnerabilities`; each attempt
+is in the audit trail, with the former state and the new one, a refused one too. The person is a name:
+it gives no right, and nobody is told.
+
+The controller learns from the answers of the hosts, whoever asked for them:
+
+- a flaw of a report that was not followed is `new`;
+- one that a later report no longer has is `fixed`, and `new` again if it comes back, also when
+  someone had said it was fixed;
+- `not_applicable` is the decision described above: it is asked of the host as `accept`, waits
+  for an approval where changes do, and ends with it. Leaving that state is `reopen`. A flaw that
+  comes back while its decision still holds does not apply either;
+- one put off, or accepted for another reason, still applies and stays in its column.
+
+Nothing is read by itself: the board is as recent as the last reading of the reports, which
+**Measure** starts. A report that was cut proves nothing, so what it leaves out is not `fixed`.
+This is always so for the system, whose report has one line per package. What was fixed 90 days
+ago is forgotten, as is what belongs to an application or a host that is gone.
+
+`flaws` and `flaw` do the same from [the API](api.md#following-the-flaws). MCP offers the first;
+the second only when it is started to act.
+
+The summary of an application answers four questions in plain words: who can reach it, what it
+is built with, who takes care of it, and whether it has known flaws. Who takes care of it is
+whoever may deploy it, as far as the reader may see the rules, and whoever is in charge of its
+flaws.
+
 ## Reading and asking
 
 `vulnerabilities <application>` needs the right to read the resource

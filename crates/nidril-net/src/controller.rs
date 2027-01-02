@@ -1,5 +1,6 @@
 mod api;
 mod boards;
+mod flaws;
 
 use crate::{inventory, wire};
 use aws_lc_rs::digest::{digest, SHA256};
@@ -882,6 +883,12 @@ impl Controller {
             _ => return Err(ControllerError::NotExpected),
         }
         state.store.set_output(id, output)?;
+        if next == JobState::Succeeded {
+            // The job is done either way: the next reading tells the same again.
+            if let Err(e) = flaws::learn(&mut state.store, &job, output, now()) {
+                eprintln!("the follow-up of the flaws was not written: {e}");
+            }
+        }
         Ok(())
     }
 

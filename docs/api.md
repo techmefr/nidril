@@ -19,6 +19,8 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 | `join`, `leave` | `{"organisation","team","principal"}` |
 | `board` | `{"version","name","panels"}`, each panel as the schema says |
 | `unboard` | `{"name"}` |
+| `flaws` | `{}` or `agent`, `application`, `state`, `person` |
+| `flaw` | `{"agent","application","flaw"}` and `state`, `person` or both, with `reason` for `not_applicable` |
 
 `schema` answers the OpenAPI description of every call.
 
@@ -38,6 +40,20 @@ names it. `members` tells the teams one is in, and those of the organisations on
 
 `boards` gives one's own dashboards, `board` keeps one under its name, twenty at most, and
 `unboard` forgets it.
+
+## Following the flaws
+
+`flaws` lists the known flaws of the hosts where one may read `vulnerabilities`, with the state of
+their correction and the person in charge. `flaw` changes either, with the right to deploy
+`vulnerabilities`; an empty `person` means nobody. See
+[the states](vulnerabilities.md#following-the-corrections).
+
+    nidril-fleet api <operator-dir> <controller-address> flaw \
+      '{"agent":"web-1","application":"shop","flaw":"CVE-2021-44906","state":"progress","person":"Ana"}'
+
+`not_applicable` takes a `reason`: `protected`, `unused` or `mistaken`. The host keeps it, so the
+answer then names a `job`, and `state` is still the former one until that job succeeds. It is the
+same when a flaw leaves that state. Otherwise `job` is `null`.
 
 ## Jobs
 

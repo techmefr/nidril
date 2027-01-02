@@ -1053,3 +1053,26 @@ test('hosts linked together say their lines, what they lend and what they use', 
   })
   assert.equal(facts.freeMeshAddress(['10.91.0.1', '10.91.0.3']), '10.91.0.2')
 })
+
+const followed = (flaw, state, more = {}) => ({ agent: 'web-1', application: 'shop', flaw, state, person: null, reason: null, until: null, severity: 'high', score: '7.5', exploited: false, package: 'a', version: '1', fixed_version: '2', exposure: 'public', scanned_at: 1, changed_at: 1, changed_by: null, ...more })
+
+test('the follow-up puts the most urgent first and narrows to an application or a person', () => {
+  const all = [followed('CVE-1', 'new', { severity: 'low' }), followed('CVE-2', 'todo', { exploited: true, person: 'Ana' }), followed('CVE-3', 'fixed', { application: 'wiki' }), followed('CVE-4', 'strange')]
+  const ids = (wanted) => facts.followed(all, wanted).map((one) => one.id)
+  assert.deepEqual(ids(), ['CVE-2', 'CVE-3', 'CVE-1'])
+  assert.deepEqual([ids({ application: 'wiki' }), ids({ person: 'Ana' }), ids({ person: facts.NOBODY })], [['CVE-3'], ['CVE-2'], ['CVE-3', 'CVE-1']])
+  assert.deepEqual(facts.followed(all).filter(facts.isOpenFlaw).map((one) => one.urgency), ['now', 'watch'])
+})
+
+test('a flaw moves one column at a time and never out of the board', () => {
+  assert.deepEqual(facts.FLAW_STATES.map((state) => facts.besideFlaw(state, 1)), ['todo', 'progress', 'partial', 'fixed', 'not_applicable', null])
+  assert.deepEqual(facts.FLAW_STATES.map((state) => facts.besideFlaw(state, -1)), [null, 'new', 'todo', 'progress', 'partial', 'new'])
+  assert.ok(!facts.reasonsNotApplicable.includes('nofix'))
+})
+
+test('whoever may deploy an application takes care of it, unless it is denied', () => {
+  const agent = { agent: 'web-1', place: { organisation: 'home', project: 'site', environment: 'production' } }
+  const rule = (principal, more) => ({ principal, effect: 'allow', verb: 'deploy', organisation: 'home', ...more })
+  const rules = [rule('@web'), rule('bob', { verb: 'read' }), rule('eve', { resource: 'wiki' }), rule('max'), rule('max', { effect: 'deny' }), rule('ana', { resource: 'shop' })]
+  assert.deepEqual(facts.keepers(rules, { name: 'shop', unit: null }, agent), ['@web', 'ana'])
+})

@@ -4,6 +4,11 @@ const place = { organisation: 'exemple', project: 'site', environment: 'producti
 
 const NOW = Math.floor(Date.now() / 1000)
 
+const flaw = (application, id, state, words, more = {}) => {
+  const [severity, score, name, version, fixed] = words.split(' ')
+  return { agent: 'web-1', application, flaw: id, state, person: null, reason: null, until: null, severity, score, exploited: false, package: name, version, fixed_version: fixed, exposure: 'public', scanned_at: 1767225600, changed_at: 1767225600, changed_by: null, ...more }
+}
+
 const DATA = {
   services: [
     { name: 'Blog', url: 'https://blog.example', project: 'Publication' },
@@ -117,6 +122,14 @@ const DATA = {
         { kind: 'host', title: 'Disque de la machine absente', host: 'web-9', measure: 'disk', hours: 168 },
       ],
     },
+  ],
+  flaws: [
+    flaw('shop', 'CVE-2021-44906', 'todo', 'critical 9.8 minimist 1.2.0 1.2.6', { person: 'Ana', changed_by: 'demo', changed_at: NOW - 7200 }),
+    flaw('shop', 'CVE-2020-8203', 'progress', 'high 7.4 lodash 4.17.15 4.17.19', { person: 'Karim', changed_by: 'demo', changed_at: NOW - 90000 }),
+    flaw('shop', 'CVE-2020-28500', 'not_applicable', 'medium 5.3 lodash 4.17.15 4.17.21', { reason: 'unused', until: NOW + 31000000, changed_by: 'demo', changed_at: NOW - 400000 }),
+    flaw('shop', 'CVE-2022-46175', 'fixed', 'high 8.8 json5 1.0.1 1.0.2', { person: 'Ana' }),
+    flaw('wiki', 'CVE-2023-44487', 'partial', 'high 7.5 nghttp2 1.52.0 1.57.0', { exploited: true, exposure: 'private', person: 'Karim', changed_by: 'demo', changed_at: NOW - 200000 }),
+    flaw('wiki', 'CVE-2021-44906', 'new', 'critical 9.8 minimist 1.2.0 -', { exposure: 'private', fixed_version: null }),
   ],
   members: [
     { organisation: 'exemple', team: 'web', principal: 'ana' },

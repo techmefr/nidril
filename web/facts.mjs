@@ -1260,6 +1260,8 @@ const KINDS = ['postponed', 'accepted']
 const BACK = ['ended', 'exploited', 'exposed', 'fixable']
 
 export const choices = Object.keys(CHOICES)
+// What is planned, or waits for a fix, still applies.
+export const reasonsNotApplicable = ['protected', 'unused', 'mistaken']
 export const reasonsFor = (isFixed) => REASONS.filter((reason) => reason !== 'nofix' || !isFixed)
 
 export function decisionAction({ application, flaw, choice, reason }) {
@@ -1304,6 +1306,38 @@ export function weaknesses(agents, readings, now = Date.now() / 1000) {
     place(SEVERITIES, a.severity) - place(SEVERITIES, b.severity) ||
     Number(b.score ?? 0) - Number(a.score ?? 0)
   return { reports, items: items.sort(order), aside: decided.filter((one) => one.isHeld) }
+}
+
+// Where the correction of a flaw stands, in the order of the board.
+export const FLAW_STATES = ['new', 'todo', 'progress', 'partial', 'fixed', 'not_applicable']
+export const NOT_APPLICABLE = 'not_applicable'
+export const NOBODY = '-'
+const SETTLED = ['fixed', NOT_APPLICABLE]
+export const isOpenFlaw = ({ state }) => !SETTLED.includes(state)
+
+// The most urgent first. Nobody in charge is asked for like anyone else.
+export function followed(flaws, { application = '', person = '' } = {}) {
+  return flaws
+    .filter((one) => FLAW_STATES.includes(one.state))
+    .map(({ flaw, application: name, exploited, fixed_version: fixed, changed_at: changedAt, changed_by: changedBy, ...one }) => {
+      const item = { ...one, id: flaw, name, isExploited: exploited, fixed, changedAt, changedBy }
+      return { ...item, urgency: urgency(item, one.exposure) }
+    })
+    .filter((one) => (!application || one.name === application) && (!person || (one.person ?? NOBODY) === person))
+    .sort((a, b) => place(URGENCIES, a.urgency) - place(URGENCIES, b.urgency) || Number(b.score ?? 0) - Number(a.score ?? 0) || a.id.localeCompare(b.id))
+}
+
+// The next column on that side, or none. What does not apply is taken up again as new.
+export function besideFlaw(state, side) {
+  if (state === NOT_APPLICABLE) return side < 0 ? FLAW_STATES[0] : null
+  return FLAW_STATES[FLAW_STATES.indexOf(state) + side] ?? null
+}
+
+// Who may change an application, as far as the rules one may read tell it.
+export function keepers(rules, row, agent) {
+  const named = (effect) => rules.filter((rule) => rule.effect === effect && rule.verb === 'deploy' && reaches(rule, row, agent)).map(({ principal }) => principal)
+  const denied = named('deny')
+  return [...new Set(named('allow'))].filter((one) => !denied.includes(one)).sort()
 }
 
 const DOMAIN = /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?!\d+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/

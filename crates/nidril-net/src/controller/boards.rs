@@ -45,7 +45,7 @@ enum Panel {
     },
 }
 
-fn is_plain(text: &str, most: usize) -> bool {
+pub(super) fn is_plain(text: &str, most: usize) -> bool {
     !text.trim().is_empty() && text.chars().count() <= most && !text.chars().any(char::is_control)
 }
 

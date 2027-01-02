@@ -47,6 +47,7 @@ const LOOKS = {
   type: ['asap', 'space', 'manrope', 'plex'],
   mode: ['essential', 'expert'],
   graph: ['led', 'curve'],
+  flaws: ['columns', 'list'],
 }
 
 function look(name, wanted = localStorage.getItem(name)) {
@@ -276,6 +277,10 @@ const pause = (time) => new Promise((resolve) => setTimeout(resolve, time))
 
 async function settle(agent, action) {
   const { id } = await call('submit', { agent, key: crypto.randomUUID(), action })
+  return ended(id)
+}
+
+async function ended(id) {
   for (let turn = 0; turn < ASK_TIMES; turn += 1) {
     const job = await call('job', { id })
     if (JOB_ENDS.includes(job.state) || job.state === AWAITING) return job
@@ -989,6 +994,38 @@ async function reopenFlaw({ agent, name, id }) {
   if (await ask(`${t('reopenFlaw')} · ${id}`, t('reopenFlaw'), [], `${name} · ${agent}\n${t('reopenHelp')}`)) await changeDecision(agent, `reopen ${name} ${id}`)
 }
 
+// What does not apply is kept by the host, which answers later than the controller.
+async function moveFlaw({ agent, name, id, state: former }, state, person) {
+  const body = { agent, application: name, flaw: id, ...(state === former ? {} : { state }), ...(person === undefined ? {} : { person }) }
+  if (state === facts.NOT_APPLICABLE && state !== former) {
+    const values = await ask(`${t('flaw_not_applicable')} · ${id}`, t('moveFlaw'), [{ name: 'reason', options: facts.reasonsNotApplicable.map((reason) => `reason_${reason}`) }], `${name} · ${agent}\n${t('dropFlawHelp')}`)
+    if (!values) return
+    body.reason = values.reason.slice('reason_'.length)
+  }
+  try {
+    const { job: asked } = await call('flaw', body)
+    const job = asked === null ? null : await ended(asked)
+    if (job?.state === 'succeeded') await settle(agent, 'decisions')
+    if (asked === null || job?.state === 'succeeded') toast('succeeded', t('flawMoved'), `${id} · ${t(`flaw_${state}`)}`)
+    else if (job?.state === AWAITING) toast('running', t(AWAITING), t('flawWaits'))
+    else toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    await load()
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+  $('screen').querySelector(`[data-flaw="${CSS.escape(`${agent} ${name} ${id}`)}"]`)?.focus()
+}
+
+async function followFlaw(one, states) {
+  const fields = [
+    { name: 'state', options: states, labels: Object.fromEntries(states.map((state) => [state, t(`flaw_${state}`)])), value: one.state },
+    { name: 'inCharge', value: one.person ?? '', optional: true },
+  ]
+  const values = await ask(`${t('moveFlaw')} · ${one.id}`, t('moveFlaw'), fields, `${one.name} · ${one.agent}\n${t('moveFlawHelp')}`)
+  const isSame = !values || (values.state === one.state && values.inCharge === (one.person ?? ''))
+  if (!isSame) await moveFlaw(one, values.state, values.inCharge)
+}
+
 async function changeVariable(host, action, done, after = 'variableRestart') {
   toast('running', t('sent'), action.split(' ').slice(0, 3).join(' '))
   try {
@@ -1632,6 +1669,8 @@ const drawn = screens({
     refuse: refuseVisitor,
     decide: decideFlaw,
     reopen: reopenFlaw,
+    moveFlaw,
+    followFlaw,
     setVariable,
     setChannel,
     setDrain,
@@ -1968,12 +2007,13 @@ async function gather(wanted) {
   const readings = new Map(latest.map(([key, id]) => [key, { id, output: outputs.get(id) }]))
   const rules = wanted === 'service' ? await call('rules') : []
   const boards = wanted === 'boards' ? await call('boards') : []
+  const flaws = ['service', 'security'].includes(wanted) ? await call('flaws') : []
   // Only the sample has a release history: the controller does not collect it yet.
   const releases = sample ? deployments(await (await fetch('sample.json')).json()) : null
   const now = Date.now()
   if (now - (samples.at(-1)?.at ?? 0) >= REFRESH / 2) samples.push(facts.sample(agents, now))
   if (samples.length > SAMPLES_KEPT) samples.shift()
-  return { agents, jobs, services, audit, health, readings, rules, boards, releases }
+  return { agents, jobs, services, audit, health, readings, rules, boards, flaws, releases }
 }
 
 async function read(wanted) {

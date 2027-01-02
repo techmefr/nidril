@@ -88,9 +88,13 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         return Ok((Verb::Read, "host".into()));
     }
     match action.parse::<Action>() {
-        Ok(Action::Status(application)) => Ok((Verb::Read, application)),
+        Ok(Action::Status(application) | Action::Builds(application)) => {
+            Ok((Verb::Read, application))
+        }
         // A right of its own: reading a status is not reading journals.
-        Ok(Action::Logs(_) | Action::Find { .. }) => Ok((Verb::Read, "logs".into())),
+        Ok(Action::Logs(_) | Action::Find { .. } | Action::Build { .. }) => {
+            Ok((Verb::Read, "logs".into()))
+        }
         // Neither is knowing where an application is weak.
         Ok(Action::Vulnerabilities(_) | Action::Explanation(_) | Action::Decisions) => {
             Ok((Verb::Read, "vulnerabilities".into()))
@@ -948,6 +952,15 @@ mod tests {
         assert_eq!(
             need("variables").unwrap(),
             (Verb::Read, "variables".to_string())
+        );
+        // Seeing that it was published is not reading its journal.
+        assert_eq!(
+            need("builds shop").unwrap(),
+            (Verb::Read, "shop".to_string())
+        );
+        assert_eq!(
+            need("build shop 3").unwrap(),
+            (Verb::Read, "logs".to_string())
         );
         assert_eq!(
             need("share company shop").unwrap(),

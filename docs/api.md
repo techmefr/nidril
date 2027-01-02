@@ -138,6 +138,11 @@ Releases shown by steps: `stages`, `advance` and `abandon`, which takes the righ
 roll back. Releases kept for their open pages: `pages` and `drop`. Copies of
 pages: `copies`, and `refresh`, which takes the right to deploy.
 
+`builds <application>` lists its last publications, with the right to read it: number,
+state, `live` or the preview, commit, then when it was asked, started and ended, in
+seconds. `build <application> <number>` gives the end of its journal, with the right to
+read `logs`.
+
 ## Services and containers
 
 `start`, `stop` and `restart <unit>` act only on

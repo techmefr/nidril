@@ -504,3 +504,14 @@ test('copies of pages are asked for and told as the host sees them', () => {
   assert.equal(items.length, 1)
   assert.deepEqual(facts.measures('web-1', 'applications=\nservices=\ncopies=on').map((one) => one.action), ['copies'])
 })
+
+test('publications are read with the time they took, and a wrong line is left out', () => {
+  const output = `4 running live - 100 110 -\n3 failed feat-x ${'a'.repeat(40)} 50 52 60\n2 succeeded live ${'b'.repeat(40)} 10 12 42\n1 queued live - 5 - -\nx running live - 1 2 3\n9 odd live - 1 2 3`
+  const list = facts.builds(output, 130)
+  assert.deepEqual(list.map(({ id, seconds }) => [id, seconds]), [[4, 20], [3, 8], [2, 30], [1, null]])
+  assert.deepEqual([list[0].commit, list[0].preview, list[1].preview], [null, null, 'feat-x'])
+  assert.equal(facts.usualTime(list), 30)
+  assert.equal(facts.usualTime([]), null)
+  assert.deepEqual(facts.builds(undefined, 1), [])
+  assert.ok(facts.measures('web', 'applications=\nservices=\nbuilds=shop').some(({ action }) => action === 'builds shop'))
+})

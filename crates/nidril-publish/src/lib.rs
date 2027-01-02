@@ -5,6 +5,7 @@
 mod access;
 mod artifact;
 mod build;
+mod builds;
 mod check;
 mod config;
 mod copies;

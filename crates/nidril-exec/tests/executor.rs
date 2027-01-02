@@ -536,3 +536,41 @@ fn a_sealed_variable_is_passed_on_and_its_answer_told() {
     assert!(Executor::new([]).unwrap().execute(&action).is_err());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn publications_are_read_by_application_and_their_journals_are_masked() {
+    let root = std::env::temp_dir().join(format!("nidril-builds-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("board"), "2 failed live - 10 11 12\n").unwrap();
+    fs::write(
+        root.join("log-2"),
+        "compiling\nTOKEN=abc\nthe build failed\n",
+    )
+    .unwrap();
+    let executor = Executor::new([])
+        .unwrap()
+        .building(&format!("shop={}", root.display()))
+        .unwrap();
+    let run = |line: &str| executor.execute(&line.parse().unwrap());
+    assert!(run("capabilities").unwrap().ends_with("\nbuilds=shop"));
+    assert_eq!(run("builds shop").unwrap(), "2 failed live - 10 11 12");
+    let journal = run("build shop 2").unwrap();
+    assert!(journal.contains("compiling") && journal.ends_with("the build failed"));
+    assert!(!journal.contains("abc"), "{journal}");
+    assert!(run("build shop 3").unwrap_err().contains("no publication"));
+    assert!(run("builds blog").is_err() && run("build blog 2").is_err());
+    for bad in [
+        "builds",
+        "builds ../x",
+        "build shop",
+        "build shop ../board",
+        "build shop -1",
+        "build shop 1 2",
+    ] {
+        assert!(bad.parse::<Action>().is_err(), "{bad}");
+    }
+    for bad in ["shop", "shop=relative", "../x=/tmp"] {
+        assert!(Executor::new([]).unwrap().building(bad).is_err(), "{bad}");
+    }
+    fs::remove_dir_all(&root).unwrap();
+}

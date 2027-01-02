@@ -7,6 +7,7 @@ use crate::{
     Outcome,
 };
 use std::{
+    collections::BTreeSet,
     io::{self, BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
     sync::Arc,
@@ -261,6 +262,19 @@ pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
                     }
                 }
                 thread::sleep(DESK);
+            }
+        });
+    }
+    if let Some(directory) = publisher.config.builds.clone() {
+        let teller = publisher.clone();
+        thread::spawn(move || {
+            let mut told = BTreeSet::new();
+            loop {
+                if let Err(e) = teller.note_builds(&directory, &mut told) {
+                    eprintln!("publications not listed: {e}");
+                    thread::sleep(LOOK);
+                }
+                thread::sleep(Duration::from_secs(1));
             }
         });
     }

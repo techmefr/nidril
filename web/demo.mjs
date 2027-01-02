@@ -100,7 +100,7 @@ const OUTPUTS = {
   13: 'ActiveState=active\nNRestarts=1\nMemoryCurrent=134217728',
   27: `at=${NOW}\nwiki newer ${NOW - 86400}\nnight wiki ok ${NOW - 604800}`,
   26: `tool=fail2ban\nat=${NOW}\nnever=127.0.0.1,100.64.0.0/10\nstate=up\nwatch sshd\nwatch nidril-web\nblocked 203.0.113.9 nidril-web ${NOW + 1800}\nblocked 2001:db8::7 sshd ${NOW + 7200}`,
-  22: 'key=demo\napp shop\nset shop MAIL_PASSWORD\nset shop STRIPE_KEY\napp shop@previews\nset shop@previews STRIPE_KEY\napp wiki',
+  22: 'key=demo\napp shop\nset shop MAIL_PASSWORD\nset shop STRIPE_KEY\napp shop@previews\nset shop@previews STRIPE_KEY\napp wiki\napp shop@forge\nset shop@forge TOKEN\napp blog@forge',
   21: 'at=1767225600\nlast=1767225600\nfailed=-\nnext=1767312000\nstorage=ok\nplace=here\nsize=734003200\ncopies=11\ntrial=ok 1767225600 48\ndatabase notes\nfiles wiki\ncontroller nidril',
   20: 'enabled=yes\nopenable=80,443,8443\ntcp 22 host\ntcp 80 console\ntcp 443 console\nudp 51820 host\ntcp 9100 host wg0',
   19: 'at=1767225600\nshop.example.org valid 4102444800\nold.example.org untrusted 4102444800',

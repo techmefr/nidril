@@ -338,6 +338,15 @@ pkgs.testers.runNixOSTest {
         assert "set api@previews STAGE" in told and "set api@previews TOKEN" not in told, told
         machine.wait_until_succeeds("curl -fsS -H 'Host: feat-x--api.localhost' http://127.0.0.1/ | grep -qx feat-x", timeout=60)
 
+    with subtest("the token of the forge is given from the console, and the application never has it"):
+        assert execute(f"set api@forge TOKEN {seal('api@forge', 'TOKEN', 'forge-5e1-token')}").startswith("ok")
+        machine.succeed("grep -qx TOKEN=forge-5e1-token /var/lib/nidril-secrets/api/forge")
+        machine.succeed("test \"$(stat -c %a-%U /var/lib/nidril-secrets/api/forge)\" = 600-root")
+        assert "set api@forge TOKEN" in execute("variables")
+        machine.fail("grep -r forge-5e1 /var/lib/nidril-secrets/api/env /var/lib/nidril-variables")
+        machine.fail("systemctl cat nidril-ship-api nidril-app-api | grep -F secrets/api/forge")
+        machine.succeed("systemctl cat nidril-tell-nidril-ship-api | grep -F token:/var/lib/nidril-secrets/api/forge")
+
     with subtest("the branches of a Compose file are built and run with variables of their own"):
         assert execute(f"set stack@previews STAGE {seal('stack@previews', 'STAGE', 'trial-8d1')}").startswith("ok")
         machine.succeed("grep -q trial-8d1 /var/lib/nidril-secrets/stack/previews.env")

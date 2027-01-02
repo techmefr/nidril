@@ -101,6 +101,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      statuses = import ./nix/tests/statuses.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       metrics = import ./nix/tests/metrics.nix {
         inherit pkgs;
         module = self.nixosModules.default;

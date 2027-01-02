@@ -413,7 +413,7 @@ export function screens({ t, element, button, when, soon, act }) {
       panel(t('configuration'), configuration(row)),
       ...copiesPanel(data, row),
       ...imagesPanel(data, row),
-      ...variablesOf(data).filter((one) => one.agent === row.agent && ownerOf(one) === row.name).map((one) => variablesPanel(one, t(isOfPreviews(one) ? 'previewVariables' : 'secrets'))),
+      ...variablesOf(data).filter((one) => !isOfForge(one) && one.agent === row.agent && ownerOf(one) === row.name).map((one) => variablesPanel(one, t(isOfPreviews(one) ? 'previewVariables' : 'secrets'))),
     ],
     tasks: (row, data) => {
       const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
@@ -834,6 +834,9 @@ export function screens({ t, element, button, when, soon, act }) {
     })
 
   const OF_PREVIEWS = '@previews'
+  const OF_FORGE = '@forge'
+  const FORGE_TOKEN = 'TOKEN'
+  const isOfForge = ({ application }) => application.endsWith(OF_FORGE)
   const isOfPreviews = ({ application }) => application.endsWith(OF_PREVIEWS)
   const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
 
@@ -848,14 +851,29 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], rows, 'noVariable'), add, note)
   }
 
+  // The token is the only thing given here: its name is not asked.
+  const forgePanel = (list) => {
+    const rows = list.map(({ agent, key, application, variables }) => {
+      const isGiven = variables.includes(FORGE_TOKEN)
+      const give = button(t(isGiven ? 'replaceVariable' : 'giveToken'), () => act.setVariable({ agent, key, application, name: FORGE_TOKEN }))
+      const forget = button(t('removeVariable'), () => act.unsetVariable({ agent, application, name: FORGE_TOKEN }), 'danger')
+      const commands = [...(key ? [give] : []), ...(key && isGiven ? [forget] : [])]
+      return [element('b', application.slice(0, -OF_FORGE.length)), element('span', t(isGiven ? 'forgeTold' : 'forgeSilent'), `badge ${isGiven ? 'succeeded' : ''}`), agent, box('div', 'actions', ...commands)]
+    })
+    return panel(t('forgeStatuses'), table(t('forgeStatuses'), ['service', 'state', 'agent', 'commands'], rows, 'noMatch'), null, t('forgeStatusesNote'))
+  }
+
   const secretsPage = (data) => {
-    const all = variablesOf(data)
-    if (!all.length) return [nothing('neverMeasured')]
+    const every = variablesOf(data)
+    const forges = every.filter((one) => isOfForge(one) && act.matches([one.application, one.agent]))
+    const all = every.filter((one) => !isOfForge(one))
+    if (!every.length) return [nothing('neverMeasured')]
     const found = all.filter((one) => act.matches([one.application, one.agent, ...one.variables]))
     return [
       stats(stat('key', t('secrets'), String(all.reduce((total, one) => total + one.variables.length, 0)), t('allMachines')), stat('package', t('services'), String(all.filter((one) => !isOfPreviews(one)).length), t('allMachines'))),
       element('p', t('secretsNote'), 'notice calm'),
-      ...(found.length ? found.map((one) => variablesPanel(one)) : [nothing('noMatch')]),
+      ...(found.length || forges.length ? found.map((one) => variablesPanel(one)) : [nothing('noMatch')]),
+      ...(forges.length ? [forgePanel(forges)] : []),
     ]
   }
 

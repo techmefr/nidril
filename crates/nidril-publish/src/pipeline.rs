@@ -35,7 +35,7 @@ impl Publisher {
         Ok(Self { config, secrets })
     }
 
-    fn store(&self) -> Outcome<Store> {
+    pub(crate) fn store(&self) -> Outcome<Store> {
         Ok(Store::open(&self.config.state.join("publish.db"))?)
     }
 
@@ -519,7 +519,7 @@ impl Publisher {
 }
 
 /// A branch as a host name; a digest keeps "a/b" and "a-b" apart.
-fn preview_name(branch: &str) -> String {
+pub(crate) fn preview_name(branch: &str) -> String {
     let plain: String = branch
         .chars()
         .map(|c| match c {

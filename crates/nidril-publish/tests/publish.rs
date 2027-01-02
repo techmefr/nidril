@@ -986,6 +986,40 @@ fn a_pushed_branch_gets_its_own_preview_and_loses_it_when_deleted() {
     let (state, report) = ask("feat/x", &"0".repeat(40));
     assert_eq!(state, JobState::Succeeded, "{report}");
     assert_eq!(fs::read_dir(&previews).unwrap().count(), 0);
+    // The forge is told what became of each, never of a branch that went.
+    let told = publisher.statuses().unwrap();
+    let lines: Vec<&str> = told.lines().collect();
+    assert_eq!(lines.len(), 2, "{told}");
+    assert!(lines[0].starts_with(&format!("{commit} failure feat-y-")));
+    assert_eq!(lines[1], format!("{commit} success {name}.preview.test"));
+}
+
+#[test]
+fn each_commit_is_told_once_as_its_latest_publication_left_it() {
+    let lab = Lab::new();
+    let good = lab.commit("mkdir -p dist && cp page dist/index.html", "one");
+    let publisher = lab.publisher();
+    assert_eq!(publisher.statuses().unwrap(), "");
+    let (id, _) = publisher
+        .accept(&Event::Git(good.parse().unwrap()))
+        .unwrap();
+    let waiting = format!("{good} pending live\n");
+    assert_eq!(publisher.statuses().unwrap(), waiting);
+    publisher.run_next().unwrap();
+    let online = format!("{good} success live\n");
+    assert_eq!(publisher.statuses().unwrap(), online);
+
+    let bad = lab.commit("exit 1", "two");
+    let (state, _) = publish_commit(&publisher, &bad);
+    assert_eq!(state, JobState::Failed);
+    let told = publisher.statuses().unwrap();
+    assert_eq!(told, format!("{bad} failure live\n{online}"));
+
+    // Tried again: the same line waits again. New content is no commit.
+    publisher.retry(id + 1).unwrap();
+    publisher.accept(&Event::Content("seed".into())).unwrap();
+    let told = publisher.statuses().unwrap();
+    assert_eq!(told, format!("{bad} pending live\n{online}"));
 }
 
 #[test]

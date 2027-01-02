@@ -264,6 +264,17 @@ pub fn serve(publisher: Arc<Publisher>, listener: TcpListener) -> Outcome<()> {
             }
         });
     }
+    if let Some(file) = publisher.config.statuses.clone() {
+        let teller = publisher.clone();
+        // On its own: a build under way is told too.
+        thread::spawn(move || loop {
+            if let Err(e) = teller.note_statuses(&file) {
+                eprintln!("statuses not written: {e}");
+                thread::sleep(LOOK);
+            }
+            thread::sleep(Duration::from_secs(1));
+        });
+    }
     if publisher.config.copies.is_some() {
         let copies = publisher.clone();
         // On its own: a slow page holds nothing else back.

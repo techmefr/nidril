@@ -516,6 +516,8 @@ export function wizardProblem(step, values) {
   }
   if (step === 1 && !NAME.test(values.name)) return 'badName'
   if (step === 2 && !values.agent) return 'noHost'
+  if (step === 2 && values.isAsked && !values.access) return 'chooseAccess'
+  if (step === 2 && values.isAsked && values.access === 'reach_public' && !isDomain(values.address)) return 'badAddress'
   return null
 }
 

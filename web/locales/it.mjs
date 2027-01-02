@@ -1061,6 +1061,7 @@ export default {
   afterwards: "Dopo",
   routeHelp: "L’indirizzo completo, per esempio www.example.org, e chi può accedervi.",
   publicOff: "Questo server non consente di rendere pubblica un’applicazione dalla console: services.nidril.declare.allowPublic non è attivo.",
+  chooseAccess: "Chi potrà aprire questa applicazione?",
   routeDns: "Prima: il record DNS di {address} deve puntare al server {agent}.",
   routePublic: "Chiunque su internet potrà aprirla, se le porte 80 e 443 sono aperte. Se nessun certificato copre questo indirizzo, ne viene chiesto uno; finché non è ottenuto, il browser mostra un avviso.",
   routeHook: "Dopo: nella tua forge, l’indirizzo del webhook diventa {address}/hooks/git.",

@@ -252,12 +252,13 @@ async function createApp(kind, template = null) {
   if (!call) return
   try {
     const agents = await call('agents')
+    const may = (agent, change) => facts.capabilities(data?.readings?.get(facts.readingKey(agent.agent, 'capabilities'))?.output).changes.includes(change)
     const closed = (agent) => {
       const known = data?.readings?.get(facts.readingKey(agent.agent, 'capabilities'))
       return known !== undefined && !facts.capabilities(known.output).changes.includes('create')
     }
-    const wanted = await wizard({ t, element, button, dialog: $('wizard'), agents: agents.filter((agent) => !closed(agent)), kind, template })
-    if (wanted) await send(wanted.agent, wanted.action)
+    const wanted = await wizard({ t, element, button, dialog: $('wizard'), agents: agents.filter((agent) => !closed(agent)), kind, template, opened: agents.filter((agent) => may(agent, 'public')).map((one) => one.agent) })
+    if (wanted && await send(wanted.agent, wanted.action) && wanted.route) await send(wanted.agent, wanted.route)
   } catch (error) {
     toast('failed', t('refused'), explain(error))
   }

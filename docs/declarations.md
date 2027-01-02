@@ -15,6 +15,10 @@ and restarted from there. The result is in `/var/lib/nidril-declare/status` and 
 job `declared`. A service that
 was already down before a change does not undo it: only one that falls with it does.
 
+On a host where `services.nidril.declare.allowPublic` is set, the console asks each time
+who may open the application: the private network, or anyone at the address given. Nothing
+is chosen beforehand. Elsewhere it is private, and the console says so.
+
 `previews shop on` runs the other branches of a site, a Node application, a Dockerfile or a Compose file
 [beside it](publishing.md#previews-of-its-branches), `previews shop off` removes
 them, and `previews` lists those shown with their address.

@@ -1061,6 +1061,7 @@ export default {
   afterwards: "بعد ذلك",
   routeHelp: "العنوان الكامل، مثل www.example.org، ومن يمكنه الوصول إليه.",
   publicOff: "لا يسمح هذا الخادم بجعل تطبيق عامًا من وحدة التحكم: لم يُفعّل services.nidril.declare.allowPublic.",
+  chooseAccess: "من يمكنه فتح هذا التطبيق؟",
   routeDns: "قبل ذلك: يجب أن يشير سجل DNS للعنوان {address} إلى الخادم {agent}.",
   routePublic: "سيتمكن أي شخص على الإنترنت من فتحه إذا كان المنفذان 80 و443 مفتوحين. إن لم تغطِّ أي شهادة هذا العنوان تُطلب شهادة، وإلى أن يتم الحصول عليها يعرض المتصفح تحذيرًا.",
   routeHook: "بعد ذلك: يصبح عنوان الـ webhook في منصة الشيفرة {address}/hooks/git.",

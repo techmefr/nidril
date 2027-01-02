@@ -1061,6 +1061,7 @@ export default {
   afterwards: "이후",
   routeHelp: "www.example.org 같은 전체 주소와 접근할 수 있는 대상.",
   publicOff: "이 서버는 콘솔에서 애플리케이션을 공개하는 것을 허용하지 않습니다. services.nidril.declare.allowPublic이 꺼져 있습니다.",
+  chooseAccess: "누가 이 애플리케이션을 열 수 있습니까?",
   routeDns: "먼저 할 일: {address}의 DNS 레코드가 서버 {agent}를 가리켜야 합니다.",
   routePublic: "포트 80과 443이 열려 있으면 인터넷의 누구나 열 수 있습니다. 이 주소를 포함하는 인증서가 없으면 요청하며, 발급될 때까지 브라우저에 경고가 표시됩니다.",
   routeHook: "나중에 할 일: 포지에서 웹훅 주소를 {address}/hooks/git로 바꾸세요.",

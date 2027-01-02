@@ -1061,6 +1061,7 @@ export default {
   afterwards: "之后",
   routeHelp: "完整地址，例如 www.example.org，以及谁可以访问。",
   publicOff: "此服务器不允许从控制台将应用设为公开：未启用 services.nidril.declare.allowPublic。",
+  chooseAccess: "谁可以打开此应用？",
   routeDns: "事先：{address} 的 DNS 记录必须指向服务器 {agent}。",
   routePublic: "如果端口 80 和 443 已开放，互联网上的任何人都可以打开它。若没有证书覆盖此地址，则会申请证书；在获得之前，浏览器会显示警告。",
   routeHook: "事后：在您的代码平台中，webhook 地址改为 {address}/hooks/git。",

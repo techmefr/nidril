@@ -1061,6 +1061,7 @@ export default {
   afterwards: "Después",
   routeHelp: "La dirección completa, por ejemplo www.example.org, y quién puede acceder.",
   publicOff: "Este servidor no permite hacer pública una aplicación desde la consola: services.nidril.declare.allowPublic no está activo.",
+  chooseAccess: "¿Quién podrá abrir esta aplicación?",
   routeDns: "Antes: el registro DNS de {address} debe apuntar al servidor {agent}.",
   routePublic: "Cualquiera en internet podrá abrirla, si los puertos 80 y 443 están abiertos. Si ningún certificado cubre esta dirección, se pide uno; hasta obtenerlo, el navegador muestra una advertencia.",
   routeHook: "Después: en su forja, la dirección del webhook pasa a ser {address}/hooks/git.",

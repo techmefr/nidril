@@ -1061,6 +1061,7 @@ export default {
   afterwards: "変更後",
   routeHelp: "www.example.org のような完全なアドレスと、アクセスできる人。",
   publicOff: "このサーバーではコンソールからアプリを公開できません。services.nidril.declare.allowPublic が無効です。",
+  chooseAccess: "このアプリケーションを誰が開けますか？",
   routeDns: "事前に：{address} の DNS レコードをサーバー {agent} に向けてください。",
   routePublic: "ポート 80 と 443 が開いていれば、インターネット上の誰でも開けます。このアドレスを対象とする証明書がなければ要求し、取得できるまではブラウザーに警告が表示されます。",
   routeHook: "事後に：フォージの Webhook アドレスを {address}/hooks/git に変更してください。",

@@ -18,6 +18,8 @@ let
     http.server.HTTPServer(("127.0.0.1", 11434), Model).serve_forever()
   '';
   scanner = pkgs.writeShellScript "scanner" ''
+    # The packages of the system come as a document: nothing is wrong with them here.
+    case "$1" in *.cdx.json) echo '{"matches":[]}'; exit ;; esac
     version=$(cat "''${1#*:}/package") || exit 1
     [ "$version" != clean ] || { echo '{"matches":[]}'; exit; }
     echo "{\"matches\":[{\"vulnerability\":{\"id\":\"CVE-2021-44906\",\"severity\":\"Critical\"},\"artifact\":{\"name\":\"minimist\",\"version\":\"$version\"}}]}"

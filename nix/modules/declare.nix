@@ -65,13 +65,15 @@ let
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
   guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ]) reached;
-  counted = domain: apps: if lib.elem domain (lib.mapAttrsToList domainOf apps) then 1 else 0;
   addresses = lib.mapAttrsToList domainOf images
     ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
 
-  # Hosts written by hand are not merged with an application.
-  hosts = lib.concatMap builtins.attrNames options.services.nginx.virtualHosts.definitions;
+  # Hosts written by hand are not merged with an application. Those of Nidril are:
+  # several of its parts add to one address, which `addresses` gives only once.
+  isOurs = file: lib.hasPrefix "${toString ./.}/" (toString file);
+  hosts = lib.concatMap (one: lib.optionals (!isOurs one.file) (builtins.attrNames one.value))
+    options.services.nginx.virtualHosts.definitionsWithLocations;
   routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues reached));
 
   inbox = "/var/lib/nidril-declare";
@@ -231,7 +233,7 @@ in
       assertion = lib.length (lib.unique addresses) == lib.length addresses;
       message = "services.nidril.declare: two applications ask for the same address.";
     } {
-      assertion = lib.all (domain: lib.count (host: host == domain) hosts <= 1 + counted domain joined + counted domain guarded) routed;
+      assertion = lib.all (domain: !lib.elem domain hosts) routed;
       message = "services.nidril.declare: an address is already served by this host.";
     }] ++ lib.mapAttrsToList (name: app: {
       assertion = !isPublic app || (own.allowPublic && (!asksOne name app || config.security.acme.acceptTerms));
@@ -314,6 +316,7 @@ in
       hookPort = app.port;
       checkPort = app.port + 1;
       secretsDirectory = secrets name;
+      statuses.enable = true;
       packages = [ pkgs.nodejs ];
     } // previewed name app // resized app // route name app) (of "site");
 
@@ -323,6 +326,7 @@ in
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
+      statuses.enable = true;
       environmentFile = "${secrets name}/env";
       schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; }) (app.schedules or { });
     } // branched name app // lib.optionalAttrs (app.stages or null != null) {
@@ -335,6 +339,7 @@ in
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
+      statuses.enable = true;
       environmentFile = "${secrets name}/env";
     } // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
@@ -342,6 +347,7 @@ in
       port = app.port;
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
+      statuses.enable = true;
       environmentFile = "${secrets name}/env";
     } // branched name app // resized app // copied app // route name app) composed;
 
@@ -388,7 +394,12 @@ in
         style = if boxed ? ${name} then "raw" else "quoted";
         unit = "nidril-preview-${name}@*.service";
         publisher = if composed ? ${name} then "nidril-ship-${name}.service" else null;
-      }) (lib.filterAttrs (_: app: app.previews or null != null) (of "node" // boxed // composed));
+      }) (lib.filterAttrs (_: app: app.previews or null != null) (of "node" // boxed // composed)) // lib.mapAttrs' (name: app: lib.nameValuePair "${name}@forge" {
+        # Held by the service that tells the forge; the application never has it.
+        file = "${secrets name}/forge";
+        style = "raw";
+        unit = "nidril-tell-${if app.kind == "site" then "nidril-site" else "nidril-ship"}-${name}.service";
+      }) (of "site" // of "node" // boxed // composed);
     };
 
     networking.firewall.allowedTCPPorts = own.openedPorts;

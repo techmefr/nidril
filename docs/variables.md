@@ -40,6 +40,10 @@ name, not the value. The answer comes once the file is written.
 Without a browser, `nidril-variables seal <public key> <application> <NAME>` reads the
 value on its standard input and prints it sealed.
 
+`<application>@forge` holds one variable, `TOKEN`: what
+[tells the forge](publishing.md#status-in-the-forge) what became of each commit. The
+application never receives it.
+
 ## Variables of the previews
 
 A preview never receives the variables of its application: a branch nobody reviewed

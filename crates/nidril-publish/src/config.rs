@@ -57,6 +57,9 @@ pub struct Config {
     pub root: PathBuf,
     /// Where the queue, the checkouts and the build logs live.
     pub state: PathBuf,
+    /// Where what became of each commit is written, for the forge to be told.
+    #[serde(default)]
+    pub statuses: Option<PathBuf>,
     /// Publish every other branch of the repository beside the live site.
     #[serde(default)]
     pub previews: Option<Previews>,
@@ -317,6 +320,7 @@ impl Config {
             stages: None,
             pages: None,
             copies: None,
+            statuses: None,
             restart: previews.command("start", name),
             readiness: match previews.run.is_empty() {
                 true => Vec::new(),

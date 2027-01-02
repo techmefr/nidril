@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['scrape', 'connect', 'cache', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['rule', 'scrape', 'connect', 'cache', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -40,7 +40,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { shares: names(values.shares), applications: names(values.applications), services: names(values.services).filter((unit) => !unit.startsWith(SCRIPT_UNIT)), hasScripts: values.scripts === 'on', hasEvents: values.events === 'on', hasSilences: values.silences === 'on', hasSignals: values.signals === 'on', managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasSpace: values.space === 'on', hasAccounts: values.accounts === 'on', hasSystem: values.system === 'on', hasComponents: values.components === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
+  return { shares: names(values.shares), applications: names(values.applications), services: names(values.services).filter((unit) => !unit.startsWith(SCRIPT_UNIT)), hasScripts: values.scripts === 'on', hasEvents: values.events === 'on', hasSilences: values.silences === 'on', hasSignals: values.signals === 'on', canForesee: values.rules === 'on', managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasSpace: values.space === 'on', hasAccounts: values.accounts === 'on', hasSystem: values.system === 'on', hasComponents: values.components === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
 }
 
 export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly', 'never']
@@ -178,6 +178,7 @@ export function declared(output) {
   const schedules = lines.filter((line) => line.startsWith('schedule=')).map((line) => line.slice('schedule='.length).split(' ')).filter(([name, script, pace]) => name && script && PACES.includes(pace)).map(([name, script, pace]) => ({ name, script, pace, isSuspended: suspended.has(`${name} ${script}`) }))
   const measured = new Set(lines.filter((line) => line.startsWith('measured=')).map((line) => line.slice('measured='.length)))
   const connected = lines.filter((line) => line.startsWith('connected=')).map((line) => line.slice('connected='.length).split(' ')).map(([name, share, folder]) => ({ name, share, folder }))
+  const ruled = lines.map((line) => /^rule=(\S+) (\S+) (.+)$/.exec(line)).filter(Boolean).map(([, name, label, text]) => ({ name, label, rule: ruleOf(text) })).filter(({ rule }) => rule)
   const scraped = new Map(lines.filter((line) => line.startsWith('scraped=')).map((line) => line.slice('scraped='.length).split(' ')))
   const cached = lines.map((line) => /^cached=(\S+) (\S+) (\d+)$/.exec(line)).filter(Boolean).map(([, name, path, seconds]) => ({ name, path, seconds: Number(seconds) }))
   const vouched = new Set(lines.filter((line) => line.startsWith('vouched=')).map((line) => line.slice('vouched='.length)))
@@ -214,7 +215,7 @@ export function declared(output) {
   const portals = items.filter(isPortal).map(({ name }) => name)
   const shown = lines.filter((line) => line.startsWith('shown=')).map((line) => line.slice('shown='.length).split(' '))
   const statusPages = items.filter(isPage).map(({ name }) => ({ name, applications: shown.filter(([page]) => page === name).map(([, application]) => application) }))
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), labels, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, mounted, vouched, cached, connected, scraped, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), labels, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, mounted, vouched, cached, connected, scraped, ruled, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {
@@ -749,8 +750,15 @@ export function metrics(output) {
     .map((line) => line.split(' '))
     .filter((words) => words.length === 4 && MEASURED.includes(words[0]))
     .map(([name, now, average, most]) => ({ name, now: quantity(now), average: quantity(average), most: quantity(most) }))
-  return { tool: values.tool ?? null, at: quantity(values.at), items, loads: loads(lines), published: published(lines) }
+  return { tool: values.tool ?? null, at: quantity(values.at), items, loads: loads(lines), published: published(lines), rules: judged(lines) }
 }
+
+// The alerts on the measures of an application, as the host last judged them.
+const JUDGED = ['ok', 'firing', 'unknown']
+const judged = (lines) => lines
+  .map((line) => line.split(' '))
+  .filter((words) => words[0] === 'rule' && words.length === 5 && JUDGED.includes(words[3]))
+  .map(([, name, label, state, value]) => ({ name, label, state, value: decimal(value) }))
 
 // What each application says of itself, and whether it was taken.
 const PUBLISHED = ['ok', 'over', 'silent', 'unknown']
@@ -1237,3 +1245,31 @@ export function weaknesses(agents, readings, now = Date.now() / 1000) {
 const DOMAIN = /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?!\d+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
 
 export const isDomain = (text) => DOMAIN.test(text)
+
+// How a measure is reckoned, over how long, and beyond what it is a problem.
+export const RECKONINGS = ['rate', 'share', 'average', 'maximum']
+export const WINDOWS = ['5m', '15m', '60m', '360m', '1440m']
+const MEASURE = /^[a-zA-Z_:][a-zA-Z0-9_:]{0,99}(\{[a-zA-Z_][a-zA-Z0-9_]{0,99}=[A-Za-z0-9_./-]{1,64}\*?\})?$/
+const BOUND = /^(0|[1-9]\d{0,11})(\.\d{1,3})?$/
+
+export function ruleText({ how, measure, whole, window, side, bound }) {
+  const isShare = how === 'share'
+  const isRight = RECKONINGS.includes(how) && MEASURE.test(measure) && (!isShare || MEASURE.test(whole)) && /^[1-9]\d{0,3}m$/.test(window) && ['above', 'below'].includes(side) && BOUND.test(bound)
+  return isRight ? [how, measure, ...(isShare ? ['of', whole] : []), window, side, bound].join(' ') : null
+}
+
+export function ruleOf(text) {
+  const [how, measure, ...rest] = (text ?? '').split(' ')
+  const whole = rest[0] === 'of' ? rest[1] : ''
+  const [window, side, bound] = rest[0] === 'of' ? rest.slice(2) : rest
+  const rule = { how, measure, whole, window, side, bound }
+  return bound && ruleText(rule) === text ? rule : null
+}
+
+// How often a rule would have been told over the measures kept.
+export function foreseen(output) {
+  const values = pairs(output)
+  const points = quantity(values.points)
+  if (points === null) return null
+  return { from: quantity(values.from), points, fired: quantity(values.fired), minutes: quantity(values.minutes), last: quantity(values.last), least: decimal(values.least), most: decimal(values.most), now: decimal(values.now) }
+}

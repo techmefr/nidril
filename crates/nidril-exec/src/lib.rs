@@ -45,6 +45,7 @@ mod decisions;
 mod declare;
 mod dns;
 mod inbox;
+mod rules;
 mod script;
 mod silence;
 mod stages;
@@ -79,6 +80,11 @@ pub enum Action {
     Find {
         name: String,
         words: String,
+    },
+    /// How often a rule would have told something, over the measures kept.
+    Foresee {
+        name: String,
+        rule: String,
     },
     /// State and resource use of one declared service.
     Inspect(String),
@@ -274,6 +280,12 @@ impl FromStr for Action {
                 name: (*name).into(),
                 words: words.join(" "),
             }),
+            ["foresee", name, words @ ..] if is_name(name) && rules::is_rule(words) => {
+                Ok(Self::Foresee {
+                    name: (*name).into(),
+                    rule: words.join(" "),
+                })
+            }
             ["inspect", name] if is_name(name) => Ok(Self::Inspect((*name).into())),
             ["vulnerabilities", name] if is_name(name) => Ok(Self::Vulnerabilities((*name).into())),
             ["explanation", name] if is_name(name) => Ok(Self::Explanation((*name).into())),
@@ -357,7 +369,8 @@ impl FromStr for Action {
             | ["route", ..]
             | ["redirect" | "unredirect", _, _]
             | ["open" | "close" | "warn" | "mount" | "unmount" | "vouch" | "cache"
-            | "uncache" | "purge" | "connect" | "disconnect" | "scrape" | "unscrape", ..]
+            | "uncache" | "purge" | "connect" | "disconnect" | "scrape" | "unscrape"
+            | "rule" | "unrule", ..]
             | ["join" | "leave", ..]
             | ["share" | "unshare" | "announce" | "withdraw", ..]
             | ["previews", _, _]
@@ -387,6 +400,7 @@ impl fmt::Display for Action {
             Self::Status(name) => write!(f, "status {name}"),
             Self::Logs(name) => write!(f, "logs {name}"),
             Self::Find { name, words } => write!(f, "find {name} {words}"),
+            Self::Foresee { name, rule } => write!(f, "foresee {name} {rule}"),
             Self::Inspect(name) => write!(f, "inspect {name}"),
             Self::Vulnerabilities(name) => write!(f, "vulnerabilities {name}"),
             Self::Explanation(name) => write!(f, "explanation {name}"),
@@ -476,6 +490,7 @@ pub struct Executor {
     explanations: Option<PathBuf>,
     probes: Option<PathBuf>,
     kept: Option<PathBuf>,
+    rules: Option<PathBuf>,
     signin: Option<PathBuf>,
     metrics: Option<PathBuf>,
     requests: Option<PathBuf>,
@@ -532,6 +547,7 @@ impl Executor {
             explanations: None,
             probes: None,
             kept: None,
+            rules: None,
             signin: None,
             metrics: None,
             requests: None,
@@ -604,6 +620,12 @@ impl Executor {
     /// Show what the probes saw, kept in this directory.
     pub fn probed(mut self, results: PathBuf) -> Self {
         self.probes = Some(results);
+        self
+    }
+
+    /// Try the rules over the measures kept behind this socket.
+    pub fn with_rules(mut self, socket: PathBuf) -> Self {
+        self.rules = Some(socket);
         self
     }
 
@@ -863,16 +885,8 @@ impl Executor {
         if !self.journals.contains(name) {
             return Err("journal not declared".into());
         }
-        let ask = || -> io::Result<String> {
-            let mut stream = UnixStream::connect(socket)?;
-            stream.set_read_timeout(Some(TIMEOUT))?;
-            stream.set_write_timeout(Some(TIMEOUT))?;
-            stream.write_all(format!("{name} {words}\n").as_bytes())?;
-            let mut told = Vec::new();
-            stream.take(MAX_FOUND).read_to_end(&mut told)?;
-            Ok(String::from_utf8_lossy(&told).into_owned())
-        };
-        let told = ask().map_err(|e| format!("kept journals unreadable: {e}"))?;
+        let told = asked(socket, &format!("{name} {words}"))
+            .map_err(|e| format!("kept journals unreadable: {e}"))?;
         let Some(lines) = told.strip_prefix("ok\n") else {
             return Err("kept journals unreadable".into());
         };
@@ -883,6 +897,18 @@ impl Executor {
             .filter(|line| line.to_ascii_lowercase().contains(&wanted))
             .collect();
         Ok(newest(&shown.join("\n")))
+    }
+
+    fn foresee(&self, name: &str, rule: &str) -> Result<String, String> {
+        let socket = self
+            .rules
+            .as_ref()
+            .ok_or("this is not enabled on this host")?;
+        let told = asked(socket, &format!("{name} {rule}"))
+            .map_err(|e| format!("kept measures unreadable: {e}"))?;
+        told.strip_prefix("ok\n")
+            .map(|told| told.trim_end().into())
+            .ok_or_else(|| "kept measures unreadable".into())
     }
 
     /// Allow starting, stopping and restarting these services, and no other.
@@ -1101,7 +1127,7 @@ impl Executor {
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
                 "before", "proxy", "sleep", "attach", "hook", "recipe", "suspend", "audience",
-                "announce", "forward", "label", "warn", "mount", "cache", "scrape",
+                "announce", "forward", "label", "warn", "mount", "cache", "scrape", "rule",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
@@ -1166,6 +1192,7 @@ impl Executor {
             + self.space.as_ref().map_or("", |_| "\nspace=on")
             + self.silences.as_ref().map_or("", |_| "\nsilences=on")
             + self.signals.as_ref().map_or("", |_| "\nsignals=on")
+            + self.rules.as_ref().map_or("", |_| "\nrules=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
@@ -1199,6 +1226,7 @@ impl Executor {
         let name = match action {
             Action::Logs(name) => return self.journal(name),
             Action::Find { name, words } => return self.find(name, words),
+            Action::Foresee { name, rule } => return self.foresee(name, rule),
             Action::Inspect(name) => return self.inspect(name),
             Action::Vulnerabilities(name) => return Self::report(self.scans.as_deref(), name),
             Action::Explanation(name) => return Self::report(self.explanations.as_deref(), name),
@@ -1336,6 +1364,7 @@ impl Executor {
             Action::Rollback { from, .. } => nidril_static::rollback_from(root, from),
             Action::Logs(_)
             | Action::Find { .. }
+            | Action::Foresee { .. }
             | Action::Inspect(_)
             | Action::Vulnerabilities(_)
             | Action::Explanation(_)
@@ -1482,6 +1511,17 @@ fn first_lines(text: &str) -> String {
 }
 
 /// Plain words, which mean nothing to the tools that look for them.
+/// One question to a service of this host, and all it answers.
+fn asked(socket: &Path, line: &str) -> io::Result<String> {
+    let mut stream = UnixStream::connect(socket)?;
+    stream.set_read_timeout(Some(TIMEOUT))?;
+    stream.set_write_timeout(Some(TIMEOUT))?;
+    stream.write_all(format!("{line}\n").as_bytes())?;
+    let mut told = Vec::new();
+    stream.take(MAX_FOUND).read_to_end(&mut told)?;
+    Ok(String::from_utf8_lossy(&told).into_owned())
+}
+
 fn is_search(words: &[&str]) -> bool {
     let is_word = |word: &&str| {
         (1..=64).contains(&word.len())

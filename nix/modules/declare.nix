@@ -399,6 +399,8 @@ in
         && lib.all (owner: lib.elem ((declared.${owner} or { }).kind or null) [ "dockerfile" "image" ] && builtins.match "(/[A-Za-z0-9._-]+)+" app.mounted.${owner} != null) (builtins.attrNames (app.mounted or { }))
         && lib.all (folder: builtins.match "(/[A-Za-z0-9._-]+)+" folder != null) (builtins.attrValues (app.shares or { }))
         && (app.scraped or null == null || app.kind != "site" && app.sleep or null == null && builtins.match "(/[A-Za-z0-9._~%-]+)+" app.scraped != null)
+        && lib.all (rule: builtins.match (import ../rules.nix) rule != null) (builtins.attrValues (app.rules or { }))
+        && lib.all (label: builtins.match "[a-z0-9-]{1,63}" label != null) (builtins.attrNames (app.rules or { }))
         && (app.shares or { } == { } || lib.elem app.kind [ "dockerfile" "image" ])
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
@@ -588,7 +590,7 @@ in
     services.nidril.metrics = {
       enable = lib.mkIf (of "brick" ? metrics) true;
       tool = lib.mkIf (of "brick" ? metrics) (of "brick").metrics.tool;
-      published = lib.mapAttrs (_: app: { inherit (app) port; path = app.scraped; }) (lib.filterAttrs (_: app: app.scraped or null != null) reached);
+      published = lib.mapAttrs (_: app: { inherit (app) port; path = app.scraped; rules = app.rules or { }; }) (lib.filterAttrs (_: app: app.scraped or null != null) reached);
       applications = lib.mapAttrs (name: _: { units = map (kind: "nidril-${kind}-${name}") [ "app" "next" "past" ]; }) served
         // lib.optionalAttrs (backend == "podman") (lib.mapAttrs (name: _: { containers = [ name ]; }) images);
     };

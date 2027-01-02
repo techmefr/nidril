@@ -180,6 +180,9 @@ let
       while read -r name count; do
         problem "measures $name" "$name publishes $count measures, more than are taken: none is kept"
       done < <(awk '$1 == "published" && $3 == "over" { print $2, $4 }' /var/lib/nidril-metrics/status 2>/dev/null)
+      while read -r name label value; do
+        problem "rule $label $name" "$name: $label is at $value, beyond its bound"
+      done < <(awk -v now="$(date +%s)" '/^at=/ { split($0, at, "="); fresh = now - at[2] < 600 } fresh && $1 == "rule" && $4 == "firing" { print $2, $3, $5 }' /var/lib/nidril-metrics/status 2>/dev/null)
     ''}
     for file in ${lib.escapeShellArgs cfg.certificates}; do
       openssl x509 -noout -checkend ${toString (cfg.certificateDays * 86400)} -in "$file" >/dev/null 2>&1 \

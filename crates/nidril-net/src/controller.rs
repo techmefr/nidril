@@ -95,7 +95,12 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
     }
     match action.parse::<Action>() {
         Ok(
-            Action::Status(application) | Action::Builds(application) | Action::Visits(application),
+            Action::Status(application)
+            | Action::Builds(application)
+            | Action::Visits(application)
+            | Action::Foresee {
+                name: application, ..
+            },
         ) => Ok((Verb::Read, application)),
         // A right of its own: reading a status is not reading journals.
         Ok(Action::Logs(_) | Action::Find { .. } | Action::Build { .. }) => {
@@ -1087,6 +1092,14 @@ mod tests {
             (Verb::Deploy, "host".to_string())
         );
         assert_eq!(need("silences").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("foresee shop rate orders 5m above 1").unwrap(),
+            (Verb::Read, "shop".to_string())
+        );
+        assert_eq!(
+            need("rule shop busy rate orders 5m above 1").unwrap(),
+            (Verb::Deploy, "shop".to_string())
+        );
         assert_eq!(need("signals").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("units").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("space").unwrap(), (Verb::Read, "host".to_string()));

@@ -444,6 +444,40 @@ async function scrape({ agent, name }) {
   await send(agent, `scrape ${name} ${path}`)
 }
 
+const RULE_HOWS = Object.fromEntries(facts.RECKONINGS.map((how) => [`rule_${how}`, how]))
+const minutes = (count) => new Intl.NumberFormat(document.documentElement.lang, { style: 'unit', unit: 'minute', unitDisplay: 'long' }).format(count)
+const RULE_SIDES = { rule_above: 'above', rule_below: 'below' }
+
+// Tried over what is kept first: nobody turns on an alert that would have rung all week.
+async function ruleMeasure({ agent, name }) {
+  const title = `${t('ruleNew')} · ${name}`
+  const values = await ask(title, t('ruleTry'), [
+    { name: 'name' },
+    { name: 'ruleHow', options: Object.keys(RULE_HOWS), value: 'rule_share' },
+    { name: 'ruleWhat' },
+    { name: 'ruleWhole', optional: true },
+    { name: 'ruleWindow', options: facts.WINDOWS, labels: Object.fromEntries(facts.WINDOWS.map((one) => [one, minutes(Number.parseInt(one, 10))])), value: '5m' },
+    { name: 'ruleSide', options: Object.keys(RULE_SIDES), value: 'rule_above' },
+    { name: 'ruleBound' },
+  ], t('ruleHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  const rule = facts.ruleText({ how: RULE_HOWS[values.ruleHow], measure: values.ruleWhat.trim(), whole: values.ruleWhole.trim(), window: values.ruleWindow, side: RULE_SIDES[values.ruleSide], bound: values.ruleBound.trim().replace(',', '.') })
+  if (!rule) return toast('failed', t('refused'), t('badRule'))
+  let job = null
+  try {
+    job = await settle(agent, `foresee ${name} ${rule}`)
+  } catch (error) {
+    return toast('failed', t('refused'), error.message)
+  }
+  const past = job?.state === 'succeeded' ? facts.foreseen(job.output) : null
+  if (!past) return toast('failed', t('refused'), t('ruleUntried'))
+  const told = past.points
+    ? [`${t('ruleTried')} ${when(past.from)}`, `${t('ruleFired')} ${past.fired}`, `${t('ruleMinutes')} ${minutes(past.minutes)}`, ...(past.last === null ? [] : [`${t('ruleLast')} ${when(past.last)}`]), `${t('ruleRange')} ${past.least} – ${past.most}`]
+    : [t('ruleNothing')]
+  if (await ask(title, t('ruleTurnOn'), [], told.join('\n'))) await send(agent, `rule ${name} ${values.name} ${rule}`)
+}
+
 async function connectShare({ agent, name, shares }) {
   const values = await ask(`${t('netShares')} · ${name}`, t('connectShare'), [{ name: 'shareName', options: shares, value: shares[0], isRaw: true }, { name: 'mountFolder', value: `/${shares[0]}` }], t('sharesHelp'))
   if (!values) return
@@ -1224,7 +1258,7 @@ const drawn = screens({
     linkForge,
     recipe: changeRecipe,
     header: addHeader,
-    movePath, cachePath, connectShare, scrape,
+    movePath, cachePath, connectShare, scrape, ruleMeasure,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,

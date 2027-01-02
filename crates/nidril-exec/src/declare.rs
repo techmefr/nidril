@@ -1,7 +1,7 @@
 //! Applications asked for from the console. Only a fixed shape is written down;
 //! the system configuration reads it and checks it again.
 
-use crate::stages::is_reason;
+use crate::{rules::is_rule, stages::is_reason};
 use serde_json::{json, Map, Value};
 use std::{
     collections::BTreeSet,
@@ -43,6 +43,7 @@ const MOST_REQUESTS: u32 = 100_000;
 const MOST_HEADERS: usize = 30;
 const MOST_MOVED: usize = 200;
 /// Paths kept by one application, and for how long at most: thirty days.
+const MOST_RULES: usize = 10;
 const MOST_CACHED: usize = 20;
 const MOST_CACHED_SECONDS: u32 = 30 * 24 * 3600;
 /// Everything under a path, and not this path alone.
@@ -491,6 +492,12 @@ pub enum Change {
     Audience {
         name: String,
         is_followed: bool,
+    },
+    /// Tell when what an application measures goes beyond a bound, or no longer.
+    Rule {
+        name: String,
+        label: String,
+        rule: Option<String>,
     },
     /// Collect what an application measures of itself at a path, or no longer.
     Scrape {
@@ -1261,6 +1268,20 @@ impl Change {
                     path: Some((*path).into()),
                 })
             }
+            ["rule", name, label, words @ ..]
+                if is_name(name) && is_name(label) && is_rule(words) =>
+            {
+                Some(Self::Rule {
+                    name: (*name).into(),
+                    label: (*label).into(),
+                    rule: Some(words.join(" ")),
+                })
+            }
+            ["unrule", name, label] if is_name(name) && is_name(label) => Some(Self::Rule {
+                name: (*name).into(),
+                label: (*label).into(),
+                rule: None,
+            }),
             ["unscrape", name] if is_name(name) => Some(Self::Scrape {
                 name: (*name).into(),
                 path: None,
@@ -1410,6 +1431,7 @@ impl Change {
             | Self::Purge(name)
             | Self::Connect { name, .. }
             | Self::Scrape { name, .. }
+            | Self::Rule { name, .. }
             | Self::Forward { name, .. }
             | Self::Before { name, .. }
             | Self::Proxy { name, .. }
@@ -2035,6 +2057,24 @@ impl Change {
                 }
                 app["audience"] = json!(is_followed);
             }
+            Self::Rule { name, label, rule } => {
+                let app = reached(&mut apps, name)?;
+                if rule.is_some() && !app["scraped"].is_string() {
+                    return Err("its measures are not read yet".into());
+                }
+                let mut held = app["rules"].as_object().cloned().unwrap_or_default();
+                if held.get(label).and_then(Value::as_str) == rule.as_deref() {
+                    return Err("this is already so".into());
+                }
+                match rule {
+                    Some(rule) => held.insert(label.clone(), json!(rule)),
+                    None => held.remove(label),
+                };
+                if held.len() > MOST_RULES {
+                    return Err("an application has ten alerts on its measures at most".into());
+                }
+                app["rules"] = Value::Object(held);
+            }
             Self::Scrape { name, path } => {
                 let app = reached(&mut apps, name)?;
                 if path.is_some() && app["kind"] == "site" {
@@ -2042,6 +2082,10 @@ impl Change {
                 }
                 if path.is_some() && app["sleep"].is_object() {
                     return Err("this application sleeps, and would be woken each time".into());
+                }
+                let ruled = app["rules"].as_object().is_some_and(|r| !r.is_empty());
+                if path.is_none() && ruled {
+                    return Err("alerts look at these measures: remove them first".into());
                 }
                 if app["scraped"].as_str() == path.as_deref() {
                     return Err("this is already so".into());
@@ -2449,6 +2493,13 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             Some(format!("scraped={name} {}", app["scraped"].as_str()?))
         }));
     lines.extend(apps.iter().flat_map(|(name, app)| {
+        let rules = app["rules"].as_object().cloned().unwrap_or_default();
+        let told = move |(label, rule): (String, Value)| {
+            Some(format!("rule={name} {label} {}", rule.as_str()?))
+        };
+        rules.into_iter().filter_map(told).collect::<Vec<_>>()
+    }));
+    lines.extend(apps.iter().flat_map(|(name, app)| {
         let shares = app["shares"].as_object().cloned().unwrap_or_default();
         shares.into_iter().filter_map(move |(share, folder)| {
             Some(format!("connected={name} {share} {}", folder.as_str()?))
@@ -2843,6 +2894,10 @@ impl fmt::Display for Change {
             } => match seconds {
                 Some(delay) => write!(f, "cache {name} {path} {delay}"),
                 None => write!(f, "uncache {name} {path}"),
+            },
+            Self::Rule { name, label, rule } => match rule {
+                Some(rule) => write!(f, "rule {name} {label} {rule}"),
+                None => write!(f, "unrule {name} {label}"),
             },
             Self::Scrape { name, path } => match path {
                 Some(path) => write!(f, "scrape {name} {path}"),

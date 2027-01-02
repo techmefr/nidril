@@ -385,6 +385,18 @@ than 2000 are taken from one application (`metrics.series`): beyond, none is, an
 says so. Names that start with `node_` or `nidril_` are left out, since they are those of
 the host. An application that sleeps is not read, which would wake it.
 
+An alert can look at these measures, and be tried over the last seven days kept before it
+is put in place:
+
+    foresee shop share requests_total{code=5*} of requests_total 5m above 2
+    rule shop failing share requests_total{code=5*} of requests_total 5m above 2
+    unrule shop failing
+
+The first says how many times it would have been told, and for how many minutes. `rate` is
+what a counter gains in a minute, `average` and `maximum` look at a value, and `share` is
+the part, in percent, one counter takes of another. The time looked at goes from 5 minutes
+to a day. A measure nobody publishes any more tells nothing: watch the application as well.
+
 Both tools ask the same exporter,
 so changing one for the other changes neither the measures nor the address.
 

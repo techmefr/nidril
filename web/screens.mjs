@@ -835,6 +835,25 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('appLoads'), box('div', null, ...graphs, details), graphs.length ? graphChoice() : null, t('appLoadsNote'))]
   }
 
+  const RULE_BADGES = { ok: 'succeeded', firing: 'failed', unknown: 'unknown' }
+  const RULE_UNITS = { rate: ' / min', share: ' %', average: '', maximum: '' }
+  const ruleWords = ({ how, measure, whole, window, side, bound }) => [
+    element('span', `${t(`rule_${how}`)} · `), element('code', measure), ...(whole ? [element('span', ` ${t('ruleOfWord')} `), element('code', whole)] : []),
+    element('span', ` · ${held(Number.parseInt(window, 10) * 60)} · ${t(`rule_${side}`)} ${Number(bound).toLocaleString(document.documentElement.lang)}${RULE_UNITS[how]}`),
+  ]
+  const rulesPanel = (data, row, can) => {
+    const list = facts.declared(data.readings.get(facts.readingKey(row.agent, 'declared'))?.output).ruled.filter(({ name }) => name === row.name)
+    const states = loadsOf(data, row.agent).rules.filter(({ name }) => name === row.name)
+    const canRule = can.changes.includes('rule') && can.canForesee
+    const rows = list.map(({ label, rule }) => {
+      const told = states.find((one) => one.label === label)
+      const state = told?.state ?? 'unknown'
+      const now = (told?.value ?? null) === null ? '—' : `${told.value.toLocaleString(document.documentElement.lang)}${RULE_UNITS[rule.how]}`
+      return [element('b', label), element('span', t(`ruled_${state}`), `badge ${RULE_BADGES[state]}`), now, box('div', null, ...ruleWords(rule)),
+        canRule ? button(t('removeVariable'), () => act.change(row, `unrule ${row.name} ${label}`, 'unrule'), 'danger') : '']
+    })
+    return panel(t('rules'), table(t('rules'), ['name', 'state', 'ruleNow', 'ruleSays', ''], rows, 'noRules'), canRule ? button(t('ruleNew'), () => act.ruleMeasure({ agent: row.agent, name: row.name })) : null, t('rulesNote'))
+  }
   const PUBLISHED_BADGES = { ok: 'succeeded', over: 'failed', silent: 'failed', unknown: 'unknown' }
   const publishedPanel = (data, row) => {
     const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
@@ -848,7 +867,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ? pairs([[t('scrapePath'), element('code', path)], [t('state'), element('span', t(`scrape_${state}`), `badge ${PUBLISHED_BADGES[state]}`)], [t('scrapeCount'), told ? `${number(told.count)} / ${number(told.limit)}` : '—'], [t('scrapeQuery'), element('code', `{application="${row.name}"}`)]])
       : nothing('noScrape')
     const change = path ? button(t('unscrape'), () => act.change(row, `unscrape ${row.name}`, 'unscrape'), 'quiet') : button(t('scrape'), () => act.scrape({ agent: row.agent, name: row.name }))
-    return [panel(t('scraped'), said, canChange ? change : null, t('scrapedNote'))]
+    return [panel(t('scraped'), said, canChange ? change : null, t('scrapedNote')), ...(path ? [rulesPanel(data, row, can)] : [])]
   }
 
   const requestsOf = (data, agent) => facts.requests(data.readings.get(facts.readingKey(agent, 'requests'))?.output)

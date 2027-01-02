@@ -25,7 +25,11 @@ pkgs.testers.runNixOSTest {
       declare = { enable = true; file = declared "prometheus"; };
       metrics.every = "2s";
       metrics.series = 50;
-      metrics.published = { calm = { port = 8701; }; busy = { port = 8702; }; absent = { port = 8703; }; };
+      metrics.published = { calm = { port = 8701; rules = {
+        many = "maximum orders_total 5m above 41.5";
+        few = "average orders_total{application=other} 5m below 41";
+        failing = "share orders_total{kind=ba*} of orders_total 5m above 99";
+      }; }; busy = { port = 8702; }; absent = { port = 8703; }; };
       metrics.applications = {
         busy.units = [ "busy" "busy-next" ];
         calm.units = [ "calm" ];
@@ -118,6 +122,18 @@ pkgs.testers.runNixOSTest {
             values = line[3].split(",")
             assert len(values) == 24 and values[0] == "-" and values[-1] != "-", values
 
+    def ruled():
+        seen("^rule calm many firing 42.000$")
+        seen("^rule calm few (ok|unknown) ")
+        seen("^rule calm failing unknown -$")
+        told = dict(line.split("=") for line in ask("foresee calm maximum orders_total 5m above 41").splitlines()[1:])
+        assert told["fired"] == "1" and int(told["minutes"]) >= 1 and told["most"] == "42" and told["now"] == "42", told
+        told = dict(line.split("=") for line in ask("foresee calm maximum orders_total 5m below 41").splitlines()[1:])
+        assert told["fired"] == "0" and told["minutes"] == "0" and told["last"] == "-", told
+        assert "unreadable" in ask("foresee other maximum orders_total 5m above 41")
+        assert "points=0" in ask("foresee calm rate nothing 5m above 41")
+        assert "ok" not in ask("foresee calm rate a)or(b 5m above 41").splitlines()
+
     def published():
         seen("^published calm ok 2 50$")
         seen("^published busy over 60 50$")
@@ -133,6 +149,9 @@ pkgs.testers.runNixOSTest {
 
     with subtest("what an application says of itself is taken, within a limit"):
         published()
+
+    with subtest("a rule is told when it is broken, and tried over what is kept before"):
+        ruled()
 
     with subtest("an application that stops has no load, and not the last one known"):
         machine.succeed("systemctl stop calm.service")
@@ -163,6 +182,7 @@ pkgs.testers.runNixOSTest {
         seen("^tool=victoriametrics$")
         measured()
         published()
+        ruled()
         each_is_measured()
         assert code("/api/v1/query?query=up") == "200"
         assert code("/vmui/") == "200"

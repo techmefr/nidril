@@ -179,7 +179,7 @@ in {
               ++ lib.optional cfg.probes.enable "^/var/lib/nidril-probes"
               ++ lib.optional cfg.signin.enable ":signin=${cfg.signinReport}"
               ++ lib.optional cfg.logs.enable ":logs=/run/nidril-logs.socket"
-              ++ lib.optional cfg.metrics.enable ":metrics=/var/lib/nidril-metrics"
+              ++ lib.optionals cfg.metrics.enable [ ":metrics=/var/lib/nidril-metrics" ":rules=/run/nidril-rules.socket" ]
               ++ lib.optional (cfg.requests.applications != { }) ":requests=/var/lib/nidril-requests"
               ++ lib.optional cfg.certificates.enable "~/var/lib/nidril-certificates"
               ++ lib.optional cfg.audit.enable ":audit=/var/lib/nidril-audit"

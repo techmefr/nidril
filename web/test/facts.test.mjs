@@ -871,3 +871,17 @@ test('what an application measures of itself is told, with its limit', () => {
   assert.equal(facts.declared('shop node\nscraped=shop /metrics').scraped.get('shop'), '/metrics')
   assert.ok(facts.isOwnPath('/metrics') && !facts.isOwnPath('/') && !facts.isOwnPath('/a/*') && !facts.isOwnPath('metrics'))
 })
+
+test('an alert on a measure is written, read back and tried', () => {
+  const rule = { how: 'share', measure: 'asked{code=5*}', whole: 'asked', window: '5m', side: 'above', bound: '2.5' }
+  const text = 'share asked{code=5*} of asked 5m above 2.5'
+  assert.equal(facts.ruleText(rule), text)
+  assert.deepEqual(facts.ruleOf(text), rule)
+  assert.equal(facts.ruleOf('rate orders 60m below 1').whole, '')
+  for (const wrong of [{ measure: 'a b' }, { whole: '' }, { bound: '-1' }, { bound: '01' }, { how: 'median' }, { window: '5' }]) assert.equal(facts.ruleText({ ...rule, ...wrong }), null)
+  for (const wrong of ['', 'rate a', 'rate a 5m above 1 x', 'share a 5m above 1']) assert.equal(facts.ruleOf(wrong), null)
+  assert.deepEqual(facts.declared(`shop node\nrule=shop failing ${text}\nrule=shop odd what`).ruled, [{ name: 'shop', label: 'failing', rule }])
+  assert.deepEqual(facts.metrics('at=1\nrule shop failing firing 3.400\nrule shop few unknown -\nrule shop odd else 1').rules, [{ name: 'shop', label: 'failing', state: 'firing', value: 3.4 }, { name: 'shop', label: 'few', state: 'unknown', value: null }])
+  assert.deepEqual(facts.foreseen('from=60\npoints=6\nfired=3\nminutes=4\nlast=-\nleast=1\nmost=9.1\nnow=-'), { from: 60, points: 6, fired: 3, minutes: 4, last: null, least: 1, most: 9.1, now: null })
+  assert.equal(facts.foreseen('kept measures unreadable'), null)
+})

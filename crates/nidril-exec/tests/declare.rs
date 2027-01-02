@@ -496,7 +496,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,public\n"
         ),
         "{told}"
     );
@@ -633,7 +633,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1836,5 +1836,45 @@ fn the_measures_an_application_publishes_are_collected() {
     ] {
         assert!(wrong.parse::<Action>().is_err(), "{wrong}");
     }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn an_alert_looks_at_the_measures_of_an_application() {
+    let (file, host) = lab("ruled");
+    run(&host, "create image wiki ghcr.io/me/wiki:1 80").unwrap();
+    let failing = "share asked_total{code=5*} of asked_total 5m above 2.5";
+    assert!(run(&host, &format!("rule wiki failing {failing}")).is_err());
+    run(&host, "scrape wiki /metrics").unwrap();
+    run(&host, &format!("rule wiki failing {failing}")).unwrap();
+    assert!(run(&host, &format!("rule wiki failing {failing}")).is_err());
+    assert!(run(&host, "unrule wiki other").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains(&format!("rule=wiki failing {failing}")),
+        "{told}"
+    );
+    assert!(run(&host, "unscrape wiki").is_err());
+    for n in 1..10 {
+        run(&host, &format!("rule wiki r{n} rate a 5m above {n}")).unwrap();
+    }
+    assert!(run(&host, "rule wiki more rate a 5m above 1").is_err());
+    run(&host, "rule wiki failing rate a 5m above 1").unwrap();
+    for label in [
+        "failing", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9",
+    ] {
+        run(&host, &format!("unrule wiki {label}")).unwrap();
+    }
+    run(&host, "unscrape wiki").unwrap();
+    for wrong in [
+        "rule wiki a rate b",
+        "foresee wiki rate b",
+        "rule wiki A rate b 5m above 1",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    let asked = format!("foresee wiki {failing}");
+    assert_eq!(asked.parse::<Action>().unwrap().to_string(), asked);
+    assert!(run(&host, &asked).is_err(), "nothing keeps measures here");
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

@@ -235,7 +235,25 @@ fn gathered(directory: &Path) -> Outcome<PathBuf> {
     for name in files.iter().filter(|name| !name.starts_with('.')) {
         fs::rename(directory.join(name), output.join(name))?;
     }
+    uncover(&output)?;
     Ok(output)
+}
+
+/// A hidden file is no more a page further down.
+fn uncover(directory: &Path) -> Outcome<()> {
+    for entry in fs::read_dir(directory)? {
+        let (entry, is_hidden) = entry.map(|one| {
+            let is_hidden = one.file_name().to_string_lossy().starts_with('.');
+            (one, is_hidden)
+        })?;
+        match (entry.file_type()?.is_dir(), is_hidden) {
+            (true, true) => fs::remove_dir_all(entry.path())?,
+            (false, true) => fs::remove_file(entry.path())?,
+            (true, false) => uncover(&entry.path())?,
+            (false, false) => {}
+        }
+    }
+    Ok(())
 }
 
 /// Run the build; return the directory it produced.

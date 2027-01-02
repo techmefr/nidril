@@ -551,6 +551,10 @@ fn pages_written_by_hand_are_published_as_they_are_without_what_is_hidden() {
     fs::write(repo.join(".notes"), "for us").unwrap();
     fs::create_dir(repo.join("about")).unwrap();
     fs::write(repo.join("about/index.html"), "us").unwrap();
+    fs::write(repo.join("about/.env"), "KEY=canary").unwrap();
+    fs::create_dir_all(repo.join("about/team/.drafts")).unwrap();
+    fs::write(repo.join("about/team/.drafts/next.html"), "not yet").unwrap();
+    fs::write(repo.join("about/team/index.html"), "them").unwrap();
     let commit = lab.commit("exit 9", "one");
     let publish = |commit: &str| {
         let mut config = lab.config();
@@ -563,7 +567,10 @@ fn pages_written_by_hand_are_published_as_they_are_without_what_is_hidden() {
     assert_eq!(lab.live(), "by hand");
     let current = lab.dir.join("root/current");
     assert!(current.join("about/index.html").exists());
-    assert!(!current.join(".notes").exists() && !current.join(".git").exists());
+    assert!(current.join("about/team/index.html").exists());
+    for hidden in [".notes", ".git", "about/.env", "about/team/.drafts"] {
+        assert!(!current.join(hidden).exists(), "{hidden}");
+    }
 
     fs::write(repo.join("package.json"), "{}").unwrap();
     let (state, report) = publish(&lab.commit("exit 9", "two"));

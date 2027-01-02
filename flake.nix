@@ -102,9 +102,9 @@
         module = self.nixosModules.default;
       };
       audit = import ./nix/tests/audit.nix {
-          inherit pkgs;
-          module = self.nixosModules.default;
-        };
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       statuses = import ./nix/tests/statuses.nix {
         inherit pkgs;
         module = self.nixosModules.default;

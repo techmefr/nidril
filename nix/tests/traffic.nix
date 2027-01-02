@@ -39,6 +39,7 @@ let
     }; };
     tuned = app 8670 { proxy = { body = 1; seconds = 2; }; headers = { X-Frame-Options = "DENY"; Content-Security-Policy = "default-src 'self'; report-to \"x\""; }; };
     held = app 8690 { cached = { "/cgi-bin/*" = 4; }; refused = [ "192.168.1.2" ]; purged = 1; };
+    said = app 8710 { scraped = "/echo"; };
     shut = app 8650 { maintenance = "Back at 6 <b>pm</b>"; refused = [ "192.168.1.2" ]; };
     blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; limit = 1; };
     notes = { kind = "site"; source = "https://forge.invalid/me/notes"; repository = "me/notes"; branch = "main"; port = 8660; database = false; cache = false; maintenance = ""; };
@@ -54,7 +55,7 @@ let
       declare = { enable = true; file = builtins.toFile "declared.json" (builtins.toJSON { inherit apps; }); };
     };
   };
-  accepts = apps: let read = builtins.tryEval (lib.all (one: one.assertion || !lib.hasInfix "visitors of" one.message) (pkgs.nixos (base apps)).config.assertions); in read.success && read.value;
+  accepts = apps: let read = builtins.tryEval (lib.all (one: one.assertion || !(lib.hasInfix "visitors of" one.message || lib.hasInfix "is not acceptable" one.message)) (pkgs.nixos (base apps)).config.assertions); in read.success && read.value;
 in
 # What the executor writes is read again: nothing else reaches nginx.
 assert accepts declared;
@@ -70,6 +71,8 @@ assert !accepts { shop = app 8620 { moved."/a\" ; } server {" = { to = "/new"; p
 assert !accepts { shop = app 8620 { cached = { "/a; }" = 4; }; }; };
 assert !accepts { shop = app 8620 { cached = { "/hooks/*" = 4; }; }; };
 assert !accepts { shop = app 8620 { cached = { "/a" = 0; }; }; };
+assert !accepts { shop = app 8620 { scraped = "/a; }"; }; };
+assert !accepts { blog = declared.blog // { scraped = "/metrics"; }; };
 assert !accepts { blog = declared.blog // { cached = { "/a" = 4; }; }; };
 assert !accepts { shop = app 8620 { maintenance = "two\nlines"; }; };
 assert !accepts { shop = app 8620 { refused = [ "1.2.3.4 0; } server {" ]; }; };
@@ -80,7 +83,7 @@ pkgs.testers.runNixOSTest {
     virtualisation.diskSize = 4096;
     virtualisation.memorySize = 2048;
     networking.firewall.allowedTCPPorts = [ 80 ];
-    services.nidril.containers = lib.genAttrs [ "shop" "wiki" "free" "shut" "moved" ] (_: box) // lib.genAttrs [ "tuned" "held" ] (_: box // { command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/www" ]; });
+    services.nidril.containers = lib.genAttrs [ "shop" "wiki" "free" "shut" "moved" "said" ] (_: box) // lib.genAttrs [ "tuned" "held" ] (_: box // { command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/www" ]; });
   };
   nodes.calm = { };
   nodes.hasty = { };
@@ -120,6 +123,12 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl stop podman-held.service >&2")
         calm.sleep(5)
         assert held() == again
+
+    with subtest("what an application says of itself is for the host, not for visitors"):
+        machine.wait_until_succeeds("curl -fs -o /dev/null http://127.0.0.1:8710/echo", 60)
+        for path in ["/echo", "/echo/", "//echo", "/%65cho", "/ECHO", "/echo?a=b"]:
+            assert ask(calm, "said", path) == ["404"], path
+        assert ask(calm, "said", "/cat") == ["200"]
 
     with subtest("another application is not slowed down"):
         assert ask(hasty, "free", times=30) == ["200"] * 30

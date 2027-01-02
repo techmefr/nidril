@@ -88,7 +88,7 @@ let
   };
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
-  guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null || app.proxy or null != null || app.headers or { } != { } || app.vouched or false || app.cached or { } != { } || app.moved or { } != { }) reached;
+  guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null || app.proxy or null != null || app.headers or { } != { } || app.vouched or false || app.cached or { } != { } || app.moved or { } != { } || app.scraped or null != null) reached;
   addresses = lib.mapAttrsToList domainOf (images // pages) ++ map (one: one.from) sent
     ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
@@ -398,6 +398,7 @@ in
           && (app.data == null || builtins.match "(/[A-Za-z0-9._-]+)+" app.data != null)))
         && lib.all (owner: lib.elem ((declared.${owner} or { }).kind or null) [ "dockerfile" "image" ] && builtins.match "(/[A-Za-z0-9._-]+)+" app.mounted.${owner} != null) (builtins.attrNames (app.mounted or { }))
         && lib.all (folder: builtins.match "(/[A-Za-z0-9._-]+)+" folder != null) (builtins.attrValues (app.shares or { }))
+        && (app.scraped or null == null || app.kind != "site" && app.sleep or null == null && builtins.match "(/[A-Za-z0-9._~%-]+)+" app.scraped != null)
         && (app.shares or { } == { } || lib.elem app.kind [ "dockerfile" "image" ])
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
@@ -545,7 +546,7 @@ in
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
-    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; authority = if app.vouched or false == true then own.clientAuthority else null; cached = app.cached or { }; turn = "${app.digest or "-"} ${toString (app.purged or 0)}"; headers = app.headers or { }; moved = app.moved or { }; private = !isPublic app; }) guarded;
+    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; authority = if app.vouched or false == true then own.clientAuthority else null; hidden = lib.optional (app.scraped or null != null) app.scraped; cached = app.cached or { }; turn = "${app.digest or "-"} ${toString (app.purged or 0)}"; headers = app.headers or { }; moved = app.moved or { }; private = !isPublic app; }) guarded;
     services.nidril.statusPages = lib.mapAttrs (name: page: route name page // { applications = page.shown or [ ]; }) statuses;
     services.nidril.portals = lib.mapAttrs route portals;
     services.nidril.signals.expected = lib.mapAttrs (_: one: { inherit (one) every digest; }) signals;
@@ -587,6 +588,7 @@ in
     services.nidril.metrics = {
       enable = lib.mkIf (of "brick" ? metrics) true;
       tool = lib.mkIf (of "brick" ? metrics) (of "brick").metrics.tool;
+      published = lib.mapAttrs (_: app: { inherit (app) port; path = app.scraped; }) (lib.filterAttrs (_: app: app.scraped or null != null) reached);
       applications = lib.mapAttrs (name: _: { units = map (kind: "nidril-${kind}-${name}") [ "app" "next" "past" ]; }) served
         // lib.optionalAttrs (backend == "podman") (lib.mapAttrs (name: _: { containers = [ name ]; }) images);
     };

@@ -492,6 +492,11 @@ pub enum Change {
         name: String,
         is_followed: bool,
     },
+    /// Collect what an application measures of itself at a path, or no longer.
+    Scrape {
+        name: String,
+        path: Option<String>,
+    },
     /// Let a container read and write a folder of another machine, or no longer.
     Connect {
         name: String,
@@ -1250,6 +1255,16 @@ impl Change {
                 name: (*name).into(),
                 is_followed: *word == "on",
             }),
+            ["scrape", name, path] if is_name(name) && is_path(path) && *path != "/" => {
+                Some(Self::Scrape {
+                    name: (*name).into(),
+                    path: Some((*path).into()),
+                })
+            }
+            ["unscrape", name] if is_name(name) => Some(Self::Scrape {
+                name: (*name).into(),
+                path: None,
+            }),
             ["connect", name, share, folder]
                 if is_name(name) && is_name(share) && is_inside(folder) =>
             {
@@ -1394,6 +1409,7 @@ impl Change {
             | Self::Cache { name, .. }
             | Self::Purge(name)
             | Self::Connect { name, .. }
+            | Self::Scrape { name, .. }
             | Self::Forward { name, .. }
             | Self::Before { name, .. }
             | Self::Proxy { name, .. }
@@ -1799,6 +1815,9 @@ impl Change {
                     .get_mut(name)
                     .filter(|app| app["kind"] == "node")
                     .ok_or("only a Node application sleeps without visitors")?;
+                if minutes.is_some() && app["scraped"].is_string() {
+                    return Err("its measures are collected, which would wake it each time".into());
+                }
                 let port = app["sleep"]["port"].as_u64().unwrap_or(port);
                 let wanted = minutes.map(|minutes| json!({ "port": port, "minutes": minutes }));
                 let wanted = wanted.unwrap_or_default();
@@ -2015,6 +2034,19 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["audience"] = json!(is_followed);
+            }
+            Self::Scrape { name, path } => {
+                let app = reached(&mut apps, name)?;
+                if path.is_some() && app["kind"] == "site" {
+                    return Err("a static site measures nothing of itself".into());
+                }
+                if path.is_some() && app["sleep"].is_object() {
+                    return Err("this application sleeps, and would be woken each time".into());
+                }
+                if app["scraped"].as_str() == path.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["scraped"] = json!(path);
             }
             Self::Connect {
                 name,
@@ -2412,6 +2444,10 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["vouched"] == true)
             .map(|(name, _)| format!("vouched={name}")),
     );
+    lines
+        .extend(apps.iter().filter_map(|(name, app)| {
+            Some(format!("scraped={name} {}", app["scraped"].as_str()?))
+        }));
     lines.extend(apps.iter().flat_map(|(name, app)| {
         let shares = app["shares"].as_object().cloned().unwrap_or_default();
         shares.into_iter().filter_map(move |(share, folder)| {
@@ -2807,6 +2843,10 @@ impl fmt::Display for Change {
             } => match seconds {
                 Some(delay) => write!(f, "cache {name} {path} {delay}"),
                 None => write!(f, "uncache {name} {path}"),
+            },
+            Self::Scrape { name, path } => match path {
+                Some(path) => write!(f, "scrape {name} {path}"),
+                None => write!(f, "unscrape {name}"),
             },
             Self::Connect {
                 name,

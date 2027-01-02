@@ -496,7 +496,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,public\n"
         ),
         "{told}"
     );
@@ -633,7 +633,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1801,6 +1801,38 @@ fn a_container_is_given_only_the_shares_of_its_host() {
         "connect wiki nas /a/../b",
         "connect wiki ../nas /a",
         "disconnect wiki",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn the_measures_an_application_publishes_are_collected() {
+    let (file, host) = lab("scraped");
+    run(&host, "create image wiki ghcr.io/me/wiki:1 80").unwrap();
+    assert!(run(&host, "unscrape wiki").is_err());
+    run(&host, "scrape wiki /metrics").unwrap();
+    assert!(run(&host, "scrape wiki /metrics").is_err());
+    assert!(run(&host, "declared")
+        .unwrap()
+        .contains("scraped=wiki /metrics"));
+    run(&host, "unscrape wiki").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("scraped="));
+    run(&host, "create node shop https://forge.example/me/shop main").unwrap();
+    run(&host, "sleep shop 15").unwrap();
+    assert!(run(&host, "scrape shop /metrics").is_err());
+    run(&host, "sleep shop off").unwrap();
+    run(&host, "scrape shop /metrics").unwrap();
+    assert!(run(&host, "sleep shop 15").is_err());
+    run(&host, "create site blog https://forge.example/me/blog main").unwrap();
+    assert!(run(&host, "scrape blog /metrics").is_err());
+    for wrong in [
+        "scrape wiki",
+        "scrape wiki /",
+        "scrape wiki metrics",
+        "scrape wiki /a;b",
+        "scrape wiki /a /b",
     ] {
         assert!(wrong.parse::<Action>().is_err(), "{wrong}");
     }

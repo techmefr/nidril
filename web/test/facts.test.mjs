@@ -864,3 +864,10 @@ test('the authority of a host is told apart from the certificates', () => {
   assert.equal(facts.authority('at=1\nauthority.home.lan valid 100'), null)
   assert.deepEqual(facts.certificates(output, 0).map(({ name }) => name), ['notes.home.lan'])
 })
+
+test('what an application measures of itself is told, with its limit', () => {
+  const { published } = facts.metrics('tool=prometheus\nat=1\npublished shop ok 12 2000\npublished wiki over 2500 2000\npublished odd else 1 2')
+  assert.deepEqual(published, [{ name: 'shop', state: 'ok', count: 12, limit: 2000 }, { name: 'wiki', state: 'over', count: 2500, limit: 2000 }])
+  assert.equal(facts.declared('shop node\nscraped=shop /metrics').scraped.get('shop'), '/metrics')
+  assert.ok(facts.isOwnPath('/metrics') && !facts.isOwnPath('/') && !facts.isOwnPath('/a/*') && !facts.isOwnPath('metrics'))
+})

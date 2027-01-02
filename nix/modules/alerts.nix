@@ -176,6 +176,11 @@ let
         problem "unit nidril-signals" "nidril-signals is not running: what runs elsewhere cannot be heard"
       fi
     ''}
+    ${lib.optionalString (config.services.nidril.metrics.enable && config.services.nidril.metrics.published != { }) ''
+      while read -r name count; do
+        problem "measures $name" "$name publishes $count measures, more than are taken: none is kept"
+      done < <(awk '$1 == "published" && $3 == "over" { print $2, $4 }' /var/lib/nidril-metrics/status 2>/dev/null)
+    ''}
     for file in ${lib.escapeShellArgs cfg.certificates}; do
       openssl x509 -noout -checkend ${toString (cfg.certificateDays * 86400)} -in "$file" >/dev/null 2>&1 \
         || problem "certificate $file" "certificate $file expires within ${toString cfg.certificateDays} days or cannot be read"

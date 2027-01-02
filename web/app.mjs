@@ -436,6 +436,14 @@ async function mountFiles({ agent, name, owners }) {
   await send(agent, `mount ${name} ${values.mountOwner} ${values.mountFolder}`)
 }
 
+async function scrape({ agent, name }) {
+  const values = await ask(`${t('scraped')} · ${name}`, t('scrape'), [{ name: 'scrapePath', value: '/metrics' }], t('scrapeHelp'))
+  if (!values) return
+  const path = values.scrapePath.trim()
+  if (!facts.isOwnPath(path)) return toast('failed', t('refused'), t('badScrape'))
+  await send(agent, `scrape ${name} ${path}`)
+}
+
 async function connectShare({ agent, name, shares }) {
   const values = await ask(`${t('netShares')} · ${name}`, t('connectShare'), [{ name: 'shareName', options: shares, value: shares[0], isRaw: true }, { name: 'mountFolder', value: `/${shares[0]}` }], t('sharesHelp'))
   if (!values) return
@@ -1216,7 +1224,7 @@ const drawn = screens({
     linkForge,
     recipe: changeRecipe,
     header: addHeader,
-    movePath, cachePath, connectShare,
+    movePath, cachePath, connectShare, scrape,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,

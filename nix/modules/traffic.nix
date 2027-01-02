@@ -3,7 +3,7 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
-  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null || one.proxy != null || one.headers != { } || one.authority != null || one.cached != { } || one.moved != { }) cfg.traffic;
+  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null || one.proxy != null || one.headers != { } || one.authority != null || one.cached != { } || one.moved != { } || one.hidden != [ ]) cfg.traffic;
   word = builtins.replaceStrings [ "-" ] [ "_" ];
   # Read from the address as it was sent: decoded, it could hold another line.
   # What is below is kept, without a second slash that would name another site.
@@ -53,6 +53,7 @@ in
         };
         headers = lib.mkOption { type = lib.types.attrsOf (lib.types.strMatching "[] !\"#%-[^-~]+"); default = { }; example = { X-Frame-Options = "DENY"; }; description = "Added to every answer, in place of those of the application."; };
         authority = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; description = "Who signs the certificates of the visitors: without one, everything is answered 403 but the webhook of the forge."; };
+        hidden = lib.mkOption { type = lib.types.listOf (lib.types.strMatching "(/[A-Za-z0-9._~%-]+)+"); default = [ ]; description = "Paths answered 404 to visitors, which the host reads from the application itself."; };
         cached = lib.mkOption {
           type = lib.types.attrsOf (lib.types.ints.between 1 2592000);
           default = { };
@@ -132,7 +133,10 @@ in
         ssl_verify_client optional;
         ssl_verify_depth 2;
         if ($nidril_unknown) { return 403; }
-      '' + lib.optionalString (one.refused != [ ]) ''
+      '' + lib.concatMapStrings (path: ''
+        # However it is written: many applications answer all of these the same.
+        if ($uri ~* "^${lib.escapeRegex path}/*$") { return 404; }
+      '') one.hidden + lib.optionalString (one.refused != [ ]) ''
         if ($nidril_refused_${word name}) { return 403; }
       '' + lib.optionalString (one.limit != null) ''
         limit_req zone=nidril_${word name}${lib.optionalString (one.limit > 1) " burst=${toString (one.limit - 1)} nodelay"};

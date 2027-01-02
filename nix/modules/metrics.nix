@@ -12,7 +12,17 @@ let
     job_name = "host";
     scrape_interval = own.every;
     static_configs = [{ targets = [ "127.0.0.1:${toString exporter.port}" ]; labels.host = config.networking.hostName; }];
-  }];
+  }] ++ lib.mapAttrsToList (name: one: {
+    job_name = "application-${name}";
+    metrics_path = one.path;
+    scrape_interval = "1m";
+    scrape_timeout = "10s";
+    # Beyond it nothing is taken at all: one application cannot fill the disk of all.
+    sample_limit = own.series;
+    static_configs = [{ targets = [ "127.0.0.1:${toString one.port}" ]; labels.application = name; }];
+    # Under these names, it would be believed to speak for the host.
+    metric_relabel_configs = [{ source_labels = [ "__name__" ]; regex = "(node|nidril)_.*"; action = "drop"; }];
+  }) own.published;
 
   # Shares in percent. Both tools understand the same questions.
   shares = {
@@ -81,6 +91,15 @@ let
         share=${lib.escapeShellArg share}
         echo "${name} $(ask "$share") $(ask "avg_over_time(($share)[1d:1m])") $(ask "max_over_time(($share)[1d:1m])")"
       '') shares)}
+      ${lib.optionalString (own.published != { }) ''
+        of() {
+          curl -fsS -m 10 --data-urlencode "query=$1{job=~\"application-.*\"}" ${address}/api/v1/query | jq -c '[.data.result[] | { key: .metric.application, value: .value[1] }] | from_entries' 2>/dev/null || echo '{}'
+        }
+        jq -nr --argjson names ${lib.escapeShellArg (builtins.toJSON (builtins.attrNames own.published))} --argjson up "$(of up)" --argjson count "$(of scrape_samples_scraped)" '
+          $names[] | . as $name | ($count[.] // "0" | tonumber) as $count
+          | (if $up[.] == null then "unknown" elif $count > ${toString own.series} then "over" elif $up[.] == "1" then "ok" else "silent" end) as $state
+          | "published \($name) \($state) \($count) ${toString own.series}"'
+      ''}
       ${lib.optionalString isSplit ''
         now=$(date +%s)
         each() {
@@ -125,6 +144,18 @@ in
         };
       });
     };
+    published = lib.mkOption {
+      default = { };
+      example = { shop = { port = 3000; path = "/metrics"; }; };
+      description = "Applications that measure themselves, in the format of Prometheus, and where on this host they say it.";
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          port = lib.mkOption { type = lib.types.port; };
+          path = lib.mkOption { type = lib.types.strMatching "(/[A-Za-z0-9._~%-]+)+"; default = "/metrics"; };
+        };
+      });
+    };
+    series = lib.mkOption { type = lib.types.ints.between 1 100000; default = 2000; description = "Measures taken from one application at a time. With more, none is taken."; };
     days = lib.mkOption { type = lib.types.ints.between 1 3650; default = 30; description = "How long measures are kept."; };
   };
 

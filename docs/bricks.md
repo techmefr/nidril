@@ -374,6 +374,17 @@ that is stopped has no measure. A reading holds some eighty applications, and th
 of a dozen. Elsewhere, `services.nidril.metrics.applications` names the services and the
 containers of Podman to measure.
 
+An application can also say what it counts itself, in the format of Prometheus:
+
+    scrape shop /metrics
+    unscrape shop
+
+That path is read from the host every minute, and answers 404 to visitors. Its measures
+carry the label `application="shop"`, whatever they say, and are found in the tool. No more
+than 2000 are taken from one application (`metrics.series`): beyond, none is, and an alert
+says so. Names that start with `node_` or `nidril_` are left out, since they are those of
+the host. An application that sleeps is not read, which would wake it.
+
 Both tools ask the same exporter,
 so changing one for the other changes neither the measures nor the address.
 

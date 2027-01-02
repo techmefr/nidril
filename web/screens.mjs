@@ -397,7 +397,7 @@ export function screens({ t, element, button, when, soon, act }) {
         ),
         ...trafficOf(data, row),
         ...audienceOf(data, row), ...speedOf(data, row),
-        ...loadOf(data, row),
+        ...loadOf(data, row), ...publishedPanel(data, row),
         box('div', 'split even', panel(t('configuration'), configuration(row)), recent(history, serviceHref(row, 'deployments'))),
       ]
     },
@@ -833,6 +833,22 @@ export function screens({ t, element, button, when, soon, act }) {
     const graphs = known.length ? [box('div', 'series-pair', ...known.map(([kind, word, told]) => overDay(t(word), one[kind], told)))] : []
     const details = pairs(LOADS.flatMap(([kind, word, told]) => [[`${t(word)} · ${t('dayAverage')}`, told(one[kind].average)], [`${t(word)} · ${t('dayMost')}`, told(one[kind].most)]]))
     return [panel(t('appLoads'), box('div', null, ...graphs, details), graphs.length ? graphChoice() : null, t('appLoadsNote'))]
+  }
+
+  const PUBLISHED_BADGES = { ok: 'succeeded', over: 'failed', silent: 'failed', unknown: 'unknown' }
+  const publishedPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const can = facts.capabilities(read('capabilities'))
+    const path = facts.declared(read('declared')).scraped.get(row.name) ?? null
+    const canChange = ROUTED.includes(row.made?.kind) && row.made.kind !== 'site' && can.changes.includes('scrape')
+    if (!path && !(canChange && read('metrics'))) return []
+    const told = loadsOf(data, row.agent).published.find(({ name }) => name === row.name)
+    const state = told?.state ?? 'unknown'
+    const said = path
+      ? pairs([[t('scrapePath'), element('code', path)], [t('state'), element('span', t(`scrape_${state}`), `badge ${PUBLISHED_BADGES[state]}`)], [t('scrapeCount'), told ? `${number(told.count)} / ${number(told.limit)}` : '—'], [t('scrapeQuery'), element('code', `{application="${row.name}"}`)]])
+      : nothing('noScrape')
+    const change = path ? button(t('unscrape'), () => act.change(row, `unscrape ${row.name}`, 'unscrape'), 'quiet') : button(t('scrape'), () => act.scrape({ agent: row.agent, name: row.name }))
+    return [panel(t('scraped'), said, canChange ? change : null, t('scrapedNote'))]
   }
 
   const requestsOf = (data, agent) => facts.requests(data.readings.get(facts.readingKey(agent, 'requests'))?.output)

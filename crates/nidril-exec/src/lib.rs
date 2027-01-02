@@ -1496,7 +1496,8 @@ impl Executor {
             Action::Nas(name) => return Self::report(self.nas.as_deref(), name),
             Action::Domains => return Self::report(self.domains.as_deref(), STATUS),
             Action::Found => return Self::report(self.found.as_deref(), STATUS),
-            Action::Adopt { .. } => {
+            Action::Adopt { name, .. } => {
+                self.overwritable(name)?;
                 let directory = self.found.as_deref().filter(|_| self.takes);
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&action.to_string(), directory);

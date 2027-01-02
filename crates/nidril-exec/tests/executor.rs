@@ -712,8 +712,19 @@ fn what_runs_already_is_listed_and_taken_over_only_where_a_service_does_it() {
     assert!(can.contains("\nfound=on") && !can.contains("adopt"));
     assert!(ask(&listed, "adopt docker old wiki").is_err());
     assert!(ask(&Executor::new([]).unwrap(), "found").is_err());
-    let taking = Executor::new([]).unwrap().with_found(dir, true);
+    let taking = Executor::new([]).unwrap().with_found(dir.clone(), true);
     assert!(ask(&taking, "capabilities").unwrap().contains("adopt"));
+
+    let file = dir.join("declared.json");
+    std::fs::write(
+        &file,
+        r#"{"apps":{"wiki":{"kind":"image","protected":true}}}"#,
+    )
+    .unwrap();
+    let guarded = taking.declaring(file);
+    let refused = ask(&guarded, "adopt docker old wiki").unwrap_err();
+    assert!(refused.contains("protected"), "{refused}");
+    assert!(!dir.join("inbox").exists());
 
     let asked = "adopt podman Old_wiki.1 wiki";
     assert_eq!(asked.parse::<Action>().unwrap().to_string(), asked);

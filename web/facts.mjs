@@ -245,8 +245,16 @@ export function declared(output) {
 export function openPorts(output) {
   return (output ?? '')
     .split('\n')
-    .filter(Boolean)
+    .filter((line) => /^\d/.test(line))
     .map((line) => ({ port: Number.parseInt(line, 10), everywhere: line.endsWith('all addresses') }))
+}
+
+// Another proxy on the web ports: in the way, or beside this one.
+export function otherProxy(output) {
+  const words = (output ?? '').split('\n').map((line) => line.split(' '))
+  const holders = words.filter(([kind, , name]) => kind === 'held' && name && name !== 'nginx').map(([, port, name]) => ({ port: Number.parseInt(port, 10), name }))
+  const former = words.find(([kind, place]) => kind === 'former' && place)?.[1] ?? null
+  return holders.length || former ? { holders, former } : null
 }
 
 export function release(output) {

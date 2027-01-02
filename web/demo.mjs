@@ -159,7 +159,7 @@ const OUTPUTS = {
   30: `shop CVE-2020-28500 accepted unused ${NOW + 31000000} held\nwiki CVE-2023-44487 postponed planned ${NOW - 86400} ended`,
   29: `ActiveState=inactive\nResult=success\nExecMainExitTimestamp=@${NOW - 7200}`,
   28: 'shop feat-basket-3fa91c https://feat-basket-3fa91c--shop.example.org\nshop redesign https://redesign--shop.example.org',
-  10: '22 one address\n80 all addresses\n443 all addresses\n5432 one address',
+  10: '22 one address\n80 all addresses\n443 all addresses\n5432 one address\nheld 443 nginx\nformer 127.0.0.1:8443',
   11: `current=${'a'.repeat(40)} previous=${'b'.repeat(40)}`,
   12: 'ActiveState=active\nNRestarts=0\nMemoryCurrent=18874368',
   13: 'ActiveState=active\nNRestarts=1\nMemoryCurrent=134217728',

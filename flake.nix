@@ -110,6 +110,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      beside = import ./nix/tests/beside.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       takeover = import ./nix/tests/takeover.nix {
         inherit pkgs;
         module = self.nixosModules.default;

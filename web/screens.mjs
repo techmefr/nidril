@@ -1399,6 +1399,17 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('tunnel'), table(t('tunnel'), ['name', 'kind', 'tunnelBy', 'state', ''], [...lines, ...relays], 'tunnelNone'), tools, t('tunnelNote'))]
   }
 
+  // The proxy that was there before, on a host that is being taken over.
+  const otherProxyPanel = (data) => {
+    const hosts = data.agents.map(({ agent }) => ({ agent, other: facts.otherProxy(data.readings.get(facts.readingKey(agent, 'ports'))?.output) })).filter(({ other }) => other)
+    if (!hosts.length) return []
+    const rows = hosts.flatMap(({ agent, other }) => [
+      ...other.holders.map((one) => [element('b', agent), t('proxyHolds').replace('{proxy}', one.name).replace('{port}', one.port), element('span', t('proxyBlocks'), 'badge failed')]),
+      ...(other.former ? [[element('b', agent), t('proxyBeside').replace('{place}', other.former), element('span', t('proxyShares'), 'badge succeeded')]] : []),
+    ])
+    return [panel(t('otherProxy'), table(t('otherProxy'), ['agent', 'name', 'state'], rows, 'neverMeasured'), null, t('otherProxyNote'))]
+  }
+
   const networkPage = (data) => {
     const ports = data.agents.flatMap((agent) => facts.openPorts(data.readings.get(facts.readingKey(agent.agent, 'ports'))?.output).map((one) => ({ ...one, agent: agent.agent })))
     const tiles = serviceTiles(data.tiles)
@@ -1407,6 +1418,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const routes = tiles.map((tile) => [outside(tile.address, tile.url), tile.name, shown(tile.project), new URL(tile.url).protocol === 'https:' ? 'HTTPS' : 'HTTP'])
     return [
       stats(stat('globe', t('address'), String(tiles.length), t('servicesNote')), stat('plug', t('ports'), String(ports.length), t('allMachines')), stat('shield', t('exposedPorts'), String(open), t('firewallNote'))),
+      ...otherProxyPanel(data),
       addressesPanel(data),
       dnsPanel(data),
       previewsPanel(data),

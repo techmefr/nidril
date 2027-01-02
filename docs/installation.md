@@ -51,6 +51,34 @@ No new certificate is asked while the one taken over is more than 30 days from i
 place. The Domains screen tells the end of each, and which ones were taken over. One that this
 host obtained itself is never replaced. Remove the copies once everything is served.
 
+### With the former proxy still there
+
+Two programs cannot hold ports 80 and 443. When Traefik, Caddy or another one has them, the
+Network screen names it, and Nidril neither stops it nor changes its settings. To move one
+domain at a time on the same host, put the former proxy on other ports of the loopback, then:
+
+    services.nidril.beside = {
+      enable = true;
+      secure = "127.0.0.1:8443";   # where the former proxy now answers over TLS
+      plain = "127.0.0.1:8080";    # and without
+    };
+
+Changing the ports of the former proxy is the only step that interrupts it, for the time of a
+restart. In Docker, this is `127.0.0.1:8443:443` instead of `443:443` in what it publishes.
+
+An address served here over TLS is then taken from it. Any other goes to it as it came, with its own
+certificates, which it goes on renewing. So `route shop shop.example.org public` switches a
+domain, and giving another address to `shop` hands it back: the other domains are not touched.
+An address served here without TLS only takes port 80.
+
+Over TLS the former proxy sees every visitor come from this host, since nothing is opened on the
+way. If it can read the PROXY protocol, allow it there from `127.0.0.1` and set
+`services.nidril.beside.tellsVisitor = true`. Rules of the former proxy that rely on the
+address of the visitor would otherwise let everyone in, or nobody. Without TLS the address is in
+`X-Forwarded-For`.
+
+Once nothing is left on it, remove `services.nidril.beside` and the former proxy.
+
 ## Checking
 
     nidril-fleet doctor /var/lib/nidril-controller 127.0.0.1:7443

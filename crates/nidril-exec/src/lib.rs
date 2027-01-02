@@ -21,6 +21,9 @@ use std::{
 
 /// Room for a sealed value.
 /// The host itself, where the name of an application is expected.
+const DOORS: &str = "/run/nidril-doors/status";
+/// One for each web port, and where the former proxy went.
+const MOST_DOORS: usize = 3;
 const HOST: &str = "host";
 const MAX_REQUEST: u64 = 8 * 1024;
 const MAX_REPLY: u64 = 4 * 1024;
@@ -552,6 +555,8 @@ pub struct Executor {
     metrics: Option<PathBuf>,
     requests: Option<PathBuf>,
     certificates: Option<PathBuf>,
+    /// Who holds the web ports, as the host last noted it.
+    doors: PathBuf,
     audit: Option<PathBuf>,
     disks: Option<PathBuf>,
     space: Option<PathBuf>,
@@ -614,6 +619,7 @@ impl Executor {
             metrics: None,
             requests: None,
             certificates: None,
+            doors: DOORS.into(),
             audit: None,
             disks: None,
             space: None,
@@ -730,6 +736,12 @@ impl Executor {
     /// Show what visitors ask of the applications, kept in this directory.
     pub fn visited(mut self, results: PathBuf) -> Self {
         self.requests = Some(results);
+        self
+    }
+
+    /// Who holds the web ports is noted in this file.
+    pub fn doors(mut self, status: PathBuf) -> Self {
+        self.doors = status;
         self
     }
 
@@ -1230,8 +1242,17 @@ impl Executor {
                 let reach = if open { "all addresses" } else { "one address" };
                 format!("{port} {reach}")
             })
+            .chain(self.doorkeepers())
             .collect();
         Ok(lines.join("\n"))
+    }
+
+    /// `held 443 traefik`, and `former <address>` when both proxies serve.
+    fn doorkeepers(&self) -> Vec<String> {
+        let told = fs::read_to_string(&self.doors).unwrap_or_default();
+        let is_known = |line: &&str| matches!(line.split_once(' '), Some(("held" | "former", _)));
+        let lines = told.lines().filter(is_known);
+        lines.take(MOST_DOORS).map(String::from).collect()
     }
 
     fn capabilities(&self) -> String {

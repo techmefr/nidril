@@ -297,6 +297,7 @@ fn services_and_ports_are_described_without_their_environment() {
         .unwrap()
         .journals(["nginx".to_string()])
         .unwrap()
+        .doors(dir.join("doors"))
         .system(systemctl, dir.clone());
     let run = |text: &str| executor.execute(&text.parse().unwrap());
 
@@ -306,6 +307,15 @@ fn services_and_ports_are_described_without_their_environment() {
     );
     assert!(run("inspect sshd").is_err());
     assert_eq!(run("ports").unwrap(), "443 all addresses\n7500 one address");
+    fs::write(
+        dir.join("doors"),
+        "held 443 traefik\nother line\nformer 127.0.0.1:8443\n",
+    )
+    .unwrap();
+    assert_eq!(
+        run("ports").unwrap(),
+        "443 all addresses\n7500 one address\nheld 443 traefik\nformer 127.0.0.1:8443"
+    );
     let told = run("capabilities").unwrap();
     assert!(told.contains("services=nginx") && told.contains("changes=rollback\n"));
     fs::remove_dir_all(dir).unwrap();

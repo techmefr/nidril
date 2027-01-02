@@ -65,13 +65,15 @@ let
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
   guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ]) reached;
-  counted = domain: apps: if lib.elem domain (lib.mapAttrsToList domainOf apps) then 1 else 0;
   addresses = lib.mapAttrsToList domainOf images
     ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
 
-  # Hosts written by hand are not merged with an application.
-  hosts = lib.concatMap builtins.attrNames options.services.nginx.virtualHosts.definitions;
+  # Hosts written by hand are not merged with an application. Those of Nidril are:
+  # several of its parts add to one address, which `addresses` gives only once.
+  isOurs = file: lib.hasPrefix "${toString ./.}/" (toString file);
+  hosts = lib.concatMap (one: lib.optionals (!isOurs one.file) (builtins.attrNames one.value))
+    options.services.nginx.virtualHosts.definitionsWithLocations;
   routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues reached));
 
   inbox = "/var/lib/nidril-declare";
@@ -231,7 +233,7 @@ in
       assertion = lib.length (lib.unique addresses) == lib.length addresses;
       message = "services.nidril.declare: two applications ask for the same address.";
     } {
-      assertion = lib.all (domain: lib.count (host: host == domain) hosts <= 1 + counted domain joined + counted domain guarded) routed;
+      assertion = lib.all (domain: !lib.elem domain hosts) routed;
       message = "services.nidril.declare: an address is already served by this host.";
     }] ++ lib.mapAttrsToList (name: app: {
       assertion = !isPublic app || (own.allowPublic && (!asksOne name app || config.security.acme.acceptTerms));

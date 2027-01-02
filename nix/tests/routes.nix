@@ -11,6 +11,13 @@ let
     digest = "sha256:${lib.concatStrings (lib.genList (_: "a") 64)}";
   };
   blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; };
+  api = blog // at "api.example.test" false // {
+    kind = "node";
+    images = { port = 8680; widths = [ 640 ]; qualities = [ 75 ]; origins = [ ]; };
+    copies = { port = 8681; seconds = 60; paths = [ "/" ]; };
+    stages = { port = 8682; steps = [ 20 100 ]; minutes = null; };
+    limit = 60;
+  };
   declared = apps: pkgs.writeText "declared.json" (builtins.toJSON { inherit apps; });
   base = apps: {
     imports = [ module ];
@@ -60,6 +67,10 @@ assert refusals { blog = blog // at "blog.example.test" false; } [ ] == [ ];
 assert isRefused "same address" { inherit web; blog = blog // at "web.lan.test" false; } [ ];
 assert isRefused "already served" { blog = blog // at "admin.example.test" false; }
   [ { services.nginx.virtualHosts."admin.example.test".locations."/admin".return = "204"; } ];
+# What Nidril itself adds to an address is not another host.
+assert refusals { inherit api; } [ ] == [ ];
+assert isRefused "already served" { inherit api; }
+  [ { services.nginx.virtualHosts."api.example.test".locations."/admin".return = "204"; } ];
 assert isRefused "not acceptable" { blog = blog // at "a.test; } server {" false; } [ ];
 assert inside.certificate == "lan.test" && !inside.acme;
 assert deeper.certificate == null && deeper.acme;

@@ -38,6 +38,7 @@ const MODELS = [
 export const ROLES = [
   { role: 'probes', tools: [{ name: 'gatus', note: 'toolAutomatic' }, { name: 'uptime-kuma', note: 'toolManual' }] },
   { role: 'signin', tools: [{ name: 'pocket-id', note: 'toolSignin' }, { name: 'authelia', note: 'toolAuthelia' }] },
+  { role: 'network', tools: [{ name: 'wireguard', note: 'toolWireguard' }] },
   { role: 'guard', tools: [{ name: 'fail2ban', note: 'toolGuard' }, { name: 'crowdsec', note: 'toolGuard' }] },
   { role: 'registry', tools: [{ name: 'distribution', note: 'toolRegistry' }] },
   { role: 'vault', tools: [{ name: 'openbao', note: 'toolVault' }] },
@@ -1304,6 +1305,25 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('role_guard'), table(t('role_guard'), ['address', 'reason', 'blockedUntil', 'tool', ''], rows, 'noBlocked'), link(t('bricks'), '#catalogue', 'quiet'), t('guardNote'))
   }
 
+  const devicesPanel = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+      const one = facts.network(read('devices'))
+      return one ? [{ agent, one, can: facts.capabilities(read('capabilities')).changes }] : []
+    })
+    const rows = hosts.flatMap(({ agent, one, can }) => one.devices.map((device) => [
+      element('b', device.name),
+      element('code', device.address),
+      device.seen === null ? t('deviceNever') : when(device.seen),
+      device.received === null ? '—' : `${size(device.received)} / ${size(device.sent)}`,
+      agent,
+      can.includes('remove') ? button(t('deviceRevoke'), () => act.change({ name: device.name, agent }, `remove ${device.name}`, 'deviceRevoke'), 'danger') : '',
+    ]))
+    const open = hosts.filter(({ can }) => can.includes('create'))
+    const tool = open.length ? button(t('deviceNew'), () => act.newDevice(open.map(({ agent, one }) => ({ agent, ...one })))) : link(t('bricks'), '#catalogue', 'quiet')
+    return panel(t('role_network'), table(t('role_network'), ['name', 'address', 'deviceSeen', 'deviceMoved', 'agent', ''], rows, 'noDevice'), tool, t('devicesNote'))
+  }
+
   const networkPage = (data) => {
     const ports = data.agents.flatMap((agent) => facts.openPorts(data.readings.get(facts.readingKey(agent.agent, 'ports'))?.output).map((one) => ({ ...one, agent: agent.agent })))
     const tiles = serviceTiles(data.tiles)
@@ -1321,6 +1341,7 @@ export function screens({ t, element, button, when, soon, act }) {
       portalPanel(data),
       certificatesPanel(data),
       firewallPanel(data),
+      devicesPanel(data),
       guardPanel(data),
       panel(t('ports'), table(t('ports'), ['agent', 'port', 'reach'], portRows, 'neverMeasured'), null, t('firewallNote')),
       panel(t('links'), table(t('links'), ['address', 'service', 'project', 'protocol'], routes, 'noServices')),

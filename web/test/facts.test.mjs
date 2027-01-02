@@ -924,3 +924,16 @@ test('a drawing keeps its gaps, and says nothing when nothing was measured', () 
   assert.equal(facts.reckoningText({ how: 'share', measure: 'a', whole: 'b', window: '5m' }), 'share a of b 5m')
   assert.equal(facts.reckoningText({ how: 'rate', measure: 'a)', whole: '', window: '5m' }), null)
 })
+
+test('a device is given what it needs to come in, and is not an application', () => {
+  const key = `${'a'.repeat(42)}8=`
+  const one = facts.network(`tool=wireguard\nkey=${key}\nendpoint=home.example:51820\nnetwork=10.90.7.0/24\ndevice phone 10.90.7.2 - 0 0\ndevice desk 10.90.7.3 1767225600 12 34\ndevice odd`)
+  assert.deepEqual(one.devices, [{ name: 'phone', address: '10.90.7.2', seen: null, received: 0, sent: 0 }, { name: 'desk', address: '10.90.7.3', seen: 1767225600, received: 12, sent: 34 }])
+  const text = facts.tunnelText({ ...one, secret: 'own', address: '10.90.7.2' })
+  assert.equal(text, `[Interface]\nPrivateKey = own\nAddress = 10.90.7.2/32\n\n[Peer]\nPublicKey = ${key}\nEndpoint = home.example:51820\nAllowedIPs = 10.90.7.0/24\nPersistentKeepalive = 25\n`)
+  assert.equal(facts.network(''), null)
+  const { items, numbered } = facts.declared('shop node\nphone device\nnumbered=phone 2')
+  assert.deepEqual(items.map(({ name }) => name), ['shop'])
+  assert.equal(numbered.get('phone'), 2)
+  assert.ok(facts.isTunnelKey(key) && !facts.isTunnelKey(key.slice(1)) && !facts.isTunnelKey(`${'a'.repeat(42)}9=`))
+})

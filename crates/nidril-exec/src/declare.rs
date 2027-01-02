@@ -125,6 +125,10 @@ const STATUS_PAGE: &str = "status";
 const WATCH: &str = "watch";
 const SIGNAL: &str = "signal";
 const UNIT: &str = "unit";
+const DEVICE: &str = "device";
+const NETWORK: &str = "network";
+/// The host is the first of its private network, and the last number is for all.
+const DEVICES: std::ops::RangeInclusive<u64> = 2..=254;
 const PORTAL: &str = "portal";
 const LINK: &str = "link";
 const MOST_SHOWN: usize = 50;
@@ -145,6 +149,7 @@ pub(crate) struct Allowed {
     pub(crate) is_public: bool,
     pub(crate) ports: Vec<u16>,
     pub(crate) has_signin: bool,
+    pub(crate) has_network: bool,
     pub(crate) has_backup: bool,
     pub(crate) can_push: bool,
     pub(crate) has_authority: bool,
@@ -358,6 +363,11 @@ pub enum Change {
         name: String,
         address: String,
     },
+    /// A device that may come in by the private network, by its public key.
+    Device {
+        name: String,
+        key: String,
+    },
     /// Wait for a task that runs elsewhere to call, at least this often. Of its
     /// A service of the host that is not of Nidril: looked at, never acted on.
     Unit {
@@ -563,7 +573,8 @@ pub enum Change {
 }
 
 /// The roles of a host, and the tools that can hold each.
-const ROLES: [(&str, &[&str]); 8] = [
+const ROLES: [(&str, &[&str]); 9] = [
+    (NETWORK, &["wireguard"]),
     ("files", &["garage", "versitygw"]),
     ("logs", &["victorialogs", "loki"]),
     ("signin", &["pocket-id", "authelia"]),
@@ -699,6 +710,15 @@ fn is_called(text: &str) -> bool {
         None => is_machine(place),
     };
     text.len() <= MOST_ADDRESS && is_reached && (path.is_empty() || path == "/" || is_path(path))
+}
+
+/// Thirty-two bytes in base64, in the one way they are written.
+fn is_tunnel_key(text: &str) -> bool {
+    let is_digit = |b: u8| b.is_ascii_alphanumeric() || b == b'+' || b == b'/';
+    text.len() == 44
+        && text.ends_with('=')
+        && text.bytes().take(43).all(is_digit)
+        && b"AEIMQUYcgkosw048".contains(&text.as_bytes()[42])
 }
 
 /// A service of systemd, without its ending.
@@ -1007,6 +1027,12 @@ impl Change {
                 name: (*name).into(),
                 unit: (*unit).into(),
             }),
+            ["create", "device", name, key] if is_name(name) && is_tunnel_key(key) => {
+                Some(Self::Device {
+                    name: (*name).into(),
+                    key: (*key).into(),
+                })
+            }
             ["create", "portal", name] if is_name(name) => Some(Self::Portal((*name).into())),
             ["create", "link", name, address] if is_name(name) && is_linked(address) => {
                 Some(Self::Link {
@@ -1497,6 +1523,7 @@ impl Change {
             | Self::Watch { name, .. }
             | Self::Signal { name, .. }
             | Self::Unit { name, .. }
+            | Self::Device { name, .. }
             | Self::Portal(name)
             | Self::Link { name, .. }
             | Self::Update(name)
@@ -1545,6 +1572,9 @@ impl Change {
             Self::Remove(name) => {
                 if name == SIGNIN && apps.values().any(|app| app["signin"] == true) {
                     return Err("applications still ask for this sign-in".into());
+                }
+                if name == NETWORK && apps.values().any(|app| app["kind"] == DEVICE) {
+                    return Err("devices still come in by this network".into());
                 }
                 if apps.values().any(|app| groups_of(app).contains(name)) {
                     return Err("applications still take the variables of this group".into());
@@ -2353,6 +2383,21 @@ impl Change {
                 let signal = json!({ "kind": SIGNAL, "every": every, "digest": digest });
                 apps.insert(name.clone(), signal);
             }
+            Self::Device { name, key } => {
+                if !allowed.has_network {
+                    return Err("there is no private network on this host".into());
+                }
+                let devices = || apps.values().filter(|app| app["kind"] == DEVICE);
+                if devices().any(|app| app["key"] == key.as_str()) {
+                    return Err("another device has this key".into());
+                }
+                let number = DEVICES
+                    .into_iter()
+                    .find(|number| devices().all(|app| app["number"] != *number))
+                    .ok_or("the private network is full")?;
+                let device = json!({ "kind": DEVICE, "key": key, "number": number });
+                apps.insert(name.clone(), device);
+            }
             Self::Unit { name, unit } => {
                 apps.insert(name.clone(), json!({ "kind": UNIT, "unit": unit }));
             }
@@ -2547,6 +2592,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
                 let kind = app["kind"].as_str()?;
                 Some(format!("{kind}={name} {}", app["address"].as_str()?))
             }),
+    );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["kind"] == DEVICE)
+            .filter_map(|(name, app)| Some(format!("numbered={name} {}", app["number"].as_u64()?))),
     );
     lines.extend(
         apps.iter()
@@ -2833,6 +2883,7 @@ impl fmt::Display for Change {
                 every,
                 digest,
             } => write!(f, "create signal {name} {every} {digest}"),
+            Self::Device { name, key } => write!(f, "create device {name} {key}"),
             Self::Unit { name, unit } => write!(f, "create unit {name} {unit}"),
             Self::Watch { name, address } => write!(f, "create watch {name} {address}"),
             Self::Announce {

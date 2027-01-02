@@ -163,6 +163,8 @@ pub enum Action {
     Units,
     /// What tasks that run elsewhere said, and when each is due.
     Signals,
+    /// The devices of the private network, and when each last came.
+    Devices,
     /// Keep quiet about something, or tell it again.
     Silence(Silence),
     /// Move the whole system to other packages.
@@ -338,6 +340,7 @@ impl FromStr for Action {
             }),
             ["silences"] => Ok(Self::Silences),
             ["signals"] => Ok(Self::Signals),
+            ["devices"] => Ok(Self::Devices),
             ["units"] => Ok(Self::Units),
             words @ ["silence" | "unsilence", ..] => {
                 Silence::parse(words).map(Self::Silence).ok_or(Refused)
@@ -452,6 +455,7 @@ impl fmt::Display for Action {
             Self::Mail { group, to } => write!(f, "mail {group} {to}"),
             Self::Silences => f.write_str("silences"),
             Self::Signals => f.write_str("signals"),
+            Self::Devices => f.write_str("devices"),
             Self::Units => f.write_str("units"),
             Self::Silence(asked) => asked.fmt(f),
             Self::Script(asked) => asked.fmt(f),
@@ -527,6 +531,7 @@ pub struct Executor {
     mail: Option<PathBuf>,
     silences: Option<PathBuf>,
     signals: Option<PathBuf>,
+    network: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
@@ -584,6 +589,7 @@ impl Executor {
             mail: None,
             silences: None,
             signals: None,
+            network: None,
             variables: None,
             guard: None,
             updates: None,
@@ -774,6 +780,14 @@ impl Executor {
     /// Keep quiet about what is asked, through this directory.
     pub fn with_silences(mut self, directory: PathBuf) -> Self {
         self.silences = Some(directory);
+        self
+    }
+
+    /// Show the devices of the private network, kept in this directory.
+    #[must_use]
+    pub fn with_network(mut self, directory: PathBuf) -> Self {
+        self.network = Some(directory);
+        self.allowed.has_network = true;
         self
     }
 
@@ -1210,6 +1224,7 @@ impl Executor {
             + self.space.as_ref().map_or("", |_| "\nspace=on")
             + self.silences.as_ref().map_or("", |_| "\nsilences=on")
             + self.signals.as_ref().map_or("", |_| "\nsignals=on")
+            + self.network.as_ref().map_or("", |_| "\ndevices=on")
             + self.rules.as_ref().map_or("", |_| "\nrules=on\ndraws=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
@@ -1273,6 +1288,7 @@ impl Executor {
             Action::Disks => return Self::report(self.disks.as_deref(), STATUS),
             Action::Silences => return Self::report(self.silences.as_deref(), STATUS),
             Action::Signals => return Self::report(self.signals.as_deref(), STATUS),
+            Action::Devices => return Self::report(self.network.as_deref(), STATUS),
             Action::Silence(asked) => {
                 let directory = self.silences.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
@@ -1402,6 +1418,7 @@ impl Executor {
             | Action::Space
             | Action::Silences
             | Action::Signals
+            | Action::Devices
             | Action::Silence(_)
             | Action::Accounts
             | Action::Firewall

@@ -8,6 +8,7 @@ what is asked of the role stay the same.
 | --- | --- |
 | `probes`: whether applications answer | `gatus`, `uptime-kuma` |
 | `signin`: one sign-in for the tools without accounts | `pocket-id`, `authelia` |
+| `network`: devices that reach the private addresses | `wireguard` |
 | `guard`: addresses that insist are blocked | `fail2ban`, `crowdsec` |
 | `registry`: the images of your own applications | `distribution` |
 | `files`: the files the applications keep | `garage`, `versitygw` |
@@ -177,6 +178,31 @@ By hand:
 
     services.nidril.portals.home.domain = "home.example.org";
     services.nidril.links.books = { address = "https://books.example.org"; groups = [ "editors" ]; };
+
+## Private network
+
+    use network wireguard
+    create device phone <public key>
+    remove phone
+
+A private application answers `services.nidril.privateNetworks` and nobody else. With this
+brick, the registered devices are among them, from anywhere, through an encrypted tunnel.
+It opens one port in the firewall, UDP 51820.
+
+From the Network screen, the key of a device is drawn in the browser and shown once, in a
+file the WireGuard application imports. The host only ever has the public half. Once the
+host is up to date after a removal, the device no longer comes in.
+
+A device reaches the web server of the host at `10.90.7.1`, and nothing else: no other
+port, no other device, no container. The names of the private applications have to lead
+there, which the [addresses](dns.md) can do:
+
+    services.nidril.network = { enable = true; prefix = "10.90.7"; endpoint = "home.example.org"; };
+    services.nidril.dns.private.ipv4 = "10.90.7.1";
+
+Without the console, devices are written by hand, each with a number of its own from 2 to 254:
+
+    services.nidril.network.devices.phone = { key = "..."; number = 2; };
 
 ## Blocking
 

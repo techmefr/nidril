@@ -106,6 +106,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      network = import ./nix/tests/network.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       guard = import ./nix/tests/guard.nix {
         inherit pkgs;
         module = self.nixosModules.default;

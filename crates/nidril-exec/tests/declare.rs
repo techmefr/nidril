@@ -1920,3 +1920,42 @@ fn a_tile_shows_figures_its_application_tells() {
     }
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn a_device_comes_in_by_its_own_key_and_an_address_of_its_own() {
+    let (file, none) = lab("device");
+    let key = |first: char| format!("{first}{}8=", "a".repeat(41));
+    let create = |name: &str, first| format!("create device {name} {}", key(first));
+    assert!(run(&none, &create("phone", 'a')).is_err(), "no network");
+    let host = Executor::new([]).unwrap().declaring(file.clone());
+    let host = host.with_network(file.with_file_name("network"));
+    run(&host, "use network wireguard").unwrap();
+    run(&host, &create("phone", 'a')).unwrap();
+    run(&host, &create("laptop", 'b')).unwrap();
+    assert!(run(&host, &create("other", 'b')).is_err(), "the same key");
+    assert!(run(&host, "remove network").is_err());
+    let numbers = || {
+        let kept: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        ["phone", "laptop", "other"].map(|name| kept["apps"][name]["number"].as_u64())
+    };
+    assert_eq!(numbers(), [Some(2), Some(3), None]);
+    run(&host, "remove phone").unwrap();
+    run(&host, &create("other", 'c')).unwrap();
+    assert_eq!(numbers(), [None, Some(3), Some(2)]);
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("numbered=laptop 3") && !told.contains(&key('b')),
+        "{told}"
+    );
+    for wrong in [
+        "",
+        "short",
+        &"a".repeat(44),
+        &format!("{}9=", "a".repeat(42)),
+    ] {
+        let text = format!("create device phone {wrong}");
+        assert!(text.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}

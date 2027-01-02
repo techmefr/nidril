@@ -167,6 +167,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Space
             | Action::Silences
             | Action::Signals
+            | Action::Devices
             | Action::Units
             | Action::Accounts
             | Action::System
@@ -1112,6 +1113,7 @@ mod tests {
             need("rule shop busy rate orders 5m above 1").unwrap(),
             (Verb::Deploy, "shop".to_string())
         );
+        assert_eq!(need("devices").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("signals").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("units").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("space").unwrap(), (Verb::Read, "host".to_string()));

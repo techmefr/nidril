@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:vouch|:disks=<directory>|:space=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:silences=<directory>|:signals=<directory>|:rules=<socket>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:shares=<name>,<name>...|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:vouch|:disks=<directory>|:space=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:silences=<directory>|:signals=<directory>|:network=<directory>|:rules=<socket>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:shares=<name>,<name>...|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const SHARES: &str = ":shares=";
@@ -17,6 +17,7 @@ const FILES: &str = ":files=";
 const MAIL: &str = ":mail=";
 const SILENCES: &str = ":silences=";
 const SIGNALS: &str = ":signals=";
+const NETWORK: &str = ":network=";
 const RULES: &str = ":rules=";
 const LOGS: &str = ":logs=";
 const SIGNIN: &str = ":signin=";
@@ -100,6 +101,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (signals, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(SIGNALS));
+    let (network, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(NETWORK));
     let (rules, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with(RULES));
     let (events, declarations): (Vec<&String>, Vec<&String>) = declarations
@@ -204,6 +208,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(socket) = rules.first().and_then(|d| d.strip_prefix(RULES)) {
         executor = executor.with_rules(PathBuf::from(socket));
+    }
+    if let Some(directory) = network.first().and_then(|d| d.strip_prefix(NETWORK)) {
+        executor = executor.with_network(PathBuf::from(directory));
     }
     if let Some(directory) = signals.first().and_then(|d| d.strip_prefix(SIGNALS)) {
         executor = executor.with_signals(PathBuf::from(directory));

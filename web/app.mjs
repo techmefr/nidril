@@ -1135,6 +1135,41 @@ async function followUnit(agents) {
   await send(values.agent, `create unit ${values.name} ${unit}`)
 }
 
+// The key is drawn here and shown once: the host only ever has its public half.
+async function drawTunnelKey() {
+  const pair = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits'])
+  const inText = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
+  const secret = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey)).slice(-32)
+  return { secret: inText(secret), key: inText(await crypto.subtle.exportKey('raw', pair.publicKey)) }
+}
+
+async function newDevice(hosts) {
+  const agents = hosts.map(({ agent }) => agent)
+  const values = await ask(t('deviceNew'), t('deviceNew'), [{ name: 'name' }, { name: 'agent', options: agents, isRaw: true, value: agents[0] }, { name: 'deviceKey', optional: true }], t('deviceHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  if (values.deviceKey && !facts.isTunnelKey(values.deviceKey)) return toast('failed', t('refused'), t('badDeviceKey'))
+  let drawn = { secret: null, key: values.deviceKey }
+  try {
+    if (!drawn.key) drawn = await drawTunnelKey()
+  } catch {
+    return toast('failed', t('refused'), t('deviceNoDraw'))
+  }
+  let number = null
+  try {
+    const job = await settle(values.agent, `create device ${values.name} ${drawn.key}`)
+    if (job?.state !== 'succeeded') return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    number = facts.declared((await settle(values.agent, 'declared'))?.output).numbered.get(values.name)
+  } catch (error) {
+    return toast('failed', t('refused'), explain(error))
+  }
+  await load()
+  const host = hosts.find(({ agent }) => agent === values.agent)
+  const address = host.range.replace(/\d+\/24$/, String(number))
+  const text = facts.tunnelText({ ...host, address, secret: drawn.secret })
+  if (await ask(`${t('deviceNew')} · ${values.name}`, t('download'), [], `${t(drawn.secret ? 'deviceOnce' : 'deviceOwn')}\n\n${text}`)) download(`${values.name}.conf`, text)
+}
+
 const CALLS_EVERY = { every_1h: '1h', every_24h: '24h', every_7d: '7d', every_31d: '31d' }
 
 // The secret is drawn here and shown once: the host only ever has its digest.
@@ -1406,6 +1441,7 @@ const drawn = screens({
     watchAddress,
     expectSignal,
     followUnit,
+    newDevice,
     announce,
     takeGroup,
     create: createApp,

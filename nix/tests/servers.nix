@@ -71,6 +71,11 @@ pkgs.testers.runNixOSTest {
       database = true;
       cache = true;
       packages = [ pkgs.postgresql pkgs.redis ];
+      before.run = ''
+        echo "before $(cat package.json | grep -o '"version":"[^"]*"' | head -1)"
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "create table if not exists moved(at timestamptz)" -c "insert into moved values (now())"
+        ! test -e refuse
+      '';
       schedules.stores = {
         every = "daily";
         run = ''
@@ -144,6 +149,8 @@ pkgs.testers.runNixOSTest {
         if not told.startswith("Succeeded"):
             print(machine.execute("journalctl --no-pager -u nidril-ship-api -u nidril-app-api | tail -60")[1])
         assert told.startswith("Succeeded"), told
+        moved = "runuser -u postgres -- psql -tA -d api -c 'select count(*) from moved'"
+        assert machine.succeed(moved).strip() == "1"
         # No authority is reachable here: the certificate is a temporary one,
         # and TLS stays on.
         assert machine.succeed("curl -fsSk https://api.test/") == "hello from node"
@@ -156,6 +163,23 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed("runuser -u postgres -- psql -d api -Atc 'select count(*) from seen'").strip() == "1"
         assert machine.succeed("runuser -u postgres -- psql -Atc \"select pg_get_userbyid(datdba) from pg_database where datname = 'api'\"").strip() == "api"
         machine.fail("ss -ltnH | grep -E ':(5432|6379) ' | grep -vE '127.0.0.1|\\[::1\\]'")
+
+    with subtest("a task that fails before a release leaves the live one, and says why"):
+        live = machine.succeed("readlink /var/lib/nidril-servers/api/root/current")
+        machine.succeed("touch /var/lib/api-source/refuse && chown nidril-ship-api: /var/lib/api-source/refuse")
+        machine.succeed(api + "add -A")
+        machine.succeed(api + "commit -qm refused")
+        head = machine.succeed(api + "rev-parse HEAD").strip()
+        number = machine.succeed(f"nidril-server api publish {head}").split()[-1]
+        machine.wait_until_succeeds(f"nidril-server api job {number} | head -1 | grep -E 'Succeeded|Failed'", timeout=300)
+        told = machine.succeed(f"nidril-server api job {number}")
+        assert told.startswith("Failed") and "nothing was replaced" in told, told
+        assert machine.succeed("readlink /var/lib/nidril-servers/api/root/current") == live
+        assert machine.succeed("curl -fsSk https://api.test/") == "hello from node"
+        assert machine.succeed(moved).strip() == "2"
+        machine.succeed(f"grep -q 'before .version' /var/lib/nidril-servers/api/state/job-{number}.log")
+        machine.fail("test -e /var/lib/nidril-servers/api/before")
+        machine.fail("runuser -u nidril-ship-web -- systemctl start nidril-before-api.service")
 
     with subtest("a publisher restarts its application and nothing else"):
         machine.fail("runuser -u nidril-ship-web -- systemctl restart nginx.service")

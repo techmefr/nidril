@@ -436,7 +436,12 @@ export function screens({ t, element, button, when, soon, act }) {
         return [element('b', script), t(`pace_${pace}`), last, box('div', 'actions', run, logs, stop)]
       })
       const add = changes.includes('schedule') ? button(t('schedule'), () => act.schedule({ agent: row.agent, name: row.name })) : null
-      return [panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t('tasksNote'))]
+      const script = facts.declared(read('declared')).before.get(row.name) ?? null
+      const canPrepare = row.made?.kind === 'node' && changes.includes('before')
+      const choose = canPrepare ? button(t(script ? 'configure' : 'before'), () => act.before({ agent: row.agent, name: row.name, script })) : ''
+      const forget = canPrepare && script ? button(t('unschedule'), () => act.change(row, `before ${row.name} none`, 'unschedule'), 'danger') : ''
+      const first = canPrepare || script ? [panel(t('beforeTitle'), script ? box('p', 'panel-body', element('code', `npm run ${script}`)) : nothing('noBefore'), box('div', 'actions', choose, forget), t('beforeNote'))] : []
+      return [...first, panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t('tasksNote'))]
     },
     network: (row) => [panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row) => [

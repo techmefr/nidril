@@ -30,7 +30,7 @@ fn write(path: &Path, content: &[u8]) -> Outcome<()> {
     Ok(fs::rename(&next, path)?)
 }
 
-fn tail(path: &Path) -> io::Result<String> {
+pub(crate) fn tail(path: &Path) -> io::Result<String> {
     let mut file = match fs::File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(String::new()),

@@ -263,6 +263,10 @@ in
       assertion = lib.isBool (app.signin or false);
       message = "services.nidril.declare: whether ${name} asks for the sign-in is not said plainly.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = app.before or null == null
+        || (app.kind == "node" && lib.isString app.before && builtins.match "[a-z][a-z0-9-]{0,39}" app.before != null);
+      message = "services.nidril.declare: the task before the releases of ${name} is not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.schedules or { } == { } || (app.kind == "node"
         && lib.all (script: builtins.match "[a-z][a-z0-9-]{0,39}" script != null) (builtins.attrNames app.schedules)
         && lib.all (every: lib.elem every [ "5min" "15min" "30min" "hourly" "daily" "weekly" "monthly" ]) (lib.attrValues app.schedules));
@@ -343,6 +347,7 @@ in
       statuses.enable = true;
       environmentFile = variablesOf name app;
       schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; }) (app.schedules or { });
+      before.run = if app.before or null == null then null else "npm run ${app.before}";
     } // branched name app // lib.optionalAttrs (app.stages or null != null) {
       stages = { enable = true; inherit (app.stages) port steps minutes; };
     } // lib.optionalAttrs (app.pages or null != null) {

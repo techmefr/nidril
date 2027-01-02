@@ -43,6 +43,10 @@ application, with its variables and its database: every `5min`, `15min`, `30min`
 `hourly`, `daily`, `weekly` or `monthly`. `unschedule shop clean` stops it. The Tasks
 tab of the application shows how each ended, its journal, and runs one at once.
 
+`before shop migrate` runs `npm run migrate` from each release of a Node application
+before it is served, see [publishing](publishing.md#before-a-release). `before shop none`
+stops.
+
 An application is reached at `<name>.<services.nidril.domain>`, privately. Its
 webhook secret is made on the host, in `/var/lib/nidril-secrets/<name>/webhook`.
 `remove <name>` stops serving it; its files and database stay.

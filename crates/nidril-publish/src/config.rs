@@ -70,6 +70,9 @@ pub struct Config {
     /// Where the console leaves its requests about publications.
     #[serde(default)]
     pub desk: Option<PathBuf>,
+    /// What to do before a release is served. A preview does none of it.
+    #[serde(default)]
+    pub before: Option<Before>,
     /// Publish every other branch of the repository beside the live site.
     #[serde(default)]
     pub previews: Option<Previews>,
@@ -167,6 +170,19 @@ pub struct Stages {
     pub log: PathBuf,
     /// Where the console leaves its requests, and reads the state.
     pub desk: PathBuf,
+}
+
+/// Run from a release before it is served. A failure leaves the live one.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Before {
+    /// Where the release to come is put meanwhile.
+    pub root: PathBuf,
+    /// Run without a shell.
+    pub run: Vec<String>,
+    /// What it said, for the journal of the publication.
+    pub log: PathBuf,
+    pub seconds: u64,
 }
 
 /// How long the pages of a replaced release go on with it.
@@ -333,6 +349,7 @@ impl Config {
             statuses: None,
             builds: None,
             desk: None,
+            before: None,
             restart: previews.command("start", name),
             readiness: match previews.run.is_empty() {
                 true => Vec::new(),

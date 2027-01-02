@@ -27,7 +27,8 @@ pkgs.testers.runNixOSTest {
       hostKeys = [ { type = "ed25519"; path = "/etc/forge-key"; } ];
     };
     environment.etc."forge-key" = { source = keys.snakeOilEd25519PrivateKey; mode = "0600"; };
-    users.users.git = { isNormalUser = true; shell = "${pkgs.git}/bin/git-shell"; };
+    # Its session stays open: closed while the system changes, it would fail the change.
+    users.users.git = { isNormalUser = true; linger = true; shell = "${pkgs.git}/bin/git-shell"; };
     services.nidril = {
       enable = true;
       domain = "home.test";

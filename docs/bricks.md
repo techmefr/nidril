@@ -28,6 +28,17 @@ minute on the loopback, without being asked for. More can be added:
 
     services.nidril.probes.targets.partner.url = "https://partner.example/health";
 
+So can an address that is not of this host, from the console, in Observability:
+
+    create watch partner https://partner.example/health
+    create watch mail tcp://mail.example:25
+
+A page is asked, or a port is opened, and nothing else is sent. Its certificate is told as
+ending below 14 days (`certificateDays`) even though the page answers. When two addresses
+elsewhere or more are watched and none answers, this host is the one cut off: they are
+`unknown`, and a single [alert](alerts.md) names the host. A status page may show them, by
+their name alone.
+
 An answer counts when its status is from 200 to 399, or below 500 for an image,
 since a page that asks to sign in is an answer. A call that gets no answer never
 counts.

@@ -693,9 +693,25 @@ export function screens({ t, element, button, when, soon, act }) {
     const rows = data.agents.flatMap(({ agent }) => {
       const reading = data.readings.get(facts.readingKey(agent, 'probes'))
       const { tool, at, items } = facts.probes(reading?.output, now)
-      return items.map((item) => [element('b', item.name), badge(PROBE_BADGES[item.state]), item.latency === null ? '—' : `${item.latency} ms`, item.share === null ? '—' : `${percent(item.share)} (${item.count})`, at === null ? '—' : when(at), `${tool ?? '—'} · ${agent}`])
+      const { watched } = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output)
+      const named = (item) => {
+        const one = watched.find(({ name }) => name === item.name)
+        if (!one) return element('b', item.name)
+        const remove = button(t('watchRemove'), () => act.change({ name: one.name, agent }, `remove ${one.name}`, 'watchRemove'), 'quiet')
+        return box('div', null, element('b', one.name), element('small', one.address, 'muted block-text'), remove)
+      }
+      const stateOf = (item) => (item.isEnding ? box('div', null, badge(PROBE_BADGES[item.state]), element('span', t('watchEnding'), 'badge awaiting_approval')) : badge(PROBE_BADGES[item.state]))
+      return items.map((item) => [named(item), stateOf(item), item.latency === null ? '—' : `${item.latency} ms`, item.share === null ? '—' : `${percent(item.share)} (${item.count})`, at === null ? '—' : when(at), `${tool ?? '—'} · ${agent}`])
     })
-    return panel(t('role_probes'), table(t('role_probes'), ['service', 'state', 'latency', 'answered', 'seen', 'tool'], rows, 'noProbe'), link(t('bricks'), '#catalogue', 'quiet'), t('role_probesHelp'))
+    const canWatch = (agent) => {
+      const made = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output)
+      return made.bricks.has('probes') && facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('create')
+    }
+    const hosts = data.agents.map(({ agent }) => agent).filter(canWatch)
+    const cut = data.agents.filter(({ agent }) => facts.probes(data.readings.get(facts.readingKey(agent, 'probes'))?.output, now).isCut)
+    const tools = box('div', 'actions', ...(hosts.length ? [button(t('watchNew'), () => act.watchAddress(hosts))] : []), link(t('bricks'), '#catalogue', 'quiet'))
+    const shown = panel(t('role_probes'), table(t('role_probes'), ['service', 'state', 'latency', 'answered', 'seen', 'tool'], rows, 'noProbe'), tools, t('role_probesHelp'))
+    return cut.length ? box('div', null, ...cut.map(({ agent }) => element('p', `${agent} · ${t('watchCut')}`, 'notice')), shown) : shown
   }
 
   // What sleeps is not watched, and a database has no page to answer with.
@@ -710,7 +726,7 @@ export function screens({ t, element, button, when, soon, act }) {
       return made.statusPages.map(({ name, applications }) => {
         const route = made.routes.get(name) ?? { domain: null, isPublic: false }
         const row = { name, agent }
-        const left = made.items.filter((item) => canBeShown(made, item) && !applications.includes(item.name)).map((item) => item.name)
+        const left = [...made.items.filter((item) => canBeShown(made, item)), ...made.watched].map((item) => item.name).filter((one) => !applications.includes(one))
         const off = applications.map((one) => button(`${t('withdraw')} ${one}`, () => act.change(row, `withdraw ${name} ${one}`, 'withdraw')))
         const add = left.length ? [button(t('announce'), () => act.announce({ agent, name, applications: left }))] : []
         const move = button(t('route'), () => act.route({ agent, name, kind: 'status', ...route, mayPublish: canOf(agent).includes('public') }))

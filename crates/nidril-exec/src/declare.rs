@@ -3,7 +3,13 @@
 
 use crate::stages::is_reason;
 use serde_json::{json, Map, Value};
-use std::{collections::BTreeSet, fmt, fs, io, net::IpAddr, ops::RangeInclusive, path::Path};
+use std::{
+    collections::BTreeSet,
+    fmt, fs, io,
+    net::{IpAddr, Ipv4Addr},
+    ops::RangeInclusive,
+    path::Path,
+};
 
 /// Where ports of declared applications start: two for each.
 const FIRST_PORT: u64 = 8600;
@@ -100,7 +106,9 @@ const MOST_MINUTES: u32 = 10_080;
 /// Variables given to several applications, which each say they take them.
 const GROUP: &str = "group";
 const STATUS_PAGE: &str = "status";
+const WATCH: &str = "watch";
 const MOST_SHOWN: usize = 50;
+const MOST_ADDRESS: usize = 200;
 const MOST_GROUPS: usize = 8;
 const CONFIGURED: [&str; 4] = ["node", "dockerfile", "compose", "image"];
 const BY_HAND: &str = "by-hand";
@@ -315,6 +323,11 @@ pub enum Change {
     },
     /// A page that tells anyone whether chosen applications answer.
     StatusPage(String),
+    /// Call an address that is not one of this host, and tell when it stops answering.
+    Watch {
+        name: String,
+        address: String,
+    },
     /// Show an application on such a page, or take it off.
     Announce {
         page: String,
@@ -570,6 +583,30 @@ fn is_visitor(text: &str) -> bool {
     })
 }
 
+/// What is called from a host: a page, or a port of another machine. Nothing in it
+/// names a person, and nothing in it needs quoting.
+fn is_called(text: &str) -> bool {
+    let is_machine = |host: &str| is_domain(host) || host.parse::<Ipv4Addr>().is_ok();
+    let is_port = |port: &str| number_in(port, 1..=65535).is_some();
+    if let Some(rest) = text.strip_prefix("tcp://") {
+        return rest
+            .split_once(':')
+            .is_some_and(|(host, port)| is_machine(host) && is_port(port));
+    }
+    let Some(rest) = text
+        .strip_prefix("https://")
+        .or_else(|| text.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let (place, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let is_reached = match place.split_once(':') {
+        Some((host, port)) => is_machine(host) && is_port(port),
+        None => is_machine(place),
+    };
+    text.len() <= MOST_ADDRESS && is_reached && (path.is_empty() || path == "/" || is_path(path))
+}
+
 /// A full name of the DNS, in its plain form.
 pub(crate) fn is_domain(text: &str) -> bool {
     let is_label = |label: &str| {
@@ -805,6 +842,12 @@ impl Change {
                 Some(Self::MariaDb((*name).into()))
             }
             ["create", "group", name] if is_name(name) => Some(Self::Group((*name).into())),
+            ["create", "watch", name, address] if is_name(name) && is_called(address) => {
+                Some(Self::Watch {
+                    name: (*name).into(),
+                    address: (*address).into(),
+                })
+            }
             ["create", "status", name] if is_name(name) => Some(Self::StatusPage((*name).into())),
             [word @ ("announce" | "withdraw"), page, name] if is_name(page) && is_name(name) => {
                 Some(Self::Announce {
@@ -1161,6 +1204,7 @@ impl Change {
             | Self::MariaDb(name)
             | Self::Group(name)
             | Self::StatusPage(name)
+            | Self::Watch { name, .. }
             | Self::Update(name)
             | Self::Remove(name) => name,
             Self::Port { .. } => FIREWALL,
@@ -1289,7 +1333,10 @@ impl Change {
                 name,
                 is_shown,
             } => {
-                let app = reached(&mut apps, name)?;
+                let app = match apps.get_mut(name) {
+                    Some(app) if app["kind"] == WATCH => app,
+                    _ => reached(&mut apps, name)?,
+                };
                 if *is_shown && !app["sleep"].is_null() {
                     return Err("an application that sleeps is not watched".into());
                 }
@@ -1765,6 +1812,9 @@ impl Change {
             Self::StatusPage(name) => {
                 apps.insert(name.clone(), json!({ "kind": STATUS_PAGE }));
             }
+            Self::Watch { name, address } => {
+                apps.insert(name.clone(), json!({ "kind": WATCH, "address": address }));
+            }
             Self::Compose {
                 name,
                 source,
@@ -1923,6 +1973,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         };
         Some(format!("route={name} {domain} {reach}"))
     }));
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["kind"] == WATCH)
+            .filter_map(|(name, app)| Some(format!("watch={name} {}", app["address"].as_str()?))),
+    );
     lines.extend(
         apps.iter()
             .filter(|(_, app)| app["signin"] == true)
@@ -2137,6 +2192,7 @@ impl fmt::Display for Change {
             }
             Self::Group(name) => write!(f, "create group {name}"),
             Self::StatusPage(name) => write!(f, "create status {name}"),
+            Self::Watch { name, address } => write!(f, "create watch {name} {address}"),
             Self::Announce {
                 page,
                 name,

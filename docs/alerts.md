@@ -15,6 +15,10 @@ its answers of the last ten minutes are failures (5xx), from 20 requests on:
 So are an application created from the console that does not stay up, and one whose last
 publication failed.
 
+With the brick `probes`, so is one that runs and has not answered three calls in a row
+(`missedCalls`), an [address elsewhere](bricks.md#availability) that is watched, and the
+certificate of one that ends soon.
+
 ## Disks
 
 Every hour, each disk is asked how it is (SMART), the arrays of Linux whether one of their disks

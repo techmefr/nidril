@@ -11,6 +11,11 @@ let
   # A tool that watches nothing refuses to start.
   targets = if own.targets != { } then own.targets else { nginx = { url = "http://127.0.0.1/"; below = 500; }; };
 
+  # What is elsewhere: when nothing of it answers, this host is the one cut off.
+  isElsewhere = target: builtins.match "https?://127\\.0\\.0\\.1[:/].*" target.url == null;
+  elsewhere = builtins.attrNames (lib.filterAttrs (_: isElsewhere) targets);
+  isSealed = target: isElsewhere target && lib.hasPrefix "https://" target.url;
+
   unknown = lib.concatMapStringsSep "; " (name: "echo '${name} unknown - - -'") (builtins.attrNames targets);
 
   read = pkgs.writeShellScript "nidril-probes" ''
@@ -19,10 +24,20 @@ let
     now=$(date +%s)
     ${if own.tool == "gatus" then ''
       # A tool that does not answer knows nothing: its last word is not repeated.
-      seen=$(curl -fsS -m 20 "http://127.0.0.1:3002/api/v1/endpoints/statuses?page=1&pageSize=60" | jq -r '
-        .[] | select(.name | test("^[a-z0-9-]+$")) | (.results // []) as $seen
-        | if ($seen | length) == 0 then "\(.name) unknown - - -"
-          else "\(.name) \(if $seen[-1].success then "up" else "down" end) \($seen[-1].duration / 1000000 | round) \(100 * ($seen | map(select(.success)) | length) / ($seen | length) | floor) \($seen | length)" end') || seen=$(${unknown})
+      seen=$(curl -fsS -m 20 "http://127.0.0.1:3002/api/v1/endpoints/statuses?page=1&pageSize=60" | jq -r --argjson elsewhere ${lib.escapeShellArg (builtins.toJSON elsewhere)} '
+        # A certificate that ends soon is told apart: the page still answers.
+        def certificate: .condition | startswith("[CERTIFICATE_EXPIRATION]");
+        def answered: (.conditionResults // []) as $all | ($all | length) > 0 and ($all | map(select(certificate | not) | .success) | all);
+        def expires: answered and ((.conditionResults // []) | map(select(certificate) | .success) | all | not);
+        def missed: map(answered) | (rindex(true) // -1) as $last | length - 1 - $last;
+        (map(select(.name as $name | $elsewhere | index($name)) | .results // [] | select(length > 0))) as $outside
+        | (($outside | length) > 1 and ($outside | map(.[-1] | answered) | any | not)) as $cut
+        | (if $cut then "cut=yes" else empty end),
+        (.[] | select(.name | test("^[a-z0-9-]+$")) | (.results // []) as $seen | .name as $name
+        | if ($seen | length) == 0 or ($cut and ($elsewhere | index($name))) then "\($name) unknown - - -"
+          else "\($name) \(if $seen[-1] | answered then "up" else "down" end) \($seen[-1].duration / 1000000 | round) \(100 * ($seen | map(select(answered)) | length) / ($seen | length) | floor) \($seen | length)",
+            (($seen | missed) as $missed | if $missed > 0 then "failing=\($name) \($missed)" else empty end),
+            (if $seen[-1] | expires then "expiring=\($name)" else empty end) end)') || seen=$(${unknown})
     '' else "seen=$(${unknown})"}
     {
       echo "tool=${own.tool}"
@@ -40,13 +55,14 @@ in
       default = "gatus";
       description = "gatus is configured from the targets. uptime-kuma has no official way to receive them: they are added by hand.";
     };
+    certificateDays = lib.mkOption { type = lib.types.ints.positive; default = 14; description = "Below this many days, the certificate of an address elsewhere is told as ending."; };
     every = lib.mkOption { type = lib.types.strMatching "[1-9][0-9]*[smh]"; default = "1m"; };
     targets = lib.mkOption {
       default = { };
-      description = "What to call. The applications of this host are added by themselves.";
+      description = "What to call: a page, or tcp://<machine>:<port>. The applications of this host are added by themselves.";
       type = lib.types.attrsOf (lib.types.submodule {
         options = {
-          url = lib.mkOption { type = lib.types.strMatching "https?://[^ ]+"; };
+          url = lib.mkOption { type = lib.types.strMatching "(https?|tcp)://[^ ]+"; };
           below = lib.mkOption { type = lib.types.ints.between 200 600; default = 400; description = "An answer counts when its status is below this one."; };
         };
       });
@@ -72,7 +88,9 @@ in
         inherit (target) url;
         interval = own.every;
         # Without an answer the status is 0, which is below everything.
-        conditions = [ "[CONNECTED] == true" "[STATUS] >= 200" "[STATUS] < ${toString target.below}" ];
+        conditions = [ "[CONNECTED] == true" ]
+          ++ lib.optionals (!lib.hasPrefix "tcp://" target.url) [ "[STATUS] >= 200" "[STATUS] < ${toString target.below}" ]
+          ++ lib.optional (isSealed target) "[CERTIFICATE_EXPIRATION] > ${toString (own.certificateDays * 24)}h";
       }) targets;
       services.nidril.executor = lib.mkIf cfg.executor.enable { managed = [ own.tool ]; journals = [ own.tool ]; };
 

@@ -739,3 +739,18 @@ test('what takes the disk is told by size, with what can be given back', () => {
   assert.deepEqual(read.freed.map((one) => [one.script, one.days, one.size, one.isOffered]), [['clean-store', 30, 7, true], ['clean-images', 7, 5, false]])
   assert.equal(facts.space(undefined), null)
 })
+
+test('an address elsewhere is read, and a host that reaches nothing is named', () => {
+  const { watched, items } = facts.declared('shop node\npartner watch\nwatch=partner https://partner.example.org/health')
+  assert.deepEqual(watched, [{ name: 'partner', address: 'https://partner.example.org/health' }])
+  assert.deepEqual(items.map(({ name }) => name), ['shop'])
+  const seen = (output) => facts.probes(output, 1060)
+  assert.deepEqual(seen('at=1000\npartner up 5 100 60\nexpiring=partner').items.map((one) => [one.name, one.isEnding]), [['partner', true]])
+  assert.equal(seen('at=1000\ncut=yes\npartner unknown - - -').isCut, true)
+  assert.equal(seen('at=1000\npartner up 5 100 60').isCut, false)
+})
+
+test('only a page or a port of another machine is called', () => {
+  for (const good of ['https://partner.example.org', 'https://partner.example.org/a/b', 'http://192.0.2.1:8080/', 'tcp://mail.example.org:25']) assert.ok(facts.isCalled(good), good)
+  for (const bad of ['', 'partner.example.org', 'https://me:x@example.org', 'https://example.org/?a=1', 'tcp://example.org', 'file:///etc/passwd', 'https://localhost/']) assert.ok(!facts.isCalled(bad), bad)
+})

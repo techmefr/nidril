@@ -157,9 +157,11 @@ export function declared(output) {
   const isBrick = (item) => item.kind === 'brick'
   const isGroup = (item) => item.kind === 'group'
   const isPage = (item) => item.kind === 'status'
+  const isWatch = (item) => item.kind === 'watch'
+  const watched = lines.map((line) => /^watch=(\S+) (\S+)$/.exec(line)).filter(Boolean).map(([, name, address]) => ({ name, address }))
   const shown = lines.filter((line) => line.startsWith('shown=')).map((line) => line.slice('shown='.length).split(' '))
   const statusPages = items.filter(isPage).map(({ name }) => ({ name, applications: shown.filter(([page]) => page === name).map(([, application]) => application) }))
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item)), statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item)), watched, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {
@@ -426,6 +428,13 @@ export function urgency({ severity, isExploited }, exposure) {
 // Without a fix, updating changes nothing: only what cannot wait asks for more.
 export const isActionable = ({ fixed, urgency: level }) => fixed !== null || level === 'now'
 
+const MOST_CALLED = 200
+const MACHINE = '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9-]*[a-z0-9]'
+const CALLED = new RegExp(`^(?:https?://${MACHINE}(?::\\d{1,5})?(?:/[\\w~%.-]+)*/?|tcp://${MACHINE}:\\d{1,5})$`)
+
+// A page or a port of another machine, which a host may be asked to call.
+export const isCalled = (text) => text.length <= MOST_CALLED && CALLED.test(text)
+
 // The host notes them every minute: an older one says nothing of the present.
 const PROBE_SECONDS = 180
 
@@ -434,11 +443,12 @@ export function probes(output, now) {
   const facts = pairs(lines.filter((line) => /^[a-z]+=/.test(line)).join('\n'))
   const at = quantity(facts.at)
   const isFresh = at !== null && now - at <= PROBE_SECONDS
+  const ending = new Set(lines.filter((line) => line.startsWith('expiring=')).map((line) => line.slice('expiring='.length)))
   const items = lines
     .map((line) => line.split(' '))
     .filter((words) => words.length === 5)
-    .map(([name, state, latency, share, count]) => ({ name, state: isFresh && (state === 'up' || state === 'down') ? state : 'unknown', latency: quantity(latency), share: quantity(share), count: quantity(count) }))
-  return { tool: facts.tool ?? null, at, items }
+    .map(([name, state, latency, share, count]) => ({ name, state: isFresh && (state === 'up' || state === 'down') ? state : 'unknown', latency: quantity(latency), share: quantity(share), count: quantity(count), isEnding: isFresh && ending.has(name) }))
+  return { tool: facts.tool ?? null, at, isCut: isFresh && facts.cut === 'yes', items }
 }
 
 const COMPONENT = /^[A-Za-z0-9._/@+-]{2,64}$/

@@ -915,6 +915,14 @@ async function newGroup(agents) {
   await send(values.agent, `create group ${values.name}`)
 }
 
+async function watchAddress(agents) {
+  const values = await ask(t('watchNew'), t('watchNew'), [{ name: 'name' }, { name: 'watchAddress' }, { name: 'agent', options: agents, value: agents[0] }], t('watchHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  if (!facts.isCalled(values.watchAddress)) return toast('failed', t('refused'), t('badWatch'))
+  await send(values.agent, `create watch ${values.name} ${values.watchAddress}`)
+}
+
 async function newStatusPage(agents) {
   const values = await ask(t('newStatusPage'), t('newStatusPage'), [{ name: 'name' }, { name: 'agent', options: agents, value: agents[0] }], t('statusPagesNote'))
   if (!values) return
@@ -1111,6 +1119,7 @@ const drawn = screens({
     tryRelay,
     giveFiles,
     newStatusPage,
+    watchAddress,
     announce,
     takeGroup,
     create: createApp,

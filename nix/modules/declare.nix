@@ -24,6 +24,7 @@ let
   secrets = name: "/var/lib/nidril-secrets/${name}";
   groups = of "group";
   statuses = of "status";
+  watched = of "watch";
   # What it reads: its own variables, or those of its groups with them.
   variablesOf = name: app: "${secrets name}/${if app.groups or [ ] == [ ] then "env" else "together.env"}";
   # What was said of its build, and what every kind takes of it.
@@ -267,7 +268,7 @@ in
         && lib.isBool app.public);
       message = "services.nidril.declare: the address of ${name} is not acceptable.";
     }) (reached // statuses) ++ lib.mapAttrsToList (name: page: {
-      assertion = lib.all (app: reached ? ${app} && reached.${app}.sleep or null == null) (page.shown or [ ]);
+      assertion = lib.all (app: watched ? ${app} || (reached ? ${app} && reached.${app}.sleep or null == null)) (page.shown or [ ]);
       message = "services.nidril.declare: the applications that ${name} shows are not acceptable.";
     }) statuses ++ lib.mapAttrsToList (name: app: {
       assertion = lib.all isDomain (app.redirects or [ ]);
@@ -358,7 +359,8 @@ in
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "group" "status" ]
+        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "group" "status" "watch" ]
+        && (app.kind != "watch" || builtins.match "(https?|tcp)://[A-Za-z0-9._~%:/-]{1,200}" app.address != null)
         && (app.kind != "firewall" || name == "firewall")
         && (app.kind != "database" || lib.elem (app.tool or null) [ null "mariadb" ])
         && (app.kind != "brick" || lib.elem app.tool (roles.${name} or [ ]))
@@ -373,7 +375,7 @@ in
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
-        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "group" "status" ] || (
+        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "group" "status" "watch" ] || (
           (builtins.match "https://[A-Za-z0-9._/-]+" app.source != null || (app.source == "push" && cfg.push.enable))
           && lib.all (key: lib.isString key && builtins.match "[a-z0-9@.-]+ [A-Za-z0-9+/]+=*" key != null) (builtins.attrValues (app.keys or { }))
           && lib.all (digest: lib.isString digest && builtins.match "[0-9a-f]{64}" digest != null) (builtins.attrValues (app.hooks or { }))
@@ -563,7 +565,8 @@ in
       enable = lib.mkIf (of "brick" ? probes) true;
       tool = lib.mkIf (of "brick" ? probes) (of "brick").probes.tool;
       # A page that asks to sign in is an answer.
-      targets = lib.mapAttrs (_: app: { url = lib.mkDefault "http://127.0.0.1:${toString app.port}/"; below = lib.mkDefault 500; }) images;
+      targets = lib.mapAttrs (_: app: { url = lib.mkDefault "http://127.0.0.1:${toString app.port}/"; below = lib.mkDefault 500; }) images
+        // lib.mapAttrs (_: one: { url = lib.mkDefault one.address; }) watched;
     };
 
     services.nidril.vulnerabilities.exposure = lib.mapAttrs (_: app: lib.mkDefault (if isPublic app then "public" else "private")) images;

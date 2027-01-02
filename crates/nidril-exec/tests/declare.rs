@@ -1413,3 +1413,49 @@ fn an_application_opens_to_some_groups_and_back_to_whoever_signs_in() {
     run(&host, "join blog").unwrap();
     assert!(run(&host, "declared").unwrap().ends_with("\njoin=blog"));
 }
+
+#[test]
+fn an_address_elsewhere_is_watched_and_shown() {
+    let (_, executor) = lab("watch");
+    for text in [
+        "create watch partner https://partner.example.org/health",
+        "create watch mail tcp://mail.example.org:25",
+        "create watch router http://192.0.2.1:8080/",
+    ] {
+        assert_eq!(text.parse::<Action>().unwrap().to_string(), text);
+        run(&executor, text).unwrap();
+    }
+    run(&executor, "create status open").unwrap();
+    run(&executor, "announce open partner").unwrap();
+    let told = run(&executor, "declared").unwrap();
+    for line in [
+        "partner watch",
+        "watch=partner https://partner.example.org/health",
+        "shown=open partner",
+    ] {
+        assert!(told.lines().any(|one| one == line), "{told}");
+    }
+    assert!(run(&executor, "limit partner 5").is_err());
+    run(&executor, "remove partner").unwrap();
+    assert!(!run(&executor, "declared").unwrap().contains("partner"));
+}
+
+#[test]
+fn what_is_watched_is_a_plain_address() {
+    for address in [
+        "ftp://example.org",
+        "https://",
+        "https://me:secret@example.org/",
+        "https://example.org/?token=1",
+        "https://example.org:0/",
+        "https://example.org:70000/",
+        "tcp://example.org",
+        "tcp://example.org:25/x",
+        "file:///etc/passwd",
+        "https://example.org/../x",
+        "https://localhost/",
+    ] {
+        let text = format!("create watch one {address}");
+        assert!(text.parse::<Action>().is_err(), "{text}");
+    }
+}

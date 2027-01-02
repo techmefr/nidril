@@ -101,6 +101,20 @@ let
         esac
       done < <(grep -E '^(disk|array|volume) ' /var/lib/nidril-disks/status 2>/dev/null)
     ''}
+    ${lib.optionalString config.services.nidril.probes.enable ''
+      # One call without an answer is no outage.
+      seen=/var/lib/nidril-probes/status
+      at=$(sed -n 's/^at=//p' $seen 2>/dev/null)
+      if [ $(($(date +%s) - ''${at:-0})) -le 180 ]; then
+        ! grep -qx cut=yes $seen || problem "outside" "nothing elsewhere answers this host: its own network may be down"
+        while read -r name missed; do
+          [ "$missed" -lt ${toString cfg.missedCalls} ] || problem "answer $name" "$name no longer answers"
+        done < <(sed -n 's/^failing=//p' $seen)
+        while read -r name; do
+          problem "ending $name" "the certificate of $name ends within ${toString config.services.nidril.probes.certificateDays} days"
+        done < <(sed -n 's/^expiring=//p' $seen)
+      fi
+    ''}
     for file in ${lib.escapeShellArgs cfg.certificates}; do
       openssl x509 -noout -checkend ${toString (cfg.certificateDays * 86400)} -in "$file" >/dev/null 2>&1 \
         || problem "certificate $file" "certificate $file expires within ${toString cfg.certificateDays} days or cannot be read"
@@ -185,6 +199,7 @@ in
     certificates = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; example = [ "/var/lib/acme/example.org/cert.pem" ]; };
     errorPercent = lib.mkOption { type = lib.types.nullOr (lib.types.ints.between 1 100); default = 5; description = "Share of answers in 5xx over the last ten minutes, for an application whose requests are counted."; };
     errorRequests = lib.mkOption { type = lib.types.ints.positive; default = 20; description = "Below this many requests in ten minutes, the share is not looked at."; };
+    missedCalls = lib.mkOption { type = lib.types.ints.positive; default = 3; description = "Calls in a row without an answer before an application or a watched address is a problem."; };
     certificateDays = lib.mkOption { type = lib.types.ints.positive; default = 14; };
   };
 

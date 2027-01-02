@@ -110,7 +110,7 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed("grep -cx stranger.test /var/tmp/asked").strip() == "1"
 
     with subtest("over plain HTTP it waits, then goes to the other"):
-        machine.succeed("echo two.customer.test >> /var/tmp/customers")
+        machine.succeed("printf '\\n%s\\n' two.customer.test >> /var/tmp/customers")
         assert machine.succeed("curl -s -o /dev/null -w '%{http_code}' http://two.customer.test/a?b=c") == "503"
         machine.wait_until_succeeds("curl -s -o /dev/null -w '%{redirect_url}' 'http://two.customer.test/a?b=c' | grep -x 'https://two.customer.test/a?b=c'", timeout=90)
         assert machine.succeed(visit("two.customer.test")) == "for two.customer.test"

@@ -66,6 +66,15 @@ pkgs.testers.runNixOSTest {
         machine.succeed("curl -fs https://shop.example.org/ && curl -fs https://far.example.org/")
         machine.succeed("test $(grep -c BEGIN /var/lib/acme/far.example.org/fullchain.pem) = 2")
 
+    # No authority answers here: its account is said to be there, so that what comes after is seen.
+    machine.succeed("""
+        for unit in $(systemctl list-unit-files --plain --no-legend 'acme-account-*.service' | cut -d' ' -f1); do
+          mkdir -p /run/systemd/system/$unit.d
+          printf '[Service]\\nExecStart=\\nExecStart=${pkgs.coreutils}/bin/true\\n' >/run/systemd/system/$unit.d/there.conf
+        done
+        systemctl daemon-reload
+    """)
+
     with subtest("nothing is asked while its end is far, and it is when it is near"):
         assert order("shop") == "exec-condition"
         machine.succeed("""cd /root/former/live/near.example.org && openssl x509 -req -in near.csr -CA ${files}/ca.crt -CAkey ${files}/ca.key -set_serial 77 -extfile near.ext -days 10 -out fullchain.pem""")

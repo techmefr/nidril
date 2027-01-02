@@ -31,6 +31,7 @@ let
 
   # Where it is reached. The certificate of the parent domain covers one level.
   domainOf = name: app: app.domain or "${name}.${cfg.domain}";
+  isDomain = text: lib.isString text && builtins.match "([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?" text != null;
   isPublic = app: app.public or false;
   isCovered = domain: cfg.certificate != null
     && lib.hasSuffix ".${cfg.domain}" domain
@@ -43,6 +44,9 @@ let
     certificate = if isCovered (domainOf name app) then cfg.certificate else null;
   };
   reached = published // images;
+  isSecure = name: app: isCovered (domainOf name app) || asksOne name app;
+  # Other addresses, each with the certificate of its own name.
+  sent = lib.concatLists (lib.mapAttrsToList (name: app: map (from: { inherit name app from; }) (app.redirects or [ ])) reached);
   # Under the domain of the host, whatever the address of the application: one
   # level, which its certificate covers.
   shownByBranch = [ "site" "node" "dockerfile" "compose" ];
@@ -68,7 +72,7 @@ let
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
   guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ]) reached;
-  addresses = lib.mapAttrsToList domainOf images
+  addresses = lib.mapAttrsToList domainOf images ++ map (one: one.from) sent
     ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
 
@@ -77,7 +81,7 @@ let
   isOurs = file: lib.hasPrefix "${toString ./.}/" (toString file);
   hosts = lib.concatMap (one: lib.optionals (!isOurs one.file) (builtins.attrNames one.value))
     options.services.nginx.virtualHosts.definitionsWithLocations;
-  routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues reached));
+  routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues reached)) ++ map (one: one.from) sent;
 
   inbox = "/var/lib/nidril-declare";
   imageShape = "[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)+:[A-Za-z0-9_][A-Za-z0-9._-]*";
@@ -239,13 +243,16 @@ in
       assertion = lib.all (domain: !lib.elem domain hosts) routed;
       message = "services.nidril.declare: an address is already served by this host.";
     }] ++ lib.mapAttrsToList (name: app: {
-      assertion = !isPublic app || (own.allowPublic && (!asksOne name app || config.security.acme.acceptTerms));
+      assertion = !isPublic app || (own.allowPublic && (config.security.acme.acceptTerms || lib.all isCovered ([ (domainOf name app) ] ++ app.redirects or [ ])));
       message = "services.nidril.declare: ${name} can be public only with allowPublic and a certificate (services.nidril.certificate, or security.acme.acceptTerms).";
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = !(app ? domain) || (
-        builtins.match "([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?" app.domain != null
+        isDomain app.domain
         && lib.isBool app.public);
       message = "services.nidril.declare: the address of ${name} is not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = lib.all isDomain (app.redirects or [ ]);
+      message = "services.nidril.declare: another address of ${name} is not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = lib.isBool (app.follow or false);
       message = "services.nidril.declare: whether ${name} follows its image is not said plainly.";
@@ -366,7 +373,7 @@ in
         "${data name}:${app.data}${lib.optionalString (backend == "podman") ":U"}";
     }) images;
 
-    services.nginx = lib.mkIf (images != { }) {
+    services.nginx = lib.mkIf (images != { } || sent != [ ]) {
       enable = true;
       recommendedProxySettings = true;
       virtualHosts = lib.mapAttrs' (name: app: lib.nameValuePair (domainOf name app) ({
@@ -384,7 +391,23 @@ in
       } // lib.optionalAttrs (asksOne name app) {
         forceSSL = true;
         enableACME = true;
-      })) images;
+      })) images // lib.listToAttrs (map ({ name, app, from }: lib.nameValuePair from ({
+        # Who may not see the application does not learn its address either.
+        locations."/" = {
+          tryFiles = "/nidril/absent @nidril_sent";
+          extraConfig = lib.optionalString (!isPublic app) ''
+            ${lib.concatMapStrings (network: "allow ${network};\n") cfg.privateNetworks}
+            deny all;
+          '';
+        };
+        locations."@nidril_sent".return = "301 ${if isSecure name app then "https" else "http"}://${domainOf name app}$request_uri";
+      } // lib.optionalAttrs (isCovered from) {
+        forceSSL = true;
+        useACMEHost = cfg.certificate;
+      } // lib.optionalAttrs (isPublic app && !isCovered from) {
+        forceSSL = true;
+        enableACME = true;
+      })) sent);
     };
 
     # A container takes what follows "=" as it is; the others read quotes.

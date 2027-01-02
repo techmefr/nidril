@@ -25,6 +25,7 @@ impl Kind {
 /// The one entry that holds the ports opened from the console.
 const FIREWALL: &str = "firewall";
 const SIGNIN: &str = "signin";
+const MOST_REDIRECTS: usize = 20;
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_REFUSED: usize = 200;
 const PREVIEWED: [&str; 4] = ["site", "node", "dockerfile", "compose"];
@@ -231,6 +232,12 @@ pub enum Change {
         name: String,
         domain: String,
         is_public: bool,
+    },
+    /// Send another address to the one of the application, or stop doing so.
+    Redirect {
+        name: String,
+        domain: String,
+        is_sent: bool,
     },
     /// Ask for the sign-in of the host before the application, or stop asking.
     Join {
@@ -492,6 +499,15 @@ impl Change {
                     is_public: *reach == "public",
                 })
             }
+            [word @ ("redirect" | "unredirect"), name, domain]
+                if is_name(name) && is_domain(domain) =>
+            {
+                Some(Self::Redirect {
+                    name: (*name).into(),
+                    domain: (*domain).into(),
+                    is_sent: *word == "redirect",
+                })
+            }
             [word @ ("join" | "leave"), name] if is_name(name) => Some(Self::Join {
                 name: (*name).into(),
                 is_joined: *word == "join",
@@ -650,6 +666,7 @@ impl Change {
             | Self::Image { name, .. }
             | Self::Use { role: name, .. }
             | Self::Route { name, .. }
+            | Self::Redirect { name, .. }
             | Self::Join { name, .. }
             | Self::Share { name, .. }
             | Self::Limit { name, .. }
@@ -708,7 +725,8 @@ impl Change {
                     return Err("this host lets nothing be made public from here".into());
                 }
                 let is_taken = |(other, app): (&String, &Value)| {
-                    other != name && app["domain"].as_str() == Some(domain)
+                    (other != name && app["domain"].as_str() == Some(domain))
+                        || redirects(app).any(|one| one == domain)
                 };
                 if apps.iter().any(is_taken) {
                     return Err("this address is already taken".into());
@@ -716,6 +734,34 @@ impl Change {
                 let app = reached(&mut apps, name)?;
                 app["domain"] = json!(domain);
                 app["public"] = json!(is_public);
+            }
+            Self::Redirect {
+                name,
+                domain,
+                is_sent,
+            } => {
+                let is_taken = |app: &Value| {
+                    app["domain"].as_str() == Some(domain)
+                        || redirects(app).any(|one| one == domain)
+                };
+                if *is_sent && apps.values().any(is_taken) {
+                    return Err("this address is already taken".into());
+                }
+                let app = reached(&mut apps, name)?;
+                let mut kept: Vec<String> = redirects(app).map(String::from).collect();
+                let count = kept.len();
+                if *is_sent {
+                    if count >= MOST_REDIRECTS {
+                        return Err("too many addresses for this application".into());
+                    }
+                    kept.push(domain.clone());
+                } else {
+                    kept.retain(|one| one != domain);
+                    if kept.len() == count {
+                        return Err("this address is not one of this application".into());
+                    }
+                }
+                app["redirects"] = json!(kept);
             }
             Self::Join { name, is_joined } => {
                 if *is_joined && !allowed.has_signin {
@@ -1079,6 +1125,11 @@ fn groups_of(app: &Value) -> Vec<String> {
 }
 
 /// An application that has an address.
+fn redirects(app: &Value) -> impl Iterator<Item = &str> {
+    let sent = app["redirects"].as_array().map_or(&[][..], Vec::as_slice);
+    sent.iter().filter_map(Value::as_str)
+}
+
 fn reached<'a>(apps: &'a mut Map<String, Value>, name: &str) -> Result<&'a mut Value, String> {
     apps.get_mut(name)
         .filter(|app| app["port"].is_u64())
@@ -1177,6 +1228,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["measured"] == true)
             .map(|(name, _)| format!("measured={name}")),
     );
+    lines.extend(
+        apps.iter().flat_map(|(name, app)| {
+            redirects(app).map(move |one| format!("redirect={name} {one}"))
+        }),
+    );
     lines.extend(apps.iter().filter_map(|(name, app)| {
         let rate = app["limit"].as_u64()?;
         Some(format!("limit={name} {rate}"))
@@ -1208,6 +1264,14 @@ impl fmt::Display for Change {
             } => {
                 let reach = if *is_public { "public" } else { "private" };
                 write!(f, "route {name} {domain} {reach}")
+            }
+            Self::Redirect {
+                name,
+                domain,
+                is_sent,
+            } => {
+                let word = if *is_sent { "redirect" } else { "unredirect" };
+                write!(f, "{word} {name} {domain}")
             }
             Self::Group(name) => write!(f, "create group {name}"),
             Self::Share {

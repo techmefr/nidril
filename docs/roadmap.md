@@ -44,6 +44,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [ ] Import of a `.env` file, external secret stores
 - [x] Container, Dockerfile and Compose workloads
 - [x] Address of an application, private or public, from the console
+- [x] Other addresses sent to it, each with its certificate
 - [x] Certificates really served, and their end
 - [x] Firewall ports, among those the host leaves to the console
 - [x] Backups of application data, restore tried from the console

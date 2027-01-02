@@ -456,6 +456,16 @@ async function scheduleTask({ agent, name }) {
   await send(agent, `schedule ${name} ${values.script} ${values.pace.slice('pace_'.length)}`)
 }
 
+async function redirectAddress({ agent, name, address }) {
+  const title = `${t('redirect')} · ${name}`
+  const values = await ask(title, t('preview'), [{ name: 'address' }], t('redirectHelp').replace('{address}', address))
+  if (!values) return
+  const wanted = values.address.trim().toLowerCase()
+  if (!facts.isDomain(wanted)) return toast('failed', t('refused'), t('badAddress'))
+  const preview = [`${wanted} → ${address}`, t('routeDns').replace('{address}', wanted).replace('{agent}', agent)]
+  if (await ask(title, t('redirect'), [], preview.join('\n'))) await send(agent, `redirect ${name} ${wanted}`)
+}
+
 async function refuseVisitor({ agent, name }) {
   const values = await ask(`${t('refuse')} · ${name}`, t('refuse'), [{ name: 'visitor' }], t('refuseHelp'))
   if (!values) return
@@ -685,6 +695,7 @@ const drawn = screens({
     copies: changeCopies,
     refresh: refreshPage,
     schedule: scheduleTask,
+    redirect: redirectAddress,
     refuse: refuseVisitor,
     decide: decideFlaw,
     reopen: reopenFlaw,

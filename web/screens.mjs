@@ -431,14 +431,18 @@ export function screens({ t, element, button, when, soon, act }) {
     tasks: (row, data) => {
       const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
       const { changes } = facts.capabilities(read('capabilities'))
-      const rows = facts.declared(read('declared')).schedules.filter((one) => one.name === row.name).map(({ script, pace }) => {
+      const rows = facts.declared(read('declared')).schedules.filter((one) => one.name === row.name).map(({ script, pace, isSuspended }) => {
         const unit = `nidril-job-${row.name}-${script}`
         const { state, at } = facts.lastRun(read(`inspect ${unit}`))
         const last = box('div', null, state === 'unmeasured' ? stateBadge(state) : element('span', t(state), `badge ${state}`), at === null ? '' : element('small', when(at), 'muted block-text'))
         const run = button(t('runNow'), () => act.change({ name: script, agent: row.agent }, `start ${unit}`, 'runNow'))
         const logs = button(t('logs'), () => act.read(row.agent, `logs ${unit}`))
         const stop = button(t('unschedule'), () => act.change({ name: script, agent: row.agent }, `unschedule ${row.name} ${script}`, 'unschedule'), 'danger')
-        return [element('b', script), t(`pace_${pace}`), last, box('div', 'actions', run, logs, stop)]
+        const turn = isSuspended ? 'resume' : 'suspend'
+        const canSuspend = changes.includes('suspend') && pace !== 'never'
+        const suspend = canSuspend ? button(t(`${turn}Task`), () => act.change({ name: script, agent: row.agent }, `${turn} ${row.name} ${script}`, `${turn}Task`)) : ''
+        const paced = box('div', null, box('div', null, t(`pace_${pace}`)), isSuspended ? element('span', t('suspendedTask'), 'badge') : '')
+        return [element('b', script), paced, last, box('div', 'actions', run, logs, suspend, stop)]
       })
       const add = changes.includes('schedule') ? button(t('schedule'), () => act.schedule({ agent: row.agent, name: row.name })) : null
       const script = facts.declared(read('declared')).before.get(row.name) ?? null

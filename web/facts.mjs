@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'certificates', 'audit', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -40,7 +40,7 @@ export function capabilities(output) {
   return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
 }
 
-export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly']
+export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly', 'never']
 export const isScript = (text) => /^[a-z][a-z0-9-]{0,39}$/.test(text)
 
 // How a task ended the last time. One that never ran has no end, and no success.
@@ -125,7 +125,8 @@ export function declared(output) {
   const kept = new Map(lines.filter((line) => line.startsWith('pages=')).map((line) => line.slice('pages='.length).split(' ')).filter(([name, minutes]) => name && quantity(minutes)))
   const resized = new Map(lines.filter((line) => line.startsWith('images=')).map((line) => line.slice('images='.length).split(' ')).filter(([name, widths, qualities]) => name && widths && qualities).map(([name, widths, qualities, ...origins]) => [name, { widths, qualities, origins }]))
   const copied = new Map(lines.filter((line) => line.startsWith('copies=')).map((line) => line.slice('copies='.length).split(' ')).filter(([name, seconds, page]) => name && quantity(seconds) && page).map(([name, seconds, ...paths]) => [name, { seconds, paths }]))
-  const schedules = lines.filter((line) => line.startsWith('schedule=')).map((line) => line.slice('schedule='.length).split(' ')).filter(([name, script, pace]) => name && script && PACES.includes(pace)).map(([name, script, pace]) => ({ name, script, pace }))
+  const suspended = new Set(lines.filter((line) => line.startsWith('suspended=')).map((line) => line.slice('suspended='.length)))
+  const schedules = lines.filter((line) => line.startsWith('schedule=')).map((line) => line.slice('schedule='.length).split(' ')).filter(([name, script, pace]) => name && script && PACES.includes(pace)).map(([name, script, pace]) => ({ name, script, pace, isSuspended: suspended.has(`${name} ${script}`) }))
   const measured = new Set(lines.filter((line) => line.startsWith('measured=')).map((line) => line.slice('measured='.length)))
   const before = new Map(lines.filter((line) => line.startsWith('before=')).map((line) => line.slice('before='.length).split(' ')))
   const proxied = new Map(lines.map((line) => /^proxy=(\S+) (\d+) (\d+)$/.exec(line)).filter(Boolean).map(([, name, body, seconds]) => [name, { body: Number(body), seconds: Number(seconds) }]))

@@ -40,7 +40,9 @@ the qualities, then the other hosts accepted, if any. `images shop off` stops.
 
 `schedule shop clean daily` runs `npm run clean` in the live release of a Node
 application, with its variables and its database: every `5min`, `15min`, `30min`,
-`hourly`, `daily`, `weekly` or `monthly`. `unschedule shop clean` stops it. The Tasks
+`hourly`, `daily`, `weekly` or `monthly`. `unschedule shop clean` stops it.
+`suspend shop clean` lets its times pass until `resume shop clean`, and `never` in place of
+a pace makes a task that only runs when asked, such as a one-off command. The Tasks
 tab of the application shows how each ended, its journal, and runs one at once.
 
 `before shop migrate` runs `npm run migrate` from each release of a Node application

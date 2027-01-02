@@ -88,9 +88,11 @@ const MOST_GROUPS: usize = 8;
 const CONFIGURED: [&str; 4] = ["node", "dockerfile", "compose", "image"];
 const BY_HAND: &str = "by-hand";
 /// How often a task can be run.
-const PACES: [&str; 7] = [
-    "5min", "15min", "30min", "hourly", "daily", "weekly", "monthly",
+const PACES: [&str; 8] = [
+    "5min", "15min", "30min", "hourly", "daily", "weekly", "monthly", ON_DEMAND,
 ];
+/// The pace of a task that only runs when someone asks.
+const ON_DEMAND: &str = "never";
 
 /// What the host lets the console do beyond private applications.
 #[derive(Clone, Debug, Default)]
@@ -299,6 +301,12 @@ pub enum Change {
         name: String,
         script: String,
         pace: Option<String>,
+    },
+    /// Let the times of a task pass without running it, or stop doing so.
+    Suspend {
+        name: String,
+        script: String,
+        is_suspended: bool,
     },
     /// Run its other branches beside it, or stop doing so.
     Previews {
@@ -701,6 +709,13 @@ impl Change {
                     pace: Some((*pace).into()),
                 })
             }
+            [word @ ("suspend" | "resume"), name, script] if is_name(name) && is_script(script) => {
+                Some(Self::Suspend {
+                    name: (*name).into(),
+                    script: (*script).into(),
+                    is_suspended: *word == "suspend",
+                })
+            }
             ["unschedule", name, script] if is_name(name) && is_script(script) => {
                 Some(Self::Schedule {
                     name: (*name).into(),
@@ -965,6 +980,7 @@ impl Change {
             | Self::Images { name, .. }
             | Self::Copies { name, .. }
             | Self::Schedule { name, .. }
+            | Self::Suspend { name, .. }
             | Self::Visitor { name, .. }
             | Self::Database(name)
             | Self::Group(name)
@@ -1121,7 +1137,35 @@ impl Change {
                 if tasks.len() > MOST_SCHEDULES {
                     return Err("too many tasks are scheduled already".into());
                 }
+                let is_kept = |one: &Value| {
+                    let pace = one.as_str().and_then(|one| tasks.get(one));
+                    pace.is_some_and(|pace| pace != ON_DEMAND)
+                };
+                let suspended = app.get_mut("suspended").and_then(Value::as_array_mut);
+                if let Some(suspended) = suspended {
+                    suspended.retain(is_kept);
+                }
                 app["schedules"] = tasks.into();
+            }
+            Self::Suspend {
+                name,
+                script,
+                is_suspended,
+            } => {
+                let app = apps.get_mut(name).ok_or("this application is not here")?;
+                let pace = app["schedules"][script].as_str();
+                if pace.is_none_or(|pace| pace == ON_DEMAND) {
+                    return Err("this task has no time to suspend".into());
+                }
+                let mut suspended = app["suspended"].as_array().cloned().unwrap_or_default();
+                if suspended.iter().any(|one| one == script) == *is_suspended {
+                    return Err("this is already so".into());
+                }
+                match is_suspended {
+                    true => suspended.push(json!(script)),
+                    false => suspended.retain(|one| one != script),
+                }
+                app["suspended"] = suspended.into();
             }
             Self::Recipe { name, given } => {
                 let app = apps
@@ -1631,6 +1675,12 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
                 Some(format!("schedule={name} {script} {}", pace.as_str()?))
             }),
     );
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        let suspended = app["suspended"].as_array().cloned().unwrap_or_default();
+        suspended
+            .into_iter()
+            .filter_map(move |script| Some(format!("suspended={name} {}", script.as_str()?)))
+    }));
     lines.extend(
         apps.iter()
             .filter(|(_, app)| app["previews"].is_u64())
@@ -1806,6 +1856,14 @@ impl fmt::Display for Change {
                 Some(pace) => write!(f, "schedule {name} {script} {pace}"),
                 None => write!(f, "unschedule {name} {script}"),
             },
+            Self::Suspend {
+                name,
+                script,
+                is_suspended,
+            } => {
+                let word = if *is_suspended { "suspend" } else { "resume" };
+                write!(f, "{word} {name} {script}")
+            }
             Self::Previews { name, is_on } => {
                 write!(f, "previews {name} {}", if *is_on { "on" } else { "off" })
             }

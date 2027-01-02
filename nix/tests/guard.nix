@@ -53,7 +53,8 @@ pkgs.testers.runNixOSTest {
             node.execute(f"curl -{kind}s -m 3 -o /dev/null http://machine/.env")
 
     def refresh():
-        machine.succeed("systemctl start nidril-guard.service")
+        # The first may join a run its timer began before what is looked for.
+        machine.succeed("systemctl start nidril-guard.service && systemctl start nidril-guard.service")
         return ask("blocked").splitlines()
 
     start_all()

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "description": "New versions are proposed, a week after they are out, and merged by someone.",
+  "automerge": false,
+  "dependencyDashboard": true,
+  "minimumReleaseAge": "7 days",
+  "schedule": ["before 6am on monday"],
+  "prConcurrentLimit": 3,
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "nix": { "enabled": true },
+  "lockFileMaintenance": { "enabled": true, "schedule": ["before 6am on the first day of the month"] },
+  "vulnerabilityAlerts": { "enabled": true, "minimumReleaseAge": null, "schedule": ["at any time"] },
+  "packageRules": [
+    { "matchManagers": ["cargo"], "matchUpdateTypes": ["minor", "patch"], "groupName": "rust dependencies" },
+    { "matchManagers": ["github-actions"], "groupName": "actions" }
+  ]
+}

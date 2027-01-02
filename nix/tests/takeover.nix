@@ -73,6 +73,7 @@ pkgs.testers.runNixOSTest {
           printf '[Service]\\nExecStart=\\nExecStart=${pkgs.coreutils}/bin/true\\n' >/run/systemd/system/$unit.d/there.conf
         done
         systemctl daemon-reload
+        systemctl stop 'acme-order-renew-*.service' 'acme-account-*.service'
     """)
 
     with subtest("nothing is asked while its end is far, and it is when it is near"):

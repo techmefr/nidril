@@ -14,7 +14,7 @@ use rustls::{
 };
 use std::{
     io::{Read, Write},
-    net::{TcpStream, ToSocketAddrs},
+    net::{SocketAddr, TcpStream, ToSocketAddrs},
     path::Path,
     sync::Arc,
     time::Duration,
@@ -81,6 +81,18 @@ impl ServerCertVerifier for Pinned {
     }
 }
 
+/// The first address that answers: a name may have several, and not all are listened to.
+fn reach(addresses: impl Iterator<Item = SocketAddr>) -> Outcome<TcpStream> {
+    let mut refusal = "no address for this name".into();
+    for address in addresses {
+        match TcpStream::connect_timeout(&address, TIMEOUT) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => refusal = error.into(),
+        }
+    }
+    Err(refusal)
+}
+
 /// # Errors
 /// When the NAS does not answer, or is not the one that is known.
 pub fn connect(
@@ -109,11 +121,7 @@ pub fn connect(
         .dangerous()
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();
-    let at = (host, port)
-        .to_socket_addrs()?
-        .next()
-        .ok_or("no address for this name")?;
-    let stream = TcpStream::connect_timeout(&at, TIMEOUT)?;
+    let stream = reach((host, port).to_socket_addrs()?)?;
     stream.set_read_timeout(Some(TIMEOUT))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
     let name = ServerName::try_from(host.to_string())?;
@@ -293,6 +301,20 @@ impl Messages {
 
 #[cfg(test)]
 mod tests {
+    use std::net::{SocketAddr, TcpListener};
+
+    #[test]
+    fn an_address_nobody_listens_to_gives_way_to_the_next() {
+        let free = || TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed: SocketAddr = free().local_addr().unwrap();
+        let listener = free();
+        let open = listener.local_addr().unwrap();
+        let stream = super::reach([closed, open].into_iter()).unwrap();
+        assert_eq!(stream.peer_addr().unwrap(), open);
+        assert!(super::reach([closed].into_iter()).is_err());
+        assert!(super::reach(std::iter::empty()).is_err());
+    }
+
     #[test]
     fn the_word_of_the_handshake_is_in_base64() {
         for (bytes, text) in [

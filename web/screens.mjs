@@ -1248,6 +1248,7 @@ export function screens({ t, element, button, when, soon, act }) {
       [t('trial'), trial],
       [t('copies'), `${shown(state.copies)} · ${size(state.size)}`],
       [t('storedAt'), state.isElsewhere ? t('elsewhere') : box('span', null, element('span', t('sameHost'), 'badge unknown'), element('small', ` ${t('sameHostNote')}`, 'muted'))],
+      ...(state.isKeyKnown ? [[t('keyAway'), box('span', null, element('span', t(state.keyAt ? 'keyProven' : 'keyUnproven'), `badge ${state.keyAt ? 'succeeded' : 'unknown'}`), element('small', ` ${state.keyAt ? when(state.keyAt) : t('keyAwayNote')}`, 'muted'))]] : []),
       ...(state.missed.length ? [[t('missedGoals'), state.missed.join(', ')]] : []),
     ])
     const commands = box('div', 'actions', ...command(SAVE, 'saveNow', 'primary'), ...command(TRIAL, 'tryRestore', ''))

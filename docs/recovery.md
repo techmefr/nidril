@@ -18,11 +18,44 @@ secrets de `/var/lib/nidril-secrets`, et les caches Redis. Ajoutez-les à `paths
 le dépôt et son mot de passe vous conviennent pour cela. Un
 dossier contenant une base en cours d'écriture doit passer par `dumps`.
 
-**Le mot de passe** est dans `/var/lib/nidril-backup/password`. Copiez-le hors de
-la machine : sans lui, rien n'est récupérable.
-
 Un dépôt sur le même disque protège des erreurs, pas de la perte du serveur.
-Visez un autre lieu (`repository = "s3:..."`, identifiants dans `environmentFile`).
+Visez un autre lieu : un serveur à vous, ci-dessous, ou un stockage S3
+(`repository = "s3:..."`, identifiants dans `environmentFile`).
+
+## Garder les sauvegardes sur un autre serveur
+
+Tout serveur qui accepte le SFTP convient, sans rien de Nidril :
+
+    services.nidril.backup.sftp = {
+      host = "store.example.org";
+      user = "nidril";
+      directory = "/backups/web-1";
+      hostKey = "ssh-ed25519 AAAA...";
+    };
+
+`hostKey` est la clé publique de ce serveur, lue sur place dans
+`/etc/ssh/ssh_host_ed25519_key.pub` ; un serveur qui en présente une autre ne reçoit rien.
+Cette machine crée sa propre clé. Donnez sa partie publique au compte du serveur de
+sauvegarde (`authorized_keys`), puis lancez une première sauvegarde :
+
+    nidril-backup-key access
+    systemctl start restic-backups-nidril
+
+Les fichiers y arrivent chiffrés. Mais ce compte peut aussi les effacer : si la machine est
+compromise, ses sauvegardes le sont. Gardez des instantanés du côté de ce serveur, et un
+compte par machine, limité au SFTP.
+
+## Garder la clé ailleurs
+
+**Sans la clé, rien n'est récupérable.** Elle est dans `/var/lib/nidril-backup/password`.
+En root :
+
+    nidril-backup-key show     l'adresse du dépôt et la clé, à ranger hors de la machine
+    nidril-backup-key check    demande la clé rangée, et vérifie qu'elle ouvre les sauvegardes
+
+L'écran Sauvegardes et `nidril-backup-status` disent quand cette vérification a réussi pour
+la dernière fois, jamais la clé. Une mauvaise clé arrête toute restauration avant la
+première écriture.
 
 ## Suivre
 
@@ -89,6 +122,19 @@ Toujours dans un dossier neuf : ce qui est utilisé n'est pas touché.
 
 Toujours dans un dossier neuf. Vérifiez le contenu, arrêtez le service, puis
 remplacez à la main. Notez la date : `nidril-backup-status` la montre.
+
+## Restaurer sans Nidril
+
+Les sauvegardes sont au format de [restic](https://restic.net). Sur n'importe quelle
+machine, avec l'adresse et la clé données par `nidril-backup-key show`, et un accès SSH à
+vous au serveur de sauvegarde :
+
+    restic -r sftp:nidril@store.example.org:/backups/web-1 restore latest --target /root/repris
+
+Les dossiers reviennent sous leur chemin d'origine. Les bases sont dans
+`var/lib/nidril-backup/staging/dumps` : `postgres` se recharge avec `psql -f`, chaque
+`mariadb-<base>` avec `mariadb <base> <`. Si le serveur de sauvegarde n'écoute pas sur le
+port 22, écrivez ce port dans `~/.ssh/config`.
 
 ## Ce qui se reprend séparément
 

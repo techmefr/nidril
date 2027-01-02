@@ -633,3 +633,10 @@ test('the pages seen are read with where their visitors came from', () => {
   assert.ok(facts.measures('web', 'visited=shop').some(({ action }) => action === 'visits shop'))
   assert.ok(facts.declared('shop node\naudience=shop').audience.has('shop'))
 })
+
+test('the copy of the key is proven, not proven, or not told by an older host', () => {
+  const told = (line) => facts.backups(`last=100\nstorage=ok\nplace=elsewhere\n${line}size=1\ncopies=1\ntrial=never`, 100)
+  assert.deepEqual([told('key=90\n').isKeyKnown, told('key=90\n').keyAt], [true, 90])
+  assert.deepEqual([told('key=-\n').isKeyKnown, told('key=-\n').keyAt], [true, null])
+  assert.equal(told('').isKeyKnown, false)
+})

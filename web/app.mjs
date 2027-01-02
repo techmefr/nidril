@@ -473,6 +473,13 @@ async function dropRelease({ agent, name, release }) {
   if (await ask(`${t('drop')} · ${name}`, t('drop'), [], `${name} · ${agent}\n${t('dropHelp')}`)) await orderRollout(agent, `drop ${name} ${release}`, 'pages')
 }
 
+async function chooseBefore({ agent, name, script }) {
+  const values = await ask(`${t('before')} · ${name}`, t('before'), [{ name: 'script', value: script ?? 'migrate' }], t('beforeHelp'))
+  if (!values) return
+  if (!facts.isScript(values.script)) return toast('failed', t('refused'), t('badScript'))
+  await send(agent, `before ${name} ${values.script}`)
+}
+
 async function scheduleTask({ agent, name }) {
   const values = await ask(`${t('schedule')} · ${name}`, t('schedule'), [{ name: 'script' }, { name: 'pace', options: facts.PACES.map((pace) => `pace_${pace}`), value: 'pace_daily' }], t('scheduleHelp'))
   if (!values) return
@@ -723,6 +730,7 @@ const drawn = screens({
     copies: changeCopies,
     refresh: refreshPage,
     schedule: scheduleTask,
+    before: chooseBefore,
     redirect: redirectAddress,
     refuse: refuseVisitor,
     decide: decideFlaw,

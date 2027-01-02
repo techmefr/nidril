@@ -548,3 +548,8 @@ test('an application under maintenance is told, with its words or none', () => {
   assert.deepEqual([...closed], [['blog', 'back at 6 pm'], ['wiki', '']])
   assert.equal(facts.declared('blog site').closed.size, 0)
 })
+
+test('the task before the releases of an application is told', () => {
+  assert.equal(facts.declared('shop node\nbefore=shop migrate').before.get('shop'), 'migrate')
+  assert.equal(facts.declared('shop node').before.size, 0)
+})

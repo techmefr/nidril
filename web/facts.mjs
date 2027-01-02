@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'certificates', 'audit', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'maintain', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'maintain', 'before', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -112,13 +112,14 @@ export function declared(output) {
   const copied = new Map(lines.filter((line) => line.startsWith('copies=')).map((line) => line.slice('copies='.length).split(' ')).filter(([name, seconds, page]) => name && quantity(seconds) && page).map(([name, seconds, ...paths]) => [name, { seconds, paths }]))
   const schedules = lines.filter((line) => line.startsWith('schedule=')).map((line) => line.slice('schedule='.length).split(' ')).filter(([name, script, pace]) => name && script && PACES.includes(pace)).map(([name, script, pace]) => ({ name, script, pace }))
   const measured = new Set(lines.filter((line) => line.startsWith('measured=')).map((line) => line.slice('measured='.length)))
+  const before = new Map(lines.filter((line) => line.startsWith('before=')).map((line) => line.slice('before='.length).split(' ')))
   const closed = new Map(lines.filter((line) => line.startsWith('maintenance=')).map((line) => /^(\S+) ?(.*)$/.exec(line.slice('maintenance='.length))).filter(Boolean).map(([, name, notice]) => [name, notice]))
   const limits = new Map(lines.filter((line) => line.startsWith('limit=')).map((line) => line.slice('limit='.length).split(' ')).map(([name, rate]) => [name, quantity(rate)]))
   const refused = lines.filter((line) => line.startsWith('refused=')).map((line) => line.slice('refused='.length).split(' ')).map(([name, address]) => ({ name, address }))
   const redirects = lines.filter((line) => line.startsWith('redirect=')).map((line) => line.slice('redirect='.length).split(' ')).map(([name, address]) => ({ name, address }))
   const isBrick = (item) => item.kind === 'brick'
   const isGroup = (item) => item.kind === 'group'
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, copied, schedules, measured, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, copied, schedules, measured, before, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {

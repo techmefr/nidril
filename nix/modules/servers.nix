@@ -112,6 +112,13 @@ let
     readiness = [ { type = "http"; path = app.healthPath; } ];
     builds = "${base name}/builds";
     desk = "${base name}/desk";
+  } // lib.optionalAttrs (preparing ? ${name}) {
+    before = {
+      root = "${base name}/before";
+      run = [ "${config.systemd.package}/bin/systemctl" "start" "${before name}.service" ];
+      log = "${base name}/told/before";
+      seconds = app.before.timeoutSeconds;
+    };
   } // lib.optionalAttrs app.statuses.enable {
     statuses = "${base name}/statuses/board";
   } // lib.optionalAttrs app.previews.enable {
@@ -304,27 +311,45 @@ let
     title = "${job} of ${name}";
   }) app.schedules) apps);
 
-  jobServices = lib.listToAttrs (map (j: lib.nameValuePair j.unit {
-    description = "Scheduled task ${j.title}";
-    after = (stores j.name j.app).units;
-    wants = (stores j.name j.app).units;
-    path = j.app.packages ++ [ pkgs.bash pkgs.coreutils ];
-    unitConfig.ConditionPathExists = "${base j.name}/root/current";
-    environment = { HOME = "/tmp"; } // (stores j.name j.app).environment // j.app.environment;
+  # A script run with what the application has, from the release it is given.
+  task = unit: app: name: { title, root, run, timeoutSeconds }: {
+    description = title;
+    after = (stores name app).units;
+    wants = (stores name app).units;
+    path = app.packages ++ [ pkgs.bash pkgs.coreutils ];
+    environment = { HOME = "/tmp"; } // (stores name app).environment // app.environment;
     serviceConfig = {
       Type = "oneshot";
       DynamicUser = true;
-      WorkingDirectory = "-${base j.name}/root/current";
+      WorkingDirectory = "-${root}/current";
       # A file: systemd would split a script of several lines and read its "$".
-      ExecStart = pkgs.writeShellScript j.unit "set -eu\n${j.schedule.run}";
-      EnvironmentFile = lib.optional (j.app.environmentFile != null) j.app.environmentFile ++ fromVault j.name;
-      TimeoutStartSec = j.schedule.timeoutSeconds;
+      ExecStart = pkgs.writeShellScript unit "set -eu\n${run}";
+      EnvironmentFile = lib.optional (app.environmentFile != null) app.environmentFile ++ fromVault name;
+      TimeoutStartSec = timeoutSeconds;
       NoNewPrivileges = true;
       ProtectSystem = "strict";
       ProtectHome = true;
       PrivateTmp = true;
-    } // (stores j.name j.app).access;
-  }) jobs);
+    } // (stores name app).access;
+  };
+
+  jobServices = lib.listToAttrs (map (j: lib.nameValuePair j.unit (task j.unit j.app j.name {
+    title = "Scheduled task ${j.title}";
+    root = "${base j.name}/root";
+    inherit (j.schedule) run timeoutSeconds;
+  } // { unitConfig.ConditionPathExists = "${base j.name}/root/current"; })) jobs);
+
+  preparing = lib.filterAttrs (_: app: app.before.run != null) apps;
+  before = name: "nidril-before-${name}";
+  beforeServices = lib.mapAttrs' (name: app: lib.nameValuePair (before name) (lib.recursiveUpdate (task (before name) app name {
+    title = "Task before the releases of ${name}";
+    root = "${base name}/before";
+    inherit (app.before) run timeoutSeconds;
+  }) {
+    startLimitIntervalSec = 0;
+    # Read by the publisher, which adds it to the journal of the publication.
+    serviceConfig = { StandardOutput = "truncate:${base name}/told/before"; StandardError = "inherit"; };
+  })) preparing;
 
   # "15min" is an interval; anything else is a systemd calendar, "daily" for one.
   timers = lib.listToAttrs (map (j: lib.nameValuePair j.unit {
@@ -417,6 +442,10 @@ in
         secretsDirectory = lib.mkOption { type = lib.types.str; description = "Holds the webhook secret."; };
         timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 900; };
         startSeconds = lib.mkOption { type = lib.types.ints.positive; default = 60; };
+        before = {
+          run = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; example = "npm run migrate"; description = "Run from each release before it is served, with the variables and the database of the application. A failure leaves the live release."; };
+          timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 600; };
+        };
         schedules = lib.mkOption {
           default = { };
           description = "Tasks run in the live release.";
@@ -514,10 +543,13 @@ in
         # Its journals are for the console, which masks them, and nobody else.
         "d ${base name}/builds 2750 ${ship name} ${if cfg.executor.enable then "nidril-exec" else ship name} -"
       ] ++ desk (base name) (ship name)) apps)
+      ++ lib.concatLists (lib.mapAttrsToList (name: _: [
+        "d ${base name}/told 0750 ${ship name} ${ship name} -"
+      ]) preparing)
       ++ lib.mapAttrsToList (name: _: "d ${base name}/app 0700 ${service name} ${service name} -") composed
       ++ lib.optional (lib.any (app: app.data != null) (lib.attrValues boxed)) "d /var/lib/nidril-containers 0700 root root -"
       ++ lib.mapAttrsToList (name: _: "d ${containerData name} 0755 - - -") (lib.filterAttrs (_: app: app.data != null) boxed);
-    systemd.services = ships // services // jobServices;
+    systemd.services = ships // services // jobServices // beforeServices;
     systemd.timers = timers;
 
     # Each publisher may restart its own application, and nothing else.
@@ -526,6 +558,10 @@ in
       polkit.addRule(function(action, subject) {
         if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "${ship name}"
             && action.lookup("unit") == "${service name}.service" && action.lookup("verb") == "restart") {
+          return polkit.Result.YES;
+        }
+        if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "${ship name}"
+            && action.lookup("unit") == "${before name}.service" && action.lookup("verb") == "start") {
           return polkit.Result.YES;
         }
       });

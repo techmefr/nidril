@@ -358,6 +358,7 @@ impl Publisher {
             digest(how.as_bytes()),
             job.author,
         );
+        self.prepare(job.id, &output, release)?;
         if self.is_staged(release)? {
             return self.roll_out(store, job, &output, release, &provenance);
         }
@@ -381,6 +382,7 @@ impl Publisher {
             from.display(),
             job.author,
         );
+        self.prepare(job.id, &artifact, release)?;
         if self.is_staged(release)? {
             return self.roll_out(store, job, &artifact, release, &provenance);
         }
@@ -412,11 +414,17 @@ impl Publisher {
         done
     }
 
+    pub(crate) fn policy(&self) -> Outcome<Policy> {
+        let policy = Policy::excluding(self.config.exclude.clone())?;
+        Ok(if self.config.restart.is_empty() {
+            policy
+        } else {
+            policy.application()
+        })
+    }
+
     fn replace(&self, artifact: &std::path::Path, release: &Revision) -> Outcome<()> {
-        let mut policy = Policy::excluding(self.config.exclude.clone())?;
-        if !self.config.restart.is_empty() {
-            policy = policy.application();
-        }
+        let policy = self.policy()?;
         if let Err(e) = nidril_static::deploy(&self.config.root, artifact, release, &policy) {
             // It may have failed after switching: what is live is still checked.
             if nidril_static::status(&self.config.root)?.current.as_ref() == Some(release) {

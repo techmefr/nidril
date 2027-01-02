@@ -1,7 +1,7 @@
 use aws_lc_rs::hmac;
 use nidril_core::job::JobState;
 use nidril_publish::{
-    serve, Access, Config, Copies, Event, Previews, Probe, Publisher, Rejected, Secrets,
+    serve, Access, Before, Config, Copies, Event, Previews, Probe, Publisher, Rejected, Secrets,
     RELEASE_FILE,
 };
 use std::{
@@ -2238,4 +2238,54 @@ fn a_build_is_handed_to_what_isolates_it() {
     let (tree, place) = live.trim().split_once('|').unwrap();
     assert!(tree.starts_with(fs::canonicalize(&lab.dir).unwrap().to_str().unwrap()));
     assert_eq!(tree, place);
+}
+
+#[test]
+fn a_release_is_served_only_once_its_task_before_succeeded() {
+    let lab = Lab::new();
+    let mut config = lab.config();
+    let root = lab.dir.join("before");
+    let log = lab.dir.join("before.log");
+    let task = lab.dir.join("task.sh");
+    let script = format!(
+        "cd {}/current\n{{ echo \"from $(cat index.html), live $(cat {}/current/index.html)\"; ! grep two index.html; }} > {} 2>&1\n",
+        root.display(),
+        config.root.display(),
+        log.display()
+    );
+    fs::write(&task, script).unwrap();
+    config.before = Some(Before {
+        root: root.clone(),
+        run: vec!["sh".into(), task.to_str().unwrap().into()],
+        log,
+        seconds: 5,
+    });
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    let directory = lab.dir.join("board");
+    fs::create_dir(&directory).unwrap();
+    let journal = |id: i64| {
+        publisher
+            .note_builds(&directory, &mut Default::default())
+            .unwrap();
+        fs::read_to_string(directory.join(format!("log-{id}"))).unwrap()
+    };
+    let build = "mkdir dist && cp page dist/index.html";
+    for (page, state, live) in [
+        ("one", JobState::Succeeded, "one"),
+        ("two", JobState::Failed, "one"),
+        ("three", JobState::Succeeded, "three"),
+    ] {
+        let commit = lab.commit(build, page);
+        let (id, _) = publisher
+            .accept(&Event::Git(commit.parse().unwrap()))
+            .unwrap();
+        publisher.run_next().unwrap();
+        let (ended, report) = publisher.job(id).unwrap();
+        assert_eq!(ended, state, "{report}");
+        assert_eq!(report.contains("nothing was replaced"), page == "two");
+        assert_eq!(lab.live(), live);
+        let told = journal(id);
+        assert!(told.contains(&format!("from {page}, live ")), "{told}");
+        assert!(!root.exists());
+    }
 }

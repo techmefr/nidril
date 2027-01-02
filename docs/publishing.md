@@ -151,6 +151,17 @@ A scheduled task runs in the live release, with the same variables:
 `every` takes `hourly`, `daily`, `weekly`, `15min` or a systemd calendar. Start
 one at once with `systemctl start nidril-job-<name>-<task>`.
 
+#### Before a release
+
+    before.run = "npm run migrate";
+
+It runs from the release to come, with the variables and the database of the
+application, while the live release still answers: a migration has to suit both. If it
+fails, or takes more than `before.timeoutSeconds` (600), nothing is replaced and the
+journal of the publication shows what it said. It runs again with the next try, so it has
+to bear that. Going back to an older release does not undo it, and a preview never runs
+it.
+
 Public variables go in `environment`, secret ones in `environmentFile`, a file
 kept on the host. The output must be self-contained and hold no symbolic link.
 The forge posts to `/hooks/git`, signed with the `webhook` secret.

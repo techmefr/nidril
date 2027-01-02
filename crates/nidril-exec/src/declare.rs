@@ -287,6 +287,11 @@ pub enum Change {
         name: String,
         is_followed: bool,
     },
+    /// Run a script of each release before it is served, or none.
+    Before {
+        name: String,
+        script: Option<String>,
+    },
     /// How many requests a visitor may make in a minute, or as many as they want.
     Limit {
         name: String,
@@ -534,6 +539,14 @@ impl Change {
                     pace: None,
                 })
             }
+            ["before", name, "none"] if is_name(name) => Some(Self::Before {
+                name: (*name).into(),
+                script: None,
+            }),
+            ["before", name, script] if is_name(name) && is_script(script) => Some(Self::Before {
+                name: (*name).into(),
+                script: Some((*script).into()),
+            }),
             ["previews", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Previews {
                 name: (*name).into(),
                 is_on: *word == "on",
@@ -689,6 +702,7 @@ impl Change {
             | Self::Share { name, .. }
             | Self::Limit { name, .. }
             | Self::Measure { name, .. }
+            | Self::Before { name, .. }
             | Self::Maintain { name, .. }
             | Self::Follow { name, .. }
             | Self::Previews { name, .. }
@@ -838,6 +852,16 @@ impl Change {
                     return Err("too many tasks are scheduled already".into());
                 }
                 app["schedules"] = tasks.into();
+            }
+            Self::Before { name, script } => {
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["kind"] == "node")
+                    .ok_or("only a Node application has a task before its releases")?;
+                if app["before"].as_str() == script.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["before"] = json!(script);
             }
             Self::Previews { name, is_on } => {
                 let port = free_port(&apps);
@@ -1260,6 +1284,10 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         }),
     );
     lines.extend(apps.iter().filter_map(|(name, app)| {
+        let script = app["before"].as_str()?;
+        Some(format!("before={name} {script}"))
+    }));
+    lines.extend(apps.iter().filter_map(|(name, app)| {
         let notice = app["maintenance"].as_str()?;
         Some(format!("maintenance={name} {notice}").trim_end().into())
     }));
@@ -1340,6 +1368,9 @@ impl fmt::Display for Change {
             },
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })
+            }
+            Self::Before { name, script } => {
+                write!(f, "before {name} {}", script.as_deref().unwrap_or("none"))
             }
             Self::Maintain { name, notice } => match notice.as_deref() {
                 None => write!(f, "maintain {name} off"),

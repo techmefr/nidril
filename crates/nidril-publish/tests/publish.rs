@@ -1430,7 +1430,7 @@ impl Rolled {
         let text = fs::read(lab.dir.join("config.json")).unwrap();
         let mut json: serde_json::Value = serde_json::from_slice(&text).unwrap();
         json["restart"] = call("live");
-        json["start_seconds"] = 1.into();
+        json["start_seconds"] = 5.into();
         json["readiness"] = serde_json::json!([{ "type": "http", "path": "/" }]);
         json["stages"] = serde_json::json!({
             "steps": [10, 50, 100], "minutes": minutes, "root": stages,

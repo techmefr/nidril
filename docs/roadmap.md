@@ -19,6 +19,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Publications with their time and journal, a failed build included
 - [x] A build stopped, or tried again, from the console
 - [x] Alerts sent to Slack, Discord, ntfy or a webhook chosen from the console
+- [x] Journals sent as they are written to a collector chosen from the console
 - [x] Scheduled tasks suspended and resumed, and tasks that only run on demand
 - [x] A forge linked from the console, without reading a secret on the host
 - [x] Folder, scripts, result and Node version of a build from the console, with npm, pnpm or yarn, in a repository of several packages

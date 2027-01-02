@@ -83,23 +83,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, metrics]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      # Every check belongs to one part. Some start three virtual machines: more than
+      # Every check belongs to one part, and one that lasts as long as a whole part
+      # has its own. Some start three virtual machines: more than
       # two checks at a time exhaust the memory of the runner.
       - name: Checks of this part
         env:
           PART: ${{ matrix.part }}
-          PARTS: ${{ strategy.job-total }}
+          JOBS: ${{ strategy.job-total }}
+          ALONE: '["metrics"]'
         run: |
           set -euo pipefail
           nix eval --json --no-update-lock-file .#checks.x86_64-linux --apply builtins.attrNames > names.json
-          mapfile -t checks < <(jq -r --argjson part "$PART" --argjson parts "$PARTS" \
-            'to_entries[] | select(.key % $parts == $part) | ".#checks.x86_64-linux." + .value' names.json)
+          mapfile -t checks < <(jq -r --arg part "$PART" --argjson jobs "$JOBS" --argjson alone "$ALONE" \
+            '(if $alone | index($part) then [$part]
+              else . - $alone | to_entries | map(select(.key % ($jobs - ($alone | length)) == ($part | tonumber)).value) end)[]
+              | ".#checks.x86_64-linux." + .' names.json)
           test "${#checks[@]}" -gt 0
           printf '%s\n' "${checks[@]}"
           nix build --no-link --print-build-logs --no-update-lock-file --keep-going --max-jobs 2 "${checks[@]}"

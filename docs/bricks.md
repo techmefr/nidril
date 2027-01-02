@@ -10,6 +10,7 @@ what is asked of the role stay the same.
 | `signin`: one sign-in for the tools without accounts | `pocket-id`, `authelia` |
 | `guard`: addresses that insist are blocked | `fail2ban`, `crowdsec` |
 | `registry`: the images of your own applications | `distribution` |
+| `files`: the files the applications keep | `garage`, `versitygw` |
 | `vault`: the secrets of the applications | `openbao` |
 | `logs`: the journals kept longer, and searched | `victorialogs`, `loki` |
 | `metrics`: the load of the host over time | `prometheus`, `victoriametrics` |
@@ -190,6 +191,42 @@ Deleted images give their room back on Sunday night, when the registry stops for
 moment. Deleting the image of an application leaves it running, until it has to be
 fetched again. The images are not in the backups: add `/var/lib/docker-registry` to
 `services.nidril.backup.paths` if they cannot be built again.
+
+## Files
+
+    services.nidril.files.enable = true;
+
+Photos, documents and exports outlive the release of an application, and several
+applications may share them. They are kept on the host and served at
+`files.<services.nidril.domain>` in the language of S3, which most libraries know.
+On a [group of variables](variables.md#groups), the console gives a space: the same is
+
+    files <group>
+
+with the right to deploy the group. The space `<group>-files` is made with a key of its
+own, which opens nothing else and makes no other space. The group receives `S3_BUCKET`,
+`AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`,
+which the libraries of AWS read by themselves. Ask them for addresses by path
+(`forcePathStyle: true` in JavaScript): a space has no name of its own in the DNS.
+Asked again, the same access is written again.
+
+| | `garage` | `versitygw` |
+| --- | --- | --- |
+| On the disk | pieces, the same one kept once | each file as it is, under `/var/lib/versitygw/data` |
+| Without the tool | not readable | readable |
+
+- Nothing is read without a signature. For a visitor to send or read a file directly, an
+  application makes a link that expires. Visitors outside the private networks need
+  `services.nidril.apps.<tool>.public = true`.
+  Signatures are version 4: some clients still sign links with version 2 unless told
+  otherwise, `signature_version="s3v4"` for boto3, and Garage refuses those.
+- Changing the tool keeps the address, the spaces and the keys: no variable changes. The
+  files stay with the former tool: copy them before, with any S3 client.
+- Removing a group or the brick removes no file.
+- The files are in the backups when there are some, unless `services.nidril.files.backup`
+  is false. To bring everything back, restore `/var/lib/<tool>/data`, then open the archive
+  `dumps/files` of the same copy: `meta` or `iam` goes to `/var/lib/<tool>`, owned by
+  `nidril-files`, and the rest to `/var/lib/nidril-files-keys`.
 
 ## Vault
 

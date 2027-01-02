@@ -120,6 +120,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      files = import ./nix/tests/files.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       mail = import ./nix/tests/mail.nix {
         inherit pkgs;
         module = self.nixosModules.default;

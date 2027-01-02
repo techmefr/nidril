@@ -94,3 +94,19 @@ fn a_relay_is_tried_for_one_plain_address() {
         assert!(text.parse::<Action>().is_err(), "{text}");
     }
 }
+
+#[test]
+fn a_space_for_files_is_given_to_one_group() {
+    assert_eq!(
+        "files photos".parse::<Action>().unwrap().to_string(),
+        "files photos"
+    );
+    for text in [
+        "files",
+        "files photos 5",
+        "files ../photos",
+        "files host@mail",
+    ] {
+        assert!(text.parse::<Action>().is_err(), "{text}");
+    }
+}

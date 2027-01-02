@@ -41,6 +41,7 @@ export const ROLES = [
   { role: 'guard', tools: [{ name: 'fail2ban', note: 'toolGuard' }, { name: 'crowdsec', note: 'toolGuard' }] },
   { role: 'registry', tools: [{ name: 'distribution', note: 'toolRegistry' }] },
   { role: 'vault', tools: [{ name: 'openbao', note: 'toolVault' }] },
+  { role: 'files', tools: [{ name: 'garage', note: 'toolGarage' }, { name: 'versitygw', note: 'toolVersity' }] },
   { role: 'logs', tools: [{ name: 'victorialogs', note: 'toolLogs' }, { name: 'loki', note: 'toolLogs' }] },
   { role: 'metrics', tools: [{ name: 'prometheus', note: 'toolMeasures' }, { name: 'victoriametrics', note: 'toolMeasures' }] },
 ]
@@ -1264,7 +1265,8 @@ export function screens({ t, element, button, when, soon, act }) {
     const isRelay = RELAY_NAMES.every((name) => one.variables.includes(name))
     const relay = button(t('mailRelay'), () => act.setRelay(one))
     const attempt = button(t('mailTry'), () => act.tryRelay(one))
-    return variablesPanel(one, `${t('group')} · ${one.application}`, [relay, ...(isRelay && changes.includes('mail') ? [attempt] : []), ...(isRemovable ? [remove] : [])])
+    const space = button(t('filesGive'), () => act.giveFiles(one))
+    return variablesPanel(one, `${t('group')} · ${one.application}`, [...(changes.includes('files') ? [space] : []), relay, ...(isRelay && changes.includes('mail') ? [attempt] : []), ...(isRemovable ? [remove] : [])])
   }
 
   // The token is the only thing given here: its name is not asked.

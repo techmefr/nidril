@@ -545,6 +545,10 @@ in
       tool = lib.mkIf (of "brick" ? signin) (of "brick").signin.tool;
       joined = lib.mapAttrs (name: app: { domain = domainOf name app; hook = published ? ${name}; isProxied = app.kind != "site"; groups = app.among or [ ]; }) joined;
     };
+    services.nidril.files = {
+      enable = lib.mkIf (of "brick" ? files) true;
+      tool = lib.mkIf (of "brick" ? files) (of "brick").files.tool;
+    };
     services.nidril.logs = {
       enable = lib.mkIf (of "brick" ? logs) true;
       tool = lib.mkIf (of "brick" ? logs) (of "brick").logs.tool;

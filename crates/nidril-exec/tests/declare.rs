@@ -108,6 +108,8 @@ fn only_a_plain_declaration_is_an_action() {
         "use guard crowdsec",
         "use registry distribution",
         "use vault openbao",
+        "use files garage",
+        "use files versitygw",
         "use logs loki",
         "find nginx connection refused",
         "find nginx GET /a.b",

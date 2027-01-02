@@ -134,6 +134,8 @@ pub enum Action {
     Resend(String),
     /// Start, stop or put aside one of them.
     Script(Script),
+    /// Give a group of variables a space for files, and what opens it.
+    Files(String),
     /// Send a short message through the relay a group of variables describes.
     Mail {
         group: String,
@@ -291,6 +293,7 @@ impl FromStr for Action {
             ["scripts"] => Ok(Self::Scripts),
             ["events"] => Ok(Self::Events),
             ["resend", id] if is_delivery(id) => Ok(Self::Resend((*id).into())),
+            ["files", group] if is_name(group) => Ok(Self::Files((*group).into())),
             ["mail", group, to] if is_name(group) && is_address(to) => Ok(Self::Mail {
                 group: (*group).into(),
                 to: (*to).into(),
@@ -397,6 +400,7 @@ impl fmt::Display for Action {
             Self::Scripts => f.write_str("scripts"),
             Self::Events => f.write_str("events"),
             Self::Resend(id) => write!(f, "resend {id}"),
+            Self::Files(group) => write!(f, "files {group}"),
             Self::Mail { group, to } => write!(f, "mail {group} {to}"),
             Self::Script(asked) => asked.fmt(f),
             Self::Upgrade(asked) => asked.fmt(f),
@@ -466,6 +470,7 @@ pub struct Executor {
     system: Option<PathBuf>,
     scripts: Option<PathBuf>,
     events: Option<PathBuf>,
+    files: Option<PathBuf>,
     mail: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
@@ -519,6 +524,7 @@ impl Executor {
             system: None,
             scripts: None,
             events: None,
+            files: None,
             mail: None,
             variables: None,
             guard: None,
@@ -674,6 +680,12 @@ impl Executor {
     /// Have addresses pointed here, through this directory.
     pub fn pointing(mut self, directory: PathBuf) -> Self {
         self.dns = Some(directory);
+        self
+    }
+
+    /// Give spaces for files through the service of this host, by this directory.
+    pub fn with_files(mut self, directory: PathBuf) -> Self {
+        self.files = Some(directory);
         self
     }
 
@@ -1025,6 +1037,9 @@ impl Executor {
         if self.events.is_some() {
             changes.push("resend");
         }
+        if self.files.is_some() {
+            changes.push("files");
+        }
         if self.mail.is_some() {
             changes.push("mail");
         }
@@ -1141,6 +1156,11 @@ impl Executor {
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&action.to_string(), directory);
             }
+            Action::Files(_) => {
+                let directory = self.files.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
+            }
             Action::Mail { .. } => {
                 let directory = self.mail.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
@@ -1244,6 +1264,7 @@ impl Executor {
             | Action::Script(_)
             | Action::Events
             | Action::Resend(_)
+            | Action::Files(_)
             | Action::Mail { .. }
             | Action::Databases
             | Action::Database(_)

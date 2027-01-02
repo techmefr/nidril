@@ -122,7 +122,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         // Who may choose where it goes may have it sent there again.
         Ok(Action::Resend(_)) => Ok((Verb::Deploy, "host".into())),
         // Who may change how a relay is reached may try it.
-        Ok(Action::Mail { group, .. }) => Ok((Verb::Deploy, group)),
+        Ok(Action::Files(group) | Action::Mail { group, .. }) => Ok((Verb::Deploy, group)),
         Ok(Action::Scripts) => Ok((Verb::Read, "host".into())),
         // Each script has its own right: who may clean a disk may not do the rest.
         Ok(Action::Script(
@@ -1065,6 +1065,10 @@ mod tests {
         assert!(need("script run clean-store days=$(id)").is_err());
         assert_eq!(need("accounts").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("disks").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("files photos").unwrap(),
+            (Verb::Deploy, "photos".to_string())
+        );
         assert_eq!(
             need("mail relay me@example.org").unwrap(),
             (Verb::Deploy, "relay".to_string())

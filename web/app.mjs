@@ -867,6 +867,13 @@ async function setRelay({ agent, key, application }) {
   await changeVariable(agent, `import ${application} ${names} ${sealed}`, 'mailRelaySaved')
 }
 
+// The access is made and written on the host: nothing of it passes here.
+async function giveFiles({ agent, application }) {
+  const values = await ask(`${t('filesGive')} · ${application}`, t('filesGive'), [], `${application} · ${agent}\n${t('filesGiveHelp')}`)
+  if (!values) return
+  await changeVariable(agent, `files ${application}`, 'filesGiven', 'filesGivenHelp')
+}
+
 async function tryRelay({ agent, application }) {
   const values = await ask(`${t('mailTry')} · ${application}`, t('mailTry'), [{ name: 'mailTo' }], `${application} · ${agent}\n${t('mailTryHelp')}`)
   if (!values) return
@@ -1076,6 +1083,7 @@ const drawn = screens({
     newGroup,
     setRelay,
     tryRelay,
+    giveFiles,
     newStatusPage,
     announce,
     takeGroup,

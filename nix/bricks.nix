@@ -6,6 +6,7 @@
   guard = [ "fail2ban" "crowdsec" ];
   registry = [ "distribution" ];
   vault = [ "openbao" ];
+  files = [ "garage" "versitygw" ];
   logs = [ "victorialogs" "loki" ];
   metrics = [ "prometheus" "victoriametrics" ];
 }

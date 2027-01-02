@@ -105,6 +105,14 @@ fn run() -> Outcome<()> {
             say(&format!("{state:?}\n{report}"))?;
             Ok(())
         }
+        ["freeze", config, secrets, hours, reason @ ..] => {
+            load(config, secrets)?.freeze(hours.parse()?, &reason.join(" "))?;
+            say("nothing new goes live")
+        }
+        ["thaw", config, secrets] => {
+            load(config, secrets)?.thaw()?;
+            say("publications go live again")
+        }
         ["halt", config, secrets, id] => {
             say(&format!("{:?}", load(config, secrets)?.halt(id.parse()?)?))?;
             Ok(())

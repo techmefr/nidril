@@ -434,6 +434,9 @@ impl Publisher {
         else {
             return Ok(());
         };
+        if self.frozen()?.is_some() {
+            return Ok(());
+        }
         let delay = Duration::from_secs(minutes * 60);
         if !since.elapsed().is_ok_and(|age| age >= delay) {
             return Ok(());
@@ -454,6 +457,9 @@ impl Publisher {
         let (Event::Advance { release, .. } | Event::Abandon(release)) = event else {
             return Err("not an order about a rollout".into());
         };
+        if let Some(freeze) = self.freeze_on(event)? {
+            return Err(freeze.refusal().into());
+        }
         let (stages, _) = self.under_way(release)?;
         if let Event::Advance { from, .. } = event {
             if stages.share() != *from {
@@ -532,6 +538,14 @@ impl Publisher {
                     "asked to stop"
                 };
                 return Ok(said.into());
+            }
+            ["freeze", _, hours, reason @ ..] => {
+                self.freeze(hours.parse()?, &reason.join(" "))?;
+                return Ok("nothing new goes live".into());
+            }
+            ["thaw", _] => {
+                self.thaw()?;
+                return Ok("publications go live again".into());
             }
             ["rebuild", _, id] => {
                 let id = id.parse()?;

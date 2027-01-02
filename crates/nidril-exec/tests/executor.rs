@@ -609,6 +609,19 @@ fn a_build_is_stopped_and_tried_again_by_its_own_publisher() {
     }
     publisher.join().unwrap();
     assert!(executor.execute(&"halt wiki 41".parse().unwrap()).is_err());
+    for text in ["freeze shop 48 semaine des soldes, été", "thaw shop"] {
+        assert_eq!(text.parse::<Action>().unwrap().to_string(), text);
+    }
+    for wrong in [
+        "freeze shop 48",
+        "freeze shop 0 x",
+        "freeze shop 721 x",
+        "thaw",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    let endless = format!("freeze shop 1 {}", "a".repeat(33));
+    assert!(endless.parse::<Action>().is_err());
     for wrong in [
         "halt shop",
         "halt shop 041",

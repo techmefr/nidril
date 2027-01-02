@@ -406,6 +406,22 @@ async function abandonRollout({ agent, name, release }) {
 const USUAL_WIDTHS = '128, 256, 384, 640, 828, 1080, 1200, 1920, 3840'
 const USUAL_QUALITY = '75'
 
+const steerBuild = ({ agent, name, id, verb }) => askBuild(agent, name, verb, `${verb} ${name} ${id}`)
+const thawBuilds = ({ agent, name }) => askBuild(agent, name, 'thaw', `thaw ${name}`)
+
+async function askBuild(agent, name, verb, action) {
+  if (await ask(`${t(verb)} · ${name}`, t(verb), [], `${name} · ${agent}\n${t(`${verb}Help`)}`)) await orderRollout(agent, action, `builds ${name}`)
+}
+
+async function freezeBuilds({ agent, name }) {
+  const fields = [{ name: 'freezeTime', options: Object.keys(facts.FREEZE_HOURS), value: 'freeze_24' }, { name: 'freezeReason' }]
+  const values = await ask(`${t('freeze')} · ${name}`, t('freeze'), fields, t('freezeHelp'))
+  if (!values) return
+  const reason = facts.freezeReason(values.freezeReason)
+  if (reason === null) return toast('failed', t('refused'), t('badReason'))
+  await orderRollout(agent, `freeze ${name} ${facts.FREEZE_HOURS[values.freezeTime]} ${reason}`, `builds ${name}`)
+}
+
 async function changeImages({ agent, name, sizes }) {
   const spaced = (text) => text.replaceAll(',', ', ')
   const state = { name: 'resizing', options: ['resizing_on', 'resizing_off'], value: 'resizing_on' }
@@ -692,6 +708,9 @@ const drawn = screens({
     pages: changePages,
     drop: dropRelease,
     images: changeImages,
+    steer: steerBuild,
+    freeze: freezeBuilds,
+    thaw: thawBuilds,
     copies: changeCopies,
     refresh: refreshPage,
     schedule: scheduleTask,

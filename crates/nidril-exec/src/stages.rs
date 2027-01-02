@@ -23,16 +23,34 @@ pub enum Step {
         release: Revision,
     },
     /// Have a page made again, whose copies are kept.
-    Refresh { application: String, path: String },
+    Refresh {
+        application: String,
+        path: String,
+    },
     /// Send the pages of an old release to the live one.
     Drop {
         application: String,
         release: Revision,
     },
     /// Stop a publication waiting or being built.
-    Halt { application: String, build: u32 },
+    Halt {
+        application: String,
+        build: u32,
+    },
+    /// Let nothing new go live for some hours, and say why.
+    Freeze {
+        application: String,
+        hours: u16,
+        reason: String,
+    },
+    Thaw {
+        application: String,
+    },
     /// Try again one that failed or was stopped.
-    Rebuild { application: String, build: u32 },
+    Rebuild {
+        application: String,
+        build: u32,
+    },
 }
 
 impl Step {
@@ -53,6 +71,18 @@ impl Step {
             ["drop", name, release] if is_name(name) => Some(Self::Drop {
                 application: (*name).into(),
                 release: release.parse().ok()?,
+            }),
+            ["freeze", name, hours, reason @ ..] if is_name(name) && is_reason(reason) => {
+                Some(Self::Freeze {
+                    application: (*name).into(),
+                    hours: hours.parse().ok().filter(|count: &u16| {
+                        (1..=LONGEST_FREEZE).contains(count) && count.to_string() == *hours
+                    })?,
+                    reason: reason.join(" "),
+                })
+            }
+            ["thaw", name] if is_name(name) => Some(Self::Thaw {
+                application: (*name).into(),
             }),
             [word @ ("halt" | "rebuild"), name, build] if is_name(name) => {
                 let application = (*name).into();
@@ -81,6 +111,8 @@ impl Step {
             | Self::Drop { application, .. }
             | Self::Halt { application, .. }
             | Self::Rebuild { application, .. }
+            | Self::Freeze { application, .. }
+            | Self::Thaw { application }
             | Self::Refresh { application, .. } => application,
         }
     }
@@ -109,11 +141,31 @@ impl fmt::Display for Step {
                 application,
                 release,
             } => write!(f, "drop {application} {release}"),
+            Self::Freeze {
+                application,
+                hours,
+                reason,
+            } => write!(f, "freeze {application} {hours} {reason}"),
+            Self::Thaw { application } => write!(f, "thaw {application}"),
             Self::Halt { application, build } => write!(f, "halt {application} {build}"),
             Self::Rebuild { application, build } => write!(f, "rebuild {application} {build}"),
             Self::Refresh { application, path } => write!(f, "refresh {application} {path}"),
         }
     }
+}
+
+/// Hours, a month at most.
+const LONGEST_FREEZE: u16 = 720;
+
+fn is_reason(words: &[&str]) -> bool {
+    const MOST_WORDS: usize = 24;
+    const LONGEST_WORD: usize = 32;
+    const LONGEST: usize = 800;
+    let is_word = |word: &&str| {
+        (1..=LONGEST_WORD).contains(&word.chars().count()) && !word.contains(char::is_control)
+    };
+    let length: usize = words.iter().map(|word| word.len() + 1).sum();
+    (1..=MOST_WORDS).contains(&words.len()) && length <= LONGEST && words.iter().all(is_word)
 }
 
 /// Its publisher then says whether copies of it are kept.

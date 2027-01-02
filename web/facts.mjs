@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'certificates', 'audit', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -66,6 +66,22 @@ export function builds(output, now) {
       const until = ended ?? (state === 'running' ? now : null)
       return { id: Number(id), state, preview: place === LIVE ? null : place, commit: commit === '-' ? null : commit, asked, seconds: started === null || until === null ? null : Math.max(0, Math.round(until - started)) }
     })
+}
+
+// What goes live is refused until then, and why.
+export function freeze(output, now) {
+  const [, until, reason] = /^frozen (\d+) (.+)$/m.exec(output ?? '') ?? []
+  return until !== undefined && Number(until) > now ? { until: Number(until), reason } : null
+}
+
+export const FREEZE_HOURS = { freeze_4: 4, freeze_24: 24, freeze_72: 72, freeze_168: 168, freeze_336: 336 }
+
+// One line of a few words, as the host accepts it.
+export function freezeReason(text) {
+  const words = text.split(/\s+/).filter(Boolean)
+  const isShort = words.length > 0 && words.length <= 24 && words.every((word) => [...word].length <= 32)
+  const reason = words.join(' ')
+  return isShort && new TextEncoder().encode(reason).length < 800 ? reason : null
 }
 
 // Half of them took less: one slow build does not hide the others.

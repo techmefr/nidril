@@ -2159,3 +2159,61 @@ fn a_build_is_stopped_from_the_console_and_tried_again() {
     }
     assert!(ask(format!("rebuild site {}", done + 1)).starts_with("failed\n"));
 }
+
+#[test]
+fn a_freeze_refuses_what_goes_live_with_its_reason_until_it_ends() {
+    let lab = Lab::new();
+    let publisher = Publisher::new(lab.config(), lab.secrets()).unwrap();
+    let event = |commit: &str| Event::Git(commit.parse().unwrap());
+    let accept = |event: &Event| publisher.accept(event).unwrap().0;
+    let first = accept(&event(&lab.git(&["rev-parse", "HEAD"])));
+    publisher.run_next().unwrap();
+    assert_eq!(publisher.job(first).unwrap().0, JobState::Succeeded);
+
+    let build = "mkdir dist && cp page dist/index.html";
+    let waiting = accept(&event(&lab.commit(build, "two")));
+    for (hours, reason) in [(0, "sales"), (721, "sales"), (1, " "), (1, "a\nb")] {
+        assert!(publisher.freeze(hours, reason).is_err(), "{hours} {reason}");
+    }
+    assert!(publisher.frozen().unwrap().is_none());
+    publisher.freeze(2, "sales week").unwrap();
+
+    publisher.run_next().unwrap();
+    let asked = [
+        event(&lab.commit(build, "three")),
+        Event::Content("7".into()),
+        Event::Promote("a".repeat(40).parse().unwrap()),
+    ];
+    let refused: Vec<i64> = asked.iter().map(accept).collect();
+    for id in refused.iter().chain([&waiting]) {
+        let (state, report) = publisher.job(*id).unwrap();
+        assert_eq!(state, JobState::Failed);
+        assert!(report.contains("frozen: sales week"), "{report}");
+        let again = publisher.retry(*id).unwrap_err().to_string();
+        assert!(again.contains("sales week"), "{again}");
+    }
+    assert_eq!(publisher.run_next().unwrap(), None);
+    assert_eq!(lab.live(), "one");
+
+    let board = lab.dir.join("builds");
+    fs::create_dir(&board).unwrap();
+    publisher
+        .note_builds(&board, &mut Default::default())
+        .unwrap();
+    let told = fs::read_to_string(board.join("board")).unwrap();
+    let head: Vec<&str> = told.lines().next().unwrap().splitn(3, ' ').collect();
+    assert_eq!((head[0], head[2]), ("frozen", "sales week"));
+
+    let frozen = lab.config().state.join("frozen");
+    fs::write(&frozen, "nothing readable").unwrap();
+    assert!(publisher.retry(refused[0]).is_err());
+    fs::write(&frozen, "1 long ago").unwrap();
+    assert!(publisher.frozen().unwrap().is_none());
+    publisher.freeze(1, "again").unwrap();
+    publisher.thaw().unwrap();
+    publisher.thaw().unwrap();
+    let id = publisher.retry(refused[0]).unwrap();
+    publisher.run_next().unwrap();
+    assert_eq!(publisher.job(id).unwrap().0, JobState::Succeeded);
+    assert_eq!(lab.live(), "three");
+}

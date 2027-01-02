@@ -421,6 +421,7 @@ export function screens({ t, element, button, when, soon, act }) {
     },
     configuration: (row, data) => [
       panel(t('configuration'), configuration(row)),
+      ...recipePanel(data, row),
       ...sleepPanel(data, row),
       ...answersPanel(data, row),
       ...copiesPanel(data, row),
@@ -777,6 +778,17 @@ export function screens({ t, element, button, when, soon, act }) {
     const ways = pairs([[t('pushCommit'), element('code', `git push ${address} ${branch}`)], [t('pushFolder'), element('code', `nidril-deploy ${address} ${branch}`)]])
     const allow = canChange ? button(t('allowKey'), () => act.allowKey({ agent: row.agent, name: row.name })) : null
     return [panel(t('pushed'), ways, null, t('pushedNote')), panel(t('pushKeys'), table(t('pushKeys'), ['keyLabel', 'kind', ''], rows, 'noKey'), allow, t('pushKeysNote'))]
+  }
+
+  const recipePanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const given = facts.declared(read('declared')).recipes.get(row.name) ?? {}
+    const settings = facts.RECIPES[row.made?.kind] ?? []
+    const canChange = settings.length > 0 && facts.capabilities(read('capabilities')).changes.includes('recipe')
+    if (!canChange && !Object.keys(given).length) return []
+    const choose = canChange ? button(t('configure'), () => act.recipe({ agent: row.agent, name: row.name, settings, given })) : null
+    const names = settings.length ? settings : Object.keys(given)
+    return [panel(t('recipe'), pairs(names.map((name) => [t(`recipe_${name}`), given[name] ? element('code', given[name].replaceAll(',', ', ')) : t(`usual_${name}`)])), choose, t('recipeNote'))]
   }
 
   // Who may publish by calling an address. It was shown once, and is not known here.

@@ -33,6 +33,8 @@ const MOST_HEADERS: usize = 30;
 const NAPS: RangeInclusive<u32> = 1..=1440;
 /// Megabytes a visitor may send at once.
 const MOST_KEYS: usize = 20;
+/// Versions of Node an application may ask for.
+const NODES: [&str; 3] = ["22", "24", "26"];
 /// Written in place of an address: the code is pushed to the host itself.
 const PUSHED: &str = "push";
 /// Each kind of public key taken, how it starts and how long it is.
@@ -339,6 +341,11 @@ pub enum Change {
         label: String,
         key: Option<String>,
     },
+    /// How it is built and started: nothing given, as projects of its kind are.
+    Recipe {
+        name: String,
+        given: Vec<(String, String)>,
+    },
     /// Let a secret address publish an application: only its SHA-256 is kept.
     Hook {
         name: String,
@@ -561,6 +568,46 @@ fn is_entry(text: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
+/// A folder of the repository, which never leads out of it.
+fn is_folder(text: &str) -> bool {
+    text.len() <= 200
+        && text.split('/').all(|part| {
+            !part.is_empty()
+                && !matches!(part, "." | "..")
+                && !part.starts_with('-')
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        })
+}
+
+/// What is said of a build, each thing once.
+fn recipe(settings: &[&str]) -> Option<Vec<(String, String)>> {
+    let is_command = |text: &str| {
+        text.len() <= 60
+            && text.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b":._-".contains(&b))
+    };
+    let mut given: Vec<(String, String)> = Vec::new();
+    for setting in settings {
+        let (name, value) = setting.split_once('=')?;
+        let is_right = match name {
+            "folder" | "result" => is_folder(value),
+            "script" | "start" => is_command(value),
+            "node" => NODES.contains(&value),
+            "watch" => value.split(',').count() <= MOST_KEYS && value.split(',').all(is_folder),
+            _ => false,
+        };
+        if !is_right || given.iter().any(|(known, _)| known == name) {
+            return None;
+        }
+        given.push((name.into(), value.into()));
+    }
+    (!given.is_empty()).then_some(given)
+}
+
 /// The SHA-256 of something, in lowercase hexadecimal.
 fn is_digest(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -674,6 +721,14 @@ impl Change {
                 name: (*name).into(),
                 label: (*label).into(),
                 key: None,
+            }),
+            ["recipe", name, "usual"] if is_name(name) => Some(Self::Recipe {
+                name: (*name).into(),
+                given: Vec::new(),
+            }),
+            ["recipe", name, settings @ ..] if is_name(name) => Some(Self::Recipe {
+                name: (*name).into(),
+                given: recipe(settings)?,
             }),
             ["hook", name, label, digest]
                 if is_name(name) && is_script(label) && is_digest(digest) =>
@@ -900,6 +955,7 @@ impl Change {
             | Self::Sleep { name, .. }
             | Self::Attach { name, .. }
             | Self::Hook { name, .. }
+            | Self::Recipe { name, .. }
             | Self::Header { name, .. }
             | Self::Maintain { name, .. }
             | Self::Follow { name, .. }
@@ -1066,6 +1122,36 @@ impl Change {
                     return Err("too many tasks are scheduled already".into());
                 }
                 app["schedules"] = tasks.into();
+            }
+            Self::Recipe { name, given } => {
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["source"].is_string())
+                    .ok_or("only an application built from its code has such settings")?;
+                let kind = app["kind"].as_str().unwrap_or_default().to_string();
+                let is_known = |setting: &str| match setting {
+                    "folder" | "watch" => true,
+                    "script" | "node" => ["site", "node"].contains(&kind.as_str()),
+                    "result" => kind == "site",
+                    _ => kind == "node",
+                };
+                if let Some((setting, _)) = given.iter().find(|(one, _)| !is_known(one)) {
+                    return Err(format!(
+                        "{setting} means nothing for this kind of application"
+                    ));
+                }
+                let wanted = match given.is_empty() {
+                    true => Value::Null,
+                    false => given
+                        .iter()
+                        .map(|(setting, value)| (setting.clone(), json!(value)))
+                        .collect::<Map<_, _>>()
+                        .into(),
+                };
+                if app["recipe"] == wanted {
+                    return Err("this is already so".into());
+                }
+                app["recipe"] = wanted;
             }
             Self::Hook {
                 name,
@@ -1618,6 +1704,13 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
                     .map(move |label| format!("hook={name} {label}"))
             }),
     );
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let given = app["recipe"].as_object()?;
+        let told = given
+            .iter()
+            .filter_map(|(setting, value)| Some(format!(" {setting}={}", value.as_str()?)));
+        Some(format!("recipe={name}{}", told.collect::<String>()))
+    }));
     let pushed = || apps.iter().filter(|(_, app)| app["source"] == PUSHED);
     lines.extend(pushed().filter_map(|(name, app)| {
         let branch = app["branch"].as_str()?;
@@ -1734,6 +1827,15 @@ impl fmt::Display for Change {
             },
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })
+            }
+            Self::Recipe { name, given } => {
+                write!(f, "recipe {name}")?;
+                if given.is_empty() {
+                    return f.write_str(" usual");
+                }
+                given
+                    .iter()
+                    .try_for_each(|(setting, value)| write!(f, " {setting}={value}"))
             }
             Self::Hook {
                 name,

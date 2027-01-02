@@ -64,6 +64,9 @@ fn only_a_plain_declaration_is_an_action() {
         "sleep shop off",
         "attach shop ledger",
         "detach shop",
+        "recipe shop usual",
+        "recipe shop folder=apps/web script=build:web start=serve node=22 watch=apps/web,packages",
+        "recipe blog result=.output/public",
         "hook shop cms b4d87524393b45e7793e23f192e6a85a10bae6fb2679e996a7acb8ca60b4c88d",
         "unhook shop cms",
         "create site blog push main",
@@ -216,6 +219,15 @@ fn only_a_plain_declaration_is_an_action() {
         "sleep shop",
         "sleep shop 0",
         "attach shop",
+        "recipe shop",
+        "recipe shop folder=../other",
+        "recipe shop folder=/etc",
+        "recipe shop folder=-x",
+        "recipe shop folder=a folder=b",
+        "recipe shop script=a;b",
+        "recipe shop node=8",
+        "recipe shop watch=a,,b",
+        "recipe shop usual folder=a",
         "hook shop cms",
         "hook shop cms abc",
         "hook shop CMS b4d87524393b45e7793e23f192e6a85a10bae6fb2679e996a7acb8ca60b4c88d",
@@ -423,7 +435,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,public\n"
         ),
         "{told}"
     );
@@ -556,7 +568,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1147,5 +1159,42 @@ fn a_secret_address_is_kept_as_a_digest_under_a_name_of_its_own() {
     );
     run(&host, "unhook blog cms").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("hook="));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn each_kind_of_application_takes_the_build_settings_that_mean_something_for_it() {
+    let (file, host) = lab("recipe");
+    run(&host, "create site blog https://forge.test/me/all main").unwrap();
+    run(&host, "create node shop https://forge.test/me/all main").unwrap();
+    run(
+        &host,
+        "create dockerfile api https://forge.test/me/all main 8080",
+    )
+    .unwrap();
+    for wrong in [
+        "recipe none folder=a",
+        "recipe blog start=serve",
+        "recipe shop result=dist",
+        "recipe api script=build",
+        "recipe blog usual",
+    ] {
+        assert!(run(&host, wrong).is_err(), "{wrong}");
+    }
+    run(&host, "recipe api folder=services/api").unwrap();
+    run(&host, "recipe shop folder=apps/shop start=serve").unwrap();
+    run(
+        &host,
+        "recipe blog folder=apps/blog result=.output/public node=22",
+    )
+    .unwrap();
+    assert!(run(&host, "recipe api folder=services/api").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("\nrecipe=shop folder=apps/shop start=serve"),
+        "{told}"
+    );
+    run(&host, "recipe shop usual").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("recipe=shop"));
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

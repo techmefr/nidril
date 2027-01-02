@@ -1,32 +1,52 @@
 //! The build command of a tree that declares none. Names are read, nothing runs.
 
-/// Lock file to command. The lock makes the build repeatable.
-const LOCKS: &[(&str, &str)] = &[
-    ("package-lock.json", "npm ci && npm run build"),
+/// Lock file to what installs and what runs a script. The lock makes the build
+/// repeatable.
+const LOCKS: &[(&str, &str, &str)] = &[
+    ("package-lock.json", "npm ci", "npm run"),
     (
         "pnpm-lock.yaml",
-        "pnpm install --frozen-lockfile && pnpm run build",
+        "pnpm install --frozen-lockfile",
+        "pnpm run",
     ),
-    (
-        "yarn.lock",
-        "yarn install --frozen-lockfile && yarn run build",
-    ),
+    ("yarn.lock", "yarn install --frozen-lockfile", "yarn run"),
 ];
+pub(crate) const USUAL: &str = "build";
+
+pub(crate) fn is_locked(files: &[&str]) -> bool {
+    LOCKS.iter().any(|(lock, ..)| files.contains(lock))
+}
 
 /// `files` are the names found in the directory that is built.
 pub fn command(files: &[&str]) -> Result<Vec<String>, String> {
+    command_from(files, USUAL, None)
+}
+
+/// The same with another script, or a lock file further up: `above` leads there.
+pub(crate) fn command_from(
+    files: &[&str],
+    script: &str,
+    above: Option<&str>,
+) -> Result<Vec<String>, String> {
     if !files.contains(&"package.json") {
         return Err("no build command is declared and none is recognised".into());
     }
-    let found: Vec<&(&str, &str)> = LOCKS
+    let found: Vec<&(&str, &str, &str)> = LOCKS
         .iter()
-        .filter(|(lock, _)| files.contains(lock))
+        .filter(|(lock, ..)| files.contains(lock))
         .collect();
     match found[..] {
-        [(_, line)] => Ok(["sh", "-c", line].map(String::from).to_vec()),
+        [(_, install, run)] => {
+            let install = match above {
+                Some(path) => format!("(cd {path} && {install})"),
+                None => (*install).into(),
+            };
+            let line = format!("{install} && {run} {script}");
+            Ok(["sh".into(), "-c".into(), line].to_vec())
+        }
         [] => Err("package.json without a lock file: declare the build command".into()),
         _ => {
-            let locks: Vec<&str> = found.iter().map(|(lock, _)| *lock).collect();
+            let locks: Vec<&str> = found.iter().map(|(lock, ..)| *lock).collect();
             Err(format!(
                 "several lock files ({}): declare the build command",
                 locks.join(", ")

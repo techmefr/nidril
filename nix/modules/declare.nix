@@ -25,6 +25,12 @@ let
   groups = of "group";
   # What it reads: its own variables, or those of its groups with them.
   variablesOf = name: app: "${secrets name}/${if app.groups or [ ] == [ ] then "env" else "together.env"}";
+  # What was said of its build, and what every kind takes of it.
+  recipeOf = app: if app.recipe or null == null then { } else app.recipe;
+  built = app: {
+    script = (recipeOf app).script or null;
+    watched = if recipeOf app ? watch then lib.splitString "," (recipeOf app).watch else [ ];
+  };
   units = map (name: "nidril-app-${name}") (builtins.attrNames served)
     ++ map container (builtins.attrNames images)
     ++ lib.concatLists (lib.mapAttrsToList (name: app: map (script: "nidril-job-${name}-${script}") (builtins.attrNames (app.schedules or { }))) (of "node"));
@@ -286,6 +292,16 @@ in
         && (app.stages.minutes == null || (builtins.isInt app.stages.minutes && app.stages.minutes > 0)));
       message = "services.nidril.declare: the steps of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = let
+        given = recipeOf app;
+        folder = text: builtins.match "[A-Za-z0-9._][A-Za-z0-9._-]*(/[A-Za-z0-9._][A-Za-z0-9._-]*)*" text != null
+          && lib.all (part: part != "." && part != "..") (lib.splitString "/" text);
+      in lib.all lib.isString (builtins.attrValues given)
+        && lib.all folder (lib.optional (given ? folder) given.folder ++ lib.optional (given ? result) given.result ++ (built app).watched)
+        && lib.all (script: builtins.match "[A-Za-z0-9][A-Za-z0-9:._-]*" script != null) (lib.attrValues (lib.getAttrs (lib.filter (one: given ? ${one}) [ "script" "start" ]) given))
+        && lib.elem (given.node or "24") [ "22" "24" "26" ];
+      message = "services.nidril.declare: the build settings of ${name} are not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.attached or null == null || (app.kind == "node" && (of "database") ? ${app.attached});
       message = "services.nidril.declare: the database given to ${name} is not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
@@ -354,8 +370,10 @@ in
       secretsDirectory = secrets name;
       statuses.enable = true;
       hooks = app.hooks or { };
-      packages = [ pkgs.nodejs ];
-    } // previewed name app // resized app // route name app) (of "site");
+      packages = [ (if recipeOf app ? node then pkgs."nodejs_${(recipeOf app).node}" else pkgs.nodejs) pkgs.pnpm pkgs.yarn ];
+      directory = (recipeOf app).folder or "";
+      output = (recipeOf app).result or "dist";
+    } // built app // previewed name app // resized app // route name app) (of "site");
 
     services.nidril.servers = lib.mapAttrs (name: app: {
       runtime = "node";
@@ -368,6 +386,9 @@ in
       hooks = app.hooks or { };
       environmentFile = variablesOf name app;
       schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; }) (app.schedules or { });
+      folder = (recipeOf app).folder or "";
+      start = (recipeOf app).start or "start";
+      node = (recipeOf app).node or null;
       before.run = if app.before or null == null then null else "npm run ${app.before}";
     } // branched name app // lib.optionalAttrs (app.stages or null != null) {
       stages = { enable = true; inherit (app.stages) port steps minutes; };
@@ -377,7 +398,7 @@ in
       sleep = { enable = true; inherit (app.sleep) port minutes; };
     } // lib.optionalAttrs (app.pages or null != null) {
       pages = { enable = true; inherit (app.pages) port minutes; };
-    } // resized app // copied app // route name app) (of "node") // lib.mapAttrs (name: app: {
+    } // built app // resized app // copied app // route name app) (of "node") // lib.mapAttrs (name: app: {
       runtime = "dockerfile";
       source = sourceOf name app;
       inherit (app) repository branch inner data;
@@ -387,7 +408,7 @@ in
       statuses.enable = true;
       hooks = app.hooks or { };
       environmentFile = variablesOf name app;
-    } // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
+    } // { directory = (recipeOf app).folder or ""; } // built app // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
       source = sourceOf name app;
       inherit (app) repository branch entry inner;
@@ -397,7 +418,7 @@ in
       statuses.enable = true;
       hooks = app.hooks or { };
       environmentFile = variablesOf name app;
-    } // branched name app // resized app // copied app // route name app) composed;
+    } // { directory = (recipeOf app).folder or ""; } // built app // branched name app // resized app // copied app // route name app) composed;
 
     # The image is pinned: a restart never brings another version.
     services.nidril.containers = lib.mapAttrs (name: app: {

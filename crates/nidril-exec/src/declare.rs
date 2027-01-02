@@ -153,6 +153,7 @@ pub(crate) struct Allowed {
     pub(crate) has_backup: bool,
     pub(crate) can_push: bool,
     pub(crate) has_authority: bool,
+    pub(crate) has_terms: bool,
     pub(crate) shares: Vec<String>,
 }
 
@@ -522,6 +523,11 @@ pub enum Change {
         rule: Option<String>,
     },
     /// Collect what an application measures of itself at a path, or no longer.
+    /// Domains its customers bring, each with a certificate once it says it knows it.
+    Admit {
+        name: String,
+        path: Option<String>,
+    },
     Scrape {
         name: String,
         path: Option<String>,
@@ -1300,6 +1306,16 @@ impl Change {
                 name: (*name).into(),
                 is_followed: *word == "on",
             }),
+            ["welcome", name, path] if is_name(name) && is_path(path) && *path != "/" => {
+                Some(Self::Admit {
+                    name: (*name).into(),
+                    path: Some((*path).into()),
+                })
+            }
+            ["unwelcome", name] if is_name(name) => Some(Self::Admit {
+                name: (*name).into(),
+                path: None,
+            }),
             ["scrape", name, path] if is_name(name) && is_path(path) && *path != "/" => {
                 Some(Self::Scrape {
                     name: (*name).into(),
@@ -1493,6 +1509,7 @@ impl Change {
             | Self::Purge(name)
             | Self::Connect { name, .. }
             | Self::Scrape { name, .. }
+            | Self::Admit { name, .. }
             | Self::Rule { name, .. }
             | Self::Indicate { name, .. }
             | Self::Forward { name, .. }
@@ -2175,6 +2192,16 @@ impl Change {
                 }
                 app["rules"] = Value::Object(held);
             }
+            Self::Admit { name, path } => {
+                if path.is_some() && !allowed.has_terms {
+                    return Err("this host asks certificates to no authority".into());
+                }
+                let app = reached(&mut apps, name)?;
+                if app["admitted"].as_str() == path.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["admitted"] = json!(path);
+            }
             Self::Scrape { name, path } => {
                 let app = reached(&mut apps, name)?;
                 if path.is_some() && app["kind"] == "site" {
@@ -2478,6 +2505,9 @@ impl Change {
                 apps.insert(name.clone(), app);
             }
         }
+        if let Some(reason) = unfit(&apps) {
+            return Err(reason.into());
+        }
         let text = format!("{}\n", json!({ "apps": apps }));
         let next = file.with_extension("next");
         fs::write(&next, text)
@@ -2537,6 +2567,28 @@ fn reached<'a>(apps: &'a mut Map<String, Value>, name: &str) -> Result<&'a mut V
     apps.get_mut(name)
         .filter(|app| app["port"].is_u64())
         .ok_or_else(|| "no application declared under this name".into())
+}
+
+/// Why the domains of customers could not be answered any more. One application has
+/// them, and whoever comes by them is not asked who they are.
+fn unfit(apps: &Map<String, Value>) -> Option<&'static str> {
+    let mut admitting = apps.values().filter(|app| app["admitted"].is_string());
+    let app = admitting.next()?;
+    if admitting.next().is_some() {
+        return Some("another application already answers the domains of its customers");
+    }
+    if app["kind"] == "site" {
+        return Some("a static site cannot say which domains it knows");
+    }
+    if app["public"] != true {
+        return Some("only a public application answers the domains of its customers");
+    }
+    if app["signin"] == true || app["vouched"] == true {
+        return Some("the domains of its customers do not go with a sign-in or a certificate");
+    }
+    app["sleep"]
+        .is_object()
+        .then_some("an application that sleeps cannot say which domains it knows")
 }
 
 /// The services of the host that are only looked at, by the name they were given.
@@ -2637,6 +2689,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         kept.into_iter()
             .map(move |(path, delay)| format!("cached={name} {path} {delay}"))
     }));
+    lines.extend(
+        apps.iter().filter_map(|(name, app)| {
+            Some(format!("admitted={name} {}", app["admitted"].as_str()?))
+        }),
+    );
     let off = quiet(&apps);
     lines.extend((!off.is_empty()).then(|| format!("quiet={}", off.join(","))));
     lines.extend(
@@ -3034,6 +3091,10 @@ impl fmt::Display for Change {
             Self::Rule { name, label, rule } => match rule {
                 Some(rule) => write!(f, "rule {name} {label} {rule}"),
                 None => write!(f, "unrule {name} {label}"),
+            },
+            Self::Admit { name, path } => match path {
+                Some(path) => write!(f, "welcome {name} {path}"),
+                None => write!(f, "unwelcome {name}"),
             },
             Self::Scrape { name, path } => match path {
                 Some(path) => write!(f, "scrape {name} {path}"),

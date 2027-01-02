@@ -937,3 +937,12 @@ test('a device is given what it needs to come in, and is not an application', ()
   assert.equal(numbered.get('phone'), 2)
   assert.ok(facts.isTunnelKey(key) && !facts.isTunnelKey(key.slice(1)) && !facts.isTunnelKey(`${'a'.repeat(42)}9=`))
 })
+
+test('the domains of customers are told with how far each got', () => {
+  const told = facts.domains('application=shop\nmost=50\nserved=1\ndomain a.example served 1767225600\ndomain b.example refused 1767225700\ndomain odd served')
+  assert.equal(told.application, 'shop')
+  assert.deepEqual([told.served, told.most], [1, 50])
+  assert.deepEqual(told.items, [{ name: 'a.example', state: 'served', at: 1767225600 }, { name: 'b.example', state: 'refused', at: 1767225700 }])
+  assert.deepEqual(facts.domains('').items, [])
+  assert.equal(facts.declared('shop node\nadmitted=shop /known').admitted.get('shop'), '/known')
+})

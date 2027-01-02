@@ -162,7 +162,7 @@ in
         inherit (config.services.nginx.virtualHosts.${one.domain}.locations."/") proxyPass proxyWebsockets;
         extraConfig = config.services.nginx.virtualHosts.${one.domain}.locations."/".extraConfig + ''
           proxy_cache nidril_answers;
-          proxy_cache_key "${name} ${one.turn} $proxy_host $request_uri";
+          proxy_cache_key "${name} ${one.turn} $host $proxy_host $request_uri";
           proxy_cache_valid 200 301 308 ${toString seconds}s;
           proxy_cache_lock on;
           proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;

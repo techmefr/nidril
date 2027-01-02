@@ -1,6 +1,6 @@
 use nidril_publish::{
-    serve, serve_signals, Access, Config, Event, Outcome, Publisher, Secrets, LINK_HOURS,
-    TOKEN_DAYS,
+    ondemand::serve_domains, serve, serve_signals, Access, Config, Event, Outcome, Publisher,
+    Secrets, LINK_HOURS, TOKEN_DAYS,
 };
 use std::{
     io::{self, Write},
@@ -24,7 +24,8 @@ const USAGE: &str = "usage:
   nidril-publish access <config.json> <secrets-dir> link <preview> [hours]
   nidril-publish access <config.json> <secrets-dir> token [days]
   nidril-publish access <config.json> <secrets-dir> list | log | revoke <id>
-  nidril-publish signals <settings.json> <state-dir>";
+  nidril-publish signals <settings.json> <state-dir>
+  nidril-publish domains <settings.json>";
 
 /// The account behind sudo, when there is one.
 fn operator() -> String {
@@ -65,6 +66,7 @@ fn run() -> Outcome<()> {
         ["signals", settings, directory] => {
             serve_signals(Path::new(settings), Path::new(directory))
         }
+        ["domains", settings] => serve_domains(Path::new(settings)),
         // The running service picks it up, and still refuses what is not approved.
         ["publish", config, secrets, commit] => {
             let event = Event::Git(commit.parse()?);

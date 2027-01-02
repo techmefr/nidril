@@ -165,6 +165,8 @@ pub enum Action {
     Signals,
     /// The devices of the private network, and when each last came.
     Devices,
+    /// The domains brought by the customers of an application.
+    Domains,
     /// Keep quiet about something, or tell it again.
     Silence(Silence),
     /// Move the whole system to other packages.
@@ -341,6 +343,7 @@ impl FromStr for Action {
             ["silences"] => Ok(Self::Silences),
             ["signals"] => Ok(Self::Signals),
             ["devices"] => Ok(Self::Devices),
+            ["domains"] => Ok(Self::Domains),
             ["units"] => Ok(Self::Units),
             words @ ["silence" | "unsilence", ..] => {
                 Silence::parse(words).map(Self::Silence).ok_or(Refused)
@@ -389,7 +392,7 @@ impl FromStr for Action {
             | ["redirect" | "unredirect", _, _]
             | ["open" | "close" | "warn" | "mount" | "unmount" | "vouch" | "cache"
             | "uncache" | "purge" | "connect" | "disconnect" | "scrape" | "unscrape"
-            | "rule" | "unrule" | "indicate" | "unindicate", ..]
+            | "welcome" | "unwelcome" | "rule" | "unrule" | "indicate" | "unindicate", ..]
             | ["join" | "leave", ..]
             | ["share" | "unshare" | "announce" | "withdraw", ..]
             | ["previews", _, _]
@@ -456,6 +459,7 @@ impl fmt::Display for Action {
             Self::Silences => f.write_str("silences"),
             Self::Signals => f.write_str("signals"),
             Self::Devices => f.write_str("devices"),
+            Self::Domains => f.write_str("domains"),
             Self::Units => f.write_str("units"),
             Self::Silence(asked) => asked.fmt(f),
             Self::Script(asked) => asked.fmt(f),
@@ -532,6 +536,7 @@ pub struct Executor {
     silences: Option<PathBuf>,
     signals: Option<PathBuf>,
     network: Option<PathBuf>,
+    domains: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
@@ -590,6 +595,7 @@ impl Executor {
             silences: None,
             signals: None,
             network: None,
+            domains: None,
             variables: None,
             guard: None,
             updates: None,
@@ -731,6 +737,12 @@ impl Executor {
         self
     }
 
+    /// Let an application answer the domains its customers bring.
+    pub fn welcoming(mut self) -> Self {
+        self.allowed.has_terms = true;
+        self
+    }
+
     /// Let an application be opened to anyone, which is refused otherwise.
     pub fn publishing(mut self) -> Self {
         self.allowed.is_public = true;
@@ -780,6 +792,13 @@ impl Executor {
     /// Keep quiet about what is asked, through this directory.
     pub fn with_silences(mut self, directory: PathBuf) -> Self {
         self.silences = Some(directory);
+        self
+    }
+
+    /// Show the domains brought by customers, kept in this directory.
+    #[must_use]
+    pub fn with_domains(mut self, directory: PathBuf) -> Self {
+        self.domains = Some(directory);
         self
     }
 
@@ -1165,6 +1184,7 @@ impl Executor {
             changes.extend(self.allowed.has_backup.then_some("follow"));
             changes.extend(self.allowed.can_push.then_some("push"));
             changes.extend(self.allowed.has_authority.then_some("vouch"));
+            changes.extend(self.allowed.has_terms.then_some("welcome"));
             changes.extend((!self.allowed.shares.is_empty()).then_some("connect"));
             changes.extend(self.allowed.is_public.then_some("public"));
             changes.extend((!self.allowed.ports.is_empty()).then_some("open"));
@@ -1225,6 +1245,7 @@ impl Executor {
             + self.silences.as_ref().map_or("", |_| "\nsilences=on")
             + self.signals.as_ref().map_or("", |_| "\nsignals=on")
             + self.network.as_ref().map_or("", |_| "\ndevices=on")
+            + self.domains.as_ref().map_or("", |_| "\ndomains=on")
             + self.rules.as_ref().map_or("", |_| "\nrules=on\ndraws=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
@@ -1289,6 +1310,7 @@ impl Executor {
             Action::Silences => return Self::report(self.silences.as_deref(), STATUS),
             Action::Signals => return Self::report(self.signals.as_deref(), STATUS),
             Action::Devices => return Self::report(self.network.as_deref(), STATUS),
+            Action::Domains => return Self::report(self.domains.as_deref(), STATUS),
             Action::Silence(asked) => {
                 let directory = self.silences.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
@@ -1419,6 +1441,7 @@ impl Executor {
             | Action::Silences
             | Action::Signals
             | Action::Devices
+            | Action::Domains
             | Action::Silence(_)
             | Action::Accounts
             | Action::Firewall

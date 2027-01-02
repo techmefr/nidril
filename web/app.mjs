@@ -436,6 +436,14 @@ async function mountFiles({ agent, name, owners }) {
   await send(agent, `mount ${name} ${values.mountOwner} ${values.mountFolder}`)
 }
 
+async function welcome({ agent, name }) {
+  const values = await ask(`${t('brought')} · ${name}`, t('welcome'), [{ name: 'broughtPath', value: '/domains/known' }], t('broughtHelp'))
+  if (!values) return
+  const path = values.broughtPath.trim()
+  if (!facts.isOwnPath(path)) return toast('failed', t('refused'), t('badScrape'))
+  await send(agent, `welcome ${name} ${path}`)
+}
+
 async function scrape({ agent, name }) {
   const values = await ask(`${t('scraped')} · ${name}`, t('scrape'), [{ name: 'scrapePath', value: '/metrics' }], t('scrapeHelp'))
   if (!values) return
@@ -1385,7 +1393,7 @@ const drawn = screens({
     linkForge,
     recipe: changeRecipe,
     header: addHeader,
-    movePath, cachePath, connectShare, scrape, ruleMeasure, showFigure, newBoard, importBoard, removeBoard, newPanel, movePanel, removePanel, readBoard,
+    movePath, cachePath, connectShare, scrape, welcome, ruleMeasure, showFigure, newBoard, importBoard, removeBoard, newPanel, movePanel, removePanel, readBoard,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,

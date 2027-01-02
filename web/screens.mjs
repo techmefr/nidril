@@ -460,7 +460,7 @@ export function screens({ t, element, button, when, soon, act }) {
       const first = canPrepare || script ? [panel(t('beforeTitle'), script ? box('p', 'panel-body', element('code', isImage ? `nidril.task.${script}` : `npm run ${script}`)) : nothing('noBefore'), box('div', 'actions', choose, forget), t('beforeNote'))] : []
       return [...first, panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t(isImage ? 'imageTasksNote' : 'tasksNote'))]
     },
-    network: (row, data) => [...vouchedPanel(data, row), panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
+    network: (row, data) => [...broughtPanel(data, row), ...vouchedPanel(data, row), panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row, data) => [
       ...attachedPanel(data, row),
       ...mountedPanel(data, row), ...sharesPanel(data, row),
@@ -974,6 +974,22 @@ export function screens({ t, element, button, when, soon, act }) {
     const verb = isAsked ? 'vouchOff' : 'vouchOn'
     const change = canChange ? button(t(verb), () => act.change(row, `vouch ${row.name} ${isAsked ? 'off' : 'on'}`, verb), isAsked ? 'danger' : undefined) : null
     return [panel(t('vouched'), box('p', 'panel-body', element('span', t(isAsked ? 'vouchAsked' : 'vouchNone'), `badge ${isAsked ? 'succeeded' : 'unknown'}`)), change, t('vouchedNote'))]
+  }
+
+  const DOMAIN_BADGES = { served: 'succeeded', preparing: 'running', refused: 'cancelled', failed: 'failed' }
+  const broughtPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const path = facts.declared(read('declared')).admitted.get(row.name) ?? null
+    const canChange = ROUTED.includes(row.made?.kind) && row.made.kind !== 'site' && facts.capabilities(read('capabilities')).changes.includes('welcome')
+    if (!path && !canChange) return []
+    const told = facts.domains(read('domains'))
+    const list = path && told.application === row.name ? told.items : []
+    const rows = list.map(({ name, state, at }) => [element('b', name), element('span', t(`brought_${state}`), `badge ${DOMAIN_BADGES[state]}`), when(at)])
+    const change = path ? button(t('unwelcome'), () => act.change(row, `unwelcome ${row.name}`, 'unwelcome'), 'danger') : button(t('welcome'), () => act.welcome({ agent: row.agent, name: row.name }))
+    const body = path
+      ? box('div', null, pairs([[t('broughtCheck'), element('code', `${path}?domain=`)], [t('broughtCount'), told.served === null ? '—' : `${number(told.served)} / ${number(told.most)}`]]), table(t('brought'), ['name', 'state', 'date'], rows, 'noBrought'))
+      : nothing('broughtOff')
+    return [panel(t('brought'), body, canChange ? change : null, t('broughtNote'))]
   }
 
   // What a container reads of another one, or who reads what it keeps.

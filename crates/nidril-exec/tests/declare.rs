@@ -1959,3 +1959,40 @@ fn a_device_comes_in_by_its_own_key_and_an_address_of_its_own() {
     }
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn one_public_application_answers_the_domains_of_its_customers() {
+    let (file, none) = lab("welcome");
+    let shop = "create node shop https://forge.example.org/me/shop main";
+    run(&none, shop).unwrap();
+    assert!(run(&none, "welcome shop /known").is_err(), "no authority");
+    let host = Executor::new([]).unwrap().declaring(file.clone());
+    let host = host.publishing().welcoming();
+    assert!(run(&host, "welcome shop /known").is_err(), "not public");
+    run(&host, "route shop shop.example.org public").unwrap();
+    run(&host, "welcome shop /known").unwrap();
+    assert!(run(&host, "welcome shop /known").is_err(), "already so");
+    assert!(run(&host, "declared")
+        .unwrap()
+        .contains("admitted=shop /known"));
+    for conflict in ["route shop shop.example.org private", "sleep shop 15"] {
+        assert!(run(&host, conflict).is_err(), "{conflict}");
+    }
+    run(&host, &shop.replace("shop", "other")).unwrap();
+    run(&host, "route other other.example.org public").unwrap();
+    assert!(
+        run(&host, "welcome other /known").is_err(),
+        "another has them"
+    );
+    run(&host, "unwelcome shop").unwrap();
+    run(&host, "welcome other /known").unwrap();
+    for wrong in [
+        "welcome shop",
+        "welcome shop /",
+        "welcome shop known",
+        "welcome shop /a?b",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}

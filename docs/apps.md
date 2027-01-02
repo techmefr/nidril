@@ -61,3 +61,30 @@ until `ntfy user add` and `ntfy access`.
 
 Application data is not backed up by itself: add its directory to
 `services.nidril.backup.paths`, and dump databases that are being written to.
+
+## Domains of the customers
+
+A shop or a page builder answers at the domains its customers own, which nobody writes here.
+One public application of the host can take every domain that nothing else has:
+
+    welcome shop /domains/known
+
+At the first visit of a domain, the host asks the application on the loopback,
+`GET /domains/known?domain=www.customer.example`. A 2xx answer means that it knows the
+domain: a certificate is asked for, over HTTP, and the visit goes through a few seconds
+later. With a 404, nothing is asked to the authority, and the application is not asked again
+for ten minutes. Visitors are answered 404 on this path.
+
+The customer points the domain to the host, with an `A` or a `CNAME` record. What is settled
+for the address of the application holds for these domains too: limits, headers, paths kept,
+maintenance. It does not go with a sign-in, a certificate asked of the visitors, or an
+application that sleeps.
+
+Twice a day the application is asked again about each domain. One it no longer knows is
+dropped, and the certificate of the others is made again in time. At most twenty certificates
+are asked for in an hour, and fifty domains are served:
+
+    services.nidril.onDemand.most = 200;
+
+`security.acme.acceptTerms` and `services.nidril.declare.allowPublic` are needed. The screen
+of the application lists the domains, and the action `domains` gives the same.

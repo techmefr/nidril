@@ -106,6 +106,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      ondemand = import ./nix/tests/ondemand.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       network = import ./nix/tests/network.nix {
         inherit pkgs;
         module = self.nixosModules.default;

@@ -13,6 +13,7 @@ mod copies;
 pub mod detect;
 mod events;
 mod freeze;
+pub mod ondemand;
 mod pages;
 mod pipeline;
 mod pushed;

@@ -17,6 +17,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Variables shared by several applications, by groups given one by one
 - [x] Speed seen by visitors, without their address or a cookie
 - [x] Publications with their time and journal, a failed build included
+- [x] A build followed while it runs: its steps, its lines, and where it stopped
 - [x] A build stopped, or tried again, from the console
 - [x] Alerts sent to Slack, Discord, ntfy, Telegram, Gotify, by mail or to a webhook chosen from the console
 - [x] Paths of an application sent elsewhere, for good or for now

@@ -621,8 +621,22 @@ On the host, with what `desk/previews` tells of each preview:
 Deployments lists the last fifteen publications of each application, whoever asked for
 them: commit, live or preview, state, and the time from the start of the build to the
 release being online. Journal shows the end of a build, a failed one included, and
-downloads it. What looks like a secret is masked, which lowers the risk and does not
-remove it: a build should never print one.
+downloads it.
+
+A build under way is followed there, and opens by itself after Publish now: its steps
+(fetch, install, build, check, switch, and the tasks around the release) with their time,
+then its lines, read every three seconds while the page is looked at and until it is
+over. They are filtered by a word or to the errors, and can be paused. A build that failed
+says at which step, a release its digest. Install is only told apart when the build command
+is found from the lock file, or when yours prints `-- install --` then `-- build --`, each
+alone on its line.
+
+The values of the build secrets, and those the publisher is called with, are hidden
+wherever a build prints them, from six characters on and line by line for those of several
+lines. A line is only shown once it is whole, so half of a secret never is. What else looks
+like a secret is masked from the word that announces it. This lowers the risk and does not
+remove it: a value the build encodes or cuts is not recognised, and a build should never
+print one. The last 16 KiB are kept.
 
 The publisher writes them in `/var/lib/nidril-servers/<name>/builds`, or `nidril-sites`,
 readable by the executor only. The list takes the right to read the application, a journal

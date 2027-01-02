@@ -569,6 +569,7 @@ in
           [ -f "$at/package-lock.json" ] || [ -f "$at/pnpm-lock.yaml" ] || [ -f "$at/yarn.lock" ] || at=.
           # The version of pnpm is the one of the host, not one fetched meanwhile.
           export pnpm_config_manage_package_manager_versions=false npm_config_manage_package_manager_versions=false
+          echo "-- install --"
           (
             cd "$at"
             if [ -f package-lock.json ]; then npm ci --no-audit --no-fund
@@ -576,6 +577,7 @@ in
             elif [ -f yarn.lock ]; then yarn install --frozen-lockfile
             else echo "no lock file: commit the one of npm, pnpm or yarn"; exit 1; fi
           )
+          echo "-- build --"
           (cd "$folder" && npm run --if-present ${lib.escapeShellArg (if config.script == null then "build" else config.script)})
           rm -rf nidril-release && mkdir nidril-release
           tar --exclude=./.git --exclude=./.npm --exclude=./.cache --exclude=./.local --exclude=./nidril-release -cf - . | tar -xf - -C nidril-release

@@ -2828,3 +2828,93 @@ fn a_preview_that_does_not_answer_online_gives_its_place_back() {
     assert!(report.contains("is back and verified"), "{report}");
     assert_eq!(reviewed.lab.live(), "one");
 }
+
+#[test]
+fn a_build_is_followed_step_by_step_and_its_secrets_never_reach_the_journal() {
+    const CANARY: &str = "canary-3f9b1c77d2-of-the-feed";
+    const KEY: &str = "-----BEGIN KEY-----\ncanary-of-several-lines\n-----END KEY-----";
+    let lab = Lab::new();
+    let board = lab.dir.join("builds");
+    fs::create_dir(&board).unwrap();
+    let mut secrets = lab.secrets();
+    secrets.build.insert("FEED".into(), CANARY.into());
+    secrets.build.insert("KEY".into(), KEY.into());
+    let mut config = lab.config();
+    config.timeout_seconds = 60;
+    let publisher = Arc::new(Publisher::new(config, secrets).unwrap());
+    let gate = |name: &str| lab.dir.join(name).display().to_string();
+    // Half of the secret is written, and the rest comes later.
+    let script = format!(
+        "echo '-- install --'; sleep 2; echo '-- build --'; echo \"$KEY\"
+         printf 'feed %s' \"$(printf %s \"$FEED\" | cut -c1-12)\"
+         touch {}; while ! test -e {}; do sleep 0.1; done
+         printf '%s\\n' \"$(printf %s \"$FEED\" | cut -c13-)\"
+         seq 1 20000 | sed \"s/\\$/ $FEED/\"; exit 1",
+        gate("half"),
+        gate("go")
+    );
+    let commit = lab.commit(&script, "two");
+    let (id, _) = publisher
+        .accept(&Event::Git(commit.parse().unwrap()))
+        .unwrap();
+    let builder = publisher.clone();
+    let build = thread::spawn(move || builder.run_next().unwrap());
+    let journal = || {
+        publisher
+            .note_builds(&board, &mut Default::default())
+            .unwrap();
+        let text = fs::read_to_string(board.join(format!("log-{id}"))).unwrap();
+        assert!(!text.contains("canary"), "{text}");
+        text
+    };
+    let started = Instant::now();
+    let mut seen = Vec::new();
+    while !lab.dir.join("half").exists() {
+        assert!(started.elapsed() < Duration::from_secs(30));
+        seen.push(journal());
+        thread::sleep(Duration::from_millis(50));
+    }
+    let is_installing = |text: &String| {
+        let last = text.split("\n\n").next().unwrap().lines().last();
+        last.is_some_and(|step| step.starts_with("step install ") && step.ends_with(" - running"))
+    };
+    assert!(seen.iter().any(is_installing), "{seen:?}");
+    let half = journal();
+    assert!(half.starts_with("journal running 0\nstep fetch "), "{half}");
+    assert!(
+        half.ends_with("-- build --\n[hidden]\n[hidden]\n[hidden]\n"),
+        "{half}"
+    );
+
+    fs::write(lab.dir.join("go"), "").unwrap();
+    build.join().unwrap();
+    let text = journal();
+    let (head, lines) = text.split_once("\n\n").unwrap();
+    let steps: Vec<Vec<&str>> = head
+        .lines()
+        .skip(1)
+        .map(|l| l.split(' ').collect())
+        .collect();
+    let names: Vec<&str> = steps.iter().map(|step| step[1]).collect();
+    assert_eq!(names, ["fetch", "install", "build"]);
+    let ends: Vec<&str> = steps.iter().map(|step| step[4]).collect();
+    assert_eq!(ends, ["succeeded", "succeeded", "failed"]);
+    assert!(
+        steps.iter().all(|step| step[3].parse::<i64>().is_ok()),
+        "{head}"
+    );
+    // What is left keeps the number its lines have in the whole.
+    let first: usize = head
+        .lines()
+        .next()
+        .unwrap()
+        .split(' ')
+        .next_back()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let number: usize = lines.split(' ').next().unwrap().parse().unwrap();
+    assert_eq!(first, 6 + number - 1);
+    assert!(lines.starts_with(&format!("{number} [hidden]\n")));
+    assert!(lines.contains("the build failed"));
+}

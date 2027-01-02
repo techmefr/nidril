@@ -16,6 +16,8 @@ const BUILD_BADGES = { queued: 'queued', running: 'running', succeeded: 'succeed
 const SHOWN_RECENT = 5
 const SHORT_REVISION = 7
 const MILLISECONDS = 1000
+// Close enough to the last line to stay with it.
+const AT_END = 8
 const SPEED_LINE = '<script defer src="/_nidril/speed.js"></script>'
 const VISITS_LINE = '<script defer src="/_nidril/visits.js"></script>'
 const MINUTE = 60
@@ -742,7 +744,69 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('publications'), table(t('publications'), ['service', 'version', 'destination', 'state', 'duration', 'date', ''], rows, 'noPublication'), extra, t('publicationsNote'))
   }
 
+  // It is drawn again by itself as lines come, so that the rest of the page, and
+  // what is being typed in it, stays as it is.
+  const watchPanel = (run) => {
+    const state = element('span')
+    state.setAttribute('role', 'status')
+    const steps = box('ol', 'build-steps')
+    const end = element('p', null, 'note')
+    const log = element('pre', null, 'terminal')
+    log.tabIndex = 0
+    log.setAttribute('aria-label', t('journal'))
+    log.addEventListener('scroll', () => {
+      run.top = log.scrollTop
+      run.isAtEnd = log.scrollHeight - log.scrollTop - log.clientHeight < AT_END
+    })
+    const filter = element('input')
+    filter.type = 'search'
+    filter.autocomplete = 'off'
+    filter.placeholder = t('search')
+    filter.setAttribute('aria-label', `${t('search')} · ${t('journal')}`)
+    filter.value = run.words
+    filter.addEventListener('input', () => {
+      run.words = filter.value
+      run.draw()
+    })
+    const turn = (node, key) => node.addEventListener('click', () => {
+      run[key] = !run[key]
+      run.draw()
+    })
+    const errors = button(t('errorsOnly'), () => {})
+    const hold = button('', () => {})
+    turn(errors, 'isErrorsOnly')
+    turn(hold, 'isPaused')
+    const said = (line) => (typeof line === 'string' ? line : t('linesMissed').replace('{n}', String(line.missed)))
+    const save = button(t('download'), () => act.save(`${run.name}-${run.id}.log`, run.lines.map(said).join('\n')))
+    run.draw = () => {
+      const now = Math.floor(Date.now() / MILLISECONDS)
+      const isOver = facts.isWatchOver(run)
+      const shown = facts.watchedLines(run)
+      const stopped = facts.stoppedAt(run)
+      const digest = facts.buildDigest(run)
+      state.className = `badge ${BUILD_BADGES[run.state]}`
+      state.textContent = t(`build_${run.state}`)
+      steps.replaceChildren(...run.steps.map((one) => box('li', null, element('span', t(`step_${one.name}`)), element('span', t(one.state), `badge ${one.state}`), element('small', lasting(Math.max(0, (one.over ?? now) - one.begun)), 'muted'))))
+      steps.hidden = !run.steps.length
+      end.textContent = stopped ? t('stoppedAt').replace('{step}', t(`step_${stopped}`)) : digest ? `${t('buildDigest')} : ${digest}` : ''
+      end.hidden = !end.textContent
+      errors.setAttribute('aria-pressed', String(run.isErrorsOnly))
+      hold.textContent = t(run.isPaused ? 'resumeWatch' : 'pauseWatch')
+      hold.hidden = isOver
+      save.hidden = !run.lines.length
+      log.textContent = shown.map(said).join('\n') || t(run.lines.length ? 'noMatch' : 'noJournal')
+      log.scrollTop = run.isAtEnd ? log.scrollHeight : run.top
+    }
+    run.draw()
+    // It has no height until it is on the page.
+    requestAnimationFrame(() => run.draw())
+    run.node = panel(`${t('journal')} · ${run.name} #${run.id}`, box('div', null, steps, end, log), box('div', 'actions', state, filter, errors, hold, save), t('logsMasked'))
+    return run.node
+  }
+
   const buildJournal = (data, isHere) => {
+    const run = act.watched()
+    if (run) return isHere(run) ? [watchPanel(run)] : []
     const found = [...data.readings]
       .filter(([key]) => / build [a-z][a-z0-9-]* \d+$/.test(key))
       .map(([key, reading]) => { const [agent, , name, id] = key.split(' '); return { agent, name, id, reading } })

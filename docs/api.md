@@ -297,7 +297,12 @@ pages: `copies`, and `refresh`, which takes the right to deploy.
 `builds <application>` lists its last publications, with the right to read it: number,
 state, `live` or the preview, commit, then when it was asked, started and ended, in
 seconds. `build <application> <number>` gives the end of its journal, with the right to
-read `logs`. `halt <application> <number>` stops one that waits or is being built, and
+read `logs`. `build <application> <number> <line>` gives what follows that line, the
+first being 0: `state`, `from`, `next` and `last`, a `step` for each one begun (name,
+start, end and state), then an empty line and the lines. Ask again from `next` to follow
+a build; `from` is further than what was asked when older lines are no longer kept. The
+right is checked each time, and the audit notes it once a minute for the same person and
+build; such an answer is erased a few seconds later, once others are asked. `halt <application> <number>` stops one that waits or is being built, and
 `rebuild <application> <number>` tries again one that failed or was stopped; both take
 the right to deploy it. `publish <application>` builds and serves what its branch holds
 now; same right. `promote <application> <preview> <commit> <sha256>` serves what a preview

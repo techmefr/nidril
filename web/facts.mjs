@@ -14,11 +14,14 @@ export function shortName(unit) {
 
 const newestFirst = (jobs) => [...jobs].sort((a, b) => b.id - a.id)
 
+// A part of a journal being watched: it is read once, by whoever asked.
+const SLICE = /^build \S+ \d+ \d+$/
+
 export function latestReadings(jobs) {
   const found = new Map()
   for (const job of newestFirst(jobs)) {
     const key = readingKey(job.agent, job.action)
-    if (job.state !== 'succeeded' || !READINGS.includes(job.action.split(' ')[0]) || found.has(key)) continue
+    if (job.state !== 'succeeded' || SLICE.test(job.action) || !READINGS.includes(job.action.split(' ')[0]) || found.has(key)) continue
     found.set(key, job.id)
   }
   return found
@@ -72,6 +75,53 @@ export function builds(output, now) {
       const until = ended ?? (state === 'running' ? now : null)
       return { id: Number(id), state, preview: place === LIVE ? null : place, commit: commit === '-' ? null : commit, asked, seconds: started === null || until === null ? null : Math.max(0, Math.round(until - started)) }
     })
+}
+
+const STEPS = ['fetch', 'install', 'build', 'before', 'check', 'switch', 'after']
+const ENDLESS = ['queued', 'running']
+const MOST_LINES = 5000
+const FAULT = /\b(errors?|err!|fail(ed|ure|s)?|fatal|panic(ked)?|exception|denied|cannot|not found)\b|ERR_|✖|✘/i
+
+// What a journal says from a line on, with the steps and where to go on.
+export function buildSlice(output) {
+  const [head, ...rest] = (output ?? '').split('\n\n')
+  const values = pairs(head)
+  const [from, next, last] = [values.from, values.next, values.last].map(quantity)
+  if (!BUILD_STATES.includes(values.state) || [from, next, last].includes(null)) return null
+  const steps = head
+    .split('\n')
+    .filter((line) => line.startsWith('step='))
+    .map((line) => line.slice('step='.length).split(' '))
+    .filter(([name, begun]) => STEPS.includes(name) && quantity(begun) !== null)
+    .map(([name, begun, over, state]) => ({ name, begun: quantity(begun), over: quantity(over), state: BUILD_STATES.includes(state) ? state : 'unknown' }))
+  return { state: values.state, from, next, last, steps, lines: rest.join('\n\n').split('\n').slice(0, next - from) }
+}
+
+// A build being watched, once this slice came. Lines that went before they were
+// read are counted, not passed over in silence.
+export function watchedNext(run, slice) {
+  const missed = slice.from - run.next
+  const lines = [...run.lines, ...(missed > 0 ? [{ missed }] : []), ...slice.lines].slice(-MOST_LINES)
+  return { lines, steps: slice.steps, state: slice.state, next: slice.next, last: slice.last }
+}
+
+export const isWatchOver = (run) => !ENDLESS.includes(run.state) && run.next >= run.last
+export const isFault = (line) => FAULT.test(line)
+
+export function watchedLines({ lines, words, isErrorsOnly }) {
+  const wanted = words.trim().toLowerCase()
+  if (!wanted && !isErrorsOnly) return lines
+  return lines.filter((line) => typeof line === 'string' && line.toLowerCase().includes(wanted) && (!isErrorsOnly || isFault(line)))
+}
+
+// Where it stopped, for one that did not go to its end.
+export const stoppedAt = ({ state, steps }) => (['failed', 'cancelled'].includes(state) ? (steps.at(-1)?.name ?? null) : null)
+
+// The report comes last: what the build itself wrote never takes its place.
+export function buildDigest({ state, lines }) {
+  if (state !== 'succeeded') return null
+  const line = lines.findLast((one) => typeof one === 'string' && /^sha256=[0-9a-f]{64}$/.test(one))
+  return line?.slice('sha256='.length) ?? null
 }
 
 // The publication that answers an order is the first newer than what there was.

@@ -9,7 +9,12 @@ fn a_single_lock_file_gives_the_command_and_anything_else_is_asked() {
     ] {
         let found = command(&["package.json", lock]).unwrap();
         assert_eq!(found[..2], ["sh", "-c"]);
-        assert!(found[2].starts_with(tool), "{lock}");
+        let steps: Vec<&str> = found[2].split(" && ").collect();
+        assert!(steps[1].starts_with(tool), "{lock}");
+        assert_eq!(
+            (steps[0], steps[2]),
+            ("echo '-- install --'", "echo '-- build --'")
+        );
     }
     assert!(command(&["index.html"]).is_err());
     assert!(command(&["package.json"])

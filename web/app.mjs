@@ -844,7 +844,47 @@ async function publishTogether({ label, members }) {
 const thawBuilds = ({ agent, name }) => askBuild(agent, name, 'thaw', `thaw ${name}`)
 
 async function askBuild(agent, name, verb, action) {
-  if (await ask(`${t(verb)} · ${name}`, t(verb), [], `${name} · ${agent}\n${t(`${verb}Help`)}`)) await orderRollout(agent, action, `builds ${name}`)
+  if (!(await ask(`${t(verb)} · ${name}`, t(verb), [], `${name} · ${agent}\n${t(`${verb}Help`)}`))) return
+  const listed = () => facts.builds(data?.readings?.get(facts.readingKey(agent, `builds ${name}`))?.output).map((one) => one.id)
+  const last = Math.max(0, ...listed())
+  const state = await orderRollout(agent, action, `builds ${name}`)
+  const id = Math.max(0, ...listed())
+  if (state === 'succeeded' && BUILDING.includes(verb) && id > last) await watchBuild({ agent, name, id })
+}
+
+const BUILDING = ['publishNow', 'rebuild']
+const WATCH_EVERY = 3000
+let watched = null
+
+// Read on from the last line, only while it is on a page that is looked at, and
+// until the build is over.
+async function watchBuild({ agent, name, id }) {
+  const run = { agent, name, id, state: 'queued', steps: [], lines: [], next: 0, last: 0, words: '', isErrorsOnly: false, isPaused: false, isAtEnd: true, top: 0, node: null, draw: null }
+  watched = run
+  render()
+  run.node?.scrollIntoView({ block: 'nearest' })
+  let isSeenRunning = false
+  while (watched === run && !(run.isRead && facts.isWatchOver(run))) {
+    if (document.hidden || run.isPaused || !run.node?.isConnected) {
+      await pause(ASK_EVERY)
+      continue
+    }
+    const job = await settle(agent, `build ${name} ${id} ${run.next}`).catch((error) => ({ state: 'refused', output: explain(error) }))
+    if (watched !== run) return
+    const slice = job?.state === 'succeeded' ? facts.buildSlice(job.output) : null
+    if (slice) {
+      Object.assign(run, facts.watchedNext(run, slice), { isRead: true })
+      isSeenRunning ||= !facts.isWatchOver({ ...run, next: run.last })
+    } else {
+      run.isPaused = true
+      toast('failed', t(job?.state === 'succeeded' ? 'unconfirmed' : (job?.state ?? 'unconfirmed')), job?.output || t('noOutput'))
+    }
+    run.draw()
+    if (run.next >= run.last && !facts.isWatchOver(run)) await pause(WATCH_EVERY)
+  }
+  if (watched !== run || !isSeenRunning) return
+  await settle(agent, `builds ${name}`).catch(() => null)
+  if (!run.node?.contains(document.activeElement)) await load()
 }
 
 // What is there now is set aside by the host: going back stays possible until it is erased.
@@ -1678,7 +1718,8 @@ const drawn = screens({
     isMeasuring: () => isMeasuring,
     measure,
     read: readNow,
-    readBuild: ({ agent, name, id }) => readNow(agent, `build ${name} ${id}`),
+    readBuild: watchBuild,
+    watched: () => watched,
     save: download,
     change: changeService,
     route: changeRoute,

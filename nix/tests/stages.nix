@@ -41,6 +41,7 @@ pkgs.testers.runNixOSTest {
       "d /var/lib/web-secrets 0700 root root -"
       "f /var/lib/web-secrets/webhook 0600 root root - a-webhook-secret-for-the-test"
       "f /var/lib/web-secrets/env 0600 root root - GREETING=salut"
+      "f /var/lib/web-secrets/build.env 0600 root root - FEED_KEY=canary-3f9b1c77d2\\n"
       "d /var/lib/site 0755 nidril-ship-web nidril-ship-web -"
     ];
   };
@@ -160,5 +161,36 @@ pkgs.testers.runNixOSTest {
         assert see() == "three salut" and see(100) == "three salut"
         assert "state=idle" in stage()
         machine.fail("systemctl is-active nidril-next-web.service")
+
+    with subtest("a build is followed while it runs, and what it prints of its secret is hidden"):
+        def watch(number, line):
+            told = execute(f"build web {number} {line}")
+            assert told.startswith("ok\n"), told
+            assert "canary" not in told and "3f9b" not in told, told
+            head, lines = told[3:].split("\n\n", 1)
+            return head, lines
+
+        machine.succeed("rm -f /tmp/half /tmp/go; cp /var/lib/site/build.sh /tmp/build.sh")
+        script = """echo '-- install --'; sleep 2; echo '-- build --'
+        printf "feed "; printf %s "$FEED_KEY" | cut -c1-9 | tr -d '\\n'
+        sleep 15
+        printf %s "$FEED_KEY" | cut -c10-; echo "again $FEED_KEY"; exit 1
+        """
+        machine.succeed(f"cat > /var/lib/site/build.sh <<'END'\n{script}\nEND")
+        number = machine.succeed(f"nidril-server web publish {commit('broken')}").split()[-1]
+        machine.wait_until_succeeds(f"grep -q '^step build .* - running' /var/lib/nidril-servers/web/builds/log-{number}", timeout=60)
+        head, lines = watch(number, 0)
+        assert "state=running" in head and "step=install " in head, head
+        # Half of it is written: the line waits for its end.
+        machine.sleep(2)
+        assert watch(number, 0)[1].splitlines() == ["-- install --", "-- build --"]
+        assert watch(number, 2)[1] == ""
+        assert finished(number).startswith("Failed")
+        machine.wait_until_succeeds(f"grep -q '^journal failed' /var/lib/nidril-servers/web/builds/log-{number}", timeout=30)
+        head, lines = watch(number, 2)
+        assert lines.splitlines()[:2] == ["feed [hidden]", "again [hidden]"], lines
+        assert "the build failed" in lines and head.splitlines()[-1].endswith(" failed"), head
+        machine.fail(f"grep -q canary /var/lib/nidril-servers/web/builds/log-{number}")
+        machine.succeed("cp /tmp/build.sh /var/lib/site/build.sh")
   '';
 }

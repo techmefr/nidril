@@ -16,6 +16,7 @@ mod freeze;
 pub mod ondemand;
 mod pages;
 mod pipeline;
+mod progress;
 mod pushed;
 mod secrets_import;
 mod server;

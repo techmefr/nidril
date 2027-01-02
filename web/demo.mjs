@@ -211,7 +211,29 @@ const OUTPUTS = {
   14: '2026-01-01T10:00:00 web-1 shop[812]: listening on 8602\n2026-01-01T10:00:04 web-1 shop[812]: GET / 200\n2026-01-01T10:01:12 web-1 shop[812]: token [hidden]',
 }
 
+// A build under way, whose lines come as time passes.
+const WRITTEN = ['-- install --', 'added 412 packages in 9s', '-- build --', 'vite v7 building for production...', 'FEED_TOKEN [hidden]', 'transforming...', '✓ 318 modules transformed.', 'rendering chunks...', 'dist/assets/index.js 184.20 kB', '✓ built in 6.12s']
+const FAILED = ['-- install --', 'added 412 packages in 9s', '-- build --', 'src/basket.ts(14,7): error TS2322: Type string is not assignable to type number.', '', 'preview=feat-basket-3fa91c', 'the build failed']
+const SECONDS_A_LINE = 3
+const WATCHED = /^build shop (\d+) (\d+)$/
+const slices = new Map()
+
+function slice(action) {
+  const [, id, from] = WATCHED.exec(action).map(Number)
+  const isLive = id === 42
+  const begun = isLive ? NOW - 38 : NOW - 898
+  const lines = isLive ? WRITTEN.slice(0, 1 + Math.floor((Date.now() / 1000 - NOW) / SECONDS_A_LINE)) : FAILED
+  const end = isLive ? '- running' : `${begun + 37} failed`
+  return `state=${isLive ? 'running' : 'failed'}\nfrom=${from}\nnext=${lines.length}\nlast=${lines.length}\nstep=fetch ${begun} ${begun + 2} succeeded\nstep=install ${begun + 2} ${begun + 13} succeeded\nstep=build ${begun + 13} ${end}\n\n${lines.slice(from).join('\n')}\n`
+}
+
 export async function demo(name, body) {
+  if (name === 'submit' && WATCHED.test(body?.action)) {
+    const id = 1000 + slices.size
+    slices.set(id, slice(body.action))
+    return { id }
+  }
+  if (name === 'job' && slices.has(body?.id)) return { id: body.id, state: 'succeeded', output: slices.get(body.id) }
   if (name === 'job' && OUTPUTS[body?.id]) return { ...DATA.jobs.find((job) => job.id === body.id), output: OUTPUTS[body.id] }
   if (name in DATA) return structuredClone(DATA[name])
   throw Object.assign(new Error('403'), { status: 403 })

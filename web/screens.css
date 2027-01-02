@@ -845,6 +845,26 @@ pre.terminal {
   direction: ltr;
   text-align: left;
 }
+.panel-head button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.build-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.4rem;
+  margin: 0;
+  padding: 0.8rem 1.1rem;
+  list-style: none;
+}
+.build-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.build-steps[hidden] {
+  display: none;
+}
 .note {
   padding: 0.6rem 1.1rem;
   border-top: 1px solid var(--soft);

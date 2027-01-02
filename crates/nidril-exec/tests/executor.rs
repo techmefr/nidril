@@ -622,13 +622,76 @@ fn publications_are_read_by_application_and_their_journals_are_masked() {
         "build shop",
         "build shop ../board",
         "build shop -1",
-        "build shop 1 2",
+        "build shop 1 -2",
+        "build shop 1 2 3",
     ] {
         assert!(bad.parse::<Action>().is_err(), "{bad}");
     }
     for bad in ["shop", "shop=relative", "../x=/tmp"] {
         assert!(Executor::new([]).unwrap().building(bad).is_err(), "{bad}");
     }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_journal_is_read_on_by_slices_and_no_line_number_shows_a_secret() {
+    const CANARY: &str = "canary-3f9b1c77d2";
+    let root = std::env::temp_dir().join(format!("nidril-slices-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    // Secrets on lines of every length, so that answers end everywhere around them.
+    let lines: Vec<String> = (0..400)
+        .map(|n| match n % 3 {
+            0 => format!("{n} FEED_TOKEN={CANARY}"),
+            1 => format!("{n} {} password: {CANARY}", "é".repeat(n)),
+            _ => format!("{n} compiled"),
+        })
+        .collect();
+    let head = "journal running 1000\nstep fetch 10 12 succeeded\nstep build 12 - running\n";
+    let file = format!("{head}\n{}\n", lines.join("\n"));
+    fs::write(root.join("log-4"), file).unwrap();
+    let executor = Executor::new([])
+        .unwrap()
+        .building(&format!("shop={}", root.display()))
+        .unwrap();
+    let read = |from: usize| {
+        let action: Action = format!("build shop 4 {from}").parse().unwrap();
+        assert_eq!(action.to_string(), format!("build shop 4 {from}"));
+        let told = executor.execute(&action).unwrap();
+        assert!(told.len() + "ok\n".len() < 4096, "{}", told.len());
+        assert!(!told.contains(CANARY) && !told.contains("3f9b"), "{told}");
+        let (head, text) = told.split_once("\n\n").unwrap();
+        let value = |name: &str| -> usize {
+            let line = head.lines().find_map(|line| line.strip_prefix(name));
+            line.unwrap().parse().unwrap()
+        };
+        assert!(head.starts_with("state=running\n"));
+        assert!(head.ends_with("step=fetch 10 12 succeeded\nstep=build 12 - running"));
+        assert_eq!(value("last="), 1400);
+        assert_eq!(text.lines().count(), value("next=") - value("from="));
+        let numbers: Vec<usize> = text
+            .lines()
+            .map(|line| line.split(' ').next().unwrap().parse().unwrap())
+            .collect();
+        (value("from="), value("next="), numbers)
+    };
+    let (mut from, mut seen) = (0, Vec::new());
+    loop {
+        let (begun, next, numbers) = read(from);
+        assert_eq!(begun, from.max(1000));
+        seen.extend(numbers);
+        if next == 1400 {
+            break;
+        }
+        assert!(next > from);
+        from = next;
+    }
+    assert_eq!(seen, (0..400).collect::<Vec<_>>());
+    for from in 1000..1400 {
+        read(from);
+    }
+    assert_eq!(read(usize::MAX), (1400, 1400, Vec::new()));
+    let end = executor.execute(&"build shop 4".parse().unwrap()).unwrap();
+    assert!(end.ends_with("399 FEED_TOKEN [hidden]") && !end.contains("journal running"));
     fs::remove_dir_all(&root).unwrap();
 }
 

@@ -275,6 +275,27 @@ impl Store {
         ids.into_iter().map(|id| self.job(id)).collect()
     }
 
+    /// Erase the jobs of this target that ended that many seconds ago, among those
+    /// whose action looks like `pattern`. For readings repeated every few seconds:
+    /// each one only has a meaning until the next.
+    pub fn forget(&mut self, target: &str, pattern: &str, age: u64) -> Result<usize, StoreError> {
+        let age = i64::try_from(age).unwrap_or(i64::MAX);
+        let tx = self.write()?;
+        let old = "SELECT id FROM jobs WHERE target = ?1 AND action GLOB ?2
+             AND state IN ('succeeded', 'failed', 'cancelled')
+             AND (SELECT MAX(at) FROM transitions WHERE job = jobs.id) <= unixepoch() - ?3";
+        let ids = tx
+            .prepare(old)?
+            .query_map(params![target, pattern, age], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        for id in &ids {
+            tx.execute("DELETE FROM transitions WHERE job = ?1", [id])?;
+            tx.execute("DELETE FROM jobs WHERE id = ?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(ids.len())
+    }
+
     /// The job running on this target, if any.
     pub fn running(&self, target: &str) -> Result<Option<Job>, StoreError> {
         let id = self

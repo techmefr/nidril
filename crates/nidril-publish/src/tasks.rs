@@ -2,7 +2,7 @@
 //! served, from the release to come while the live one still answers, and a
 //! cache to warm after, from the live one.
 
-use crate::{build, builds::tail, pipeline::Publisher, stages::clear, Outcome};
+use crate::{build, builds::tail, pipeline::Publisher, progress, stages::clear, Outcome};
 use nidril_core::Revision;
 use std::{
     fs::{self, OpenOptions},
@@ -20,6 +20,7 @@ impl Publisher {
         let Some(before) = &self.config.before else {
             return Ok(());
         };
+        self.begin(id, progress::BEFORE);
         clear(&before.root)?;
         fs::create_dir(&before.root)?;
         nidril_static::deploy(&before.root, artifact, release, &self.policy()?)?;
@@ -36,6 +37,7 @@ impl Publisher {
         let Some(after) = &self.config.after else {
             return report;
         };
+        self.begin(id, progress::AFTER);
         let word = match self.task(id, "after", &after.run, &after.log, after.seconds) {
             Ok(true) => "done",
             Ok(false) => "failed",

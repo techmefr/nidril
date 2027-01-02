@@ -51,6 +51,7 @@ mod declare;
 mod dns;
 mod figures;
 mod inbox;
+mod journal;
 pub mod procfile;
 pub mod proposal;
 mod rules;
@@ -63,6 +64,7 @@ pub use databases::Database;
 pub use decisions::Decision;
 pub use declare::{Change, Kind, Plan, APPLICATIONS};
 pub use dns::Dns;
+use journal::Journal;
 pub use script::Script;
 pub use silence::Silence;
 pub use stages::Step;
@@ -213,6 +215,8 @@ pub enum Action {
     Build {
         name: String,
         id: u32,
+        /// The line to read on from, while it is being written.
+        from: Option<usize>,
     },
     Previews,
     /// How far each release shown by steps has gone, beside the live one.
@@ -421,6 +425,12 @@ impl FromStr for Action {
             ["build", name, id] if is_name(name) => Ok(Self::Build {
                 name: (*name).into(),
                 id: id.parse().map_err(|_| Refused)?,
+                from: None,
+            }),
+            ["build", name, id, from] if is_name(name) => Ok(Self::Build {
+                name: (*name).into(),
+                id: id.parse().map_err(|_| Refused)?,
+                from: Some(from.parse().map_err(|_| Refused)?),
             }),
             ["previews"] => Ok(Self::Previews),
             ["stages"] => Ok(Self::Stages),
@@ -552,7 +562,10 @@ impl fmt::Display for Action {
             Self::Updates => f.write_str("updates"),
             Self::Visits(name) => write!(f, "visits {name}"),
             Self::Builds(name) => write!(f, "builds {name}"),
-            Self::Build { name, id } => write!(f, "build {name} {id}"),
+            Self::Build { name, id, from } => {
+                write!(f, "build {name} {id}")?;
+                from.map_or(Ok(()), |from| write!(f, " {from}"))
+            }
             Self::Previews => f.write_str("previews"),
             Self::Stages => f.write_str("stages"),
             Self::Pages => f.write_str("pages"),
@@ -1590,10 +1603,13 @@ impl Executor {
                     .published(name, "board")
                     .map(|text| text.trim_end().into())
             }
-            Action::Build { name, id } => {
-                return self
-                    .published(name, &format!("log-{id}"))
-                    .map(|text| newest(text.trim_end()))
+            Action::Build { name, id, from } => {
+                let file = self.published(name, &format!("log-{id}"))?;
+                let journal = Journal::parse(&file);
+                return Ok(match from {
+                    Some(from) => journal.after(*from, masked),
+                    None => newest(journal.text.trim_end()),
+                });
             }
             Action::Previews => return self.previews(),
             Action::Stages => return stages::list(&self.desks, "status"),

@@ -7,6 +7,7 @@ use crate::{
     config::{Config, Previews, Secrets},
     digest,
     events::Event,
+    progress::{self, Marks},
     pushed, Outcome,
 };
 use nidril_core::{
@@ -210,6 +211,7 @@ impl Publisher {
             "content" => None,
             _ => return Err("unknown job".into()),
         };
+        self.begin(job.id, progress::FETCH);
         let tree = self.config.state.join("tree");
         let live = self.served_commit(store)?;
         let commit = build::checkout(&self.config, &tree, commit.as_ref(), live.as_ref())?;
@@ -263,6 +265,7 @@ impl Publisher {
                 public: self.secrets.public.clone(),
             },
         };
+        self.begin(job.id, progress::FETCH);
         let tree = self.config.state.join("tree");
         // A branch under review may be rewritten: nothing is too old.
         let commit = build::checkout(&publisher.config, &tree, Some(commit), None)?;
@@ -343,7 +346,12 @@ impl Publisher {
         release: &Revision,
         prefix: &str,
     ) -> Outcome<String> {
-        let is_halted = || store.cancel_requested(job.id).unwrap_or(false);
+        let marks = Marks::new(self, job.id);
+        let is_halted = || {
+            marks.look();
+            store.cancel_requested(job.id).unwrap_or(false)
+        };
+        self.begin(job.id, progress::BUILD);
         // Read first: once built, what git runs there is up to the code.
         let state = pushed::state(tree, job).map(|state| format!("\nstate={state}"));
         let output = build::run(
@@ -352,7 +360,10 @@ impl Publisher {
             tree,
             &self.log(job.id),
             &is_halted,
-        )?;
+        );
+        marks.look();
+        let output = output?;
+        self.begin(job.id, progress::CHECK);
         let marker = output.join(RELEASE_FILE);
         // Never write through a link the build may have left there.
         let _ = fs::remove_file(&marker);
@@ -404,10 +415,12 @@ impl Publisher {
     ) -> Outcome<String> {
         self.prepare(job.id, artifact, release)?;
         if self.is_staged(release)? {
+            self.begin(job.id, progress::SWITCH);
             return self.roll_out(store, job, artifact, release, &provenance);
         }
         // Kept before activating: a restart needs to know what was being done.
         store.set_output(job.id, &provenance)?;
+        self.begin(job.id, progress::SWITCH);
         self.activate(artifact, release)?;
         Ok(self.follow(job.id, provenance))
     }

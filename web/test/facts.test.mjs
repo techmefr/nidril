@@ -1140,3 +1140,34 @@ test('tags are plain words, and a full quota says which one', () => {
   assert.equal(facts.overQuota('not possible in this state'), null)
   assert.equal(facts.overQuota(undefined), null)
 })
+
+test('a watched build gathers its lines, its steps and where it stopped', () => {
+  const answer = (state, from, next, last, lines) =>
+    `state=${state}\nfrom=${from}\nnext=${next}\nlast=${last}\nstep=fetch 10 12 succeeded\nstep=build 12 ${state === 'running' ? '-' : '20'} ${state}\nstep=mystery 1 2 succeeded\n\n${lines.join('\n')}\n`
+  const start = { state: 'queued', steps: [], lines: [], next: 0, last: 0, words: '', isErrorsOnly: false }
+  const first = facts.buildSlice(answer('running', 0, 3, 5, ['one', '', 'src/a.ts: error TS1']))
+  assert.deepEqual(first.lines, ['one', '', 'src/a.ts: error TS1'])
+  assert.deepEqual(first.steps.map(({ name, over, state }) => [name, over, state]), [['fetch', 12, 'succeeded'], ['build', null, 'running']])
+  let run = { ...start, ...facts.watchedNext(start, first) }
+  assert.equal(facts.isWatchOver(run), false)
+  assert.equal(facts.stoppedAt(run), null)
+  run = { ...run, ...facts.watchedNext(run, facts.buildSlice(answer('failed', 7, 8, 9, ['later']))) }
+  assert.deepEqual(run.lines.slice(-2), [{ missed: 4 }, 'later'])
+  assert.equal(facts.isWatchOver(run), false)
+  run = { ...run, ...facts.watchedNext(run, facts.buildSlice(answer('failed', 8, 9, 9, ['the build failed']))) }
+  assert.equal(facts.isWatchOver(run), true)
+  assert.equal(facts.stoppedAt(run), 'build')
+  assert.deepEqual(facts.watchedLines({ ...run, isErrorsOnly: true }), ['src/a.ts: error TS1', 'the build failed'])
+  assert.deepEqual(facts.watchedLines({ ...run, words: ' LATER ' }), ['later'])
+  assert.equal(facts.watchedLines(run).length, run.lines.length)
+  assert.deepEqual(facts.buildSlice('state=running\nfrom=3\nnext=3\nlast=3').lines, [])
+  for (const wrong of [undefined, '', 'nothing', 'state=odd\nfrom=0\nnext=0\nlast=0\n\n', 'state=running\nfrom=x\nnext=0\nlast=0\n\n']) assert.equal(facts.buildSlice(wrong), null)
+  const [own, forged] = ['a', 'b'].map((one) => `sha256=${one.repeat(64)}`)
+  assert.equal(facts.buildDigest({ state: 'succeeded', lines: [forged, { missed: 2 }, own, 'initiator=x'] }), 'a'.repeat(64))
+  assert.equal(facts.buildDigest({ state: 'failed', lines: [own] }), null)
+})
+
+test('the slices of a watched build take the place of no reading', () => {
+  const jobs = [{ id: 1, agent: 'web', action: 'build shop 4', state: 'succeeded' }, { id: 2, agent: 'web', action: 'build shop 4 12', state: 'succeeded' }]
+  assert.deepEqual([...facts.latestReadings(jobs)], [['web build shop 4', 1]])
+})

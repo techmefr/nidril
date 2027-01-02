@@ -166,6 +166,8 @@ let
     };
   } // lib.optionalAttrs (cfg.readers ? ${name}) {
     reader = cfg.readers.${name}.program;
+  } // lib.optionalAttrs (cfg.variables.ends ? ${name}) {
+    ends = cfg.variables.ends.${name};
   } // lib.optionalAttrs app.statuses.enable {
     statuses = "${base name}/statuses/board";
   } // lib.optionalAttrs app.previews.enable {

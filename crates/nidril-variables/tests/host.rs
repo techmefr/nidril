@@ -10,6 +10,9 @@ use std::{
     path::PathBuf,
 };
 
+/// 2027-01-02.
+const TODAY: u64 = 20_820;
+
 struct Lab(PathBuf);
 
 impl Lab {
@@ -49,19 +52,19 @@ impl Lab {
 
     fn host(&self) -> Host {
         let apps = serde_json::json!({
-            "shop": { "file": self.0.join("shop/env"), "style": "raw", "unit": "podman-shop.service" },
+            "shop": { "file": self.0.join("shop/env"), "style": "raw", "ends": self.0.join("shop/ends"), "unit": "podman-shop.service" },
             "blog": { "file": self.0.join("shop/blog.env"), "style": "quoted", "unit": "nidril-site-blog.service", "publisher": "nidril-site-blog.service",
                 "build": { "file": self.0.join("shop/blog-build.env"), "every": true } },
             "page": { "file": self.0.join("shop/page.env"), "style": "quoted", "unit": "page.service", "publisher": "nidril-ship-page.service", "vault": self.0.join("vault"),
                 "build": { "file": self.0.join("shop/page-build.env"), "every": false } },
-            "front": { "file": self.0.join("shop/front.env"), "style": "quoted", "unit": "nidril-site-front.service", "publisher": "nidril-site-front.service",
+            "front": { "ends": self.0.join("shop/front-ends"), "file": self.0.join("shop/front.env"), "style": "quoted", "unit": "nidril-site-front.service", "publisher": "nidril-site-front.service",
                 "known": { "VITE_URL": "https://base.test" }, "borrowed": { "VITE_KEY": { "owner": "shop", "from": "ANON_KEY" } },
                 "together": self.0.join("shop/front-together.env"), "build": { "file": self.0.join("shop/front-build.env"), "every": true } },
             "company": { "file": self.0.join("company/env"), "style": "raw" },
             "staging": { "file": self.0.join("staging/env"), "style": "raw" },
-            "wiki": { "file": self.0.join("wiki/env"), "style": "quoted", "unit": "wiki.service",
+            "wiki": { "file": self.0.join("wiki/env"), "style": "quoted", "ends": self.0.join("wiki/ends"), "unit": "wiki.service",
                 "groups": ["company", "staging"], "together": self.0.join("wiki/together.env") },
-            "till": { "file": self.0.join("shop/till.env"), "style": "quoted", "unit": "till.service", "vault": self.0.join("vault") },
+            "till": { "ends": self.0.join("shop/till-ends"), "file": self.0.join("shop/till.env"), "style": "quoted", "unit": "till.service", "vault": self.0.join("vault") },
             "yard": { "file": self.0.join("shop/yard.env"), "style": "quoted", "unit": "yard.service", "vault": self.0.join("vault"), "outside": self.0.join("outside-names"),
                 "groups": ["company"], "together": self.0.join("shop/yard-together.env") },
             "shop@previews": { "file": self.0.join("shop/previews.env"), "style": "quoted", "unit": "nidril-preview-shop@*.service" },
@@ -71,6 +74,7 @@ impl Lab {
             base: self.0.join("base"),
             key: key(&self.0.join("key")).unwrap(),
             systemctl: self.0.join("systemctl"),
+            today: TODAY,
         }
     }
 
@@ -78,6 +82,12 @@ impl Lab {
         fs::write(self.0.join("base/inbox").join(id), request).unwrap();
         self.host().run().unwrap();
         fs::read_to_string(self.0.join("base/done").join(id)).unwrap()
+    }
+
+    fn pass_to(&self, today: u64) {
+        let mut host = self.host();
+        host.today = today;
+        host.run().unwrap();
     }
 
     fn sealed(&self, app: &str, name: &str, value: &str) -> String {
@@ -540,4 +550,152 @@ fn a_front_follows_the_public_key_of_its_backend_and_refuses_a_secret_one() {
     assert!(lab
         .read("shop/front-build.env")
         .starts_with("VITE_KEY=sb_publishable_abc\n"));
+}
+
+#[test]
+fn a_variable_ends_is_told_and_is_good_again_once_replaced() {
+    let lab = Lab::new("ends");
+    fs::write(lab.0.join("shop/env"), "TOKEN=canary\nOTHER=1\n").unwrap();
+    let noted = lab.ask("1-0", "until shop TOKEN 2027-01-20 90\n");
+    assert!(noted.starts_with("ok\nnoted"), "{noted}");
+    let status = lab.read("base/status");
+    assert!(status.contains("\ndates=on\n"), "{status}");
+    let told = "\nends shop TOKEN 2027-01-20 90 2027-01-02 good\n";
+    assert!(status.contains(told), "{status}");
+    assert_eq!(lab.read("shop/ends"), "TOKEN - 2027-01-20\n");
+    assert!(!lab.read("calls").contains("restart"));
+    assert!(!(lab.read("base/ends.json") + &status).contains("canary"));
+    let mode = |path: &str| fs::metadata(lab.0.join(path)).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode("base/ends.json"), mode("shop/ends")), (0o600, 0o644));
+
+    for (days, state) in [(10, "good"), (11, "ending"), (18, "ending"), (19, "ended")] {
+        lab.pass_to(TODAY + days);
+        let line = format!("ends shop TOKEN 2027-01-20 90 2027-01-02 {state}\n");
+        let status = lab.read("base/status");
+        assert!(status.contains(&line), "{days}: {status}");
+    }
+
+    let asked = format!("set shop TOKEN {}", lab.sealed("shop", "TOKEN", "fresh"));
+    assert!(lab.ask("2-0", &asked).starts_with("ok"));
+    let line = "ends shop TOKEN never 90 2027-01-02 good\n";
+    assert!(lab.read("base/status").contains(line));
+    assert_eq!(lab.read("shop/ends"), "");
+    lab.pass_to(TODAY + 90);
+    assert!(lab.read("base/status").contains("2027-01-02 due\n"));
+    assert_eq!(lab.read("shop/ends"), "", "a reminder refuses nothing");
+
+    assert!(lab
+        .ask("3-0", "until shop TOKEN never never")
+        .starts_with("ok"));
+    assert!(!lab.read("base/status").contains("ends shop"));
+}
+
+#[test]
+fn a_revoked_variable_stays_so_until_another_value_comes() {
+    let lab = Lab::new("revoked");
+    fs::write(lab.0.join("shop/env"), "TOKEN=1\nOTHER=1\n").unwrap();
+    assert!(lab.ask("1-0", "revoke shop TOKEN").starts_with("ok"));
+    assert_eq!(lab.read("shop/env"), "TOKEN=1\nOTHER=1\n");
+    assert!(lab
+        .ask("1-1", "until shop TOKEN never never")
+        .starts_with("ok"));
+    assert!(lab
+        .ask("1-2", "until shop TOKEN 2028-01-01 never")
+        .starts_with("ok"));
+    assert_eq!(lab.read("shop/ends"), "TOKEN - revoked\n");
+    assert!(!lab.read("calls").contains("restart"));
+    let wrong = lab.sealed("shop", "OTHER", "x");
+    assert!(lab
+        .ask("1-3", &format!("set shop TOKEN {wrong}"))
+        .starts_with("failed"));
+    assert_eq!(lab.read("shop/ends"), "TOKEN - revoked\n");
+
+    let values = lab.sealed("shop", "OTHER,TOKEN", "2\n2");
+    let import = format!("import shop OTHER,TOKEN {values}");
+    assert!(lab.ask("1-4", &import).starts_with("ok"));
+    assert_eq!(lab.read("shop/ends"), "");
+
+    assert!(lab.ask("1-5", "revoke shop TOKEN").starts_with("ok"));
+    assert!(lab.ask("1-6", "unset shop TOKEN").starts_with("ok"));
+    assert_eq!(lab.read("shop/ends"), "");
+    assert!(lab.ask("1-7", "revoke shop OTHER").starts_with("ok"));
+    fs::write(lab.0.join("shop/env"), "").unwrap();
+    lab.pass_to(TODAY);
+    assert_eq!(lab.read("shop/ends"), "", "a name removed by hand is gone");
+}
+
+#[test]
+fn an_end_that_is_not_acceptable_changes_nothing() {
+    let lab = Lab::new("no-end");
+    fs::write(lab.0.join("shop/env"), "TOKEN=1\n").unwrap();
+    fs::write(lab.0.join("shop/previews.env"), "TOKEN=1\n").unwrap();
+    for (at, request) in [
+        "until shop TOKEN 2027-01-01 never",
+        "until shop TOKEN 2047-01-01 never",
+        "until shop TOKEN 2027-02-30 never",
+        "until shop TOKEN never 0",
+        "until shop TOKEN never 3651",
+        "until shop TOKEN",
+        "until shop ABSENT 2027-02-01 never",
+        "until nope TOKEN 2027-02-01 never",
+        "until shop@previews TOKEN 2027-02-01 never",
+        "revoke shop ABSENT",
+        "revoke shop",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let answer = lab.ask(&format!("{at}-0"), request);
+        assert!(answer.starts_with("failed\n"), "{request}: {answer}");
+    }
+    assert!(!lab.read("base/status").contains("ends "));
+    assert!(lab
+        .ask("20-0", "until shop TOKEN 2027-01-02 never")
+        .starts_with("ok"));
+
+    fs::write(lab.0.join("base/ends.json"), "nothing readable").unwrap();
+    assert!(lab.host().run().is_err());
+    assert_eq!(lab.read("shop/ends"), "TOKEN - 2027-01-02\n");
+}
+
+#[test]
+fn an_end_follows_a_variable_to_those_who_are_given_it() {
+    let lab = Lab::new("ends-given");
+    fs::write(lab.0.join("company/env"), "MAIL=1\nZONE=1\n").unwrap();
+    fs::write(lab.0.join("staging/env"), "ZONE=2\n").unwrap();
+    fs::write(lab.0.join("wiki/env"), "OWN=1\n").unwrap();
+    fs::write(lab.0.join("shop/env"), "ANON_KEY=1\n").unwrap();
+    assert!(lab.ask("1-0", "revoke company MAIL").starts_with("ok"));
+    assert!(lab.ask("1-1", "revoke company ZONE").starts_with("ok"));
+    assert!(lab
+        .ask("1-2", "until shop ANON_KEY 2027-02-01 never")
+        .starts_with("ok"));
+    // The one of the last group is given in place of the revoked one.
+    assert_eq!(lab.read("wiki/ends"), "MAIL company revoked\n");
+    assert_eq!(lab.read("shop/front-ends"), "VITE_KEY shop 2027-02-01\n");
+    fs::write(lab.0.join("wiki/env"), "OWN=1\nMAIL=2\n").unwrap();
+    lab.pass_to(TODAY);
+    assert_eq!(lab.read("wiki/ends"), "");
+}
+
+#[test]
+fn an_end_holds_for_the_vault_even_while_it_is_away() {
+    let lab = Lab::new("ends-vault");
+    fs::write(lab.0.join("vault-names"), "KEY\n").unwrap();
+    assert!(lab.ask("1-0", "revoke till KEY").starts_with("ok"));
+    assert_eq!(lab.read("shop/till-ends"), "KEY - revoked\n");
+    let vault = fs::read(lab.0.join("vault")).unwrap();
+    fs::write(lab.0.join("vault"), "#!/bin/sh\nexit 1\n").unwrap();
+    lab.pass_to(TODAY);
+    assert_eq!(lab.read("shop/till-ends"), "KEY - revoked\n");
+    assert!(lab
+        .read("base/status")
+        .contains("ends till KEY never never 2027-01-02 revoked"));
+    assert!(lab
+        .ask("1-1", "until till KEY 2027-02-01 never")
+        .starts_with("failed"));
+    fs::write(lab.0.join("vault"), vault).unwrap();
+    let asked = format!("set till KEY {}", lab.sealed("till", "KEY", "new"));
+    assert!(lab.ask("1-2", &asked).starts_with("ok"));
+    assert_eq!(lab.read("shop/till-ends"), "");
 }

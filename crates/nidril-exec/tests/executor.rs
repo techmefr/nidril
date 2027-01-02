@@ -568,6 +568,38 @@ fn a_sealed_variable_is_passed_on_and_its_answer_told() {
             other => panic!("{other}"),
         }
     }
+    for right in [
+        "until shop TOKEN 2027-02-28 never",
+        "until shop TOKEN never 90",
+        "until shop TOKEN never never",
+        "revoke shop TOKEN",
+    ] {
+        match right.parse::<Action>().unwrap() {
+            Action::Variable(variable) => {
+                assert_eq!(variable.application(), "shop");
+                assert_eq!(variable.to_string(), right);
+            }
+            other => panic!("{other}"),
+        }
+    }
+    for wrong in [
+        "until shop TOKEN",
+        "until shop TOKEN 2027-02-28",
+        "until shop TOKEN 2027-02-29 never",
+        "until shop TOKEN tomorrow never",
+        "until shop TOKEN never 0",
+        "until shop TOKEN never 090",
+        "until shop TOKEN never +90",
+        "until shop TOKEN never 3651",
+        "until shop A-B never 90",
+        "until shop@previews TOKEN never 90",
+        "until ../x TOKEN never 90",
+        "revoke shop",
+        "revoke shop TOKEN now",
+        "revoke shop@forge TOKEN",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
     let many: Vec<String> = (0..65).map(|n| format!("V{n}")).collect();
     for wrong in [
         format!("import shop A,A {sealed}"),

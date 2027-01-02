@@ -1,6 +1,7 @@
 //! Variables of applications. The value comes sealed for the host: this program
 //! passes it on and cannot read it.
 
+use nidril_core::day;
 use std::fmt;
 
 /// A public key and a tag around at least nothing, and around the longest value.
@@ -15,9 +16,30 @@ pub struct Variable {
     application: String,
     /// Several, each once and with a comma between them, when they come together.
     name: String,
-    is_import: bool,
-    /// `None` removes it.
-    sealed: Option<String>,
+    what: What,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum What {
+    Set(String),
+    Import(String),
+    Unset,
+    /// The last day it is good, and every how many days to replace it.
+    Until(String, String),
+    /// Refused from now on, until another value comes.
+    Revoke,
+}
+
+const NEVER: &str = "never";
+const MOST_DAYS: u16 = 3650;
+
+fn is_last(text: &str) -> bool {
+    text == NEVER || day::read(text).is_some()
+}
+
+fn is_delay(text: &str) -> bool {
+    let is_right = |days: &u16| (1..=MOST_DAYS).contains(days) && days.to_string() == text;
+    text == NEVER || text.parse().ok().as_ref().is_some_and(is_right)
 }
 
 /// What the previews of an application are given, and what tells the forge about
@@ -68,7 +90,7 @@ fn is_sealed(text: &str, lengths: &std::ops::RangeInclusive<usize>) -> bool {
 
 impl Variable {
     pub(crate) fn parse(words: &[&str]) -> Option<Self> {
-        let (application, name, sealed) = match words {
+        let (application, name, what) = match words {
             ["import", application, names, sealed]
                 if is_holder(application)
                     && are_variables(names)
@@ -77,21 +99,29 @@ impl Variable {
                 return Some(Self {
                     application: (*application).into(),
                     name: (*names).into(),
-                    is_import: true,
-                    sealed: Some((*sealed).into()),
+                    what: What::Import((*sealed).into()),
                 })
             }
             ["set", application, name, sealed] if is_sealed(sealed, &SEALED) => {
-                (application, name, Some((*sealed).into()))
+                (application, name, What::Set((*sealed).into()))
             }
-            ["unset", application, name] => (application, name, None),
+            ["unset", application, name] => (application, name, What::Unset),
+            // What a preview or the host itself is given is never published.
+            ["until", application, name, last, days]
+                if super::is_name(application) && is_last(last) && is_delay(days) =>
+            {
+                let what = What::Until((*last).into(), (*days).into());
+                (application, name, what)
+            }
+            ["revoke", application, name] if super::is_name(application) => {
+                (application, name, What::Revoke)
+            }
             _ => return None,
         };
         (is_holder(application) && is_variable(name)).then(|| Self {
             application: (*application).into(),
             name: (*name).into(),
-            is_import: false,
-            sealed,
+            what,
         })
     }
 
@@ -104,12 +134,16 @@ impl Variable {
 impl fmt::Display for Variable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self {
-            application, name, ..
+            application,
+            name,
+            what,
         } = self;
-        match &self.sealed {
-            Some(sealed) if self.is_import => write!(f, "import {application} {name} {sealed}"),
-            Some(sealed) => write!(f, "set {application} {name} {sealed}"),
-            None => write!(f, "unset {application} {name}"),
+        match what {
+            What::Import(sealed) => write!(f, "import {application} {name} {sealed}"),
+            What::Set(sealed) => write!(f, "set {application} {name} {sealed}"),
+            What::Unset => write!(f, "unset {application} {name}"),
+            What::Until(last, days) => write!(f, "until {application} {name} {last} {days}"),
+            What::Revoke => write!(f, "revoke {application} {name}"),
         }
     }
 }

@@ -3,6 +3,7 @@
 const place = { organisation: 'exemple', project: 'site', environment: 'production' }
 
 const NOW = Math.floor(Date.now() / 1000)
+const day = (from) => new Date((NOW + from * 86400) * 1000).toISOString().slice(0, 10)
 
 const flaw = (application, id, state, words, more = {}) => {
   const [severity, score, name, version, fixed] = words.split(' ')
@@ -197,7 +198,7 @@ const OUTPUTS = {
   13: 'ActiveState=active\nNRestarts=1\nMemoryCurrent=134217728',
   27: `at=${NOW}\nwiki newer ${NOW - 86400}\nnight wiki ok ${NOW - 604800}`,
   26: `tool=fail2ban\nat=${NOW}\nnever=127.0.0.1,100.64.0.0/10\nstate=up\nwatch sshd\nwatch nidril-web\nblocked 203.0.113.9 nidril-web ${NOW + 1800}\nblocked 2001:db8::7 sshd ${NOW + 7200}`,
-  22: 'key=demo\ngroup host@assistant\ngroup company\nset company MAIL_HOST\nset company STRIPE_KEY\ngroup courriel\nset courriel SMTP_FROM\nset courriel SMTP_HOST\nset courriel SMTP_PASSWORD\nset courriel SMTP_PORT\nset courriel SMTP_SECURE\nset courriel SMTP_USER\napp shop\nlent shop NUXT_PUBLIC_API_URL\nlent shop NUXT_PUBLIC_ANON_KEY\nbuild shop public\nfrom shop company\nset shop MAIL_PASSWORD\nset shop STRIPE_KEY\nvault shop\noutside shop equipe vault read\ngiven shop SEARCH_KEY\napp shop@previews\nset shop@previews STRIPE_KEY\napp wiki\napp shop@forge\nset shop@forge TOKEN\napp blog@forge\napp shop@webhook\ngroup host@journals\ngroup host@traces\ngroup host@events\nset host@events URL\nset host@events SECRET\ngroup host@alerts\nset host@alerts URL',
+  22: `key=demo\ndates=on\nends shop MAIL_PASSWORD ${day(-3)} 90 ${day(-93)} ended\nends shop STRIPE_KEY ${day(5)} never ${day(-200)} ending\nends courriel SMTP_PASSWORD never 180 ${day(-185)} due\nends company STRIPE_KEY ${day(200)} never ${day(-10)} good\ngroup host@assistant\ngroup company\nset company MAIL_HOST\nset company STRIPE_KEY\ngroup courriel\nset courriel SMTP_FROM\nset courriel SMTP_HOST\nset courriel SMTP_PASSWORD\nset courriel SMTP_PORT\nset courriel SMTP_SECURE\nset courriel SMTP_USER\napp shop\nlent shop NUXT_PUBLIC_API_URL\nlent shop NUXT_PUBLIC_ANON_KEY\nbuild shop public\nfrom shop company\nset shop MAIL_PASSWORD\nset shop STRIPE_KEY\nvault shop\noutside shop equipe vault read\ngiven shop SEARCH_KEY\napp shop@previews\nset shop@previews STRIPE_KEY\napp wiki\napp shop@forge\nset shop@forge TOKEN\napp blog@forge\napp shop@webhook\ngroup host@journals\ngroup host@traces\ngroup host@events\nset host@events URL\nset host@events SECRET\ngroup host@alerts\nset host@alerts URL`,
   21: 'at=1767225600\nlast=1767225600\nfailed=-\nnext=1767312000\nstorage=ok\nplace=here\nkey=-\nsize=734003200\ncopies=11\ntrial=ok 1767225600 48\ndatabase notes\nfiles wiki\ncold mediatheque\ncontroller nidril\nrestorable notes\nrestorable wiki\ncopy 1a2b3c4d 1767139200\ncopy 5e6f7a8b 1767225600\naside wiki 1767229200\nrestore wiki 5e6f7a8b done 1767229200',
   20: 'enabled=yes\nopenable=80,443,8443\ntcp 22 host\ntcp 80 console\ntcp 443 console\nudp 51820 host\ntcp 9100 host wg0',
   19: 'at=1767225600\nauthority TUlJQg==\nshop.example.org valid 4102444800\nold.example.org untrusted 4102444800',

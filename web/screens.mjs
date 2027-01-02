@@ -1728,13 +1728,31 @@ export function screens({ t, element, button, when, soon, act }) {
   const isConfigured = (one) => !one.isGroup && !isOfAssistant(one) && !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfEvents(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
   const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
 
+  const END_BADGES = { revoked: 'failed', ended: 'failed', ending: 'awaiting_approval', due: 'awaiting_approval', good: 'succeeded' }
+  const END_ORDER = ['revoked', 'ended', 'ending', 'due']
+  const endDay = (date) => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'medium', timeZone: 'UTC' }).format(Date.parse(`${date}T00:00:00Z`))
+  const endWords = ({ until, every }) => [...(until ? [t('endUntil').replace('{date}', endDay(until))] : []), ...(every ? [t('endEvery').replace('{days}', String(every))] : [])].join(' · ')
+  const endBadge = ({ state }) => element('span', t(`end_${state}`), `badge ${END_BADGES[state]}`)
+  const replaceOf = ({ agent, key, application, isDated, ends }, name) => button(t('replaceVariable'), () => act.setVariable({ agent, key, application, name, isDated, end: ends[name] }))
+
+  // What no longer lets anything be published, then what soon will not.
+  const endsPanel = (list) => {
+    const told = list.flatMap((one) => Object.entries(one.ends).filter(([, end]) => end.state !== 'good').map(([name, end]) => ({ one, name, end })))
+    if (!told.length) return []
+    const rows = told.toSorted((a, b) => END_ORDER.indexOf(a.end.state) - END_ORDER.indexOf(b.end.state)).map(({ one, name, end }) => [element('code', name), one.application, endBadge(end), endWords(end) || '—', one.agent, one.key ? replaceOf(one, name) : ''])
+    return [panel(t('variableEnds'), table(t('variableEnds'), ['name', 'service', 'state', 'variableEnd', 'agent', 'commands'], rows, 'noMatch'), null, t('variableEndsNote'))]
+  }
+
   const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application, more = []) => {
     const { agent, key, application, variables } = one
     const note = [agent, ...(one.isKept ? [t('inVault')] : []), ...(one.outside && !one.outside.isRead ? [t('storeUnread').replace('{store}', one.outside.store)] : []), ...(isOfPreviews(one) ? [t('previewVariablesNote')] : []), ...(one.built ? [t(`built_${one.built}`)] : [])].join(' · ')
-    const add = key ? box('div', 'actions', button(t('importVariables'), () => act.importVariables({ agent, key, application, variables })), button(t('addVariable'), () => act.setVariable({ agent, key, application })), ...more) : null
+    const add = key ? box('div', 'actions', button(t('importVariables'), () => act.importVariables({ agent, key, application, variables })), button(t('addVariable'), () => act.setVariable({ agent, key, application, isDated: one.isDated })), ...more) : null
     const rows = variables.map((name) => {
-      const commands = key ? [button(t('replaceVariable'), () => act.setVariable({ agent, key, application, name })), button(t('removeVariable'), () => act.unsetVariable({ agent, application, name }), 'danger')] : []
-      return [element('code', name), element('span', t('hiddenValue'), 'muted'), box('div', 'actions', ...commands)]
+      const end = one.ends[name]
+      const bounds = one.isDated ? [button(t('variableEnd'), () => act.limitVariable({ agent, application, name, end })), ...(end?.isRevoked ? [] : [button(t('revokeVariable'), () => act.revokeVariable({ agent, application, name }), 'danger')])] : []
+      const commands = key ? [replaceOf(one, name), ...bounds, button(t('removeVariable'), () => act.unsetVariable({ agent, application, name }), 'danger')] : []
+      const value = end ? box('div', null, endBadge(end), element('small', endWords(end), 'muted block-text')) : element('span', t('hiddenValue'), 'muted')
+      return [element('code', name), value, box('div', 'actions', ...commands)]
     })
     const inherited = one.inherited.map(({ name, group }) => [element('code', name), element('span', t('fromGroup').replace('{group}', group), 'muted'), ''])
     const lent = (one.lent ?? []).filter((name) => !variables.includes(name)).map((name) => [element('code', name), element('span', t('fromApplication'), 'muted'), ''])
@@ -1793,6 +1811,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('key', t('secrets'), String(all.reduce((total, one) => total + one.variables.length, 0)), t('allMachines')), stat('package', t('services'), String(all.filter(isConfigured).length), t('allMachines'))),
       element('p', t('secretsNote'), 'notice calm'),
+      ...endsPanel(found),
       ...(found.length || forges.length ? found.map((one) => (one.isGroup ? groupPanel(data, one, every) : variablesPanel(one))) : [nothing('noMatch')]),
       ...groupsPanel(data, every),
       ...(forges.length ? [forgePanel(forges)] : []),

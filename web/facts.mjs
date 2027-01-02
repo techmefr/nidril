@@ -1017,8 +1017,33 @@ export function firewall(output) {
   return { isEnabled, rules, trusted, closed: names(values.openable).filter((port) => !isOpen(port)) }
 }
 
+const NEVER = 'never'
+const END_SOON = 7
+const MOST_END_DAYS = 3650
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+const dayOf = (date) => Date.parse(`${date}T00:00:00Z`) / 1000 / DAY
+
+// As the host reads it: good until the end of its last day, in UTC.
+function endState({ until, every, since, isRevoked }, now) {
+  const today = Math.floor(now / DAY)
+  if (isRevoked) return 'revoked'
+  if (until && dayOf(until) < today) return 'ended'
+  if (until && dayOf(until) - today <= END_SOON) return 'ending'
+  return every && dayOf(since) + every <= today ? 'due' : 'good'
+}
+
+const dateOf = (now) => new Date(now * 1000).toISOString().slice(0, 10)
+
+// What is asked of the host for a last day and a number of days, or nothing.
+export function endText({ until, every }, now) {
+  const days = every === '' ? null : Number(every)
+  const isDay = until === '' || (DATE.test(until) && Number.isFinite(dayOf(until)) && dayOf(until) >= Math.floor(now / DAY))
+  const isCount = days === null || (Number.isInteger(days) && days >= 1 && days <= MOST_END_DAYS)
+  return isDay && isCount ? `${until || NEVER} ${days ?? NEVER}` : null
+}
+
 // The names read on the host, then what was changed from here since.
-export function variables(reading, agent, jobs) {
+export function variables(reading, agent, jobs, now = Date.now() / 1000) {
   if (!reading) return null
   const lines = reading.output.split('\n').filter(Boolean)
   const key = lines.find((line) => line.startsWith('key='))?.slice('key='.length) ?? null
@@ -1029,6 +1054,15 @@ export function variables(reading, agent, jobs) {
   const built = new Map(words.filter(([kind, , which]) => kind === 'build' && ['every', 'public'].includes(which)).map(([, name, which]) => [name, which]))
   const isKept = new Set(words.filter(([kind]) => kind === 'vault').map(([, name]) => name))
   for (const [kind, name, variable] of words) if (kind === 'set') applications.get(name)?.add(variable)
+  const ends = new Map()
+  const bound = (until, every) => ({ until: until === NEVER ? null : until, every: every === NEVER ? null : Number(every) })
+  for (const [kind, name, variable, until, every, since, state] of words) if (kind === 'ends') ends.set(`${name} ${variable}`, { ...bound(until, every), since, isRevoked: state === 'revoked' })
+  const isDated = lines.includes('dates=on')
+  const replace = (at) => {
+    const every = ends.get(at)?.every
+    if (every) ends.set(at, { until: null, every, since: dateOf(now), isRevoked: false })
+    else ends.delete(at)
+  }
   const lentTo = (name) => words.filter(([kind, taker]) => kind === 'lent' && taker === name).map(([, , variable]) => variable)
   const outsideOf = (name) => {
     const [, , store, tool, state] = words.find(([kind, taker]) => kind === 'outside' && taker === name) ?? []
@@ -1036,7 +1070,13 @@ export function variables(reading, agent, jobs) {
   }
   const since = newestFirst(jobs.filter((job) => job.agent === agent && job.id > reading.id && job.state === 'succeeded')).reverse()
   for (const job of since) {
-    const [verb, name, variable] = job.action.split(' ')
+    const [verb, name, variable, until, every] = job.action.split(' ')
+    const at = `${name} ${variable}`
+    const before = ends.get(at) ?? { until: null, every: null, since: dateOf(now), isRevoked: false }
+    if (verb === 'until') ends.set(at, { ...before, ...bound(until, every) })
+    if (verb === 'revoke') ends.set(at, { ...before, isRevoked: true })
+    if (verb === 'unset') ends.delete(at)
+    if (verb === 'set' || verb === 'import') for (const one of (variable ?? '').split(',')) replace(`${name} ${one}`)
     if (verb === 'set') applications.get(name)?.add(variable)
     if (verb === 'import') for (const one of (variable ?? '').split(',')) applications.get(name)?.add(one)
     if (verb === 'unset') applications.get(name)?.delete(variable)
@@ -1047,7 +1087,8 @@ export function variables(reading, agent, jobs) {
     const given = new Map(groupsOf(name).flatMap((group) => [...(applications.get(group) ?? [])].map((variable) => [variable, group])))
     return [...given].filter(([variable]) => !own.has(variable)).map(([variable, group]) => ({ name: variable, group })).sort((a, b) => a.name.localeCompare(b.name))
   }
-  const listed = [...applications].map(([name, names]) => ({ name, variables: [...names].sort(), isGroup: isGroup.has(name), isApart: isApart.has(name), isKept: isKept.has(name), built: built.get(name) ?? null, groups: groupsOf(name), inherited: inheritedBy(name, names), lent: lentTo(name), outside: outsideOf(name) }))
+  const endsOf = (name, names) => Object.fromEntries([...names].map((one) => [one, ends.get(`${name} ${one}`)]).filter(([, end]) => end && (end.until || end.every || end.isRevoked)).map(([one, end]) => [one, { ...end, state: endState(end, now) }]))
+  const listed = [...applications].map(([name, names]) => ({ name, ends: endsOf(name, names), isDated: isDated && !name.includes('@'), variables: [...names].sort(), isGroup: isGroup.has(name), isApart: isApart.has(name), isKept: isKept.has(name), built: built.get(name) ?? null, groups: groupsOf(name), inherited: inheritedBy(name, names), lent: lentTo(name), outside: outsideOf(name) }))
   return { key, applications: listed }
 }
 

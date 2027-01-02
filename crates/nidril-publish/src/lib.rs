@@ -11,6 +11,7 @@ mod check;
 mod config;
 mod copies;
 pub mod detect;
+mod ends;
 mod events;
 mod freeze;
 pub mod ondemand;

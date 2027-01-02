@@ -9,13 +9,18 @@ let
   keys = "/var/lib/nidril-variables-key";
   kept = lib.intersectAttrs own.applications own.vaults;
   hasVault = kept != { };
-  applications = pkgs.writeText "nidril-variables.json" (builtins.toJSON (lib.mapAttrs (name: app: app // { vault = kept.${name} or null; outside = own.outside.${name} or null; }) own.applications));
+  applications = pkgs.writeText "nidril-variables.json" (builtins.toJSON (lib.mapAttrs (name: app: app // { vault = kept.${name} or null; outside = own.outside.${name} or null; ends = own.ends.${name} or null; }) own.applications));
+  # Who publishes an application from its code, and the account that does.
+  publishers = lib.filterAttrs (name: who: lib.elem who [ "nidril-ship-${name}" "nidril-site-${name}" ])
+    (lib.mapAttrs (_: app: lib.removeSuffix ".service" (toString app.publisher)) own.applications);
+  ends = "/var/lib/nidril-ends";
 in
 {
   options.services.nidril.variables = {
     enable = lib.mkEnableOption "variables set from the console";
     vaults = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; internal = true; description = "For some applications, the command that keeps their variables instead of the file."; };
     outside = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; internal = true; description = "For some applications, where the names they are given from another store are told."; };
+    ends = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; internal = true; description = "For each application published here, where its publisher reads until when its variables are good."; };
     applications = lib.mkOption {
       default = { };
       description = "Applications whose variables may be set, never read, from the console.";
@@ -54,6 +59,7 @@ in
   };
 
   config = lib.mkIf own.enable {
+    services.nidril.variables.ends = lib.mapAttrs (name: _: "${ends}/${name}/ends") publishers;
     assertions = [{
       assertion = cfg.executor.enable;
       message = "services.nidril.variables needs services.nidril.executor.";
@@ -68,7 +74,10 @@ in
       "d ${base}/drafts 0700 nidril nidril -"
       "d ${base}/inbox 0700 nidril nidril -"
       "d ${base}/done 0750 root nidril-exec -"
-    ];
+      "d ${ends} 0755 root root -"
+    ]
+    # Names and dates, never a value: for the publisher of each and nobody else.
+    ++ lib.mapAttrsToList (name: who: "d ${ends}/${name} 0750 root ${who} -") publishers;
     systemd.paths.nidril-variables = {
       wantedBy = [ "paths.target" ];
       pathConfig.DirectoryNotEmpty = "${base}/inbox";
@@ -86,7 +95,7 @@ in
         StateDirectory = "nidril-variables-key";
         StateDirectoryMode = "0700";
         ExecStart = "${cfg.package}/bin/nidril-variables apply ${applications} ${base} ${keys}/key";
-        ReadWritePaths = [ base ] ++ lib.optional hasVault "/run/nidril-vault" ++ lib.unique (map (app: "-${dirOf app.file}") (lib.attrValues own.applications));
+        ReadWritePaths = [ base ends ] ++ lib.optional hasVault "/run/nidril-vault" ++ lib.unique (map (app: "-${dirOf app.file}") (lib.attrValues own.applications));
         NoNewPrivileges = true;
         ProtectSystem = "strict";
         ProtectHome = true;

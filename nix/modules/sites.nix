@@ -27,6 +27,8 @@ let
     check_host = site.domain;
   } // lib.optionalAttrs (cfg.readers ? ${name}) {
     reader = cfg.readers.${name}.program;
+  } // lib.optionalAttrs (cfg.variables.ends ? ${name}) {
+    ends = cfg.variables.ends.${name};
   } // lib.optionalAttrs site.statuses.enable {
     statuses = "${base name}/statuses/board";
   } // lib.optionalAttrs site.previews.enable {

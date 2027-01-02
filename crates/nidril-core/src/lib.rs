@@ -8,6 +8,7 @@ pub mod audit;
 pub mod builders;
 pub mod continuity;
 pub mod database;
+pub mod day;
 pub mod detect;
 pub mod environment_file;
 pub mod extension;

@@ -342,8 +342,29 @@ test('what another store gives is told with its name, and whether it was read', 
   assert.deepEqual(wiki.outside, { store: 'other', tool: 'infisical', isRead: true, names: [] })
 })
 
+test('the end of a variable is told, and another value clears it', () => {
+  const now = Date.parse('2027-01-10T12:00:00Z') / 1000
+  const line = (name, rest) => `set shop ${name}\nends shop ${name} ${rest}\n`
+  const output = `key=k\ndates=on\napp shop\napp shop@previews\n${line('OLD', '2027-01-09 never 2026-01-01 ended')}${line('SOON', '2027-01-10 90 2026-12-01 good')}${line('FAR', '2027-01-18 never 2026-12-01 good')}${line('DUE', 'never 30 2026-12-11 good')}${line('GONE', 'never never 2026-12-01 revoked')}set shop PLAIN`
+  const read = (...actions) => facts.variables({ id: 1, output }, 'web', actions.map((action, at) => ({ id: at + 2, agent: 'web', action, state: 'succeeded' })), now).applications
+  const states = (shop) => Object.fromEntries(Object.entries(shop.ends).map(([name, end]) => [name, end.state]))
+  const [shop, previews] = read()
+  assert.deepEqual(states(shop), { DUE: 'due', FAR: 'good', GONE: 'revoked', OLD: 'ended', SOON: 'ending' })
+  assert.deepEqual([shop.isDated, previews.isDated], [true, false])
+  const [after] = read('set shop OLD …', 'import shop GONE,SOON …', 'revoke shop PLAIN', 'until shop PLAIN 2027-03-01 never', 'until shop FAR never never')
+  assert.deepEqual(states(after), { DUE: 'due', PLAIN: 'revoked', SOON: 'good' })
+  assert.deepEqual([after.ends.SOON.until, after.ends.SOON.since], [null, '2027-01-10'])
+})
+
+test('an end is asked with a day to come and a right number of days', () => {
+  const now = Date.parse('2027-01-10T12:00:00Z') / 1000
+  const said = (until, every) => facts.endText({ until, every }, now)
+  assert.deepEqual([said('', ''), said('2027-01-10', ''), said('', '90'), said('2027-02-01', '3650')], ['never never', '2027-01-10 never', 'never 90', '2027-02-01 3650'])
+  for (const wrong of [['2027-01-09', ''], ['soon', ''], ['', '0'], ['', '1.5'], ['', '3651'], ['', 'x']]) assert.equal(said(...wrong), null)
+})
+
 test('names of variables are those of the host, then what changed since', () => {
-  const alone = { isGroup: false, isApart: false, isKept: false, built: null, groups: [], inherited: [], lent: [], outside: null }
+  const alone = { ends: {}, isDated: false, isGroup: false, isApart: false, isKept: false, built: null, groups: [], inherited: [], lent: [], outside: null }
   const reading = { id: 5, output: 'key=abc-_\napp shop\nset shop A\nset shop B\napp wiki' }
   const job = (id, action, state = 'succeeded', agent = 'web') => ({ id, agent, action, state })
   const jobs = [job(9, 'unset shop C'), job(8, 'set shop C …'), job(7, 'unset shop A'), job(6, 'set wiki D …'), job(4, 'set shop OLD …'), job(10, 'set shop E …', 'failed'), job(11, 'set shop F …', 'succeeded', 'other')]

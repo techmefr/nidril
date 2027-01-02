@@ -2342,6 +2342,66 @@ fn a_freeze_refuses_what_goes_live_with_its_reason_until_it_ends() {
 }
 
 #[test]
+fn a_variable_that_ended_or_was_revoked_refuses_what_is_new_and_nothing_else() {
+    let lab = Lab::new();
+    let ends = lab.dir.join("ends");
+    let mut config = lab.config();
+    config.ends = Some(ends.clone());
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    let build = "mkdir dist && cp page dist/index.html";
+    let event = |commit: &str| Event::Git(commit.parse().unwrap());
+    let accept = |event: &Event| publisher.accept(event).unwrap().0;
+    accept(&event(&lab.git(&["rev-parse", "HEAD"])));
+    publisher.run_next().unwrap();
+    assert_eq!(lab.live(), "one", "without a word about it, all are good");
+
+    fs::write(&ends, "TOKEN - 2999-01-01\nMAIL company 2999-01-01\n").unwrap();
+    let good = accept(&event(&lab.commit(build, "two")));
+    publisher.run_next().unwrap();
+    assert_eq!(publisher.job(good).unwrap().0, JobState::Succeeded);
+    assert_eq!(lab.live(), "two");
+
+    let waiting = accept(&event(&lab.commit(build, "three")));
+    let said = "the variable TOKEN ended on 2027-01-01: replace its value";
+    fs::write(&ends, "TOKEN - 2027-01-01\n").unwrap();
+    publisher.run_next().unwrap();
+    let refused = [
+        waiting,
+        accept(&event(&lab.commit(build, "four"))),
+        accept(&Event::Content("7".into())),
+        accept(&Event::Promote("a".repeat(40).parse().unwrap())),
+    ];
+    for id in refused {
+        let (state, report) = publisher.job(id).unwrap();
+        assert_eq!(state, JobState::Failed);
+        assert!(report.contains(said), "{report}");
+        let again = publisher.retry(id).unwrap_err().to_string();
+        assert!(again.contains(said), "{again}");
+    }
+    assert_eq!(publisher.run_next().unwrap(), None);
+    assert_eq!(lab.live(), "two");
+
+    fs::write(&ends, "MAIL company revoked\n").unwrap();
+    let again = publisher.retry(refused[1]).unwrap_err().to_string();
+    assert!(
+        again.contains("the variable MAIL, given by company, was revoked"),
+        "{again}"
+    );
+    for unreadable in ["TOKEN", "TOKEN - soon", "TOKEN - 2999-01-01 more"] {
+        fs::write(&ends, unreadable).unwrap();
+        assert!(publisher.retry(refused[1]).is_err(), "{unreadable}");
+    }
+    let root = lab.dir.join("root");
+    nidril_static::rollback(&root).unwrap();
+    assert_eq!(lab.live(), "one", "going back is not refused");
+
+    fs::write(&ends, "").unwrap();
+    publisher.retry(refused[1]).unwrap();
+    publisher.run_next().unwrap();
+    assert_eq!(lab.live(), "four");
+}
+
+#[test]
 fn a_build_is_handed_to_what_isolates_it() {
     let lab = Lab::new();
     let apart = lab.dir.join("apart.sh");

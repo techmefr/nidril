@@ -81,6 +81,7 @@ pkgs.testers.runNixOSTest {
       ''}";
     };
     environment.etc."relay.env" = { mode = "0600"; text = "SMTP_HOST=127.0.0.1\nSMTP_PORT=2525\nSMTP_SECURE=none\nSMTP_FROM=host@example.org\n"; };
+    services.nidril.variables.enable = true;
     services.nidril.variables.applications.relay = { file = "/etc/relay.env"; style = "raw"; };
     services.nidril.alerts = {
       applications = [ "fragile" ];
@@ -225,6 +226,25 @@ pkgs.testers.runNixOSTest {
     def ask(action):
         code = "import socket, sys; s = socket.socket(socket.AF_UNIX); s.connect('/run/nidril-executor/socket'); s.sendall(sys.argv[1].encode() + b'\\n'); print(s.makefile().read())"
         return host.succeed(f'runuser -u nidril-agent -- ${pkgs.python3}/bin/python3 -c "{code}" "{action}"').strip()
+
+    # A variable near its end is told once, and over once it has another date or value.
+    day = lambda days: host.succeed(f"date -u -d '{days} days' +%F").strip()
+    said = ask(f"until relay SMTP_HOST {day(3)} never")
+    assert "noted" in said, said
+    host.succeed(check + "; " + check)
+    assert count("the variable SMTP_HOST of relay ends on") == 1
+    assert "noted" in ask(f"until relay SMTP_HOST {day(60)} never")
+    host.succeed(check)
+    assert count("over: the variable SMTP_HOST of relay") == 1
+    assert "noted" in ask("revoke relay SMTP_PORT")
+    host.succeed(check + "; " + check)
+    assert count("the variable SMTP_PORT of relay was revoked") == 1
+    public = host.succeed("sed -n 's/^key=//p' /var/lib/nidril-variables/status").strip()
+    sealed = host.succeed(f"printf 2525 | nidril-variables seal {public} relay SMTP_PORT").strip()
+    assert "written" in ask(f"set relay SMTP_PORT {sealed}")
+    host.succeed(check)
+    assert count("over: the variable SMTP_PORT of relay") == 1
+    host.succeed("rm /var/tmp/told")
 
     kept = "/var/lib/nidril-silences/status"
     for silence in ["silence victim 2h moving it", "silence host 1h moving it all", "silence victim mon,tue,wed,thu,fri,sat,sun 00:00-23:59 Europe/Paris nightly work"]:

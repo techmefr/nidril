@@ -442,7 +442,7 @@ impl FromStr for Action {
             }
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
             ["variables"] => Ok(Self::Variables),
-            words @ ["set" | "unset" | "import", ..] => {
+            words @ ["set" | "unset" | "import" | "until" | "revoke", ..] => {
                 Variable::parse(words).map(Self::Variable).ok_or(Refused)
             }
             ["ports"] => Ok(Self::Ports),

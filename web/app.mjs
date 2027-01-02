@@ -1146,17 +1146,30 @@ async function changeVariable(host, action, done, after = 'variableRestart') {
 }
 
 // The value leaves this page sealed for the host, and is not kept here.
-async function setVariable({ agent, key, application, name }) {
-  const fields = [...(name ? [] : [{ name: 'variableName' }]), { name: 'variableValue', type: 'password', optional: true }]
+const endFields = (end) => [
+  { name: 'variableUntil', type: 'date', optional: true, value: end?.until ?? '' },
+  { name: 'variableEvery', type: 'number', optional: true, value: end?.every ?? '' },
+]
+const endOf = (values) => facts.endText({ until: values.variableUntil, every: values.variableEvery }, Date.now() / 1000)
+const NO_END = 'never never'
+
+// The end of the value before does not hold for the next one: it is asked again.
+async function setVariable({ agent, key, application, name, isDated, end }) {
+  const fields = [...(name ? [] : [{ name: 'variableName' }]), { name: 'variableValue', type: 'password', optional: true }, ...(isDated ? endFields({ every: end?.every }) : [])]
   const title = `${t(name ? 'replaceVariable' : 'addVariable')} · ${name ?? application}`
   const values = await ask(title, t('saveVariable'), fields, `${application} · ${agent}\n${t('variableHelp')}`)
   if (!values) return
   const wanted = name ?? values.variableName
   if (!isVariable(wanted)) return toast('failed', t('refused'), t('badVariable'))
   if (!isValue(values.variableValue)) return toast('failed', t('refused'), t('badValue'))
+  const bound = isDated ? endOf(values) : NO_END
+  if (!bound) return toast('failed', t('refused'), t('badEnd'))
   try {
     const sealed = await seal(key, application, wanted, values.variableValue)
-    await changeVariable(agent, `set ${application} ${wanted} ${sealed}`, 'variableSet')
+    const isSet = await changeVariable(agent, `set ${application} ${wanted} ${sealed}`, 'variableSet')
+    if (bound === NO_END && !end?.every) return
+    if (isSet) await changeVariable(agent, `until ${application} ${wanted} ${bound}`, 'endNoted', 'endNotedHelp')
+    else toast('running', t('variableEnd'), t('endLater'))
   } catch {
     toast('failed', t('refused'), t('notSealed'))
   }
@@ -1600,6 +1613,18 @@ async function takeGroup({ agent, application, groups }) {
   if (values) await send(agent, `share ${values.group} ${application}`)
 }
 
+async function limitVariable({ agent, application, name, end }) {
+  const values = await ask(`${t('variableEnd')} · ${name}`, t('saveVariable'), endFields(end), `${application} · ${agent}\n${t('variableEndHelp')}`)
+  if (!values) return
+  const bound = endOf(values)
+  if (!bound) return toast('failed', t('refused'), t('badEnd'))
+  await changeVariable(agent, `until ${application} ${name} ${bound}`, 'endNoted', 'endNotedHelp')
+}
+
+async function revokeVariable({ agent, application, name }) {
+  if (await ask(`${t('revokeVariable')} · ${name}`, t('revokeVariable'), [], `${application} · ${agent}\n${t('revokeVariableHelp')}`)) await changeVariable(agent, `revoke ${application} ${name}`, 'variableRevoked', 'endNotedHelp')
+}
+
 async function unsetVariable({ agent, application, name }) {
   if (await ask(`${t('removeVariable')} · ${name}`, t('removeVariable'), [], `${application} · ${agent}\n${t('removeVariableHelp')}`)) await changeVariable(agent, `unset ${application} ${name}`, 'variableGone')
 }
@@ -1786,6 +1811,8 @@ const drawn = screens({
     resend,
     importVariables,
     unsetVariable,
+    limitVariable,
+    revokeVariable,
     setAssistant,
     newGroup,
     setRelay,

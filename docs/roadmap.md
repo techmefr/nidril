@@ -107,6 +107,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A place for the files of applications, reached as S3 is, by a tool that can be changed
 - [x] Variables and secrets set from the console, sealed for their host
 - [x] External secret stores
+- [x] An end date for each variable, told before, and refused to new publications once it is over
 - [x] Container, Dockerfile and Compose workloads
 - [x] Address of an application, private or public, from the console
 - [x] Other addresses sent to it, each with its certificate

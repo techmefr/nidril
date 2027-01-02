@@ -133,6 +133,17 @@ let
         problem "access $name" "the access of $name to the controller ends on $(date -u -d "@$end" +%F): renew or revoke it"
       done < <(${pkgs.util-linux}/bin/runuser -u nidril-controller -- ${config.services.nidril.package}/bin/nidril-fleet operators-ending /var/lib/nidril-controller ${toString accessDays})
     ''}
+    ${lib.optionalString config.services.nidril.variables.enable ''
+      # One name from the first word to the last: told once, and over once replaced.
+      while read -r _ app name until every since state; do
+        case "$state" in
+          revoked) problem "variable $name $app" "the variable $name of $app was revoked: new publications are refused until its value is replaced" ;;
+          ended) problem "variable $name $app" "the variable $name of $app ended on $until: new publications are refused until its value is replaced" ;;
+          ending) problem "variable $name $app" "the variable $name of $app ends on $until: replace its value before then" ;;
+          due) problem "variable $name $app" "the variable $name of $app is to be replaced every $every days, and was on $since" ;;
+        esac
+      done < <(grep '^ends ' /var/lib/nidril-variables/status 2>/dev/null)
+    ''}
     ${lib.optionalString (isOn "memory") ''
       left=$(awk '$1 == "MemTotal:" { all = $2 } $1 == "MemAvailable:" { free = $2 } END { if (all) print int(100 * free / all) }' /proc/meminfo)
       [ "''${left:-100}" -ge ${toString cfg.memoryPercent} ] || problem memory "only $left % of the memory is left"

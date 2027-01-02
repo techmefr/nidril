@@ -147,8 +147,8 @@ impl Publisher {
         sealed: &Revision,
         initiator: &str,
     ) -> Outcome<i64> {
-        if let Some(freeze) = self.frozen()? {
-            return Err(freeze.refusal().into());
+        if let Some(refusal) = self.refused("adopt")? {
+            return Err(refusal.into());
         }
         self.approved(&self.store()?, preview, commit, sealed)?;
         let event = Event::Adopt {

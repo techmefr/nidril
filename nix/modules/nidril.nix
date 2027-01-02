@@ -19,6 +19,41 @@ let
     CapabilityBoundingSet = "";
     UMask = "0027";
   };
+  # Moves this host to another controller. What runs here is not touched.
+  hostTool = pkgs.writeShellApplication {
+    name = "nidril-host";
+    runtimeInputs = [ pkgs.coreutils pkgs.util-linux config.systemd.package cfg.package ];
+    text = ''
+      as() { runuser -u nidril-agent -- nidril-fleet "$@"; }
+      [ "$(id -u)" = 0 ] || { echo "nidril-host is run by root" >&2; exit 1; }
+      case "''${1:-} $#" in
+        "request 2")
+          as agent-request /var/lib/nidril-agent
+          install -m 0644 /var/lib/nidril-agent/next.csr "$2"
+          echo "have $2 signed by the other controller: nidril-fleet issue <dir> $2 <name> <certificate>"
+          ;;
+        "move 4")
+          given=$(mktemp -d)
+          trap 'rm -rf "''${given:?}"' EXIT
+          install -m 0644 "$2" "$given/certificate"
+          install -m 0644 "$3" "$given/authority"
+          chmod 0755 "$given"
+          # Stopped first: the former controller gives nothing more to do.
+          systemctl stop nidril-agent.service
+          done=0
+          as agent-move /var/lib/nidril-agent "$given/certificate" "$given/authority" "$4" || done=1
+          systemctl start nidril-agent.service
+          [ "$done" = 0 ] || { echo "this host still answers its former controller" >&2; exit 1; }
+          echo "this host now answers $4; revoke it on the former controller"
+          ;;
+        *)
+          echo "usage: nidril-host request <request-file>" >&2
+          echo "       nidril-host move <certificate> <authority> <controller-address>" >&2
+          exit 2
+          ;;
+      esac
+    '';
+  };
 in {
   imports = [ ./found.nix ./beside.nix ./takeover.nix ./proposals.nix ./nas.nix ./uplink.nix ./ondemand.nix ./network.nix ./indicators.nix ./authority.nix ./shares.nix ./signals.nix ./portal.nix ./silences.nix ./alerts.nix ./signatures.nix ./events.nix ./files.nix ./mail.nix ./scripts.nix ./upgrade.nix ./disks.nix ./space.nix ./accounts.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
 
@@ -53,7 +88,7 @@ in {
       controller = lib.mkOption {
         type = lib.types.str;
         default = "127.0.0.1:7443";
-        description = "Where the controller answers.";
+        description = "Where the controller answers, until nidril-host moves this host to another one.";
       };
     };
     executor = {
@@ -109,7 +144,7 @@ in {
       group = "nidril-agent";
       extraGroups = lib.optional cfg.executor.enable "nidril-exec";
     };
-    environment.systemPackages = [ cfg.package ];
+    environment.systemPackages = [ cfg.package hostTool ];
     systemd.services.nidril-agent-keys = {
       wantedBy = [ "multi-user.target" ];
       serviceConfig = hardening // {

@@ -91,6 +91,32 @@ One line per check, `ok` or `problem`; it exits with an error if anything is
 wrong. A silent agent is a problem of its own: the controller and database
 lines stay `ok`. No key is ever printed.
 
+## Giving a host to another controller
+
+Nothing is deployed again and no data moves: only the one who gives the orders changes.
+The applications, their data, their backups and what was declared stay on the host. On the
+host, as root:
+
+    nidril-host request /tmp/host.csr
+
+On the other controller, sign that request and bring back the two files it writes, the
+certificate and the authority beside it:
+
+    nidril-fleet issue /var/lib/nidril-controller host.csr edge out/edge.crt
+
+Then on the host:
+
+    nidril-host move edge.crt ca.crt controller.example.org:7443
+
+The other controller is asked first whether it knows this host: if not, nothing changes.
+Afterwards the former one cannot act any more, since the host calls its controller and
+never the reverse. Revoke it there with `nidril-fleet revoke`, and cancel what was waiting.
+Do it while no job runs: the outcome of one that does would be reported to nobody.
+
+Places, rights, operators and the history of the jobs belong to a controller. They are not
+moved: give the host its place and its rights on the new one. The new address is kept in
+`/var/lib/nidril-agent/controller` and wins over `services.nidril.agent.controller`.
+
 ## Saving and restoring
 
     nidril-fleet backup /var/lib/nidril-controller /path/to/new-dir

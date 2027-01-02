@@ -44,7 +44,9 @@ const USAGE: &str = "usage:
   nidril-fleet audit-verify <controller-dir> [<head-noted-earlier>]
   nidril-fleet audit-export <controller-dir>
   nidril-fleet agent-keys <dir>
-  nidril-fleet agent-run <dir> <controller-address> [<executor-socket>]";
+  nidril-fleet agent-run <dir> <controller-address> [<executor-socket>]
+  nidril-fleet agent-request <dir>
+  nidril-fleet agent-move <dir> <certificate> <authority> <controller-address>";
 
 type Outcome = Result<(), Box<dyn Error>>;
 
@@ -114,6 +116,13 @@ fn run(args: &[&str]) -> Outcome {
         ["restore", from, dir] => recovery::restore(from.as_ref(), dir.as_ref()),
         ["export", dir] => recovery::export(dir.as_ref()),
         ["agent-keys", dir] => agent::keys(dir.as_ref()),
+        ["agent-request", dir] => agent::request(dir.as_ref()),
+        ["agent-move", dir, certificate, authority, address] => agent::move_to(
+            dir.as_ref(),
+            certificate.as_ref(),
+            authority.as_ref(),
+            address,
+        ),
         ["agent-run", dir, address] => agent::run(dir.as_ref(), address, None),
         ["agent-run", dir, address, socket] => agent::run(dir.as_ref(), address, Some(socket)),
         _ => Err(USAGE.into()),

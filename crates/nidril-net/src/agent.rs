@@ -120,6 +120,15 @@ impl Agent {
         self
     }
 
+    /// Whether the controller knows this agent. No work is asked for.
+    pub fn is_known(&self) -> Result<bool, AgentError> {
+        match self.send("/hello", "")? {
+            (404, _) => Ok(true),
+            (403, _) => Ok(false),
+            (status, _) => Err(AgentError::Rejected(status)),
+        }
+    }
+
     /// Replace the key and certificate, if the controller finds it is time.
     pub fn renew(&self) -> Result<(), AgentError> {
         let adopt = self.adopt.as_ref().ok_or(AgentError::Rejected(205))?;

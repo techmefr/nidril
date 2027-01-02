@@ -21,12 +21,22 @@ let
             todo.append(posixpath.normpath(posixpath.join(posixpath.dirname(name), ref)))
     assert {"app.mjs", "app.css", "i18n.mjs", "views.mjs"} <= seen and len(seen) > 30, sorted(seen)
   '';
+  image = pkgs.dockerTools.buildImage {
+    name = "kept";
+    tag = "1";
+    copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
+  };
 in
 pkgs.testers.runNixOSTest {
   name = "nidril-fleet";
 
   nodes.host = { ... }: {
     imports = [ module ];
+    virtualisation.podman.enable = true;
+    virtualisation.oci-containers = {
+      backend = "podman";
+      containers.kept = { image = "kept:1"; imageFile = image; cmd = [ "/bin/sleep" "99999" ]; };
+    };
     services.nidril = {
       enable = true;
       controller.enable = true;
@@ -145,8 +155,35 @@ pkgs.testers.runNixOSTest {
         number = host.succeed(f"{admin} submit {state} host {key} '{asked}'").strip()
         host.wait_until_succeeds(f"{admin} job {state} {number} | grep -qx Succeeded", timeout=60)
 
-    host.succeed(f"{admin} revoke {state} host")
-    late = host.succeed(f"{admin} submit {state} host r2 'status blog'").strip()
+    with subtest("the host moves to another controller, and what runs there is not touched"):
+        host.wait_for_unit("podman-kept.service")
+        kept = "podman inspect -f '{{.Id}} {{.State.StartedAt}}' kept; systemctl show -p InvocationID podman-kept nidril-executor; readlink /var/lib/nidril/current"
+        before = host.succeed(kept)
+        host.succeed("install -d -o nidril-controller -m 0700 /var/lib/other")
+        host.succeed(f"{admin} controller-init /var/lib/other")
+        host.succeed("systemd-run --unit=other --uid=nidril-controller $(command -v nidril-fleet) controller-serve /var/lib/other 127.0.0.1:7444")
+        host.wait_for_open_port(7444)
+        host.succeed("nidril-host request /tmp/next.csr")
+        host.fail("nidril-host move /tmp/out/agent.crt /tmp/out/ca.crt 127.0.0.1:7443")
+        known = host.succeed(f"{admin} submit {state} host m1 'status blog'").strip()
+        host.wait_until_succeeds(f"{admin} job {state} {known} | grep -qx Succeeded", timeout=60)
+        host.succeed("install -d -o nidril-controller /tmp/given")
+        host.succeed(f"{admin} issue /var/lib/other /tmp/next.csr edge /tmp/given/agent.crt")
+        host.succeed("nidril-host move /tmp/given/agent.crt /tmp/given/ca.crt 127.0.0.1:7444")
+        moved = host.succeed(f"{admin} submit /var/lib/other edge a1 'status blog'").strip()
+        host.wait_until_succeeds(f"{admin} job /var/lib/other {moved} | grep -qx Succeeded", timeout=60)
+        late = host.succeed(f"{admin} submit {state} host m2 'status blog'").strip()
+        host.sleep(5)
+        host.succeed(f"{admin} job {state} {late} | grep -qx Queued")
+        host.succeed("systemctl restart nidril-agent nidril-agent-keys")
+        moved = host.succeed(f"{admin} submit /var/lib/other edge a2 'status blog'").strip()
+        host.wait_until_succeeds(f"{admin} job /var/lib/other {moved} | grep -qx Succeeded", timeout=60)
+        assert host.succeed(kept) == before, before
+        host.succeed("test \"$(stat -c %U:%a /var/lib/nidril-agent/agent.key)\" = nidril-agent:600 && ! test -e /var/lib/nidril-agent/next.key")
+
+    state = "/var/lib/other"
+    host.succeed(f"{admin} revoke {state} edge")
+    late = host.succeed(f"{admin} submit {state} edge r2 'status blog'").strip()
     host.wait_until_succeeds("journalctl -u nidril-agent | grep -q 'controller refused: 403'", timeout=60)
     host.succeed(f"{admin} job {state} {late} | grep -qx Queued")
   '';

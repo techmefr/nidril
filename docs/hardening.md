@@ -29,3 +29,21 @@ not seen, and one that only a VPN can reach is still shown.
 
 `services.nidril.audit.days` changes the 30 days, `services.nidril.audit.enable = false`
 turns the reading off.
+
+## Who can enter
+
+Every fifteen minutes, the host reads which accounts open a session, whether they have a
+password, and which SSH keys let them in, as `sshd` itself finds them. The Security screen
+shows, for each key:
+
+- its type and fingerprint, and whether it is too weak (DSA, or RSA under 3072 bits);
+- whether it opens a full session or is limited by options;
+- whether it comes from the configuration, or was added by hand in a home folder;
+- when it last let someone in, over `services.nidril.accounts.days` days (90) of the journal.
+
+With the [alerts](alerts.md), a key that was not there before is told at once, even if it is
+removed since. Nothing is changed from here: a key is removed where it was added. An account
+kept out by `AllowUsers` or `AllowGroups` is still shown, and keys given by a command
+(`AuthorizedKeysCommand`) or a certificate authority are not seen.
+
+`services.nidril.accounts.enable = false` stops it.

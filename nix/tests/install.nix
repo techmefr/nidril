@@ -49,6 +49,8 @@ pkgs.testers.runNixOSTest {
     assert accounts(controller) == ["nidril-controller"], accounts(controller)
 
     assert units(all) == [
+        "nidril-accounts.service",
+        "nidril-accounts.timer",
         "nidril-agent-keys.service",
         "nidril-agent.service",
         "nidril-audit.service",

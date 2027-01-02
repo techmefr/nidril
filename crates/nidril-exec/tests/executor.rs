@@ -373,6 +373,17 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!(run("disks").is_err());
     assert!("disks sda".parse::<Action>().is_err());
 
+    fs::write(dir.join("status"), "at=1\naccount root 0 locked root yes\n").unwrap();
+    let opened = Executor::new([]).unwrap().with_accounts(dir.clone());
+    let asked = |text: &str| opened.execute(&text.parse().unwrap());
+    assert_eq!(
+        asked("accounts").unwrap(),
+        "at=1\naccount root 0 locked root yes"
+    );
+    assert!(asked("capabilities").unwrap().ends_with("\naccounts=on"));
+    assert!(run("accounts").is_err());
+    assert!("accounts root".parse::<Action>().is_err());
+
     let walled = Executor::new([]).unwrap().walled(dir.clone());
     assert!(walled.execute(&"firewall".parse().unwrap()).is_ok());
     assert!(run("firewall").is_err());

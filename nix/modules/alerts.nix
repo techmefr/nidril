@@ -115,6 +115,21 @@ let
       if tell "over: $(cat "$old")"; then rm "$old"; else failed=1; fi
     done
 
+    ${lib.optionalString config.services.nidril.accounts.enable ''
+      # A key nobody expected is news even once it is gone. The first ones are known.
+      if [ -s /var/lib/nidril-accounts/status ]; then
+        awk '$1 == "key" && $5 ~ /^SHA256:/ { print $2, $5, $3, $9 }' /var/lib/nidril-accounts/status | sort -u > "$now.keys"
+        if [ -e ${work}/keys ]; then
+          while read -r who print kind comment; do
+            if grep -qF -- "$who $print " ${work}/keys; then continue; fi
+            if tell "a new SSH key opens the account $who: $kind $print ($comment)"; then echo "$who $print $kind $comment" >> ${work}/keys; else failed=1; fi
+          done < "$now.keys"
+        else
+          cp "$now.keys" ${work}/keys
+        fi
+        rm -f "$now.keys"
+      fi
+    ''}
     if [ $failed = 1 ]; then date -Is > ${work}/undelivered; exit 1; fi
     rm -f ${work}/undelivered
   '';

@@ -1381,6 +1381,31 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('hostAudit'), box('div', 'prose', pairs(scores), table(t('hostAudit'), ['state', 'point', 'todo', 'agent'], rows, 'noPoint')), null, t('hostAuditNote'))]
   }
 
+  const PASSWORD_BADGES = { none: 'failed', locked: 'succeeded', set: 'awaiting_approval', unknown: 'unknown' }
+  const accountsPanel = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const read = facts.accounts(data.readings.get(facts.readingKey(agent, 'accounts'))?.output)
+      return read ? [{ agent, ...read }] : []
+    })
+    if (!hosts.length) return []
+    const people = hosts.flatMap(({ agent, at, accounts }) => accounts.map((one) => [
+      box('div', null, element('b', one.name), element('small', one.rights ? t('accountRights').replace('{group}', one.rights) : t('accountPlain'), 'muted block-text')),
+      element('span', t(`password_${one.password}`), `badge ${PASSWORD_BADGES[one.password]}`),
+      one.hasSsh ? String(one.keys.length) : t('accountNoSsh'),
+      when(at),
+      agent,
+    ]))
+    const keys = hosts.flatMap(({ agent, accounts }) => accounts.flatMap((one) => one.keys.map((key) => [
+      box('div', null, element('b', key.comment ?? t('keyUnnamed')), element('small', key.print ?? t('keyUnread'), 'muted block-text')),
+      one.name,
+      box('div', null, element('div', [key.type, key.bits].filter(Boolean).join(' ')), ...(key.isWeak ? [element('span', t('keyWeak'), 'badge failed')] : [])),
+      [t(key.isLimited ? 'keyLimited' : 'keyFull'), ...(key.isByHand ? [t('keyByHand')] : [])].join(' · '),
+      key.last === null ? t('keyUnused') : when(key.last),
+      agent,
+    ])))
+    return [panel(t('hostAccounts'), box('div', null, table(t('hostAccounts'), ['account', 'accountPassword', 'accountKeys', 'seen', 'agent'], people, 'noAccount'), table(t('accountKeys'), ['accountKey', 'account', 'keyType', 'keyReach', 'keyLast', 'agent'], keys, 'hostNoKey')), null, t('hostAccountsNote'))]
+  }
+
   const DISK_BADGES = { bad: 'failed', worn: 'awaiting_approval', unknown: 'unknown', good: 'succeeded' }
   const disksPanel = (data) => {
     const now = Date.now() / 1000
@@ -1407,7 +1432,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const mayDecide = (agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).canDecide
     const scanners = data.rows.filter((row) => row.unit === SCAN && row.managed)
     const scan = scanners.map((row) => button(scanners.length > 1 ? `${t('scanNow')} · ${row.agent}` : t('scanNow'), () => act.change(row, `start ${SCAN}`, 'scanNow'), 'primary'))
-    if (!reports.length) return [...hardeningPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan)]
+    if (!reports.length) return [...hardeningPanel(data), ...accountsPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan)]
     const isImage = (item) => data.rows.some((row) => row.agent === item.agent && row.name === item.name && row.kind === 'image')
     const many = (level) => String(items.filter((item) => item.urgency === level).length)
     const matching = items.filter((item) => act.matches([item.id, item.package, item.name, item.agent]))
@@ -1436,6 +1461,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('warning', t('urgency_now'), many('now'), t('urgencyNowNote')), stat('bell', t('urgency_soon'), many('soon'), t('urgencySoonNote')), stat('shield', t('exploited'), String(items.filter((item) => item.isExploited).length), t('whyExploited'))),
       ...hardeningPanel(data),
+      ...accountsPanel(data),
       searchBar(t('search'), matching.length, ...scan),
       flaws('flawsToTreat', matching.filter(facts.isActionable), emptyOf(items.length ? 'noFlawToTreat' : 'noFlaw'), 'flawsToTreatNote'),
       flaws('flawsWaiting', matching.filter((item) => !facts.isActionable(item)), emptyOf('noFlawWaiting'), 'flawsWaitingNote'),

@@ -155,6 +155,9 @@ line: `good`, `bad` or `unknown`, and what was seen. See
 `disks`, with the same right, tells how each disk, array and volume is: `good`, `worn`, `bad` or
 `unknown`, and the signs seen. See [alerts](alerts.md#disks).
 
+`accounts`, with the same right, tells which accounts open a session and which SSH keys they accept:
+type, fingerprint, limits, origin and last use. See [the settings of a host](hardening.md#who-can-enter).
+
 `firewall` and `backups`, with the same right, tell which ports the configuration lets
 in, and what is backed up, when, and whether a restore was tried. `restore <application> <copy>`
 puts one application back, with the right to deploy it; see

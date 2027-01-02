@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:disks=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:disks=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const BACKUP: &str = ":backup=";
@@ -14,6 +14,7 @@ const METRICS: &str = ":metrics=";
 const REQUESTS: &str = ":requests=";
 const AUDIT: &str = ":audit=";
 const DISKS: &str = ":disks=";
+const ACCOUNTS: &str = ":accounts=";
 const VARIABLES: &str = ":variables=";
 const GUARD: &str = ":guard=";
 const UPDATES: &str = ":updates=";
@@ -65,6 +66,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         declarations.into_iter().partition(|d| d.starts_with(AUDIT));
     let (disks, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with(DISKS));
+    let (accounts, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(ACCOUNTS));
     let (variables, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(VARIABLES));
@@ -170,6 +174,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = disks.first().and_then(|d| d.strip_prefix(DISKS)) {
         executor = executor.with_disks(PathBuf::from(directory));
+    }
+    if let Some(directory) = accounts.first().and_then(|d| d.strip_prefix(ACCOUNTS)) {
+        executor = executor.with_accounts(PathBuf::from(directory));
     }
     if let Some(directory) = variables.first().and_then(|d| d.strip_prefix(VARIABLES)) {
         executor = executor.setting(PathBuf::from(directory));

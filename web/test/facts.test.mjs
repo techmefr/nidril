@@ -670,3 +670,16 @@ test('the worst disk comes first, and an old reading vouches for none', () => {
   assert.deepEqual(facts.disks(output, 1000 + 86401).found.map((one) => one.state), ['bad', 'worn', 'unknown', 'unknown', 'unknown'])
   assert.equal(facts.disks(undefined, 1), null)
 })
+
+test('each key is told with its account, and what makes it doubtful', () => {
+  const output = 'at=9\naccount root 0 locked root yes\nkey root ED25519 256 SHA256:a full configuration 5 laptop\nkey root RSA 2048 SHA256:b limited hand - -\nkey root unknown - - - - -\naccount ana 1000 odd - no'
+  const { at, accounts: [root, ana] } = facts.accounts(output)
+  assert.equal(at, 9)
+  assert.deepEqual([root.password, root.rights, root.hasSsh, root.keys.length], ['locked', 'root', true, 3])
+  const [first, second, third] = root.keys
+  assert.deepEqual([first.comment, first.last, first.isWeak, first.isLimited, first.isByHand], ['laptop', 5, false, false, false])
+  assert.deepEqual([second.comment, second.last, second.isWeak, second.isLimited, second.isByHand], [null, null, true, true, true])
+  assert.equal(third.print, null)
+  assert.deepEqual([ana.password, ana.rights, ana.hasSsh, ana.keys], ['unknown', null, false, []])
+  assert.equal(facts.accounts(undefined), null)
+})

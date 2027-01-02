@@ -135,6 +135,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Certificates
             | Action::Audit
             | Action::Disks
+            | Action::Accounts
             | Action::Firewall
             | Action::Backups
             | Action::Dns
@@ -1023,6 +1024,7 @@ mod tests {
             (Verb::Deploy, "dns".to_string())
         );
         assert_eq!(need("dns").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("accounts").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("disks").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("databases").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(lender("share company shop").as_deref(), Some("company"));

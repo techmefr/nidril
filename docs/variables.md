@@ -77,6 +77,17 @@ of the application over them all. The console shows where each name comes from.
 the right to deploy both the application and the group: who can change the code of `shop`
 can read what it is given. Previews and the token of the forge never receive a group.
 
+### A mail relay
+
+A group can hold what it takes to send mail: `SMTP_HOST`, `SMTP_PORT` (587 without it), `SMTP_SECURE`
+(`starttls` or `tls`), `SMTP_FROM`, `SMTP_USER` and `SMTP_PASSWORD`. The console fills them in one go, and every
+application that takes the group receives them. An application that expects other names needs them set too.
+
+    mail <group> <address>
+
+sends a short message through it from the host, and tells what the relay answered, never the password. It
+takes the right to deploy the group.
+
 Groups are made for a company, a project or an environment alike; each host has its own. On
 the host, `/var/lib/nidril-secrets/<name>/together.env` is what an application with groups
 reads. It is written again when something changes: after a change by hand in `env`, run

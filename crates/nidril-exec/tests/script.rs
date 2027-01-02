@@ -72,3 +72,25 @@ fn only_one_thing_sent_is_sent_again() {
         assert!(text.parse::<Action>().is_err(), "{text:?}");
     }
 }
+
+#[test]
+fn a_relay_is_tried_for_one_plain_address() {
+    for text in [
+        "mail relay me@example.org",
+        "mail relay a.b+c@mail.example.org",
+    ] {
+        assert_eq!(text.parse::<Action>().unwrap().to_string(), text);
+    }
+    for text in [
+        "mail relay",
+        "mail relay me",
+        "mail relay @example.org",
+        "mail relay me@host",
+        "mail relay a@b@example.org",
+        "mail relay <me@example.org>",
+        "mail host@mail me@example.org",
+        "mail relay me@example.org you@example.org",
+    ] {
+        assert!(text.parse::<Action>().is_err(), "{text}");
+    }
+}

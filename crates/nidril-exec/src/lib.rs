@@ -134,6 +134,11 @@ pub enum Action {
     Resend(String),
     /// Start, stop or put aside one of them.
     Script(Script),
+    /// Send a short message through the relay a group of variables describes.
+    Mail {
+        group: String,
+        to: String,
+    },
     /// Move the whole system to other packages.
     Upgrade(Upgrade),
     /// Which databases may be opened or filled, and what was done of it.
@@ -212,6 +217,24 @@ fn is_delivery(text: &str) -> bool {
     text.len() == 12 && text.bytes().all(|b| b"0123456789abcdef".contains(&b))
 }
 
+/// Only what needs no quoting anywhere, which nearly all addresses are.
+fn is_address(text: &str) -> bool {
+    let Some((person, domain)) = text.split_once('@') else {
+        return false;
+    };
+    let plain = |part: &str, more: &[u8]| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || more.contains(&b))
+    };
+    person.len() <= 64
+        && domain.len() <= 190
+        && plain(person, b"._+-")
+        && plain(domain, b".-")
+        && domain.contains('.')
+}
+
 fn is_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 63
@@ -268,6 +291,10 @@ impl FromStr for Action {
             ["scripts"] => Ok(Self::Scripts),
             ["events"] => Ok(Self::Events),
             ["resend", id] if is_delivery(id) => Ok(Self::Resend((*id).into())),
+            ["mail", group, to] if is_name(group) && is_address(to) => Ok(Self::Mail {
+                group: (*group).into(),
+                to: (*to).into(),
+            }),
             ["script", words @ ..] => Script::parse(words).map(Self::Script).ok_or(Refused),
             ["upgrade", words @ ..] => Upgrade::parse(words).map(Self::Upgrade).ok_or(Refused),
             words @ ["point" | "unpoint", ..] => Dns::parse(words).map(Self::Point).ok_or(Refused),
@@ -370,6 +397,7 @@ impl fmt::Display for Action {
             Self::Scripts => f.write_str("scripts"),
             Self::Events => f.write_str("events"),
             Self::Resend(id) => write!(f, "resend {id}"),
+            Self::Mail { group, to } => write!(f, "mail {group} {to}"),
             Self::Script(asked) => asked.fmt(f),
             Self::Upgrade(asked) => asked.fmt(f),
             Self::Point(asked) => asked.fmt(f),
@@ -438,6 +466,7 @@ pub struct Executor {
     system: Option<PathBuf>,
     scripts: Option<PathBuf>,
     events: Option<PathBuf>,
+    mail: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
@@ -490,6 +519,7 @@ impl Executor {
             system: None,
             scripts: None,
             events: None,
+            mail: None,
             variables: None,
             guard: None,
             updates: None,
@@ -644,6 +674,12 @@ impl Executor {
     /// Have addresses pointed here, through this directory.
     pub fn pointing(mut self, directory: PathBuf) -> Self {
         self.dns = Some(directory);
+        self
+    }
+
+    /// Try the mail relays of this host through its service, by this directory.
+    pub fn with_mail(mut self, directory: PathBuf) -> Self {
+        self.mail = Some(directory);
         self
     }
 
@@ -989,6 +1025,9 @@ impl Executor {
         if self.events.is_some() {
             changes.push("resend");
         }
+        if self.mail.is_some() {
+            changes.push("mail");
+        }
         if self.scripts.is_some() {
             changes.push("script");
         }
@@ -1102,6 +1141,11 @@ impl Executor {
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&action.to_string(), directory);
             }
+            Action::Mail { .. } => {
+                let directory = self.mail.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
+            }
             Action::Script(asked) => {
                 let directory = self.scripts.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
@@ -1200,6 +1244,7 @@ impl Executor {
             | Action::Script(_)
             | Action::Events
             | Action::Resend(_)
+            | Action::Mail { .. }
             | Action::Databases
             | Action::Database(_)
             | Action::Blocked

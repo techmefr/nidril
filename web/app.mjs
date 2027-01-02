@@ -847,6 +847,34 @@ async function importVariables({ agent, key, application, variables }) {
   }
 }
 
+const ADDRESS = /^[\w.+-]{1,64}@(?=.{1,190}$)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/
+const RELAY_HOST = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$/
+const MOST_PORT = 65535
+
+// One relay, described once: each application that takes the group sends through it.
+async function setRelay({ agent, key, application }) {
+  const fields = [{ name: 'relayHost' }, { name: 'relayPort', type: 'number', value: '587' }, { name: 'relaySecure', options: ['starttls', 'tls'], value: 'starttls', isRaw: true }, { name: 'relayFrom' }, { name: 'relayUser', optional: true }, { name: 'relayPassword', type: 'password', optional: true }]
+  const values = await ask(`${t('mailRelay')} · ${application}`, t('saveVariable'), fields, `${application} · ${agent}\n${t('mailRelayHelp')}`)
+  if (!values) return
+  const [host, port, from] = [values.relayHost, values.relayPort, values.relayFrom].map((text) => String(text).trim())
+  if (!RELAY_HOST.test(host) || !(Number(port) >= 1 && Number(port) <= MOST_PORT) || !ADDRESS.test(from)) return toast('failed', t('refused'), t('badRelay'))
+  const given = { SMTP_HOST: host, SMTP_PORT: port, SMTP_SECURE: values.relaySecure, SMTP_FROM: from, SMTP_USER: values.relayUser.trim(), SMTP_PASSWORD: values.relayPassword }
+  const entries = Object.entries(given).filter(([, value]) => value)
+  if (!entries.every(([, value]) => isValue(value))) return toast('failed', t('refused'), t('badValue'))
+  const names = entries.map(([name]) => name).join(',')
+  const sealed = await seal(key, application, names, entries.map(([, value]) => value).join('\n')).catch(() => null)
+  if (!sealed) return toast('failed', t('refused'), t('notSealed'))
+  await changeVariable(agent, `import ${application} ${names} ${sealed}`, 'mailRelaySaved')
+}
+
+async function tryRelay({ agent, application }) {
+  const values = await ask(`${t('mailTry')} · ${application}`, t('mailTry'), [{ name: 'mailTo' }], `${application} · ${agent}\n${t('mailTryHelp')}`)
+  if (!values) return
+  const to = values.mailTo.trim()
+  if (!ADDRESS.test(to)) return toast('failed', t('refused'), t('badMail'))
+  await changeVariable(agent, `mail ${application} ${to}`, 'mailTaken', 'mailTakenHelp')
+}
+
 async function newGroup(agents) {
   const values = await ask(t('newGroup'), t('newGroup'), [{ name: 'name' }, { name: 'agent', options: agents, value: agents[0] }], t('groupsNote'))
   if (!values) return
@@ -1046,6 +1074,8 @@ const drawn = screens({
     importVariables,
     unsetVariable,
     newGroup,
+    setRelay,
+    tryRelay,
     newStatusPage,
     announce,
     takeGroup,

@@ -1209,6 +1209,7 @@ export function screens({ t, element, button, when, soon, act }) {
   const OF_TRACES = '@traces'
   const OF_EVENTS = '@events'
   const WEBHOOK_SECRET = 'SECRET'
+  const RELAY_NAMES = ['SMTP_HOST', 'SMTP_FROM']
   const FORGE_TOKEN = 'TOKEN'
   const ALERT_ADDRESS = 'URL'
   const isOfAlerts = ({ application }) => application.endsWith(OF_ALERTS)
@@ -1259,7 +1260,11 @@ export function screens({ t, element, button, when, soon, act }) {
     const isTaken = list.some(({ agent, groups }) => agent === one.agent && groups.includes(one.application))
     const isRemovable = !isTaken && canShare(data, one.agent)
     const remove = button(t('removeGroup'), () => act.change({ name: one.application, agent: one.agent }, `remove ${one.application}`, 'removeGroup'), 'danger')
-    return variablesPanel(one, `${t('group')} · ${one.application}`, isRemovable ? [remove] : [])
+    const { changes } = facts.capabilities(data.readings.get(facts.readingKey(one.agent, 'capabilities'))?.output)
+    const isRelay = RELAY_NAMES.every((name) => one.variables.includes(name))
+    const relay = button(t('mailRelay'), () => act.setRelay(one))
+    const attempt = button(t('mailTry'), () => act.tryRelay(one))
+    return variablesPanel(one, `${t('group')} · ${one.application}`, [relay, ...(isRelay && changes.includes('mail') ? [attempt] : []), ...(isRemovable ? [remove] : [])])
   }
 
   // The token is the only thing given here: its name is not asked.

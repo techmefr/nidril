@@ -639,6 +639,7 @@ export default {
   variableValue: "القيمة",
   hiddenValue: "مخفية",
   noVariable: "لا متغيرات",
+  hidesExploited: "لا يوضح Trivy أي الثغرات مستغَلة بالفعل: الصفر هنا لا يعني عدم وجودها.",
   integrationsHelp: "ما ترسله خوادمك إلى أدوات أخرى، وما هي مرتبطة به.",
   eventReceiver: "الأحداث تُرسل إلى",
   eventReceiverNote: "عنوان واحد لكل خادم: يستقبل كل نشر ونص وتنبيه بصيغة JSON موقّعة.",

@@ -13,6 +13,15 @@ its date. When a scan fails, the last report stays, with the date of that scan,
 and `nidril-scan.service` is listed among the failed units of the host. The
 alerts sent to a phone do not follow it.
 
+## Another scanner
+
+    services.nidril.vulnerabilities.tool = "trivy";
+
+[Trivy](https://github.com/aquasecurity/trivy) takes the place of Grype, with a database of its own. The
+reports, the alerts, the decisions and the console stay the same, except for two things it does not
+know: which flaws attacks already use, which the console then says, and the packages of NixOS, which are
+no longer looked at.
+
 ## The system itself
 
 The packages of NixOS are looked at too, under the name `host`. The public database knows

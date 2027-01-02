@@ -1516,6 +1516,7 @@ export function screens({ t, element, button, when, soon, act }) {
       stats(stat('warning', t('urgency_now'), many('now'), t('urgencyNowNote')), stat('bell', t('urgency_soon'), many('soon'), t('urgencySoonNote')), stat('shield', t('exploited'), String(items.filter((item) => item.isExploited).length), t('whyExploited'))),
       ...hardeningPanel(data),
       ...accountsPanel(data),
+      ...(reports.some((one) => one.hidesExploited) ? [element('p', t('hidesExploited'), 'notice')] : []),
       searchBar(t('search'), matching.length, ...scan),
       ...componentsPanel(data),
       flaws('flawsToTreat', matching.filter(facts.isActionable), emptyOf(items.length ? 'noFlawToTreat' : 'noFlaw'), 'flawsToTreatNote'),

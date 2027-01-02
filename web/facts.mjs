@@ -408,6 +408,7 @@ export function report(output) {
   return {
     scanned: quantity(facts.scanned),
     database: facts.database ?? null,
+    hidesExploited: facts.tool === 'trivy',
     exposure: Object.hasOwn(URGENCY_OF, facts.exposure ?? '') ? facts.exposure : 'unknown',
     total: quantity(facts.total) ?? items.length,
     fixable: quantity(facts.fixable),

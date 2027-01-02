@@ -639,6 +639,7 @@ export default {
   variableValue: "値",
   hiddenValue: "非表示",
   noVariable: "変数なし",
+  hidesExploited: "Trivy はすでに悪用されている脆弱性を示しません。ここでのゼロは「なし」を意味しません。",
   integrationsHelp: "マシンがほかのツールに送る内容と、接続先の一覧です。",
   eventReceiver: "イベントの送信先",
   eventReceiverNote: "マシンごとに一つのアドレスです。公開、スクリプト、警告を署名付き JSON で受け取ります。",

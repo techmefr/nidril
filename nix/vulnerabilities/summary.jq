@@ -22,6 +22,7 @@ def rank: {"critical": 4, "high": 3, "medium": 2, "low": 1}[.] // 0;
   "scanned=\($now)",
   "database=\($database | plain(32))",
   "exposure=\($exposure)",
+  "tool=\($tool)",
   "total=\(length)",
   "fixable=\(map(select(.fixed != "-")) | length)",
   "exploited=\(map(select(.exploited)) | length)",

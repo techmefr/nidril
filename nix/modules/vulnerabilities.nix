@@ -15,6 +15,38 @@ let
   servers = lib.filterAttrs (name: _: !(lib.elem name own.exclude)) cfg.servers;
   containers = lib.filterAttrs (name: _: !(lib.elem name own.exclude) && !(cfg.servers ? ${name})) cfg.containers;
 
+  # Each tool is asked the same way and answers the same way.
+  tools.grype = {
+    scanner = "${pkgs.grype}/bin/grype --quiet --output json";
+    database = "${pkgs.writeShellScript "nidril-scan-database" ''
+      ${pkgs.grype}/bin/grype db update >/dev/null 2>&1 || echo "the database was not updated" >&2
+      ${pkgs.grype}/bin/grype db status --output json | ${pkgs.jq}/bin/jq -er .built
+    ''}";
+  };
+  tools.trivy = {
+    scanner = "${pkgs.writeShellScript "nidril-scan-trivy" ''
+      set -euo pipefail
+      export PATH=${lib.makeBinPath [ pkgs.trivy pkgs.coreutils pkgs.gnutar pkgs.jq ]}
+      found=$(mktemp -d)
+      trap 'rm -rf "$found"' EXIT
+      trivy() { command trivy "$1" --quiet --format json --scanners vuln --skip-db-update --skip-version-check "''${@:2}"; }
+      place=''${1#*:}
+      case $1 in
+        # What is declared, then what is installed: a release may hold one without the other.
+        dir:*) trivy fs "$place" >"$found/declared.json"; trivy rootfs "$place" >"$found/installed.json" ;;
+        docker-archive:*) trivy image --input "$place" >"$found/image.json" ;;
+        # Trivy reads this kind once unpacked.
+        oci-archive:*) mkdir "$found/layout"; tar -xf "$place" -C "$found/layout"; trivy image --input "$found/layout" >"$found/image.json" ;;
+        *) echo "Trivy does not read $1" >&2; exit 1 ;;
+      esac
+      jq -s -f ${../vulnerabilities/trivy.jq} "$found"/*.json
+    ''}";
+    database = "${pkgs.writeShellScript "nidril-scan-trivy-database" ''
+      ${pkgs.trivy}/bin/trivy image --quiet --download-db-only >/dev/null 2>&1 || echo "the database was not updated" >&2
+      ${pkgs.trivy}/bin/trivy version --format json | ${pkgs.jq}/bin/jq -er .VulnerabilityDB.UpdatedAt
+    ''}";
+  };
+
   # Reading the images of the host takes its rights; reading what is in them,
   # which nobody approved, takes none.
   export = pkgs.writeShellScript "nidril-scan-export" ''
@@ -88,7 +120,7 @@ let
       for target in "$@"; do
         look "$target" >"$found/$RANDOM$RANDOM.json" || { echo "$name was not scanned"; failed=1; rm -rf "$found"; return; }
       done
-      if jq -rs --arg now "$(date +%s)" --arg database "$database" --arg exposure "$exposure" \
+      if jq -rs --arg tool ${own.tool} --arg now "$(date +%s)" --arg database "$database" --arg exposure "$exposure" \
         -f ${../vulnerabilities/summary.jq} "$found"/*.json >"${state}/reports/$name.next"; then
         # Of a system, each package once, by its worst flaw: the same version ends them all.
         [ "$name" != host ] || { awk 'NF != 7 || !seen[$5 " " $6]++' "${state}/reports/$name.next" >"$TMPDIR/short" && cat "$TMPDIR/short" >"${state}/reports/$name.next"; }
@@ -153,7 +185,7 @@ in
   options.services.nidril.vulnerabilities = {
     enable = lib.mkEnableOption "the search for known vulnerabilities in applications and images";
     every = lib.mkOption { type = lib.types.str; default = "daily"; description = "A systemd calendar. A publication also starts a scan."; };
-    system = lib.mkOption { type = lib.types.bool; default = true; description = "Look at the packages of the system too, under the name `host`."; };
+    system = lib.mkOption { type = lib.types.bool; default = own.tool == "grype"; defaultText = "with Grype"; description = "Look at the packages of the system too, under the name `host`."; };
     exclude = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Applications that are not looked at."; };
     exposure = lib.mkOption {
       type = lib.types.attrsOf (lib.types.enum [ "public" "private" "none" ]);
@@ -161,10 +193,11 @@ in
       example = { shop = "private"; };
       description = "Who can reach an application: anyone, the private networks, or nobody. Found from its configuration unless it is said here.";
     };
+    tool = lib.mkOption { type = lib.types.enum [ "grype" "trivy" ]; default = "grype"; description = "What looks for the flaws. Trivy knows neither the packages of NixOS nor which flaws attacks already use."; };
     scanner = lib.mkOption {
       type = lib.types.str;
-      default = "${pkgs.grype}/bin/grype --quiet --output json";
-      defaultText = "grype --output json";
+      default = tools.${own.tool}.scanner;
+      defaultText = "the tool chosen above";
       description = "Called with dir:, oci-archive:, docker-archive: or sbom: and a path; prints what it found, as Grype does.";
     };
     components = lib.mkOption { type = lib.types.bool; default = true; description = "Keep the list of what each application is made of, to search in it."; };
@@ -176,17 +209,17 @@ in
     };
     database = lib.mkOption {
       type = lib.types.str;
-      default = "${pkgs.writeShellScript "nidril-scan-database" ''
-        ${pkgs.grype}/bin/grype db update >/dev/null 2>&1 || echo "the database was not updated" >&2
-        ${pkgs.grype}/bin/grype db status --output json | ${pkgs.jq}/bin/jq -er .built
-      ''}";
-      defaultText = "grype db update, then its date";
+      default = tools.${own.tool}.database;
+      defaultText = "the tool refreshes its database, then tells its date";
       description = "Refreshes the database and prints its date. An old one is used when it cannot be refreshed.";
     };
   };
 
   config = lib.mkIf own.enable {
     assertions = [{
+      assertion = !own.system || own.tool == "grype";
+      message = "services.nidril.vulnerabilities: Trivy does not know the packages of NixOS: set system = false, or keep Grype.";
+    } {
       assertion = !own.system || !(cfg.servers ? host || cfg.containers ? host);
       message = "services.nidril.vulnerabilities: an application cannot be called host, the name of the system in the reports.";
     }];
@@ -203,6 +236,7 @@ in
       path = [ config.nix.package pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gnugrep pkgs.gnutar pkgs.jq pkgs.skopeo ];
       environment = {
         GRYPE_DB_CACHE_DIR = "${state}/database";
+        TRIVY_CACHE_DIR = "${state}/trivy";
         GRYPE_DB_AUTO_UPDATE = "false";
         GRYPE_DB_VALIDATE_AGE = "false";
         GRYPE_CHECK_FOR_APP_UPDATE = "false";

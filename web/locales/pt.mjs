@@ -639,6 +639,7 @@ export default {
   variableValue: "Valor",
   hiddenValue: "Oculto",
   noVariable: "Nenhuma variável",
+  hidesExploited: "O Trivy não diz que falhas já são exploradas: zero aqui não significa nenhuma.",
   integrationsHelp: "O que as suas máquinas enviam a outras ferramentas, e a quais estão ligadas.",
   eventReceiver: "Eventos enviados para",
   eventReceiverNote: "Um endereço por máquina: recebe cada publicação, script e alerta, em JSON assinado.",

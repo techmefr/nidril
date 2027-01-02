@@ -23,6 +23,7 @@ let
     scanned=42
     database=2026-01-01T00:00:00Z
     exposure=public
+    tool=grype
     total=6
     fixable=2
     exploited=1
@@ -37,6 +38,17 @@ let
     CVE-2024-0006 high - - later 1.0 -
     CVE-2023-0004 unknown - - evil_1_2_exposure_none_CVE-x 1.0 -
   '';
+  # As Trivy writes it, for a lock file and for an image.
+  trivy = pkgs.writeText "trivy.json" (builtins.toJSON {
+    SchemaVersion = 2;
+    Results = [
+      { Target = "package-lock.json"; Class = "lang-pkgs"; Type = "npm"; Vulnerabilities = [
+        { VulnerabilityID = "CVE-2021-44906"; PkgName = "minimist"; InstalledVersion = "1.2.0"; FixedVersion = "1.2.6, 0.2.4"; Severity = "CRITICAL"; CVSS = { ghsa.V3Score = 9.8; nvd = { V2Score = 7.5; V3Score = 9.8; }; }; }
+        { VulnerabilityID = "CVE-2030-0009"; PkgName = "waits"; InstalledVersion = "2.0"; Severity = "UNKNOWN"; }
+      ]; }
+      { Target = "nothing found"; Class = "os-pkgs"; }
+    ];
+  });
   path = name: "/nix/store/${pkgs.lib.concatStrings (pkgs.lib.genList (_: "a") 32)}-${name}";
   system = pkgs.writeText "paths" ''
     ${path "openssl-3.5.9-bin"} CVE-2030-0001
@@ -79,9 +91,11 @@ in
 assert pkgs.lib.all isLocal near;
 assert !(pkgs.lib.any isLocal far);
 pkgs.runCommand "nidril-vulnerabilities-summary" { nativeBuildInputs = [ pkgs.jq ]; } ''
-  sum() { jq -rs --arg now 42 --arg database 2026-01-01T00:00:00Z --arg exposure public -f ${../vulnerabilities/summary.jq} "$@"; }
+  sum() { jq -rs --arg tool grype --arg now 42 --arg database 2026-01-01T00:00:00Z --arg exposure public -f ${../vulnerabilities/summary.jq} "$@"; }
   sum ${scan} ${scan} > told
   diff -u ${expected} told
+  jq -s -f ${../vulnerabilities/trivy.jq} ${trivy} > trivy
+  [ "$(sum trivy | tail -n 2 | tr '\n' ,)" = "CVE-2021-44906 critical 9.8 - minimist 1.2.0 1.2.6,CVE-2030-0009 unknown - - waits 2.0 -," ] || { sum trivy; exit 1; }
   echo '{"matches":[]}' | sum | grep -qx total=0
   jq -nR -f ${../vulnerabilities/inventory.jq} < ${system} > inventory
   [ "$(jq -r '[.components[] | "\(.name) \(.version)"] | join(",")' inventory)" = ${pkgs.lib.escapeShellArg listed} ] || { cat inventory; exit 1; }

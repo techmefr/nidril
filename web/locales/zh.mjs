@@ -639,6 +639,7 @@ export default {
   variableValue: "值",
   hiddenValue: "已隐藏",
   noVariable: "没有变量",
+  hidesExploited: "Trivy 不会指出哪些漏洞已被利用：此处的零并不表示没有。",
   integrationsHelp: "您的主机发送给其他工具的内容，以及它们连接的工具。",
   eventReceiver: "事件发送到",
   eventReceiverNote: "每台主机一个地址：以签名 JSON 接收每次发布、脚本和警报。",

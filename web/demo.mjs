@@ -19,7 +19,7 @@ const DATA = {
       agent: 'web-1',
       seen_at: NOW,
       online: true,
-      inventory: { os: 'linux', arch: 'x86_64', load: '0.42', cpus: '4', kernel: '6.12.8', version: '0.1.0', memory_kb: '8000000', memory_free_kb: '5200000', disk_free_percent: '63', failed_units: 'postgresql' },
+      inventory: { os: 'linux', arch: 'x86_64', load: '0.42', cpus: '4', kernel: '6.12.8', version: '0.1.0', memory_kb: '8000000', memory_free_kb: '5200000', disk_free_percent: '63', failed_units: 'postgresql+nidril-scan' },
       place,
     },
     {

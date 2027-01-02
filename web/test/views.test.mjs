@@ -164,6 +164,12 @@ test('the board puts what is broken first', async () => {
   assert.equal(rows[1].version, '1234567')
 })
 
+test('the alert of a crashed service names what to restart, and where', () => {
+  const agents = [{ agent: 'a', online: true, inventory: { failed_units: 'nidril-app-shop+nginx' } }]
+  assert.deepEqual(alerts(agents, []).map(({ unit, agent }) => [unit, agent]), [['nidril-app-shop', 'a'], ['nginx', 'a']])
+  assert.equal(alerts([{ agent: 'a', online: false }], [])[0].unit, undefined)
+})
+
 test('a host that must reboot is marked, and no longer shown as fine', () => {
   const agents = [{ agent: 'a', online: true, inventory: { reboot: 'required' } }, { agent: 'b', online: true, inventory: { reboot: 'no' } }]
   assert.deepEqual(alerts(agents, []).map((a) => [a.event, a.resource]), [['alertReboot', 'a']])

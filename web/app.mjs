@@ -974,11 +974,25 @@ function ring(count) {
   $('pending').hidden = !count
 }
 
+// A service that crashed is restarted from its alert, where the host allows it.
+async function offerRestarts(list, jobs) {
+  const latest = facts.latestReadings(jobs)
+  for (const alert of list) {
+    const id = latest.get(facts.readingKey(alert.agent, 'capabilities'))
+    if (id === undefined) continue
+    if (!outputs.has(id)) outputs.set(id, (await call('job', { id })).output ?? '')
+    alert.isManaged = facts.capabilities(outputs.get(id)).managed.includes(alert.unit)
+  }
+}
+
+const restartOf = ({ unit, agent }) => button(t('restart'), () => changeService({ name: unit, agent }, `restart ${unit}`, 'restart'), 'primary')
+
 async function attention() {
   const [agents, jobs] = await Promise.all([call('agents'), call('jobs')])
   known = agents
   const list = views.alerts(agents, jobs, seen())
   ring(list.length)
+  await offerRestarts(list.filter((alert) => alert.unit), jobs)
   return list
 }
 
@@ -1020,7 +1034,7 @@ function tabs() {
 
 const PAGES = {
   alerts: {
-    columns: ['level', 'event', 'resource', 'commands'],
+    columns: ['level', 'event', 'target', 'commands'],
     toolbar: () => [button(t('acknowledgeAll'), () => acknowledge((data ?? []).map((alert) => alert.id)), 'primary')],
     texts: (a) => [t(a.event), a.resource, t(a.level)],
     stats: () => [],
@@ -1028,7 +1042,7 @@ const PAGES = {
       cell(badge(alert.level)),
       element('th', t(alert.event)),
       element('td', alert.resource),
-      cell(...(alert.job ? [button(t('detail'), () => detail(alert.job))] : []), button(t('acknowledge'), () => acknowledge([alert.id]))),
+      cell(...(alert.isManaged ? [restartOf(alert)] : []), ...(alert.job ? [button(t('detail'), () => detail(alert.job))] : []), button(t('acknowledge'), () => acknowledge([alert.id]))),
     ],
   },
   jobs: {
@@ -1182,6 +1196,7 @@ function render() {
     ...shown.map((item) => {
       const tr = element('tr')
       tr.append(...view.row(item))
+      ;[...tr.cells].forEach((one, index) => (one.dataset.label = t(view.columns[index])))
       return tr
     }),
   )

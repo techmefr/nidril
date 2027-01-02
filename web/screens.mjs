@@ -695,6 +695,31 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('role_probes'), table(t('role_probes'), ['service', 'state', 'latency', 'answered', 'seen', 'tool'], rows, 'noProbe'), link(t('bricks'), '#catalogue', 'quiet'), t('role_probesHelp'))
   }
 
+  // What sleeps is not watched, and a database has no page to answer with.
+  const canBeShown = (made, item) => item.kind !== 'database' && !made.sleeping.has(item.name)
+
+  const statusPagesPanel = (data) => {
+    const canOf = (agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes
+    const hosts = data.agents.map(({ agent }) => agent).filter((agent) => canOf(agent).includes('announce'))
+    if (!hosts.length) return []
+    const rows = hosts.flatMap((agent) => {
+      const made = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output)
+      return made.statusPages.map(({ name, applications }) => {
+        const route = made.routes.get(name) ?? { domain: null, isPublic: false }
+        const row = { name, agent }
+        const left = made.items.filter((item) => canBeShown(made, item) && !applications.includes(item.name)).map((item) => item.name)
+        const off = applications.map((one) => button(`${t('withdraw')} ${one}`, () => act.change(row, `withdraw ${name} ${one}`, 'withdraw')))
+        const add = left.length ? [button(t('announce'), () => act.announce({ agent, name, applications: left }))] : []
+        const move = button(t('route'), () => act.route({ agent, name, kind: 'status', ...route, mayPublish: canOf(agent).includes('public') }))
+        const remove = button(t('removeVariable'), () => act.change(row, `remove ${name}`, 'remove'), 'danger')
+        const address = box('div', null, element('code', route.domain ?? t('defaultAddress')), element('small', t(route.isPublic ? 'reach_public' : 'reach_private'), 'muted block-text'))
+        return [element('b', name), applications.join(', ') || '—', address, agent, box('div', 'actions', ...add, move, ...off, remove)]
+      })
+    })
+    const create = button(t('newStatusPage'), () => act.newStatusPage(hosts))
+    return [panel(t('statusPages'), table(t('statusPages'), ['name', 'services', 'address', 'agent', 'commands'], rows, 'noStatusPage'), create, t('statusPagesNote'))]
+  }
+
   const signinPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => {
       const { tool, address, items } = facts.signin(data.readings.get(facts.readingKey(agent, 'signin'))?.output)
@@ -1215,6 +1240,7 @@ export function screens({ t, element, button, when, soon, act }) {
       stats(stat('chart', t('load'), percent(last.load), t('allMachines')), stat('data', t('memory'), percent(last.memory), t('allMachines')), stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length), stat('warning', t('levelBad'), String(down.length), t('board'))),
       ...channelPanel(data),
       probesPanel(data),
+      ...statusPagesPanel(data),
       trafficPanel(data),
       speedPanel(data),
       metricsPanel(data),

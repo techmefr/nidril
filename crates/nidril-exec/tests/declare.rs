@@ -33,6 +33,9 @@ fn only_a_plain_declaration_is_an_action() {
         "use probes gatus",
         "join blog",
         "create group company",
+        "create status open",
+        "announce open blog",
+        "withdraw open blog",
         "share company blog",
         "unshare company blog",
         "leave blog",
@@ -291,6 +294,11 @@ fn only_a_plain_declaration_is_an_action() {
         "join",
         "join blog now",
         "create group",
+        "create status",
+        "create status ../open",
+        "announce open",
+        "announce open blog wiki",
+        "withdraw Open blog",
         "create group ../blog",
         "share company",
         "share company blog now",
@@ -445,7 +453,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,public\n"
         ),
         "{told}"
     );
@@ -582,7 +590,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -928,6 +936,48 @@ fn copies_of_pages_are_kept_for_an_application_built_here() {
     }
     run(&host, "copies shop off").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("copies=shop"));
+}
+
+#[test]
+fn a_status_page_shows_the_applications_chosen_for_it() {
+    let (file, host) = lab("status-pages");
+    for line in [
+        "create status open",
+        "create node shop https://github.com/me/shop main",
+        "create site blog https://github.com/me/blog main",
+        "create database notes",
+    ] {
+        run(&host, line).unwrap();
+    }
+    run(&host, "create group former").unwrap();
+    run(&host, "remove former").unwrap();
+    assert!(!fs::read_to_string(file).unwrap().contains("null"));
+    assert!(run(&host, "announce absent shop").is_err());
+    assert!(run(&host, "announce shop blog").is_err());
+    assert!(run(&host, "announce open notes").is_err());
+    assert!(run(&host, "announce open open").is_err());
+    assert!(run(&host, "withdraw open shop").is_err());
+    run(&host, "sleep shop 15").unwrap();
+    assert!(run(&host, "announce open shop").is_err());
+    run(&host, "sleep shop off").unwrap();
+    run(&host, "announce open shop").unwrap();
+    run(&host, "announce open blog").unwrap();
+    assert!(run(&host, "announce open blog").is_err());
+    assert!(run(&host, "sleep shop 15").is_err());
+
+    // It has an address like an application, and nothing else of one.
+    run(&host, "route open status.example.org private").unwrap();
+    assert!(run(&host, "route shop status.example.org private").is_err());
+    assert!(run(&host, "measure open on").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("open status\n"), "{told}");
+    assert!(told.contains("\nroute=open status.example.org private"));
+    assert!(told.contains("\nshown=open shop\nshown=open blog"));
+
+    run(&host, "remove blog").unwrap();
+    run(&host, "withdraw open shop").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("shown="));
+    run(&host, "remove open").unwrap();
 }
 
 #[test]

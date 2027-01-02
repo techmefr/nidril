@@ -9,6 +9,7 @@ let
   declared = tool: pkgs.writeText "declared.json" (builtins.toJSON {
     apps = {
       probes = { kind = "brick"; inherit tool; };
+      open = { kind = "status"; shown = [ "web" ]; domain = "status.home.test"; public = false; };
       api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; database = false; cache = false; };
       web = {
         kind = "image"; image = "docker.io/me/web:1"; port = 8620; inner = 8080; data = "/data"; asked = 1;
@@ -64,6 +65,36 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl stop podman-web.service")
         seen("^web down ")
         machine.succeed("systemctl start podman-web.service")
+        seen("^web up ")
+
+    with subtest("a status page tells of the applications it shows, and of nothing else"):
+        def page(language="en"):
+            machine.succeed("systemctl start nidril-standing.service")
+            return machine.succeed(f"curl -fsS -H 'Host: status.home.test' -H 'Accept-Language: {language}' http://127.0.0.1/")
+
+        told = page()
+        assert "Everything answers" in told and "<bdi>web</bdi>" in told, told
+        for hidden in ["api", "8620", "127.0.0.1", "gatus"]:
+            assert hidden not in told, (hidden, told)
+        assert "Tout répond" in page("fr-FR,fr;q=0.9,en;q=0.8")
+        machine.succeed("systemctl stop podman-web.service")
+        seen("^web down ")
+        page()
+        machine.succeed("sleep 1")
+        seen("^web down ")
+        told = page()
+        assert "Some services do not answer" in told and "under way" in told, told
+        machine.succeed("systemctl start podman-web.service")
+        seen("^web up ")
+        told = page()
+        assert "Everything answers" in told and told.count("UTC</time> → <time") == 1, told
+        machine.succeed("curl -fsS -o /dev/null -H 'Host: status.home.test' http://127.0.0.1/status.css")
+        for path in ["en.html", "standing", "../standing", ".%2e/nidril-standing/standing"]:
+            machine.fail(f"curl -fsS --path-as-is -H 'Host: status.home.test' http://127.0.0.1/{path}")
+        machine.fail("runuser -u nginx -- cat /var/lib/nidril-standing/standing")
+        # Old words of the probes tell nothing of the present.
+        machine.succeed("echo at=1 > /var/lib/nidril-probes/status")
+        assert "is not known" in page() and "Everything answers" not in page()
         seen("^web up ")
 
     with subtest("the agent reads it, and the tool answers on the loopback and privately"):

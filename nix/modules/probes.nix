@@ -78,7 +78,11 @@ in
 
       users.users.nidril-probes = { isSystemUser = true; group = "nidril-probes"; };
       users.groups.nidril-probes = { };
-      systemd.tmpfiles.rules = [ "d ${state} 2750 nidril-probes ${reader} -" ];
+      systemd.tmpfiles.rules = [
+        "d ${state} 2750 nidril-probes ${reader} -"
+        # Until they are asked for the first time, nothing is known.
+        "f ${state}/status 0640 nidril-probes ${reader} -"
+      ];
       systemd.services.nidril-probes = {
         description = "Note which applications answer";
         after = [ "${own.tool}.service" ];

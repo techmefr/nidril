@@ -40,6 +40,28 @@ not answer, the state is unknown: measure again. The action `probes` reads the s
 its targets are added by hand, and the console says `unknown` for each
 application rather than guessing.
 
+### Status pages
+
+A page that anyone may be shown: whether the chosen applications answer, each of their
+last thirty days and their last outages. From the console, in Observability, or:
+
+    create status open
+    announce open shop
+    route open status.example.org public
+
+It tells the names of these applications, and neither their address nor what else the host
+runs. `withdraw open shop` takes one off. By hand:
+
+    services.nidril.statusPages.open = { domain = "status.example.org"; applications = [ "shop" ]; };
+
+The page is written each minute from what the probes saw, in the ten languages of the
+console, without a script: a visitor asks nothing of what is behind. An outage takes two
+calls in a row without an answer, and maintenance is not one. Without the brick, or when
+it has said nothing for three minutes, the state is unknown.
+
+The page is served by the host it tells of: when the whole host is down, so is the page.
+Outages of a host are seen from another one.
+
 ## Sign-in
 
     services.nidril.signin.enable = true;

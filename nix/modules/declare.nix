@@ -23,6 +23,7 @@ let
   data = name: "/var/lib/nidril-containers/${name}";
   secrets = name: "/var/lib/nidril-secrets/${name}";
   groups = of "group";
+  statuses = of "status";
   # What it reads: its own variables, or those of its groups with them.
   variablesOf = name: app: "${secrets name}/${if app.groups or [ ] == [ ] then "env" else "together.env"}";
   # What was said of its build, and what every kind takes of it.
@@ -80,7 +81,7 @@ let
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
   guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null || app.proxy or null != null || app.headers or { } != { }) reached;
-  addresses = lib.mapAttrsToList domainOf images ++ map (one: one.from) sent
+  addresses = lib.mapAttrsToList domainOf (images // statuses) ++ map (one: one.from) sent
     ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
 
@@ -89,7 +90,7 @@ let
   isOurs = file: lib.hasPrefix "${toString ./.}/" (toString file);
   hosts = lib.concatMap (one: lib.optionals (!isOurs one.file) (builtins.attrNames one.value))
     options.services.nginx.virtualHosts.definitionsWithLocations;
-  routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues reached)) ++ map (one: one.from) sent;
+  routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues (reached // statuses))) ++ map (one: one.from) sent;
 
   inbox = "/var/lib/nidril-declare";
   imageShape = "[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)+:[A-Za-z0-9_][A-Za-z0-9._-]*";
@@ -253,12 +254,15 @@ in
     }] ++ lib.mapAttrsToList (name: app: {
       assertion = !isPublic app || (own.allowPublic && (config.security.acme.acceptTerms || lib.all isCovered ([ (domainOf name app) ] ++ app.redirects or [ ])));
       message = "services.nidril.declare: ${name} can be public only with allowPublic and a certificate (services.nidril.certificate, or security.acme.acceptTerms).";
-    }) reached ++ lib.mapAttrsToList (name: app: {
+    }) (reached // statuses) ++ lib.mapAttrsToList (name: app: {
       assertion = !(app ? domain) || (
         isDomain app.domain
         && lib.isBool app.public);
       message = "services.nidril.declare: the address of ${name} is not acceptable.";
-    }) reached ++ lib.mapAttrsToList (name: app: {
+    }) (reached // statuses) ++ lib.mapAttrsToList (name: page: {
+      assertion = lib.all (app: reached ? ${app} && reached.${app}.sleep or null == null) (page.shown or [ ]);
+      message = "services.nidril.declare: the applications that ${name} shows are not acceptable.";
+    }) statuses ++ lib.mapAttrsToList (name: app: {
       assertion = lib.all isDomain (app.redirects or [ ]);
       message = "services.nidril.declare: another address of ${name} is not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
@@ -341,7 +345,7 @@ in
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "group" ]
+        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "group" "status" ]
         && (app.kind != "firewall" || name == "firewall")
         && (app.kind != "brick" || lib.elem app.tool (roles.${name} or [ ]))
         && (app.kind != "image" || (
@@ -354,7 +358,7 @@ in
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
-        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "group" ] || (
+        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "group" "status" ] || (
           (builtins.match "https://[A-Za-z0-9._/-]+" app.source != null || (app.source == "push" && cfg.push.enable))
           && lib.all (key: lib.isString key && builtins.match "[a-z0-9@.-]+ [A-Za-z0-9+/]+=*" key != null) (builtins.attrValues (app.keys or { }))
           && lib.all (digest: lib.isString digest && builtins.match "[0-9a-f]{64}" digest != null) (builtins.attrValues (app.hooks or { }))
@@ -499,6 +503,7 @@ in
 
     # A role held by a tool that can be changed for another.
     services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; headers = app.headers or { }; }) guarded;
+    services.nidril.statusPages = lib.mapAttrs (name: page: route name page // { applications = page.shown or [ ]; }) statuses;
     services.nidril.push.applications = lib.mapAttrs (_: app: { keys = app.keys or { }; }) (lib.filterAttrs (_: app: app.source == "push") published);
     services.nidril.requests.applications = lib.mapAttrs domainOf reached;
     services.nidril.requests.speed = lib.mapAttrs (_: app: { public = app.public or false; }) (lib.filterAttrs (_: app: app.measured or false == true) reached);

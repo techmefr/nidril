@@ -63,6 +63,9 @@ test('a declared application is one service, with what was asked at its creation
   assert.deepEqual(shop.made, { kind: 'node', source: 'https://forge.example/me/shop', branch: 'main', database: true, cache: false })
   assert.equal(facts.declared('shop node\nstatus=failed: the build').status, 'failed: the build')
   assert.deepEqual(facts.declared('').items, [])
+  const shown = facts.declared('shop node\nopen status\nbare status\nshown=open shop\nroute=open status.example.org public')
+  assert.deepEqual(shown.items.map((item) => item.name), ['shop'])
+  assert.deepEqual(shown.statusPages, [{ name: 'open', applications: ['shop'] }, { name: 'bare', applications: [] }])
 })
 
 test('projects gather services and links, a link already measured is not shown twice', () => {

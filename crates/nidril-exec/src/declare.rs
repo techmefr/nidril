@@ -84,6 +84,8 @@ const MOST_ORIGINS: usize = 8;
 const MOST_MINUTES: u32 = 10_080;
 /// Variables given to several applications, which each say they take them.
 const GROUP: &str = "group";
+const STATUS_PAGE: &str = "status";
+const MOST_SHOWN: usize = 50;
 const MOST_GROUPS: usize = 8;
 const CONFIGURED: [&str; 4] = ["node", "dockerfile", "compose", "image"];
 const BY_HAND: &str = "by-hand";
@@ -289,6 +291,14 @@ pub enum Change {
     Join {
         name: String,
         is_joined: bool,
+    },
+    /// A page that tells anyone whether chosen applications answer.
+    StatusPage(String),
+    /// Show an application on such a page, or take it off.
+    Announce {
+        page: String,
+        name: String,
+        is_shown: bool,
     },
     /// Give the variables of a group to an application, or stop doing so.
     Share {
@@ -675,6 +685,14 @@ impl Change {
             ["remove", name] if is_name(name) => Some(Self::Remove((*name).into())),
             ["create", "database", name] if is_name(name) => Some(Self::Database((*name).into())),
             ["create", "group", name] if is_name(name) => Some(Self::Group((*name).into())),
+            ["create", "status", name] if is_name(name) => Some(Self::StatusPage((*name).into())),
+            [word @ ("announce" | "withdraw"), page, name] if is_name(page) && is_name(name) => {
+                Some(Self::Announce {
+                    page: (*page).into(),
+                    name: (*name).into(),
+                    is_shown: *word == "announce",
+                })
+            }
             [word @ ("share" | "unshare"), group, name] if is_name(group) && is_name(name) => {
                 Some(Self::Share {
                     group: (*group).into(),
@@ -971,6 +989,7 @@ impl Change {
             | Self::Redirect { name, .. }
             | Self::Join { name, .. }
             | Self::Share { name, .. }
+            | Self::Announce { name, .. }
             | Self::Limit { name, .. }
             | Self::Measure { name, .. }
             | Self::Audience { name, .. }
@@ -994,6 +1013,7 @@ impl Change {
             | Self::Visitor { name, .. }
             | Self::Database(name)
             | Self::Group(name)
+            | Self::StatusPage(name)
             | Self::Update(name)
             | Self::Remove(name) => name,
             Self::Port { .. } => FIREWALL,
@@ -1004,6 +1024,7 @@ impl Change {
     pub fn lender(&self) -> Option<&str> {
         match self {
             Self::Share { group, .. } => Some(group),
+            Self::Announce { page, .. } => Some(page),
             Self::Attach { database, .. } => database.as_deref(),
             _ => None,
         }
@@ -1037,6 +1058,12 @@ impl Change {
                 }
                 apps.remove(name)
                     .ok_or("nothing declared under this name")?;
+                for page in apps.values_mut() {
+                    let shown = page.get_mut("shown").and_then(Value::as_array_mut);
+                    if let Some(shown) = shown {
+                        shown.retain(|one| one != name);
+                    }
+                }
             }
             Self::Update(name) => {
                 let app = apps
@@ -1060,7 +1087,10 @@ impl Change {
                 if apps.iter().any(is_taken) {
                     return Err("this address is already taken".into());
                 }
-                let app = reached(&mut apps, name)?;
+                let app = match apps.get_mut(name) {
+                    Some(page) if page["kind"] == STATUS_PAGE => page,
+                    _ => reached(&mut apps, name)?,
+                };
                 app["domain"] = json!(domain);
                 app["public"] = json!(is_public);
             }
@@ -1101,6 +1131,32 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["signin"] = json!(is_joined);
+            }
+            Self::Announce {
+                page,
+                name,
+                is_shown,
+            } => {
+                let app = reached(&mut apps, name)?;
+                if *is_shown && !app["sleep"].is_null() {
+                    return Err("an application that sleeps is not watched".into());
+                }
+                let page = apps
+                    .get_mut(page)
+                    .filter(|page| page["kind"] == STATUS_PAGE)
+                    .ok_or("no status page under this name")?;
+                let mut shown = page["shown"].as_array().cloned().unwrap_or_default();
+                if shown.iter().any(|one| one == name) == *is_shown {
+                    return Err("this is already so".into());
+                }
+                if *is_shown && shown.len() == MOST_SHOWN {
+                    return Err("this page shows too many applications".into());
+                }
+                shown.retain(|one| one != name);
+                if *is_shown {
+                    shown.push(json!(name));
+                }
+                page["shown"] = shown.into();
             }
             Self::Share {
                 group,
@@ -1251,6 +1307,15 @@ impl Change {
             }
             Self::Sleep { name, minutes } => {
                 let port = free_port(&apps);
+                let is_shown = |page: &Value| {
+                    let shown = page["shown"].as_array();
+                    shown.is_some_and(|shown| shown.iter().any(|one| one == name))
+                };
+                if minutes.is_some() && apps.values().any(is_shown) {
+                    return Err(
+                        "a status page shows this application, which has to be watched".into(),
+                    );
+                }
                 let app = apps
                     .get_mut(name)
                     .filter(|app| app["kind"] == "node")
@@ -1518,6 +1583,9 @@ impl Change {
             Self::Group(name) => {
                 apps.insert(name.clone(), json!({ "kind": GROUP }));
             }
+            Self::StatusPage(name) => {
+                apps.insert(name.clone(), json!({ "kind": STATUS_PAGE }));
+            }
             Self::Compose {
                 name,
                 source,
@@ -1744,6 +1812,12 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["follow"] == true)
             .map(|(name, _)| format!("follow={name}")),
     );
+    lines.extend(apps.iter().flat_map(|(page, app)| {
+        let shown = app["shown"].as_array().cloned().unwrap_or_default();
+        shown
+            .into_iter()
+            .filter_map(move |name| Some(format!("shown={page} {}", name.as_str()?)))
+    }));
     lines.extend(
         apps.iter()
             .filter(|(_, app)| app["measured"] == true)
@@ -1863,6 +1937,15 @@ impl fmt::Display for Change {
                 write!(f, "{word} {name} {domain}")
             }
             Self::Group(name) => write!(f, "create group {name}"),
+            Self::StatusPage(name) => write!(f, "create status {name}"),
+            Self::Announce {
+                page,
+                name,
+                is_shown,
+            } => {
+                let word = if *is_shown { "announce" } else { "withdraw" };
+                write!(f, "{word} {page} {name}")
+            }
             Self::Share {
                 group,
                 name,

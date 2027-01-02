@@ -14,6 +14,7 @@ let
     timeout_seconds = site.timeoutSeconds;
     root = "${base name}/root";
     state = "${base name}/state";
+    builds = "${base name}/builds";
     check = "127.0.0.1:${toString site.checkPort}";
     check_host = site.domain;
   } // lib.optionalAttrs site.statuses.enable {
@@ -180,6 +181,8 @@ in
         "d ${base name} 0755 ${publisher name} ${publisher name} -"
         "d ${base name}/state 0700 ${publisher name} ${publisher name} -"
         "d ${base name}/root 0755 ${publisher name} ${publisher name} -"
+        # Its journals are for the console, which masks them, and nobody else.
+        "d ${base name}/builds 2750 ${publisher name} ${if cfg.executor.enable then "nidril-exec" else publisher name} -"
         "d ${base name}/previews 0755 ${publisher name} ${publisher name} -"
       ]) sites);
     systemd.services = services;

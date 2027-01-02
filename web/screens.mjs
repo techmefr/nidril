@@ -10,9 +10,11 @@ const GRAPH_WIDTH = 300
 const GRAPH_HEIGHT = 100
 const ERROR_SHARE = 5
 const SHOWN_IN_CARD = 4
+const SHOWN_BUILDS = 20
+const BUILD_BADGES = { queued: 'queued', running: 'running', succeeded: 'succeeded', skipped: 'unknown', failed: 'failed', cancelled: 'cancelled', unknown: 'unknown' }
 const SHOWN_RECENT = 5
 const SHORT_REVISION = 7
-const SECONDS_IN_MINUTE = 60
+const MINUTE = 60
 const WHOLE = 100
 const NEEDS_ATTENTION = ['failed', 'offline']
 
@@ -402,7 +404,9 @@ export function screens({ t, element, button, when, soon, act }) {
       const canKeep = row.made?.kind === 'node' && facts.capabilities(read('capabilities')).changes.includes('pages')
       const keeping = canKeep ? button(t('configure'), () => act.pages({ agent: row.agent, name: row.name, minutes })) : null
       const isKept = facts.keptPages(read('pages'), Date.now() / 1000).some((one) => one.name === row.name)
-      return [...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
+      const isBuilt = facts.capabilities(read('capabilities')).built.includes(row.name)
+      const published = isBuilt ? [buildsPanel(data, buildsOf(data).filter(isHere)), ...buildJournal(data, isHere)] : []
+      return [...published, ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },
     logs: (row, data) => {
       if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
@@ -496,7 +500,7 @@ export function screens({ t, element, button, when, soon, act }) {
   const sequel = (one) => {
     if (one.held) return element('span', t(`held_${one.held}`), 'badge failed')
     if (one.minutes === null || one.since === null) return t('byHand')
-    return `${t('notBefore')} ${when(one.since + one.minutes * SECONDS_IN_MINUTE)}`
+    return `${t('notBefore')} ${when(one.since + one.minutes * MINUTE)}`
   }
   const rolloutsPanel = (data, isShown = () => true, extra = null) => {
     const now = Date.now() / 1000
@@ -568,16 +572,57 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('images'), pairs(shown), change, t('imagesNote'))]
   }
 
+  const lasting = (seconds) => {
+    if (seconds === null) return '—'
+    return seconds < MINUTE ? `${seconds} s` : `${Math.floor(seconds / MINUTE)} min ${String(seconds % MINUTE).padStart(2, '0')} s`
+  }
+
+  const buildsOf = (data) => {
+    const now = Date.now() / 1000
+    return data.agents
+      .flatMap(({ agent }) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).built.flatMap((name) =>
+        facts.builds(data.readings.get(facts.readingKey(agent, `builds ${name}`))?.output, now).map((one) => ({ ...one, agent, name }))))
+      .sort((a, b) => (b.asked ?? 0) - (a.asked ?? 0))
+  }
+
+  // What a push, a content or an operator published, with the journal asked for.
+  const buildsPanel = (data, list, title = 'publications') => {
+    const rows = list.slice(0, SHOWN_BUILDS).map((one) => [
+      box('span', null, link(one.name, serviceHref(one, 'deployments')), element('small', one.agent, 'muted block-text')),
+      one.commit ? element('code', one.commit.slice(0, SHORT_REVISION)) : '—',
+      one.preview ? box('span', null, element('small', `${t('preview_place')} `, 'muted'), element('code', one.preview)) : t('live'),
+      element('span', t(`build_${one.state}`), `badge ${BUILD_BADGES[one.state]}`),
+      lasting(one.seconds),
+      one.asked === null ? '—' : when(one.asked),
+      button(t('journal'), () => act.readBuild(one)),
+    ])
+    return panel(t(title), table(t(title), ['service', 'version', 'destination', 'state', 'duration', 'date', ''], rows, 'noPublication'), null, t('publicationsNote'))
+  }
+
+  const buildJournal = (data, isHere) => {
+    const found = [...data.readings]
+      .filter(([key]) => / build [a-z][a-z0-9-]* \d+$/.test(key))
+      .map(([key, reading]) => { const [agent, , name, id] = key.split(' '); return { agent, name, id, reading } })
+      .filter(isHere)
+      .sort((a, b) => b.reading.id - a.reading.id)[0]
+    if (!found) return []
+    const { name, id, reading } = found
+    const save = button(t('download'), () => act.save(`${name}-${id}.log`, reading.output))
+    return [panel(`${t('journal')} · ${name} #${id}`, journal(reading.output), save, t('logsMasked'))]
+  }
+
   const deploymentsPage = (data) => {
     const list = data.changes.filter((change) => act.matches([change.name, change.agent, t(change.verb), t(change.state)]))
     const total = (...states) => String(data.changes.filter((change) => states.includes(change.state)).length)
     return [
       stats(
-        stat('check', t('succeeded'), total('succeeded'), t('changesNote')),
+        stat('check', t('usualTime'), lasting(facts.usualTime(buildsOf(data))), t('usualTimeNote')),
         stat('clock', t('running'), total('running', 'queued'), t('activeJobsNote')),
         stat('shield', t('awaiting_approval'), total('awaiting_approval'), t('changesNote')),
         stat('warning', t('failed'), total('failed', 'unknown'), t('verify')),
       ),
+      buildsPanel(data, buildsOf(data).filter((one) => act.matches([one.name, one.agent, one.commit ?? '', one.preview ?? '', t(`build_${one.state}`)]))),
+      ...buildJournal(data, () => true),
       rolloutsPanel(data),
       searchBar(t('search'), list.length),
       box('section', 'panel', changeTable(list)),

@@ -670,6 +670,8 @@ const drawn = screens({
     isMeasuring: () => isMeasuring,
     measure,
     read: readNow,
+    readBuild: ({ agent, name, id }) => readNow(agent, `build ${name} ${id}`),
+    save: download,
     change: changeService,
     route: changeRoute,
     port: changePort,

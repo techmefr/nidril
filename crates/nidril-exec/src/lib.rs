@@ -96,6 +96,13 @@ pub enum Action {
     /// Which images in use have a newer version.
     Updates,
     /// The branches shown beside each application, and where.
+    /// The latest publications of an application.
+    Builds(String),
+    /// The end of the journal of one of them, once what looks like a secret is masked.
+    Build {
+        name: String,
+        id: u32,
+    },
     Previews,
     /// How far each release shown by steps has gone, beside the live one.
     Stages,
@@ -187,6 +194,11 @@ impl FromStr for Action {
             ["backups"] => Ok(Self::Backups),
             ["blocked"] => Ok(Self::Blocked),
             ["updates"] => Ok(Self::Updates),
+            ["builds", name] if is_name(name) => Ok(Self::Builds((*name).into())),
+            ["build", name, id] if is_name(name) => Ok(Self::Build {
+                name: (*name).into(),
+                id: id.parse().map_err(|_| Refused)?,
+            }),
             ["previews"] => Ok(Self::Previews),
             ["stages"] => Ok(Self::Stages),
             ["pages"] => Ok(Self::Pages),
@@ -261,6 +273,8 @@ impl fmt::Display for Action {
             Self::Backups => f.write_str("backups"),
             Self::Blocked => f.write_str("blocked"),
             Self::Updates => f.write_str("updates"),
+            Self::Builds(name) => write!(f, "builds {name}"),
+            Self::Build { name, id } => write!(f, "build {name} {id}"),
             Self::Previews => f.write_str("previews"),
             Self::Stages => f.write_str("stages"),
             Self::Pages => f.write_str("pages"),
@@ -312,6 +326,8 @@ pub struct Executor {
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
     previews: BTreeMap<String, (PathBuf, String)>,
+    /// Where each application lists its publications.
+    builds: BTreeMap<String, PathBuf>,
     desks: BTreeMap<String, PathBuf>,
     /// The same, for the old releases kept beside.
     pages: BTreeMap<String, PathBuf>,
@@ -352,6 +368,7 @@ impl Executor {
             guard: None,
             updates: None,
             previews: BTreeMap::new(),
+            builds: BTreeMap::new(),
             desks: BTreeMap::new(),
             pages: BTreeMap::new(),
             copies: BTreeMap::new(),
@@ -652,6 +669,29 @@ impl Executor {
         Ok(self)
     }
 
+    /// List the publications of an application: `<name>=<directory>`.
+    pub fn building(mut self, text: &str) -> Result<Self, String> {
+        let (name, directory) = text
+            .split_once('=')
+            .filter(|(name, directory)| is_name(name) && Path::new(directory).is_absolute())
+            .ok_or("publications are <name>=<directory>")?;
+        self.builds.insert(name.into(), directory.into());
+        Ok(self)
+    }
+
+    fn published(&self, name: &str, file: &str) -> Result<String, String> {
+        let directory = self
+            .builds
+            .get(name)
+            .ok_or("no publication is listed for this application")?;
+        fs::read(directory.join(file))
+            .map(|text| String::from_utf8_lossy(&text).into_owned())
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::NotFound => "no publication of this number is kept".into(),
+                _ => format!("publications unreadable: {}", e.kind()),
+            })
+    }
+
     fn previews(&self) -> Result<String, String> {
         let is_label = |name: &String| {
             !name.is_empty()
@@ -759,6 +799,12 @@ impl Executor {
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
             + self.guard.as_ref().map_or("", |_| "\nguard=on")
             + self.updates.as_ref().map_or("", |_| "\nupdates=on")
+            + &(if self.builds.is_empty() {
+                String::new()
+            } else {
+                let names: Vec<&str> = self.builds.keys().map(String::as_str).collect();
+                format!("\nbuilds={}", names.join(","))
+            })
             + if self.previews.is_empty() { "" } else { "\npreviews=on" }
             + if self.desks.is_empty() { "" } else { "\nstages=on" }
             + if self.pages.is_empty() { "" } else { "\npages=on" }
@@ -800,6 +846,16 @@ impl Executor {
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&action.to_string(), directory);
             }
+            Action::Builds(name) => {
+                return self
+                    .published(name, "board")
+                    .map(|text| text.trim_end().into())
+            }
+            Action::Build { name, id } => {
+                return self
+                    .published(name, &format!("log-{id}"))
+                    .map(|text| newest(text.trim_end()))
+            }
             Action::Previews => return self.previews(),
             Action::Stages => return stages::list(&self.desks, "status"),
             Action::Pages => return stages::list(&self.pages, "pages"),
@@ -838,6 +894,8 @@ impl Executor {
             | Action::Backups
             | Action::Blocked
             | Action::Updates
+            | Action::Builds(_)
+            | Action::Build { .. }
             | Action::Previews
             | Action::Stages
             | Action::Pages

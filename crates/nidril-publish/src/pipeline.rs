@@ -39,7 +39,7 @@ impl Publisher {
         Ok(Store::open(&self.config.state.join("publish.db"))?)
     }
 
-    fn log(&self, id: i64) -> PathBuf {
+    pub(crate) fn log(&self, id: i64) -> PathBuf {
         self.config.state.join(format!("job-{id}.log"))
     }
 

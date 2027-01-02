@@ -342,6 +342,24 @@ impl Store {
         )
     }
 
+    /// Every state a job went through, and when, in seconds.
+    pub fn times(&self, id: i64) -> Result<Vec<(JobState, i64)>, StoreError> {
+        let rows = self
+            .connection
+            .prepare("SELECT state, at FROM transitions WHERE job = ?1 ORDER BY id")?
+            .query_map(params![id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(word, at)| {
+                let (state, _) = NAMES.iter().find(|(_, name)| *name == word)?;
+                Some((*state, at))
+            })
+            .collect())
+    }
+
     fn listed(&self, query: &str, values: impl rusqlite::Params) -> Result<Vec<Job>, StoreError> {
         let ids = self
             .connection

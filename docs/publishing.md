@@ -363,6 +363,18 @@ needs a wildcard DNS record, and `previews.certificate` a wildcard certificate.
 The build still runs as the publisher: enable previews only for a repository
 whose branch authors you trust. Forks are never built.
 
+### Publications in the console
+
+Deployments lists the last fifteen publications of each application, whoever asked for
+them: commit, live or preview, state, and the time from the start of the build to the
+release being online. Journal shows the end of a build, a failed one included, and
+downloads it. What looks like a secret is masked, which lowers the risk and does not
+remove it: a build should never print one.
+
+The publisher writes them in `/var/lib/nidril-servers/<name>/builds`, or `nidril-sites`,
+readable by the executor only. The list takes the right to read the application, a journal
+the right to read `logs`.
+
 ### Status in the forge
 
     services.nidril.sites.blog.statuses.enable = true;

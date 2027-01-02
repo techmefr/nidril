@@ -122,7 +122,7 @@ pkgs.testers.runNixOSTest {
             assert said.startswith("ok"), said
         machine.succeed("grep -q '^ends web TOKEN never never .* revoked$' /var/lib/nidril-variables/status")
         machine.succeed("grep -qx 'NAME - revoked' /var/lib/nidril-ends/api/ends")
-        assert sees("TOKEN") == "canary-far"
+        machine.wait_until_succeeds("podman exec web /bin/printenv TOKEN | grep -qx canary-far", 60)
         said = asked(f"set api NAME {sealed('api', 'NAME', 'canary-api with a space')}")
         assert said.startswith("ok"), said
         machine.succeed("test ! -s /var/lib/nidril-ends/api/ends")

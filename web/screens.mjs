@@ -1,5 +1,5 @@
 import * as facts from './facts.mjs'
-import { board, memoryUsed, scopeText, serviceTiles } from './views.mjs'
+import { ENGINES, board, memoryUsed, scopeText, serviceTiles } from './views.mjs'
 
 const GIB = 1024 ** 3
 const MIB = 1024 ** 2
@@ -1089,7 +1089,8 @@ export function screens({ t, element, button, when, soon, act }) {
 
   const dataPage = (data) => {
     const rows = data.rows.filter((row) => row.kind === 'database' || row.made?.database || row.made?.cache)
-    const kinds = (row) => [row.kind === 'database' || row.made?.database ? t('database') : null, row.made?.cache ? t('cache') : null].filter(Boolean).join(' · ')
+    const engineOf = (row) => (row.kind === 'database' ? facts.declared(data.readings.get(facts.readingKey(row.agent, 'declared'))?.output).items.find((item) => item.name === row.name)?.tool : null) ?? row.made?.engine ?? 'postgresql'
+    const kinds = (row) => [row.kind === 'database' || row.made?.database ? ENGINES[engineOf(row)] ?? t('database') : null, row.made?.cache ? t('cache') : null].filter(Boolean).join(' · ')
     return [panel(t('data'), table(t('data'), ['name', 'kind', 'agent', 'project', 'environment'], rows.map((row) => [link(row.name, serviceHref(row, 'data')), kinds(row), row.agent, shown(row.project), shown(row.environment)]), 'noDatabase'))]
   }
 

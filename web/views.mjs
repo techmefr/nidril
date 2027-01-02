@@ -159,6 +159,9 @@ export function board({ agents, jobs, releases, tiles }) {
   return rows.sort((a, b) => RANK[a.level] - RANK[b.level])
 }
 
+// What can hold a database made apart. The first needs no word.
+export const ENGINES = { postgresql: 'PostgreSQL', mariadb: 'MariaDB' }
+
 export const CREATIONS = ['site', 'node', 'dockerfile', 'compose', 'image', 'database']
 
 const HUB = 'docker.io'
@@ -171,11 +174,11 @@ export function fullImage(text) {
 }
 
 // The action of a creation, in the words the executor reads.
-export function creationText({ kind, name, source, branch, database, cache, imageName, entry, innerPort, dataPath }) {
+export function creationText({ kind, name, source, branch, database, cache, imageName, entry, innerPort, dataPath, engine }) {
   if (kind === 'image') return ['create', kind, name, fullImage(imageName), innerPort, dataPath].filter(Boolean).join(' ')
   if (kind === 'dockerfile') return ['create', kind, name, source, branch || 'main', innerPort, dataPath].filter(Boolean).join(' ')
   if (kind === 'compose') return ['create', kind, name, source, branch || 'main', entry, innerPort].join(' ')
-  if (kind === 'database') return `create database ${name}`
+  if (kind === 'database') return ['create', kind, name, engine === 'mariadb' ? engine : null].filter(Boolean).join(' ')
   const words = ['create', kind, name, source, branch || 'main']
   if (kind === 'node' && database === 'yes') words.push('database')
   if (kind === 'node' && cache === 'yes') words.push('cache')

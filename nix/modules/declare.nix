@@ -93,6 +93,7 @@ let
   routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues (reached // statuses))) ++ map (one: one.from) sent;
 
   inbox = "/var/lib/nidril-declare";
+  madeBy = tool: map (builtins.replaceStrings [ "-" ] [ "_" ]) (builtins.attrNames (lib.filterAttrs (_: app: app.tool or null == tool) (of "database")));
   imageShape = "[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)+:[A-Za-z0-9_][A-Za-z0-9._-]*";
 
   apply = pkgs.writeShellScript "nidril-apply" ''
@@ -366,6 +367,7 @@ in
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
         && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "group" "status" ]
         && (app.kind != "firewall" || name == "firewall")
+        && (app.kind != "database" || lib.elem (app.tool or null) [ null "mariadb" ])
         && (app.kind != "brick" || lib.elem app.tool (roles.${name} or [ ]))
         && (app.kind != "image" || (
           builtins.match imageShape app.image != null
@@ -572,7 +574,8 @@ in
     services.nidril.executor.managed = units;
     services.nidril.alerts = { enable = lib.mkDefault true; applications = units; };
 
-    services.nidril.databases = map (builtins.replaceStrings [ "-" ] [ "_" ]) (builtins.attrNames (of "database"));
+    services.nidril.databases = madeBy null;
+    services.nidril.mariadb.databases = madeBy "mariadb";
 
     systemd.tmpfiles.rules = [
       "d ${inbox} 0755 nidril nidril -"

@@ -223,6 +223,17 @@ when an application is removed, and dumped by the backup.
 its owner; none needs a password, and no other user of the host gets in. Taken back, the
 database keeps all it holds.
 
+One of `services.nidril.mariadb.databases` is given the same way, for an application written
+for MySQL. Each application has a user of its own there, let into this database only, by
+the local socket: MariaDB does not listen on the network. `DATABASE_URL` is then
+`mysql://shop@localhost/ledger?socketPath=/run/mysqld/mysqld.sock`, as `mysql2` reads it, and
+`MYSQL_UNIX_PORT` holds the socket for what reads it otherwise. A tool that builds its own
+address must be told of that socket, without a password.
+
+A view, a trigger or a routine runs there as the application that made it. Taken back from
+that application, a database it shared keeps them, but they answer with an error until
+another application makes them again.
+
 ### Previews of its branches
 
     previews = { enable = true; checkPort = 8490; };

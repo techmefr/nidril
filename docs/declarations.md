@@ -128,6 +128,9 @@ under the name `cms`: the console draws the secret, shows the address once and s
 only its digest. `unhook shop cms` revokes it. Like any address it is written in the journal
 of nginx, which the administrators of the host can read.
 
+`create database ledger` makes a PostgreSQL database, `create database ledger mariadb` a
+MariaDB one, for what was written for MySQL.
+
 `attach shop ledger` gives a Node application the [database](publishing.md#its-database-and-cache)
 `ledger` created apart, `detach shop` takes it back and erases nothing. A database still
 given to an application is not removed.

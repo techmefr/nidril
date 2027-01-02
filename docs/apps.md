@@ -6,6 +6,7 @@
       apps.forgejo.enable = true;         # https://forgejo.apps.example.org
       apps.uptime-kuma.enable = true;
       databases = [ "shop" ];             # PostgreSQL, local socket, in backups
+      mariadb.databases = [ "blog" ];     # MariaDB, for what needs MySQL, in backups
       caches = [ "shop" ];                # Redis, Unix socket
     };
 

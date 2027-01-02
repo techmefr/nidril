@@ -214,7 +214,8 @@ export function creation(jobs, agent, name) {
   if (!job) return null
   const [, kind, , source = null, branch = null, ...options] = job.action.split(' ')
   if (kind === 'image') return { kind, image: source, source: null, branch: null, database: false, cache: false }
-  return { kind, source, branch, database: kind === 'database' || options.includes('database'), cache: options.includes('cache') }
+  if (kind === 'database') return { kind, engine: source ?? 'postgresql', source: null, branch: null, database: true, cache: false }
+  return { kind, source, branch, database: options.includes('database'), cache: options.includes('cache') }
 }
 
 // Stopped for want of visitors, and not by someone.

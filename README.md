@@ -124,7 +124,7 @@ may change, and nothing is wired for it yet.
 | Databases | PostgreSQL, Redis | Valkey, FerretDB | MariaDB, libSQL, MongoDB |
 | Backups | restic | pgBackRest | Kopia, BorgBackup, rclone |
 | Secrets | files you provide | OpenBao | sops-nix, agenix |
-| DNS and private network | | DNSControl, WireGuard | OctoDNS, Headscale, NetBird, frp |
+| DNS and private network | OVH and Cloudflare records, one at a time | DNSControl, WireGuard | OctoDNS, Headscale, NetBird, frp |
 | Availability and alerts | built-in alerts, ntfy, Uptime Kuma as an app | Uptime Kuma as the probe | Gatus, Alertmanager, Apprise |
 | Metrics, logs, traces | journald | Beszel, VictoriaLogs, OpenTelemetry | Netdata, Prometheus, Loki, Grafana |
 | Login and portal | client certificates | Pocket ID | Authelia, Kanidm, Keycloak |
@@ -155,6 +155,7 @@ Read [CONTRIBUTING](CONTRIBUTING.md), then
 - [Installing and recovering](docs/installation.md)
 - [Publishing a site](docs/publishing.md)
 - [Applications, databases and caches](docs/apps.md)
+- [DNS records](docs/dns.md)
 - [Alerts](docs/alerts.md)
 - [Recovering](docs/recovery.md)
 - [Operator API](docs/api.md)

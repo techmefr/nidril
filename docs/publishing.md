@@ -448,7 +448,7 @@ and anyone who can open the application can send false ones. Outside private net
 certificate the host already has, name it in `certificate`. For a public
 application, `acme = true;` asks Let's Encrypt for one: the DNS record must point
 to the server, ports 80 and 443 must be open, and `security.acme.acceptTerms` and
-an address are yours to set. Nidril changes neither DNS nor the firewall. Two
+an address are yours to set. [DNS records](dns.md) change only when asked. Two
 applications asking for one port or one domain are refused at build.
 
 ## Static sites on NixOS
@@ -535,6 +535,6 @@ digest is kept, and the journal of `log` says who opened, used and revoked what,
 never the value. What is revoked or expired is closed at the next request.
 
 Whoever receives the link can pass it on while it lasts. The preview must be
-reachable from outside for it to be of use: Nidril changes neither DNS nor the
+reachable from outside for it to be of use, and sharing it changes neither DNS nor the
 firewall. Without `previews.certificate`, the link and what it opens travel in
 clear.

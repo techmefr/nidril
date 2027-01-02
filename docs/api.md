@@ -157,6 +157,10 @@ in, and what is backed up, when, and whether a restore was tried. `restore <appl
 puts one application back, with the right to deploy it; see
 [creating from the console](declarations.md) and [backups](recovery.md).
 
+`dns`, with the same right, tells where each address of the host points and where it should.
+`point <address> <mark>` and `unpoint <address>` take the right to deploy `dns`; the mark comes
+from what was read, and a zone that changed since is left alone. See [DNS records](dns.md).
+
 `databases`, with the same right, tells which databases may be opened or filled, to whom they
 are open, until when, and what was done. `lend <database> <read|write> <hours> <digest>`,
 `recall <database>` and `load <database> <file>` take the right to deploy it; the digest is

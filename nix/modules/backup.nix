@@ -5,6 +5,8 @@ let
   nidril = config.services.nidril;
   told = "/var/lib/nidril-backup-report";
   wait = "--retry-lock=1h";
+  # Copies the console offers, the newest.
+  shownCopies = 30;
 
   # What the applications of this host keep. A folder may not exist yet.
   boxes = lib.filterAttrs (_: app: app.runtime == "dockerfile" && app.data != null) nidril.servers;
@@ -251,6 +253,61 @@ let
     esac
   '';
 
+  # What the console may ask for: a name and a copy this host knows, one at a time.
+  asking = "/run/nidril-restoring";
+  restorable = lib.attrNames (lib.filterAttrs (_: one: one.unit != "" || one.database != "") targets);
+  receive = pkgs.writeShellScript "nidril-restore-asked" ''
+    set -euo pipefail
+    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.findutils pkgs.gnugrep config.systemd.package ]}
+    shopt -s nullglob dotglob
+    cd ${told}
+    known=" ${lib.concatStringsSep " " restorable} "
+    for request in inbox/*; do
+      id=''${request#inbox/}
+      word= name= what= more=
+      [ -L "$request" ] || [ ! -f "$request" ] || read -r word name what more <"$request" || true
+      rm -rf -- "$request"
+      [[ "$id" =~ ^[0-9]+-[0-9]+$ ]] || continue
+      said=failed
+      if [ "$word" != restore ] || [ -n "$more" ] || ! [[ "$name" =~ ^[a-z0-9-]{1,63}$ && "$what" =~ ^(undo|keep|[0-9a-f]{8,64})$ ]]; then
+        reason="not understood"
+      elif [[ "$known" != *" $name "* ]]; then
+        reason="nothing of this name is kept on this host"
+      elif [ -e ${asking} ] || [[ "$(systemctl show -p ActiveState --value nidril-restoring.service)" =~ ^(activating|deactivating)$ ]]; then
+        reason="another restore is under way"
+      elif [[ "$what" =~ ^(undo|keep)$ ]] && [ ! -e "${work}/aside/$name" ]; then
+        reason="nothing is set aside for $name"
+      elif ! [[ "$what" =~ ^(undo|keep)$ ]] && [ -e "${work}/aside/$name" ]; then
+        reason="$name was already restored: first go back, or keep it"
+      elif ! [[ "$what" =~ ^(undo|keep)$ ]] && ! grep -q "^copy $what " ${work}/copies 2>/dev/null; then
+        reason="this copy is not known"
+      else
+        echo "$name $what" >${asking}
+        echo "$name $what running $(date +%s)" >${work}/last-asked
+        systemctl start --no-block nidril-restoring.service
+        said=ok reason="under way: the state of the backups tells how it ends"
+      fi
+      printf '%s\n%s\n' "$said" "$reason" >"done/.$id"
+      mv "done/.$id" "done/$id"
+    done
+    find done -mindepth 1 -mmin +60 -delete
+    systemctl restart --no-block nidril-backup-report.service
+  '';
+
+  obey = pkgs.writeShellScript "nidril-restoring" ''
+    set -u
+    export PATH=${lib.makeBinPath [ pkgs.coreutils config.systemd.package restore ]}
+    read -r name what <${asking} || exit 1
+    end=done
+    case "$what" in
+      undo|keep) nidril-restore "$what" "$name" ;;
+      *) nidril-restore app "$name" "$what" ;;
+    esac || end=failed
+    echo "$name $what $end $(date +%s)" >${work}/last-asked
+    systemctl restart --no-block nidril-backup-report.service
+    [ "$end" = done ]
+  '';
+
   # The last backup, read back whole: it replaces nothing and leaves nothing.
   trial = pkgs.writeShellScript "nidril-backup-trial" ''
     set -uo pipefail
@@ -292,9 +349,14 @@ let
       storage=unreadable
     else
       storage=ok
-      if [ "''${known%% *}" != "$last" ]; then
+      if [ "''${known%% *}" != "$last" ] || [ ! -e ${work}/copies ]; then
         size=$(${restic} --no-lock stats --mode raw-data --json | jq -r '.total_size')
-        copies=$(${restic} --no-lock snapshots --json | jq length)
+        listed=$(${restic} --no-lock snapshots --json)
+        copies=$(jq length <<<"$listed")
+        jq -r '.[-${toString shownCopies}:][] | "\(.short_id) \(.time)"' <<<"$listed" | while read -r id time; do
+          echo "copy $id $(date -d "$time" +%s)"
+        done >${work}/copies.next
+        mv ${work}/copies.next ${work}/copies
         known="$last ''${size:--} ''${copies:--}"
         echo "$known" > ${work}/measured
       fi
@@ -317,6 +379,12 @@ let
       ${lib.optionalString hasDatabases (lib.concatMapStrings (name: "echo 'database ${name}'\n") nidril.databases)}
       ${lib.concatMapStrings (name: "echo 'files ${name}'\n") (builtins.attrNames folders)}
       ${lib.optionalString nidril.controller.enable "echo 'controller nidril'"}
+      ${lib.concatMapStrings (name: "echo 'restorable ${name}'\n") restorable}
+      [ "$storage" != ok ] || cat ${work}/copies 2>/dev/null || true
+      for one in ${work}/aside/*; do
+        [ ! -f "$one" ] || echo "aside ''${one##*/} $(date -d "$(cat "$one")" +%s)"
+      done
+      [ ! -s ${work}/last-asked ] || echo "restore $(cat ${work}/last-asked)"
       now=$(date +%s)
       ${lib.concatStrings (lib.mapAttrsToList (name: goal: ''
         if [ "$last" != - ] && [ $((now - last)) -lt ${toString (goal.rpoHours * 3600)} ]; then met=met; else met=missed; fi
@@ -392,10 +460,29 @@ in
     systemd.tmpfiles.rules = [
       "d ${work} 0700 root root -"
       "d ${told} 2750 root ${if nidril.executor.enable then "nidril-exec" else "root"} -"
+    ] ++ lib.optionals nidril.executor.enable [
+      "d ${told}/drafts 0700 nidril nidril -"
+      "d ${told}/inbox 0700 nidril nidril -"
+      "d ${told}/done 0750 root nidril-exec -"
     ];
     services.nidril.executor = lib.mkIf nidril.executor.enable {
       managed = [ "restic-backups-nidril" "nidril-backup-trial" ];
-      journals = [ "restic-backups-nidril" "nidril-backup-trial" ];
+      journals = [ "restic-backups-nidril" "nidril-backup-trial" "nidril-restoring" ];
+    };
+    systemd.paths.nidril-restore-asked = lib.mkIf nidril.executor.enable {
+      wantedBy = [ "paths.target" ];
+      pathConfig.DirectoryNotEmpty = "${told}/inbox";
+    };
+    systemd.services.nidril-restore-asked = lib.mkIf nidril.executor.enable {
+      description = "Take the restores asked from the console";
+      startLimitIntervalSec = 0;
+      serviceConfig = { Type = "oneshot"; ExecStart = receive; Group = "nidril-exec"; UMask = "0027"; };
+    };
+    systemd.services.nidril-restoring = lib.mkIf nidril.executor.enable {
+      description = "Put the data of one application back as it was";
+      # A change of configuration must not stop it halfway.
+      restartIfChanged = false;
+      serviceConfig = { Type = "oneshot"; ExecStart = obey; ExecStopPost = "${pkgs.coreutils}/bin/rm -f ${asking}"; };
     };
 
     services.restic.backups.nidril = {

@@ -97,6 +97,12 @@ pub enum Action {
     Firewall,
     /// What is backed up, when, and whether it was restored.
     Backups,
+    /// Put the data of one application back as it was in a copy, then decide of
+    /// what was there: `undo` brings it back, `keep` erases it.
+    Restore {
+        name: String,
+        what: String,
+    },
     /// Which images in use have a newer version.
     Updates,
     /// The branches shown beside each application, and where.
@@ -172,6 +178,13 @@ fn is_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// The copy is always named: by the time it is approved, the last one may be another.
+fn is_restorable(what: &str) -> bool {
+    matches!(what, "undo" | "keep")
+        || (8..=64).contains(&what.len())
+            && what.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 impl FromStr for Action {
     type Err = Refused;
 
@@ -200,6 +213,10 @@ impl FromStr for Action {
             ["audit"] => Ok(Self::Audit),
             ["firewall"] => Ok(Self::Firewall),
             ["backups"] => Ok(Self::Backups),
+            ["restore", name, what] if is_name(name) && is_restorable(what) => Ok(Self::Restore {
+                name: (*name).into(),
+                what: (*what).into(),
+            }),
             ["blocked"] => Ok(Self::Blocked),
             ["updates"] => Ok(Self::Updates),
             ["visits", name] if is_name(name) => Ok(Self::Visits((*name).into())),
@@ -285,6 +302,7 @@ impl fmt::Display for Action {
             Self::Audit => f.write_str("audit"),
             Self::Firewall => f.write_str("firewall"),
             Self::Backups => f.write_str("backups"),
+            Self::Restore { name, what } => write!(f, "restore {name} {what}"),
             Self::Blocked => f.write_str("blocked"),
             Self::Updates => f.write_str("updates"),
             Self::Visits(name) => write!(f, "visits {name}"),
@@ -819,6 +837,7 @@ impl Executor {
             changes.extend(self.allowed.is_public.then_some("public"));
             changes.extend((!self.allowed.ports.is_empty()).then_some("open"));
         }
+        changes.extend(self.allowed.has_backup.then_some("restore"));
         let changes = changes.join(",");
         format!(
             "applications={}\nservices={}\nreads=status,logs,inspect,ports\nchanges={changes}\nmanaged={}",
@@ -886,6 +905,11 @@ impl Executor {
             Action::Audit => return Self::report(self.audit.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
             Action::Backups => return Self::report(self.backups.as_deref(), STATUS),
+            Action::Restore { .. } => {
+                let directory = self.backups.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
+            }
             Action::Variables => return Self::report(self.variables.as_deref(), STATUS),
             Action::Variable(variable) => {
                 let directory = self.variables.as_deref();
@@ -955,6 +979,7 @@ impl Executor {
             | Action::Audit
             | Action::Firewall
             | Action::Backups
+            | Action::Restore { .. }
             | Action::Blocked
             | Action::Updates
             | Action::Visits(_)

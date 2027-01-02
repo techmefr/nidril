@@ -54,6 +54,8 @@ pkgs.testers.runNixOSTest {
         "nidril-audit.service",
         "nidril-audit.timer",
         "nidril-controller.service",
+        "nidril-disks.service",
+        "nidril-disks.timer",
         "nidril-executor.service",
     ], units(all)
     assert accounts(all) == ["nidril", "nidril-agent", "nidril-controller"], accounts(all)

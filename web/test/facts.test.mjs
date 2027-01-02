@@ -799,3 +799,14 @@ test('what bears the same label is found on every host, and the answer to an ord
   assert.equal(facts.answered(`10 skipped live - 1 1 1\n${before}`, 4), 'succeeded')
   assert.deepEqual(facts.tally([{ state: 'succeeded' }, { state: 'failed' }, { state: 'succeeded' }]), { done: 2, rest: 1 })
 })
+
+test('a task from elsewhere is late once its time has passed, and never said to be fine before it called', () => {
+  const output = 'address=https://signals.test\nsignal copy 3600 1000 ok 4960\nsignal night 86400 - ok 9000\nsignal broken 60 1000 failed 9000\nsignal odd'
+  const { address, items } = facts.signals(output, 2000)
+  assert.equal(address, 'https://signals.test')
+  assert.deepEqual(items.map(({ name, state, last }) => [name, state, last]), [['copy', 'signalHeard', 1000], ['night', 'signalWaiting', null], ['broken', 'failed', 1000]])
+  assert.deepEqual(facts.signals(output, 9000).items.map(({ state }) => state), ['signalLate', 'signalLate', 'failed'])
+  assert.deepEqual(facts.signals(undefined, 1), { address: null, items: [] })
+  const told = facts.declared('copy signal\nsignal=copy 24h\nshop node')
+  assert.deepEqual([told.signals, told.items.map(({ name }) => name)], [['copy'], ['shop']])
+})

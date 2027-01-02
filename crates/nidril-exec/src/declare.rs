@@ -108,6 +108,7 @@ const MOST_MINUTES: u32 = 10_080;
 const GROUP: &str = "group";
 const STATUS_PAGE: &str = "status";
 const WATCH: &str = "watch";
+const SIGNAL: &str = "signal";
 const PORTAL: &str = "portal";
 const LINK: &str = "link";
 const MOST_SHOWN: usize = 50;
@@ -338,6 +339,13 @@ pub enum Change {
     Watch {
         name: String,
         address: String,
+    },
+    /// Wait for a task that runs elsewhere to call, at least this often. Of its
+    /// address only a SHA-256 is kept.
+    Signal {
+        name: String,
+        every: String,
+        digest: String,
     },
     /// Show an application on such a page, or take it off.
     Announce {
@@ -801,6 +809,17 @@ fn words_of(list: &Value) -> Vec<String> {
         .collect()
 }
 
+/// From five minutes to ninety days: 15m, 24h, 7d.
+fn is_span(text: &str) -> bool {
+    let minutes = match text.split_at_checked(text.len().saturating_sub(1)) {
+        Some((count, "m")) => number_in(count, 5..=1440),
+        Some((count, "h")) => number_in(count, 1..=720).map(|hours| hours * 60),
+        Some((count, "d")) => number_in(count, 1..=90).map(|days| days * 1440),
+        _ => None,
+    };
+    minutes.is_some()
+}
+
 /// The name of a script, which is also part of the name of a unit.
 fn is_script(text: &str) -> bool {
     text.len() <= 40
@@ -875,6 +894,15 @@ impl Change {
                 Some(Self::Watch {
                     name: (*name).into(),
                     address: (*address).into(),
+                })
+            }
+            ["create", "signal", name, every, digest]
+                if is_name(name) && is_span(every) && is_digest(digest) =>
+            {
+                Some(Self::Signal {
+                    name: (*name).into(),
+                    every: (*every).into(),
+                    digest: (*digest).into(),
                 })
             }
             ["create", "portal", name] if is_name(name) => Some(Self::Portal((*name).into())),
@@ -1260,6 +1288,7 @@ impl Change {
             | Self::Group(name)
             | Self::StatusPage(name)
             | Self::Watch { name, .. }
+            | Self::Signal { name, .. }
             | Self::Portal(name)
             | Self::Link { name, .. }
             | Self::Update(name)
@@ -1897,6 +1926,14 @@ impl Change {
                     json!({ "kind": LINK, "address": address, "among": groups }),
                 );
             }
+            Self::Signal {
+                name,
+                every,
+                digest,
+            } => {
+                let signal = json!({ "kind": SIGNAL, "every": every, "digest": digest });
+                apps.insert(name.clone(), signal);
+            }
             Self::Watch { name, address } => {
                 apps.insert(name.clone(), json!({ "kind": WATCH, "address": address }));
             }
@@ -2065,6 +2102,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
                 let kind = app["kind"].as_str()?;
                 Some(format!("{kind}={name} {}", app["address"].as_str()?))
             }),
+    );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["kind"] == SIGNAL)
+            .filter_map(|(name, app)| Some(format!("signal={name} {}", app["every"].as_str()?))),
     );
     lines.extend(
         apps.iter()
@@ -2296,6 +2338,11 @@ impl fmt::Display for Change {
                 }
                 write!(f, " for {}", groups.join(","))
             }
+            Self::Signal {
+                name,
+                every,
+                digest,
+            } => write!(f, "create signal {name} {every} {digest}"),
             Self::Watch { name, address } => write!(f, "create watch {name} {address}"),
             Self::Announce {
                 page,

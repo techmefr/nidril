@@ -25,6 +25,7 @@ let
   groups = of "group";
   statuses = of "status";
   watched = of "watch";
+  signals = of "signal";
   portals = of "portal";
   links = of "link";
   pages = statuses // portals;
@@ -364,7 +365,8 @@ in
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "group" "status" "watch" "portal" "link" ]
+        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "group" "status" "watch" "signal" "portal" "link" ]
+        && (app.kind != "signal" || (builtins.match "[1-9][0-9]{0,3}[mhd]" app.every != null && builtins.match "[0-9a-f]{64}" app.digest != null))
         && (app.kind != "link" || builtins.match "https?://[A-Za-z0-9._~%:/-]{1,200}" app.address != null)
         && (app.kind != "watch" || builtins.match "(https?|tcp)://[A-Za-z0-9._~%:/-]{1,200}" app.address != null)
         && (app.kind != "firewall" || name == "firewall")
@@ -381,7 +383,7 @@ in
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
-        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "group" "status" "watch" "portal" "link" ] || (
+        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "group" "status" "watch" "signal" "portal" "link" ] || (
           (builtins.match "https://[A-Za-z0-9._/-]+" app.source != null || (app.source == "push" && cfg.push.enable))
           && lib.all (key: lib.isString key && builtins.match "[a-z0-9@.-]+ [A-Za-z0-9+/]+=*" key != null) (builtins.attrValues (app.keys or { }))
           && lib.all (digest: lib.isString digest && builtins.match "[0-9a-f]{64}" digest != null) (builtins.attrValues (app.hooks or { }))
@@ -530,6 +532,7 @@ in
     services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; headers = app.headers or { }; moved = app.moved or { }; private = !isPublic app; }) guarded;
     services.nidril.statusPages = lib.mapAttrs (name: page: route name page // { applications = page.shown or [ ]; }) statuses;
     services.nidril.portals = lib.mapAttrs route portals;
+    services.nidril.signals.expected = lib.mapAttrs (_: one: { inherit (one) every digest; }) signals;
     services.nidril.links = lib.mapAttrs (_: one: { inherit (one) address; groups = one.among or [ ]; }) links;
     services.nidril.push.applications = lib.mapAttrs (_: app: { keys = app.keys or { }; }) (lib.filterAttrs (_: app: app.source == "push") published);
     services.nidril.requests.applications = lib.mapAttrs domainOf reached;

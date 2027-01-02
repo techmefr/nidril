@@ -26,6 +26,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Traces of the Node applications and load of the host sent to an OpenTelemetry collector
 - [x] Scheduled tasks suspended and resumed, and tasks that only run on demand
 - [x] Tasks of a Dockerfile application, declared by its image
+- [x] Tasks that run elsewhere waited for, and told when they go silent
 - [x] A forge linked from the console, without reading a secret on the host
 - [x] Folder, scripts, result and Node version of a build from the console, with npm, pnpm or yarn, in a repository of several packages
 - [x] Secret addresses that publish an application, for a CMS or a script

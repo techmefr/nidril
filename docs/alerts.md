@@ -74,3 +74,28 @@ With backups enabled, a failed or overdue one is a problem too. If the
 destination is down the news is kept and sent later; `nidril-alerts-status`
 shows both. Alerts from the host itself cannot say that the host is down: watch
 it from somewhere else as well.
+
+## Tasks that run elsewhere
+
+A backup on another machine or a nightly task fails silently: nothing here knows that it
+did not run. Give it an address to call when it went well, from the Observability page or
+with:
+
+    create signal night-copy 24h <SHA-256 of a secret>
+
+The task then ends with a call, `GET` or `POST`:
+
+    curl -fsS https://signals.example.org/night-copy/<secret>
+
+`24h` is the longest it goes without calling, from `5m` to `90d`. A tenth more, or five
+minutes, is let through. After that one alert is sent, and another when it calls again.
+The same address followed by `/failed` says at once that it went wrong.
+
+The console draws the secret and shows the address once: the host only keeps its digest,
+and nginx writes these calls nowhere. An address that is not known answers 404. When the
+host itself was stopped, nobody could call, so each task gets five minutes before it is
+said to be late. If what hears them stops, that is what you are told.
+
+They are heard at `signals.<services.nidril.domain>`, from the private networks only. For
+a task outside them, `services.nidril.signals` takes `domain`, `public`, `certificate` and
+`acme`. The reading `signals` gives each with its last call and when it is due.

@@ -146,6 +146,17 @@ let
         done < <(sed -n 's/^expiring=//p' $seen)
       fi
     ''}
+    ${lib.optionalString (config.services.nidril.signals.expected != { }) ''
+      # A receiver that is down hears nobody: that is the problem, not the tasks.
+      if systemctl is-active --quiet nidril-signals.service; then
+        while read -r _ name _ _ state due; do
+          [ "$state" != failed ] || problem "failed $name" "$name says that it failed"
+          [ "$due" -gt "$(date +%s)" ] || problem "silent $name" "$name has not called in time"
+        done < <(grep '^signal ' /var/lib/nidril-signals/status)
+      else
+        problem "unit nidril-signals" "nidril-signals is not running: what runs elsewhere cannot be heard"
+      fi
+    ''}
     for file in ${lib.escapeShellArgs cfg.certificates}; do
       openssl x509 -noout -checkend ${toString (cfg.certificateDays * 86400)} -in "$file" >/dev/null 2>&1 \
         || problem "certificate $file" "certificate $file expires within ${toString cfg.certificateDays} days or cannot be read"

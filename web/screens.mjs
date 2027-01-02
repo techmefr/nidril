@@ -49,6 +49,7 @@ const JOIN_BADGES = { signin: 'succeeded', own: '', none: 'unknown' }
 const VERSION_BADGES = { current: 'succeeded', newer: 'unknown', unknown: 'unmeasured' }
 const RULE_NAMES = { sshd: 'rule_ssh', 'nidril-web': 'rule_web' }
 const MEASURE_NAMES = { cpu: 'load', memory: 'memory', disk: 'diskUsed' }
+const SIGNAL_BADGES = { signalHeard: 'succeeded', signalWaiting: 'unknown', signalLate: 'failed', failed: 'failed' }
 const PROBE_BADGES = { up: 'online', down: 'failed', unknown: 'unmeasured' }
 const CERTIFICATE_BADGES = { valid: 'succeeded', expired: 'failed', untrusted: 'failed', absent: 'failed' }
 const SCAN = 'nidril-scan'
@@ -1451,13 +1452,31 @@ export function screens({ t, element, button, when, soon, act }) {
     }))
     const places = hosts.map((agent) => {
       const made = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output)
-      return { agent, names: ['host', ...made.items.map(({ name }) => name), ...made.watched.map(({ name }) => name)] }
+      return { agent, names: ['host', ...made.items.map(({ name }) => name), ...made.watched.map(({ name }) => name), ...made.signals] }
     })
     const tools = box('div', 'actions', ...places.flatMap((place) => {
       const label = (word) => (places.length > 1 ? `${t(word)} · ${place.agent}` : t(word))
       return [button(label('silenceOnce'), () => act.silence(place)), button(label('silenceWeekly'), () => act.silenceWeekly(place))]
     }))
     return [panel(t('silences'), table(t('silences'), ['name', 'silenceFor', 'silenceWhy', 'agent', 'commands'], rows, 'noSilence'), tools, t('silencesNote'))]
+  }
+
+  // What runs elsewhere and calls when it went well: silence is the problem.
+  const signalsPanel = (data) => {
+    const now = Date.now() / 1000
+    const told = data.agents.map(({ agent }) => ({ agent, ...facts.signals(data.readings.get(facts.readingKey(agent, 'signals'))?.output, now) }))
+    const canChange = ({ agent, address }) => address && facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('create')
+    const rows = told.flatMap(({ agent, items }) => {
+      const made = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output).signals
+      return items.map((one) => {
+        const remove = made.includes(one.name) ? button(t('signalRemove'), () => act.change({ name: one.name, agent }, `remove ${one.name}`, 'signalRemove'), 'quiet') : ''
+        return [element('b', one.name), element('span', t(one.state), `badge ${SIGNAL_BADGES[one.state]}`), one.last === null ? '—' : when(one.last), when(one.due), agent, remove]
+      })
+    })
+    const hosts = told.filter(canChange)
+    if (!rows.length && !hosts.length) return []
+    const add = hosts.length ? button(t('signalNew'), () => act.expectSignal(hosts)) : null
+    return [panel(t('signals'), table(t('signals'), ['name', 'state', 'signalLast', 'signalDue', 'agent', ''], rows, 'noSignal'), add, t('signalsNote'))]
   }
 
   const observabilityPage = (data) => {
@@ -1468,6 +1487,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ...channelPanel(data),
       ...silencesPanel(data),
       probesPanel(data),
+      ...signalsPanel(data),
       ...statusPagesPanel(data),
       trafficPanel(data),
       speedPanel(data),

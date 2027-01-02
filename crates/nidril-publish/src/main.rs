@@ -1,5 +1,6 @@
 use nidril_publish::{
-    serve, Access, Config, Event, Outcome, Publisher, Secrets, LINK_HOURS, TOKEN_DAYS,
+    serve, serve_signals, Access, Config, Event, Outcome, Publisher, Secrets, LINK_HOURS,
+    TOKEN_DAYS,
 };
 use std::{
     io::{self, Write},
@@ -22,7 +23,8 @@ const USAGE: &str = "usage:
   nidril-publish copies <config.json> <secrets-dir> [<path>...]
   nidril-publish access <config.json> <secrets-dir> link <preview> [hours]
   nidril-publish access <config.json> <secrets-dir> token [days]
-  nidril-publish access <config.json> <secrets-dir> list | log | revoke <id>";
+  nidril-publish access <config.json> <secrets-dir> list | log | revoke <id>
+  nidril-publish signals <settings.json> <state-dir>";
 
 /// The account behind sudo, when there is one.
 fn operator() -> String {
@@ -59,6 +61,9 @@ fn run() -> Outcome<()> {
             let publisher = load(config, secrets)?;
             let address = Config::load(Path::new(config))?.listen;
             serve(Arc::new(publisher), TcpListener::bind(address)?)
+        }
+        ["signals", settings, directory] => {
+            serve_signals(Path::new(settings), Path::new(directory))
         }
         // The running service picks it up, and still refuses what is not approved.
         ["publish", config, secrets, commit] => {

@@ -18,6 +18,7 @@ mod pipeline;
 mod pushed;
 mod secrets_import;
 mod server;
+mod signals;
 mod stages;
 mod statuses;
 
@@ -28,6 +29,7 @@ pub use freeze::Freeze;
 pub use pipeline::{Publisher, RELEASE_FILE};
 pub use secrets_import::import_secrets;
 pub use server::serve;
+pub use signals::{serve_signals, Expected, Signals};
 
 pub type Outcome<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 

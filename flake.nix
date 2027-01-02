@@ -40,6 +40,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      signals = import ./nix/tests/signals.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       alerts = import ./nix/tests/alerts.nix {
         inherit pkgs;
         module = self.nixosModules.default;

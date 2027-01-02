@@ -969,6 +969,22 @@ async function watchAddress(agents) {
   await send(values.agent, `create watch ${values.name} ${values.watchAddress}`)
 }
 
+const CALLS_EVERY = { every_1h: '1h', every_24h: '24h', every_7d: '7d', every_31d: '31d' }
+
+// The secret is drawn here and shown once: the host only ever has its digest.
+async function expectSignal(hosts) {
+  const agents = hosts.map(({ agent }) => agent)
+  const values = await ask(t('signalNew'), t('signalNew'), [{ name: 'name' }, { name: 'signalEvery', options: Object.keys(CALLS_EVERY), value: 'every_24h' }, { name: 'agent', options: agents, value: agents[0] }], t('signalHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  const secret = inHex(crypto.getRandomValues(new Uint8Array(HOOK_BYTES)))
+  const digest = inHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))
+  if (!(await send(values.agent, `create signal ${values.name} ${CALLS_EVERY[values.signalEvery]} ${digest}`))) return
+  const { address } = hosts.find(({ agent }) => agent === values.agent)
+  const call = `${address}/${values.name}/${secret}`
+  await ask(`${t('signalNew')} · ${values.name}`, '', [], `${t('signalOnce')}\n\ncurl -fsS '${call}'\n\n${t('signalFailed')}\n\ncurl -fsS '${call}/failed'`)
+}
+
 const SILENT_FOR = { hours_1: 1, hours_4: 4, hours_8: 8, hours_24: 24, hours_168: 168 }
 const SILENT_ON = { everyDay: 'mon,tue,wed,thu,fri,sat,sun', workDays: 'mon,tue,wed,thu,fri', weekEnd: 'sat,sun' }
 const whatToSilence = (names) => ({ name: 'silenceWhat', options: names, labels: { ...Object.fromEntries(names.map((name) => [name, name])), host: t('wholeHost') }, value: names[0] })
@@ -1221,6 +1237,7 @@ const drawn = screens({
     endSilence,
     portalLink,
     watchAddress,
+    expectSignal,
     announce,
     takeGroup,
     create: createApp,

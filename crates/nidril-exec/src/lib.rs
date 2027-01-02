@@ -145,6 +145,8 @@ pub enum Action {
     },
     /// What is not told for now, and until when.
     Silences,
+    /// What tasks that run elsewhere said, and when each is due.
+    Signals,
     /// Keep quiet about something, or tell it again.
     Silence(Silence),
     /// Move the whole system to other packages.
@@ -305,6 +307,7 @@ impl FromStr for Action {
                 to: (*to).into(),
             }),
             ["silences"] => Ok(Self::Silences),
+            ["signals"] => Ok(Self::Signals),
             words @ ["silence" | "unsilence", ..] => {
                 Silence::parse(words).map(Self::Silence).ok_or(Refused)
             }
@@ -413,6 +416,7 @@ impl fmt::Display for Action {
             Self::Files(group) => write!(f, "files {group}"),
             Self::Mail { group, to } => write!(f, "mail {group} {to}"),
             Self::Silences => f.write_str("silences"),
+            Self::Signals => f.write_str("signals"),
             Self::Silence(asked) => asked.fmt(f),
             Self::Script(asked) => asked.fmt(f),
             Self::Upgrade(asked) => asked.fmt(f),
@@ -485,6 +489,7 @@ pub struct Executor {
     files: Option<PathBuf>,
     mail: Option<PathBuf>,
     silences: Option<PathBuf>,
+    signals: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
@@ -540,6 +545,7 @@ impl Executor {
             files: None,
             mail: None,
             silences: None,
+            signals: None,
             variables: None,
             guard: None,
             updates: None,
@@ -712,6 +718,13 @@ impl Executor {
     /// Keep quiet about what is asked, through this directory.
     pub fn with_silences(mut self, directory: PathBuf) -> Self {
         self.silences = Some(directory);
+        self
+    }
+
+    /// Show what tasks that run elsewhere said of themselves.
+    #[must_use]
+    pub fn with_signals(mut self, directory: PathBuf) -> Self {
+        self.signals = Some(directory);
         self
     }
 
@@ -1104,6 +1117,7 @@ impl Executor {
             + self.disks.as_ref().map_or("", |_| "\ndisks=on")
             + self.space.as_ref().map_or("", |_| "\nspace=on")
             + self.silences.as_ref().map_or("", |_| "\nsilences=on")
+            + self.signals.as_ref().map_or("", |_| "\nsignals=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
@@ -1158,6 +1172,7 @@ impl Executor {
             Action::Audit => return Self::report(self.audit.as_deref(), STATUS),
             Action::Disks => return Self::report(self.disks.as_deref(), STATUS),
             Action::Silences => return Self::report(self.silences.as_deref(), STATUS),
+            Action::Signals => return Self::report(self.signals.as_deref(), STATUS),
             Action::Silence(asked) => {
                 let directory = self.silences.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
@@ -1283,6 +1298,7 @@ impl Executor {
             | Action::Disks
             | Action::Space
             | Action::Silences
+            | Action::Signals
             | Action::Silence(_)
             | Action::Accounts
             | Action::Firewall

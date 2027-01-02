@@ -1546,3 +1546,24 @@ fn what_is_built_here_bears_labels_to_be_published_with_others() {
     assert!(!run(&host, "declared").unwrap().contains("labels="));
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn a_task_from_elsewhere_is_waited_for_by_the_digest_of_its_address() {
+    let (file, host) = lab("signals");
+    let digest = "a".repeat(64);
+    run(&host, &format!("create signal night-copy 24h {digest}")).unwrap();
+    assert!(run(&host, &format!("create signal night-copy 1h {digest}")).is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("night-copy signal"), "{told}");
+    assert!(told.contains("\nsignal=night-copy 24h") && !told.contains(&digest));
+    for wrong in [
+        "4m", "0h", "721h", "91d", "24", "h", "1w", "24H", "+5h", "05h", "",
+    ] {
+        let asked = format!("create signal other {wrong} {digest}");
+        assert!(asked.parse::<Action>().is_err(), "{wrong}");
+    }
+    assert!("create signal other 24h secret".parse::<Action>().is_err());
+    run(&host, "remove night-copy").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("night-copy"));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}

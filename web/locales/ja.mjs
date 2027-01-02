@@ -638,6 +638,8 @@ export default {
   variableValue: "値",
   hiddenValue: "非表示",
   noVariable: "変数なし",
+  publishNow: "今すぐ公開",
+  publishNowHelp: "追跡中のブランチの最新コミットをビルドして公開します。すでに公開中でも実行され、変更したビルド変数が反映されます。",
   proxy: "リクエストの上限",
   proxyHelp: "リクエストは 1〜2048 MB、応答は 1〜3600 秒です。",
   proxyNote: "超えると、大きすぎるリクエストには 413、遅すぎる応答には 504 を返します。",

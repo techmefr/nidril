@@ -148,7 +148,8 @@ state, `live` or the preview, commit, then when it was asked, started and ended,
 seconds. `build <application> <number>` gives the end of its journal, with the right to
 read `logs`. `halt <application> <number>` stops one that waits or is being built, and
 `rebuild <application> <number>` tries again one that failed or was stopped; both take
-the right to deploy it. `freeze <application> <hours> <reason>` refuses what would go
+the right to deploy it. `publish <application>` builds and serves what its branch holds
+now; same right. `freeze <application> <hours> <reason>` refuses what would go
 live for that long, a month at most, and `thaw <application>` ends it; same right. The
 list then starts with `frozen`, its end and the reason.
 

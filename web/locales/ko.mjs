@@ -638,6 +638,8 @@ export default {
   variableValue: "값",
   hiddenValue: "숨김",
   noVariable: "변수 없음",
+  publishNow: "지금 게시",
+  publishNowHelp: "따르는 브랜치의 마지막 커밋을 빌드하여 게시합니다. 이미 게시된 경우에도 실행되며 변경된 빌드 변수가 반영됩니다.",
   proxy: "요청 제한",
   proxyHelp: "요청은 1~2048MB, 응답은 1~3600초입니다.",
   proxyNote: "초과하면 너무 큰 요청은 413, 너무 느린 응답은 504를 받습니다.",

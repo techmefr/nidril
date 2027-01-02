@@ -543,6 +543,11 @@ impl Publisher {
                 self.freeze(hours.parse()?, &reason.join(" "))?;
                 return Ok("nothing new goes live".into());
             }
+            ["publish", _] => {
+                let seed = format!("console-{}", seconds(SystemTime::now()));
+                let (id, _) = self.accept_by(&Event::Content(seed), "console")?;
+                return Ok(format!("asked, job {id}"));
+            }
             ["thaw", _] => {
                 self.thaw()?;
                 return Ok("publications go live again".into());

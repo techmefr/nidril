@@ -46,6 +46,10 @@ pub enum Step {
     Thaw {
         application: String,
     },
+    /// Build and serve what its branch holds now.
+    Publish {
+        application: String,
+    },
     /// Try again one that failed or was stopped.
     Rebuild {
         application: String,
@@ -81,6 +85,9 @@ impl Step {
                     reason: reason.join(" "),
                 })
             }
+            ["publish", name] if is_name(name) => Some(Self::Publish {
+                application: (*name).into(),
+            }),
             ["thaw", name] if is_name(name) => Some(Self::Thaw {
                 application: (*name).into(),
             }),
@@ -113,6 +120,7 @@ impl Step {
             | Self::Rebuild { application, .. }
             | Self::Freeze { application, .. }
             | Self::Thaw { application }
+            | Self::Publish { application }
             | Self::Refresh { application, .. } => application,
         }
     }
@@ -146,6 +154,7 @@ impl fmt::Display for Step {
                 hours,
                 reason,
             } => write!(f, "freeze {application} {hours} {reason}"),
+            Self::Publish { application } => write!(f, "publish {application}"),
             Self::Thaw { application } => write!(f, "thaw {application}"),
             Self::Halt { application, build } => write!(f, "halt {application} {build}"),
             Self::Rebuild { application, build } => write!(f, "rebuild {application} {build}"),

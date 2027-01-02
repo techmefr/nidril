@@ -638,6 +638,8 @@ export default {
   variableValue: "值",
   hiddenValue: "已隐藏",
   noVariable: "没有变量",
+  publishNow: "立即发布",
+  publishNowHelp: "构建并上线所跟踪分支的最新提交，即使它已经上线：修改过的构建变量会生效。",
   proxy: "请求限制",
   proxyHelp: "每个请求 1 到 2048 MB，响应时间 1 到 3600 秒。",
   proxyNote: "超出后，过大的请求返回 413，过慢的响应返回 504。",

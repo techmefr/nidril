@@ -638,6 +638,8 @@ export default {
   variableValue: "Valor",
   hiddenValue: "Oculto",
   noVariable: "Nenhuma variável",
+  publishNow: "Publicar agora",
+  publishNowHelp: "O último commit do ramo seguido é construído e publicado, mesmo que já o esteja: as variáveis de build alteradas são tidas em conta.",
   proxy: "Limites dos pedidos",
   proxyHelp: "De 1 a 2048 MB por pedido e de 1 a 3600 segundos para responder.",
   proxyNote: "Acima disso, um pedido demasiado grande recebe 413 e uma resposta demasiado lenta 504.",

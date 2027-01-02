@@ -1549,6 +1549,7 @@ export default {
   afterHelp: "Name des Skripts in package.json, zum Beispiel warm. Es läuft aus der veröffentlichten Version, mit den Variablen und der Datenbank der Anwendung, sobald alle Besucher dort sind. Schlägt es fehl, bleibt die Version online.",
   afterNote: "Zum Beispiel einen Cache füllen oder eine Suchmaschine benachrichtigen. Ein Fehler wird gemeldet und ändert die aktive Version nicht.",
   noAfter: "Keine Aufgabe nach einem Release.",
+  rollbackData: "Nur der Code geht zurück. Datenbank, Dateien und Variablen bleiben, wie sie jetzt sind: Eine bereits ausgeführte Migration wird nicht rückgängig gemacht, und die ältere Version muss damit umgehen können.",
   maintain: "In Wartung versetzen",
   maintainHelp: "Besucher sehen eine Seite „Maintenance“ mit Ihrer Nachricht, und es wird keine Fehlerwarnung gesendet. Deployments laufen weiter.",
   notice: "Nachricht (optional)",

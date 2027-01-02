@@ -337,6 +337,12 @@ async function changeService(row, action, verb) {
   if (await ask(t(verb), t(verb), [], `${row.name} · ${row.agent} — ${action}`)) await send(row.agent, action)
 }
 
+// Both releases are named whole, and what going back does not undo is said.
+async function goBack({ agent, name, current, previous }) {
+  const lines = [`${name} · ${agent}`, '', `${t('today')} : ${current}`, `${t('afterwards')} : ${previous}`, '', t('rollbackData')]
+  if (await ask(`${t('rollback')} · ${name}`, t('rollback'), [], lines.join('\n'))) await send(agent, `rollback ${name} ${current}`)
+}
+
 // What will change is shown before it is sent, with what is left to do by hand.
 async function changeRoute({ agent, name, kind, domain, isPublic, mayPublish }) {
   const fields = [
@@ -1621,6 +1627,7 @@ const drawn = screens({
     refresh: refreshPage,
     schedule: scheduleTask,
     around: chooseAround,
+    goBack,
     redirect: redirectAddress,
     refuse: refuseVisitor,
     decide: decideFlaw,

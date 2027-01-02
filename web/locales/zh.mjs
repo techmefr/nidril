@@ -1549,6 +1549,7 @@ export default {
   afterHelp: "package.json 中的脚本名称，例如 warm。所有访问者都已切换后，它从线上版本运行，使用应用的变量和数据库。如果失败，该版本仍然在线。",
   afterNote: "例如预热缓存或通知搜索引擎。失败会被告知，不会改变线上版本。",
   noAfter: "上线后没有任务。",
+  rollbackData: "只有代码会回退。数据库、文件和变量保持现状：已执行的迁移不会撤销，旧版本必须能够兼容。",
   maintain: "进入维护模式",
   maintainHelp: "访问者会看到带有您留言的“Maintenance”页面，不会发送错误警报。部署照常进行。",
   notice: "留言（可选）",

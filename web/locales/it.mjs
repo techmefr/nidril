@@ -1549,6 +1549,7 @@ export default {
   afterHelp: "Nome dello script di package.json, per esempio warm. Gira dalla versione online, con le variabili e il database dell’applicazione, quando tutti i visitatori sono lì. Se fallisce, la versione resta online.",
   afterNote: "Riempire una cache o avvisare un motore di ricerca, per esempio. Un errore viene segnalato e non cambia la versione online.",
   noAfter: "Nessuna attività dopo la messa online.",
+  rollbackData: "Torna indietro solo il codice. Il database, i file e le variabili restano come sono ora: una migrazione già fatta non viene annullata, e la versione precedente deve reggerla.",
   maintain: "Mettere in manutenzione",
   maintainHelp: "I visitatori vedono una pagina «Maintenance» con il messaggio, e non parte alcun avviso di errori. I deploy continuano.",
   notice: "Messaggio (facoltativo)",

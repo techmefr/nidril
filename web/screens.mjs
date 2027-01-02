@@ -431,7 +431,7 @@ export function screens({ t, element, button, when, soon, act }) {
     deployments: (row, data) => {
       const history = data.changes.filter((change) => change.agent === row.agent && change.name === row.name)
       const { current, previous } = row.release
-      const back = row.application && current && previous ? button(t('rollback'), () => act.change(row, `rollback ${row.name} ${current}`, 'rollback')) : null
+      const back = row.application && current && previous ? button(t('rollback'), () => act.goBack({ agent: row.agent, name: row.name, current, previous })) : null
       const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
       const plan = facts.declared(read('declared')).staged.get(row.name) ?? null
       const canStage = row.made?.kind === 'node' && facts.capabilities(read('capabilities')).changes.includes('stages')

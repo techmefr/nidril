@@ -356,7 +356,7 @@ impl FromStr for Action {
             | ["use", ..]
             | ["route", ..]
             | ["redirect" | "unredirect", _, _]
-            | ["open" | "close" | "warn" | "mount" | "unmount", ..]
+            | ["open" | "close" | "warn" | "mount" | "unmount" | "vouch", ..]
             | ["join" | "leave", ..]
             | ["share" | "unshare" | "announce" | "withdraw", ..]
             | ["previews", _, _]
@@ -670,6 +670,12 @@ impl Executor {
     /// Show who can open a session on this host, kept in this directory.
     pub fn with_accounts(mut self, results: PathBuf) -> Self {
         self.accounts = Some(results);
+        self
+    }
+
+    /// Let an application ask for a certificate, which the host knows the authority of.
+    pub fn vouching(mut self) -> Self {
+        self.allowed.has_authority = true;
         self
     }
 
@@ -1093,6 +1099,7 @@ impl Executor {
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
             changes.extend(self.allowed.can_push.then_some("push"));
+            changes.extend(self.allowed.has_authority.then_some("vouch"));
             changes.extend(self.allowed.is_public.then_some("public"));
             changes.extend((!self.allowed.ports.is_empty()).then_some("open"));
         }

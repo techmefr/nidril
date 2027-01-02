@@ -831,3 +831,8 @@ test('a service that is only looked at is told as it is, and never counted among
   for (const unit of ['postfix', 'getty@tty1', 'my_app-2.x']) assert.ok(facts.isUnit(unit), unit)
   for (const unit of ['', '-a', 'a b', 'a/b', 'a;b', 'postfix.service']) assert.ok(!facts.isUnit(unit), unit)
 })
+
+test('the applications that ask for a certificate are told', () => {
+  assert.deepEqual([...facts.declared('wiki image\nshop node\nvouched=wiki').vouched], ['wiki'])
+  assert.equal(facts.declared(undefined).vouched.size, 0)
+})

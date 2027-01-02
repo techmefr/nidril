@@ -1697,3 +1697,34 @@ fn a_service_of_the_host_is_looked_at_and_never_acted_on() {
     }
     fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn a_certificate_is_asked_only_where_the_host_knows_its_authority() {
+    let (file, without) = lab("vouched");
+    run(&without, "create image wiki ghcr.io/me/wiki:1 80").unwrap();
+    assert!(run(&without, "vouch wiki on").is_err());
+    assert!(!run(&without, "capabilities").unwrap().contains("vouch"));
+    let host = Executor::new([])
+        .unwrap()
+        .declaring(file.clone())
+        .vouching();
+    assert!(run(&host, "capabilities").unwrap().contains(",vouch"));
+    assert!(run(&host, "vouch wiki off").is_err());
+    run(&host, "vouch wiki on").unwrap();
+    assert!(run(&host, "vouch wiki on").is_err());
+    run(&host, "route wiki wiki.example.org private").unwrap();
+    assert!(run(&host, "declared").unwrap().contains("vouched=wiki"));
+    run(&without, "vouch wiki off").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("vouched"));
+    run(&host, "create database notes").unwrap();
+    assert!(run(&host, "vouch notes on").is_err());
+    for wrong in [
+        "vouch wiki",
+        "vouch wiki yes",
+        "vouch ../x on",
+        "vouch wiki on now",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}

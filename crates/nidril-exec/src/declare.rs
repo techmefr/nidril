@@ -137,6 +137,7 @@ pub(crate) struct Allowed {
     pub(crate) has_signin: bool,
     pub(crate) has_backup: bool,
     pub(crate) can_push: bool,
+    pub(crate) has_authority: bool,
 }
 
 /// The shares of the visitors a release goes through, and how it does.
@@ -486,6 +487,11 @@ pub enum Change {
     Audience {
         name: String,
         is_followed: bool,
+    },
+    /// Ask visitors for a certificate of the authority of the host, or stop doing so.
+    Vouch {
+        name: String,
+        is_asked: bool,
     },
     /// Let the pages say how fast they showed, or stop doing so.
     Measure {
@@ -1226,6 +1232,10 @@ impl Change {
                 name: (*name).into(),
                 is_followed: *word == "on",
             }),
+            ["vouch", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Vouch {
+                name: (*name).into(),
+                is_asked: *word == "on",
+            }),
             ["measure", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Measure {
                 name: (*name).into(),
                 is_measured: *word == "on",
@@ -1335,6 +1345,7 @@ impl Change {
             | Self::Limit { name, .. }
             | Self::Measure { name, .. }
             | Self::Audience { name, .. }
+            | Self::Vouch { name, .. }
             | Self::Forward { name, .. }
             | Self::Before { name, .. }
             | Self::Proxy { name, .. }
@@ -1948,6 +1959,16 @@ impl Change {
                 }
                 app["audience"] = json!(is_followed);
             }
+            Self::Vouch { name, is_asked } => {
+                if *is_asked && !allowed.has_authority {
+                    return Err("this host has no authority to ask certificates of".into());
+                }
+                let app = reached(&mut apps, name)?;
+                if (app["vouched"] == true) == *is_asked {
+                    return Err("this is already so".into());
+                }
+                app["vouched"] = json!(is_asked);
+            }
             Self::Measure { name, is_measured } => {
                 let app = reached(&mut apps, name)?;
                 if (app["measured"] == true) == *is_measured {
@@ -2268,6 +2289,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         apps.iter()
             .filter(|(_, app)| app["kind"] == SIGNAL)
             .filter_map(|(name, app)| Some(format!("signal={name} {}", app["every"].as_str()?))),
+    );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["vouched"] == true)
+            .map(|(name, _)| format!("vouched={name}")),
     );
     let off = quiet(&apps);
     lines.extend((!off.is_empty()).then(|| format!("quiet={}", off.join(","))));
@@ -2645,6 +2671,9 @@ impl fmt::Display for Change {
             Self::Audience { name, is_followed } => {
                 let word = if *is_followed { "on" } else { "off" };
                 write!(f, "audience {name} {word}")
+            }
+            Self::Vouch { name, is_asked } => {
+                write!(f, "vouch {name} {}", if *is_asked { "on" } else { "off" })
             }
             Self::Measure { name, is_measured } => {
                 let word = if *is_measured { "on" } else { "off" };

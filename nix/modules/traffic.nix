@@ -3,7 +3,7 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
-  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null || one.proxy != null || one.headers != { } || one.moved != { }) cfg.traffic;
+  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null || one.proxy != null || one.headers != { } || one.authority != null || one.moved != { }) cfg.traffic;
   word = builtins.replaceStrings [ "-" ] [ "_" ];
   # Read from the address as it was sent: decoded, it could hold another line.
   # What is below is kept, without a second slash that would name another site.
@@ -52,6 +52,7 @@ in
           });
         };
         headers = lib.mkOption { type = lib.types.attrsOf (lib.types.strMatching "[] !\"#%-[^-~]+"); default = { }; example = { X-Frame-Options = "DENY"; }; description = "Added to every answer, in place of those of the application."; };
+        authority = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; description = "Who signs the certificates of the visitors: without one, everything is answered 403 but the webhook of the forge."; };
         private = lib.mkOption { type = lib.types.bool; default = true; description = "Who is not in a private network is not told where a path is sent."; };
         moved = lib.mkOption {
           default = { };
@@ -90,6 +91,14 @@ in
         /_nidril/maintenance 0;
         ~^/\.well-known/acme-challenge/ 0;
       }
+    '' + lib.optionalString (lib.any (one: one.authority != null) (lib.attrValues applications)) ''
+      # A forge has no certificate to show: what it sends is signed.
+      map "$ssl_client_verify $uri" $nidril_unknown {
+        default 1;
+        "~^SUCCESS " 0;
+        "~^[^ ]* /hooks/git$" 0;
+        "~^[^ ]* /\.well-known/acme-challenge/" 0;
+      }
     '' + lib.optionalString (lib.any (one: one.moved != { } && one.private) (lib.attrValues applications)) ''
       geo $nidril_within {
         default 0;
@@ -105,7 +114,12 @@ in
       }
     '') applications);
     services.nginx.virtualHosts = lib.mapAttrs' (name: one: lib.nameValuePair one.domain {
-      extraConfig = lib.optionalString (one.refused != [ ]) ''
+      extraConfig = lib.optionalString (one.authority != null) ''
+        ssl_client_certificate ${one.authority};
+        ssl_verify_client optional;
+        ssl_verify_depth 2;
+        if ($nidril_unknown) { return 403; }
+      '' + lib.optionalString (one.refused != [ ]) ''
         if ($nidril_refused_${word name}) { return 403; }
       '' + lib.optionalString (one.limit != null) ''
         limit_req zone=nidril_${word name}${lib.optionalString (one.limit > 1) " burst=${toString (one.limit - 1)} nodelay"};

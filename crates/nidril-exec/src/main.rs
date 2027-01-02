@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:disks=<directory>|:space=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:silences=<directory>|:signals=<directory>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:vouch|:disks=<directory>|:space=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:silences=<directory>|:signals=<directory>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const BACKUP: &str = ":backup=";
@@ -134,6 +134,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         .partition(|d| d.starts_with(COPIES));
     let (opened, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| *d == ":public");
+    let (vouched, declarations): (Vec<&String>, Vec<&String>) =
+        declarations.into_iter().partition(|d| *d == ":vouch");
     let (pushes, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| *d == ":push");
     let (inbox, declarations): (Vec<&String>, Vec<&String>) =
@@ -267,6 +269,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if !opened.is_empty() {
         executor = executor.publishing();
+    }
+    if !vouched.is_empty() {
+        executor = executor.vouching();
     }
     if !pushes.is_empty() {
         executor = executor.pushing();

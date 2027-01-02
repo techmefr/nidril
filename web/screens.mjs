@@ -459,7 +459,7 @@ export function screens({ t, element, button, when, soon, act }) {
       const first = canPrepare || script ? [panel(t('beforeTitle'), script ? box('p', 'panel-body', element('code', isImage ? `nidril.task.${script}` : `npm run ${script}`)) : nothing('noBefore'), box('div', 'actions', choose, forget), t('beforeNote'))] : []
       return [...first, panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t(isImage ? 'imageTasksNote' : 'tasksNote'))]
     },
-    network: (row) => [panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
+    network: (row, data) => [...vouchedPanel(data, row), panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row, data) => [
       ...attachedPanel(data, row),
       ...mountedPanel(data, row),
@@ -910,6 +910,17 @@ export function screens({ t, element, button, when, soon, act }) {
     const add = canChange && host ? button(t('addHook'), () => act.addHook({ agent: row.agent, name: row.name, host })) : null
     const rows = own.map(({ label }) => [element('b', label), canChange ? box('div', 'actions', button(t('unhook'), () => act.change(row, `unhook ${row.name} ${label}`, 'unhook'), 'danger')) : ''])
     return [panel(t('hooks'), table(t('hooks'), ['hookLabel', 'commands'], rows, 'noHook'), add, t(canChange && !host ? 'hookNeedsAddress' : 'hooksNote'))]
+  }
+
+  // Who may come at all: those to whom the authority of the host gave a certificate.
+  const vouchedPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const isAsked = facts.declared(read('declared')).vouched.has(row.name)
+    const canChange = ROUTED.includes(row.made?.kind) && facts.capabilities(read('capabilities')).changes.includes('vouch')
+    if (!isAsked && !canChange) return []
+    const verb = isAsked ? 'vouchOff' : 'vouchOn'
+    const change = canChange ? button(t(verb), () => act.change(row, `vouch ${row.name} ${isAsked ? 'off' : 'on'}`, verb), isAsked ? 'danger' : undefined) : null
+    return [panel(t('vouched'), box('p', 'panel-body', element('span', t(isAsked ? 'vouchAsked' : 'vouchNone'), `badge ${isAsked ? 'succeeded' : 'unknown'}`)), change, t('vouchedNote'))]
   }
 
   // What a container reads of another one, or who reads what it keeps.

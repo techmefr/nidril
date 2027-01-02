@@ -254,6 +254,23 @@ Outside the console, the same is `runtime = "dockerfile"` in
 `services.nidril.servers.<name>`, with `inner`, `data` and `memory`. A database
 or a cache are not available there yet.
 
+## A certificate asked of visitors
+
+    vouch wiki on
+    vouch wiki off
+
+The address of `wiki` then answers only devices that show a certificate signed by the
+authority of the host, and 403 to any other, before the application and its sign-in. The
+webhook of the forge, which is signed, still passes. The host names that authority:
+
+    services.nidril.declare.clientAuthority = ./clients-ca.crt;
+
+Only its certificate is needed there: keep its key elsewhere. The application has to be
+served over HTTPS, or the change is refused. Routing it to another address, or making it
+public, keeps the rule: only `vouch wiki off` ends it, with an approval where the
+environment asks for one. The previews of its branches have addresses of their own, private,
+which do not ask for it.
+
 ## Files shared between containers
 
     mount gallery photos /srv/photos

@@ -44,6 +44,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      clients = import ./nix/tests/clients.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       signals = import ./nix/tests/signals.nix {
         inherit pkgs;
         module = self.nixosModules.default;

@@ -87,7 +87,7 @@ let
   };
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
-  guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null || app.proxy or null != null || app.headers or { } != { } || app.moved or { } != { }) reached;
+  guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null || app.proxy or null != null || app.headers or { } != { } || app.vouched or false || app.moved or { } != { }) reached;
   addresses = lib.mapAttrsToList domainOf (images // pages) ++ map (one: one.from) sent
     ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
@@ -215,6 +215,12 @@ in
       default = false;
       description = "Let the console open an application to anyone. No firewall port is opened and no DNS record is written for you.";
     };
+    clientAuthority = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      example = "./clients-ca.crt";
+      description = "Certificate of the authority that signs those of the visitors. With it, the console may ask for one at the address of an application.";
+    };
     openablePorts = lib.mkOption {
       type = lib.types.listOf lib.types.port;
       default = [ ];
@@ -269,6 +275,10 @@ in
       assertion = !isPublic app || (own.allowPublic && (config.security.acme.acceptTerms || lib.all isCovered ([ (domainOf name app) ] ++ app.redirects or [ ])));
       message = "services.nidril.declare: ${name} can be public only with allowPublic and a certificate (services.nidril.certificate, or security.acme.acceptTerms).";
     }) (reached // pages) ++ lib.mapAttrsToList (name: app: {
+      # Without either, whoever comes would be let in without being asked.
+      assertion = !(app.vouched or false) || (own.clientAuthority != null && isSecure name app);
+      message = "services.nidril.declare: ${name} can ask for a certificate only with clientAuthority and an address served over HTTPS.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = !(app ? domain) || (
         isDomain app.domain
         && lib.isBool app.public);
@@ -533,7 +543,7 @@ in
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
-    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; headers = app.headers or { }; moved = app.moved or { }; private = !isPublic app; }) guarded;
+    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; authority = if app.vouched or false == true then own.clientAuthority else null; headers = app.headers or { }; moved = app.moved or { }; private = !isPublic app; }) guarded;
     services.nidril.statusPages = lib.mapAttrs (name: page: route name page // { applications = page.shown or [ ]; }) statuses;
     services.nidril.portals = lib.mapAttrs route portals;
     services.nidril.signals.expected = lib.mapAttrs (_: one: { inherit (one) every digest; }) signals;

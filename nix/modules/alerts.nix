@@ -48,8 +48,6 @@ let
   check = pkgs.writeShellScript "nidril-alerts-check" ''
     export PATH=${path}:$PATH
     ${telling}
-    # Nobody to tell: what is wrong will be told once there is somebody.
-    [ -n "$address" ] || exit 0
     mkdir -p ${work}/open
     now=$(mktemp -d)
     trap 'rm -rf "$now"' EXIT
@@ -105,6 +103,13 @@ let
       /run/current-system/sw/bin/nidril-backup-status >/dev/null 2>&1 || problem backup "the backup failed or is overdue"
     ''}
 
+    # For whoever watches what happens here, whether or not this is told.
+    for each in "$now"/*; do
+      [ -e "$each" ] && echo "''${each##*/} $(tr '\n' ' ' <"$each")"
+    done >${work}/now.next
+    mv ${work}/now.next ${work}/now
+    # Nobody to tell: what is wrong will be told once there is somebody.
+    [ -n "$address" ] || exit 0
     failed=0
     for new in "$now"/*; do
       [ -e "$new" ] || continue

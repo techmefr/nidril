@@ -308,6 +308,15 @@ name = "nidril-core"
 version = "0.1.0"
 
 [[package]]
+name = "nidril-events"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nidril-exec"
 version = "0.1.0"
 dependencies = [

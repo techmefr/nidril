@@ -56,3 +56,19 @@ fn a_host_without_scripts_runs_none() {
     assert!(can.contains("\nscripts=on"), "{can}");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn only_one_thing_sent_is_sent_again() {
+    for text in ["events", "resend 0123456789ab"] {
+        assert_eq!(text.parse::<Action>().unwrap().to_string(), text);
+    }
+    for text in [
+        "events all",
+        "resend",
+        "resend all",
+        "resend 0123456789aG",
+        "resend ../../../../a",
+    ] {
+        assert!(text.parse::<Action>().is_err(), "{text:?}");
+    }
+}

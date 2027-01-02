@@ -722,3 +722,10 @@ test('scripts are told with what they ask for, and started with values that suit
   assert.equal(facts.scripts(undefined), null)
   assert.deepEqual(facts.capabilities('services=nidril-script-clean,podman-wiki').services, ['podman-wiki'])
 })
+
+test('who is told what happens is read with what was sent', () => {
+  const seen = facts.events('at=9\nreceiver chat silent 2 - unsigned alert.over\nreceiver bad unusable 0 - - -\nreceiver odd unheard 0 - - -\nsent 0123456789ab chat alert.over web-1 waiting 1 8 -\nsent 0123456789ab chat unheard web-1 sent 1 8 200')
+  assert.deepEqual(seen.receivers.map(({ name, state, waiting, isSigned, kinds }) => [name, state, waiting, isSigned, kinds]), [['chat', 'silent', 2, false, ['alert.over']], ['bad', 'unusable', 0, false, []]])
+  assert.deepEqual(seen.sent, [{ id: '0123456789ab', receiver: 'chat', kind: 'alert_over', subject: 'web-1', state: 'waiting', attempts: 1, at: 8, code: null }])
+  assert.equal(facts.events('refused'), null)
+})

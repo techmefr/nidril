@@ -118,6 +118,9 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Point(_)) => Ok((Verb::Deploy, "dns".into())),
         // Neither does it give the whole host.
         Ok(Action::Upgrade(_)) => Ok((Verb::Deploy, "system".into())),
+        Ok(Action::Events) => Ok((Verb::Read, "host".into())),
+        // Who may choose where it goes may have it sent there again.
+        Ok(Action::Resend(_)) => Ok((Verb::Deploy, "host".into())),
         Ok(Action::Scripts) => Ok((Verb::Read, "host".into())),
         // Each script has its own right: who may clean a disk may not do the rest.
         Ok(Action::Script(
@@ -1047,6 +1050,11 @@ mod tests {
         assert_eq!(need("upgrade prepare").unwrap(), whole);
         assert_eq!(need("upgrade restart").unwrap(), whole);
         assert!(need("upgrade apply latest").is_err());
+        assert_eq!(need("events").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("resend 0123456789ab").unwrap(),
+            (Verb::Deploy, "host".to_string())
+        );
         assert_eq!(need("scripts").unwrap(), (Verb::Read, "host".to_string()));
         let clean = (Verb::Deploy, "nidril-script-clean-store".to_string());
         assert_eq!(need("script run clean-store days=30").unwrap(), clean);

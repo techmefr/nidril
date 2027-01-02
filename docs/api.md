@@ -161,6 +161,9 @@ type, fingerprint, limits, origin and last use. See [the settings of a host](har
 `uses <name>`, with the right on `vulnerabilities`, tells which applications hold a component whose
 name holds this text, 60 at most, after their total.
 
+`events`, with the right on `host`, tells who receives what happens on it and what was last sent.
+`resend <id>` sends one again, with `deploy` on `host`. See [events](events.md).
+
 `scripts`, with the right on `host`, tells which scripts the host offers, the values they ask for and
 how the last ones ended. `script run <name> [<value>=...]`, `script stop <name>`,
 `script suspend <name>` and `script resume <name>` take `deploy` on `nidril-script-<name>`. See

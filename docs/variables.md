@@ -57,6 +57,9 @@ one the host made.
 `host@alerts` holds one variable, `URL`: where the host sends its [alerts](alerts.md). It
 takes the right to deploy `host`.
 
+`host@events` holds `URL` and `SECRET`: where the host sends [what happens on it](events.md), and
+what it signs it with. The console makes the secret and shows it once.
+
 ## Groups
 
 A value used by several applications is given once, in a group:

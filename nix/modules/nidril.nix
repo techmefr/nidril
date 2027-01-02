@@ -20,7 +20,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./alerts.nix ./signatures.nix ./scripts.nix ./upgrade.nix ./disks.nix ./accounts.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
+  imports = [ ./alerts.nix ./signatures.nix ./events.nix ./scripts.nix ./upgrade.nix ./disks.nix ./accounts.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -185,6 +185,7 @@ in {
               ++ lib.optional cfg.disks.enable ":disks=/var/lib/nidril-disks"
               ++ lib.optional cfg.accounts.enable ":accounts=/var/lib/nidril-accounts"
               ++ lib.optional cfg.upgrade.enable ":system=/var/lib/nidril-upgrade"
+              ++ lib.optional cfg.events.enable ":events=/var/lib/nidril-events"
               ++ lib.optional (cfg.scripts.catalogue != { }) ":scripts=/var/lib/nidril-scripts"
               ++ [ "&${cfg.firewallReport}" ]
               ++ lib.optional cfg.variables.enable ":variables=/var/lib/nidril-variables"
@@ -219,6 +220,7 @@ in {
           ++ lib.optional (cfg.dns.zones != { }) "/var/lib/nidril-dns"
           ++ lib.optional cfg.vulnerabilities.enable "/var/lib/nidril-decisions"
           ++ lib.optional cfg.upgrade.enable "/var/lib/nidril-upgrade"
+          ++ lib.optional cfg.events.enable "/var/lib/nidril-events"
           ++ lib.optional (cfg.scripts.catalogue != { }) "/var/lib/nidril-scripts"
           ++ lib.concatLists (lib.mapAttrsToList (kind: apps: map (name: "/var/lib/nidril-${kind}/${name}/desk") (builtins.attrNames apps)) { inherit (cfg) servers sites; });
         RestrictAddressFamilies = [ "AF_UNIX" ];

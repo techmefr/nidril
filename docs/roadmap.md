@@ -110,4 +110,5 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Requests, failures and duration of each application, with an alert
 - [x] Load and memory of each application over time
 - [x] MCP access, to read or to act as an operator
+- [x] Signed events sent to other tools, tried again and sent again
 - [x] Scripts of each host, started with their values, on a calendar or after another one

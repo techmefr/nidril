@@ -1207,18 +1207,20 @@ export function screens({ t, element, button, when, soon, act }) {
   const OF_WEBHOOK = '@webhook'
   const OF_JOURNALS = '@journals'
   const OF_TRACES = '@traces'
+  const OF_EVENTS = '@events'
   const WEBHOOK_SECRET = 'SECRET'
   const FORGE_TOKEN = 'TOKEN'
   const ALERT_ADDRESS = 'URL'
   const isOfAlerts = ({ application }) => application.endsWith(OF_ALERTS)
   const isOfJournals = ({ application }) => application.endsWith(OF_JOURNALS)
   const isOfTraces = ({ application }) => application.endsWith(OF_TRACES)
+  const isOfEvents = ({ application }) => application.endsWith(OF_EVENTS)
   const isOfWebhook = ({ application }) => application.endsWith(OF_WEBHOOK)
   const isOfForge = ({ application }) => application.endsWith(OF_FORGE)
   const isOfPreviews = ({ application }) => application.endsWith(OF_PREVIEWS)
   // What the host holds for itself is no group to take.
   const isShared = (one) => one.isGroup && !one.application.includes('@')
-  const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
+  const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfEvents(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
   const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
 
   const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application, more = []) => {
@@ -1273,7 +1275,7 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const secretsPage = (data) => {
-    const every = variablesOf(data).filter((one) => !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfWebhook(one))
+    const every = variablesOf(data).filter((one) => !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfEvents(one) && !isOfWebhook(one))
     const forges = every.filter((one) => isOfForge(one) && act.matches([one.application, one.agent]))
     const all = every.filter((one) => !isOfForge(one))
     if (!every.length) return [nothing('neverMeasured')]
@@ -1597,6 +1599,45 @@ export function screens({ t, element, button, when, soon, act }) {
     return [searchBar(t('search'), lines, filter, button(t('read'), () => act.read(row.agent, `logs ${row.unit}`), 'primary'), ...save), box('section', 'panel', journal(reading?.output), element('p', t('logsMasked'), 'muted note')), ...keptPanel(data, row)]
   }
 
+  const RECEIVER_BADGES = { good: 'succeeded', silent: 'failed', unusable: 'failed', new: '' }
+  const DELIVERY_BADGES = { sent: 'succeeded', waiting: 'running', failed: 'failed' }
+
+  // What a host sends outside, and what it reads there, gathered from each subject.
+  const integrationsPage = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const one = facts.events(data.readings.get(facts.readingKey(agent, 'events'))?.output)
+      return one ? [{ agent, one }] : []
+    })
+    const receivers = hosts.flatMap(({ agent, one }) => one.receivers.map((each) => [
+      box('div', null, element('b', each.name === 'console' ? t('eventFromConsole') : each.name), element('small', each.kinds.length ? each.kinds.map((kind) => t(`event_${kind.replace('.', '_')}`)).join(' · ') : t('eventAll'), 'muted block-text')),
+      box('div', null, element('span', t(`receiver_${each.state}`), `badge ${RECEIVER_BADGES[each.state]}`), each.waiting ? element('small', t('eventWaiting').replace('{count}', String(each.waiting)), 'muted block-text') : ''),
+      each.state === 'unusable' ? '—' : t(each.isSigned ? 'eventSigned' : 'eventUnsigned'),
+      each.last === null ? '—' : when(each.last),
+      agent,
+    ]))
+    const sent = hosts.flatMap(({ agent, one }) => one.sent.map((each) => ({ agent, ...each }))).sort((a, b) => b.at - a.at)
+    const found = sent.filter((each) => act.matches([each.subject, each.receiver, each.agent, t(`event_${each.kind}`)]))
+    const rows = found.map((each) => [
+      element('b', t(`event_${each.kind}`)),
+      each.subject,
+      each.receiver === 'console' ? t('eventFromConsole') : each.receiver,
+      box('div', null, element('span', t(`delivery_${each.state}`), `badge ${DELIVERY_BADGES[each.state]}`), element('small', [each.code ?? t('eventNoAnswer'), t('eventTries').replace('{count}', String(each.attempts))].join(' · '), 'muted block-text')),
+      when(each.at),
+      each.state === 'waiting' ? '' : button(t('eventResend'), () => act.resend({ agent: each.agent, id: each.id })),
+    ])
+    const given = (isOfIt, name, page) => variablesOf(data).filter(isOfIt).map((one) => [element('b', t(name)), one.agent, element('span', t(one.variables.includes(ALERT_ADDRESS) ? 'channelGiven' : 'channelMissing'), `badge ${one.variables.includes(ALERT_ADDRESS) ? 'succeeded' : ''}`), link(t('integrationSee'), page)])
+    const zones = data.agents.flatMap(({ agent }) => facts.dns(data.readings.get(facts.readingKey(agent, 'dns'))?.output).zones.map((zone) => [element('b', `DNS · ${zone.name}`), agent, zone.provider, link(t('integrationSee'), '#network')]))
+    const forges = variablesOf(data).filter(isOfForge).map((one) => [element('b', `${t('integrationForge')} · ${one.application.slice(0, -OF_FORGE.length)}`), one.agent, element('span', t(one.variables.includes(FORGE_TOKEN) ? 'channelGiven' : 'channelMissing'), `badge ${one.variables.includes(FORGE_TOKEN) ? 'succeeded' : ''}`), link(t('integrationSee'), '#secrets')])
+    const others = [...given(isOfAlerts, 'alertChannel', '#observability'), ...given(isOfJournals, 'logDrain', '#observability'), ...given(isOfTraces, 'traceDrain', '#observability'), ...zones, ...forges]
+    return [
+      ...channelTable(data, isOfEvents, act.setReceiver, 'eventReceiverNote', 'eventReceiver'),
+      panel(t('eventReceivers'), table(t('eventReceivers'), ['destination', 'state', 'eventSignature', 'eventLast', 'agent'], receivers, 'eventNobody'), null, t('eventReceiversNote')),
+      searchBar(t('search'), found.length),
+      panel(t('eventSent'), table(t('eventSent'), ['event', 'subject', 'destination', 'state', 'date', ''], rows, 'eventNothing'), null, t('eventSentNote')),
+      panel(t('integrationOthers'), table(t('integrationOthers'), ['service', 'agent', 'state', ''], others, 'noMatch'), null, t('integrationOthersNote')),
+    ]
+  }
+
   const mcpPage = () => {
     const tools = pairs(MCP_TOOLS.map((tool) => [element('code', tool), element('span', t('readOnly'), 'badge online')]))
     const command = element('pre', 'nidril-fleet mcp <operator-dir> <controller-address> [act]', 'terminal')
@@ -1635,6 +1676,7 @@ export function screens({ t, element, button, when, soon, act }) {
     logs: logsPage,
     automation: automationPage,
     mcp: mcpPage,
+    integrations: integrationsPage,
     settings: settingsPage,
     measureButton,
   }

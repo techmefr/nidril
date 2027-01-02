@@ -119,6 +119,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      events = import ./nix/tests/events.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       scripts = import ./nix/tests/scripts.nix {
         inherit pkgs;
         module = self.nixosModules.default;

@@ -784,6 +784,27 @@ async function setChannel({ agent, key, application, name }) {
   }
 }
 
+const SIGNING_BYTES = 32
+
+// The secret is made here and shown once: whoever receives checks the signature with it.
+async function setReceiver({ agent, key, application }) {
+  const title = `${t('eventReceiver')} · ${agent}`
+  const values = await ask(title, t('saveVariable'), [{ name: 'channelAddress', type: 'password' }], t('eventReceiverHelp'))
+  if (!values) return
+  const address = values.channelAddress.trim()
+  if (!WEBHOOK.test(address)) return toast('failed', t('refused'), t('badChannel'))
+  const secret = `whsec_${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(SIGNING_BYTES))))}`
+  // The secret first: nothing leaves without it.
+  for (const [name, value] of [['SECRET', secret], ['URL', address]]) {
+    const sealed = await seal(key, application, name, value).catch(() => null)
+    if (!sealed) return toast('failed', t('refused'), t('notSealed'))
+    if (!(await changeVariable(agent, `set ${application} ${name} ${sealed}`, 'channelSaved', 'eventReceiverSaved'))) return
+  }
+  await ask(title, '', [], [t('eventSecretOnce'), secret, t('eventSecretUse')].join('\n\n'))
+}
+
+const resend = ({ agent, id }) => orderRollout(agent, `resend ${id}`, 'events')
+
 async function setDrain({ agent, key, application }, words) {
   const fields = [{ name: 'collectorAddress', type: 'password' }, { name: 'collectorToken', type: 'password', optional: true }]
   const values = await ask(`${t(words)} · ${agent}`, t('saveVariable'), fields, t(`${words}Help`))
@@ -1020,6 +1041,8 @@ const drawn = screens({
     setVariable,
     setChannel,
     setDrain,
+    setReceiver,
+    resend,
     importVariables,
     unsetVariable,
     newGroup,
@@ -1062,7 +1085,7 @@ function lead() {
   if (!call || page === 'service') return []
   if (!isDrawn(page)) return [...PAGES[page].toolbar(), button(t('refresh'), load)]
   const creates = ['home', 'projects', 'services', 'deployments', 'data']
-  const measures = ['services', 'nixos', 'network', 'observability', 'security', 'catalogue', 'backupsPage', 'secrets', 'automation']
+  const measures = ['services', 'nixos', 'network', 'observability', 'security', 'catalogue', 'backupsPage', 'secrets', 'automation', 'integrations']
   return [
     ...(page === 'machines' ? [button(t('place'), () => place()), button(t('enrol'), enrol, 'primary')] : []),
     ...(measures.includes(page) ? [drawn.measureButton()] : []),
@@ -1111,7 +1134,7 @@ async function attention() {
 const GROUPS = {
   infrastructure: ['machines', 'nixos', 'network', 'data', 'secrets', 'backupsPage'],
   operations: ['observability', 'security', 'logs', 'jobs', 'alerts', 'automation'],
-  administration: ['rights', 'teams', 'audit', 'mcp', 'integrations*', 'settings'],
+  administration: ['rights', 'teams', 'audit', 'mcp', 'integrations', 'settings'],
 }
 
 const groupOf = (name) => Object.keys(GROUPS).find((group) => GROUPS[group].includes(name))

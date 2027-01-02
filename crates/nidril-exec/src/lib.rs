@@ -126,6 +126,10 @@ pub enum Action {
     System,
     /// Which scripts this host offers, and how the last ones ended.
     Scripts,
+    /// Who is told what happens here, and what was sent.
+    Events,
+    /// Send one of them again.
+    Resend(String),
     /// Start, stop or put aside one of them.
     Script(Script),
     /// Move the whole system to other packages.
@@ -201,6 +205,11 @@ impl fmt::Display for Refused {
 }
 impl std::error::Error for Refused {}
 
+/// What marks one thing sent to one receiver.
+fn is_delivery(text: &str) -> bool {
+    text.len() == 12 && text.bytes().all(|b| b"0123456789abcdef".contains(&b))
+}
+
 fn is_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 63
@@ -254,6 +263,8 @@ impl FromStr for Action {
             ["dns"] => Ok(Self::Dns),
             ["system"] => Ok(Self::System),
             ["scripts"] => Ok(Self::Scripts),
+            ["events"] => Ok(Self::Events),
+            ["resend", id] if is_delivery(id) => Ok(Self::Resend((*id).into())),
             ["script", words @ ..] => Script::parse(words).map(Self::Script).ok_or(Refused),
             ["upgrade", words @ ..] => Upgrade::parse(words).map(Self::Upgrade).ok_or(Refused),
             words @ ["point" | "unpoint", ..] => Dns::parse(words).map(Self::Point).ok_or(Refused),
@@ -353,6 +364,8 @@ impl fmt::Display for Action {
             Self::Dns => f.write_str("dns"),
             Self::System => f.write_str("system"),
             Self::Scripts => f.write_str("scripts"),
+            Self::Events => f.write_str("events"),
+            Self::Resend(id) => write!(f, "resend {id}"),
             Self::Script(asked) => asked.fmt(f),
             Self::Upgrade(asked) => asked.fmt(f),
             Self::Point(asked) => asked.fmt(f),
@@ -419,6 +432,7 @@ pub struct Executor {
     dns: Option<PathBuf>,
     system: Option<PathBuf>,
     scripts: Option<PathBuf>,
+    events: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
@@ -469,6 +483,7 @@ impl Executor {
             dns: None,
             system: None,
             scripts: None,
+            events: None,
             variables: None,
             guard: None,
             updates: None,
@@ -617,6 +632,12 @@ impl Executor {
     /// Have addresses pointed here, through this directory.
     pub fn pointing(mut self, directory: PathBuf) -> Self {
         self.dns = Some(directory);
+        self
+    }
+
+    /// Have what happened sent again, through this directory.
+    pub fn with_events(mut self, directory: PathBuf) -> Self {
+        self.events = Some(directory);
         self
     }
 
@@ -953,6 +974,9 @@ impl Executor {
         if self.dns.is_some() {
             changes.push("point");
         }
+        if self.events.is_some() {
+            changes.push("resend");
+        }
         if self.scripts.is_some() {
             changes.push("script");
         }
@@ -997,6 +1021,7 @@ impl Executor {
             + self.dns.as_ref().map_or("", |_| "\ndns=on")
             + self.system.as_ref().map_or("", |_| "\nsystem=on")
             + self.scripts.as_ref().map_or("", |_| "\nscripts=on")
+            + self.events.as_ref().map_or("", |_| "\nevents=on")
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
             + self.guard.as_ref().map_or("", |_| "\nguard=on")
             + self.updates.as_ref().map_or("", |_| "\nupdates=on")
@@ -1057,6 +1082,12 @@ impl Executor {
             }
             Action::System => return Self::report(self.system.as_deref(), STATUS),
             Action::Scripts => return Self::report(self.scripts.as_deref(), STATUS),
+            Action::Events => return Self::report(self.events.as_deref(), STATUS),
+            Action::Resend(_) => {
+                let directory = self.events.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
+            }
             Action::Script(asked) => {
                 let directory = self.scripts.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
@@ -1152,6 +1183,8 @@ impl Executor {
             | Action::Upgrade(_)
             | Action::Scripts
             | Action::Script(_)
+            | Action::Events
+            | Action::Resend(_)
             | Action::Databases
             | Action::Database(_)
             | Action::Blocked

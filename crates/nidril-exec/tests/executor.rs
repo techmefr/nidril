@@ -527,6 +527,7 @@ fn a_sealed_variable_is_passed_on_and_its_answer_told() {
         "shop@webhook",
         "shop@journals",
         "shop@traces",
+        "shop@events",
     ] {
         let text = format!("set {apart} TOKEN {sealed}");
         match text.parse::<Action>().unwrap() {

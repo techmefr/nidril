@@ -1403,8 +1403,8 @@ export function screens({ t, element, button, when, soon, act }) {
 
   const mcpPage = () => {
     const tools = pairs(MCP_TOOLS.map((tool) => [element('code', tool), element('span', t('readOnly'), 'badge online')]))
-    const command = element('pre', 'nidril-fleet mcp <operator-dir> <controller-address>', 'terminal')
-    return [element('p', t('mcpNote'), 'notice calm'), box('div', 'split even', panel(t('tools'), tools), panel(t('commandLine'), command))]
+    const command = element('pre', 'nidril-fleet mcp <operator-dir> <controller-address> [act]', 'terminal')
+    return [element('p', t('mcpNote'), 'notice calm'), element('p', t('mcpAct'), 'muted'), box('div', 'split even', panel(t('tools'), tools), panel(t('commandLine'), command))]
   }
 
   const settingsPage = (data) => {

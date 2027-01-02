@@ -639,6 +639,7 @@ export default {
   variableValue: "値",
   hiddenValue: "非表示",
   noVariable: "変数なし",
+  mcpAct: "コマンドの末尾に「act」を付けると、アシスタントはあなたの権限と承認の範囲で操作もできます。必要な権限だけを持つ専用のオペレーターを用意してください。",
   teams: "チーム",
   teamsHelp: "チームに与えた権限は、メンバー全員に適用されます。",
   team: "チーム",

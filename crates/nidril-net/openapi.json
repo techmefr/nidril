@@ -199,6 +199,7 @@
     "/api/schema": {
       "post": {
         "operationId": "schema",
+        "summary": "This description",
         "requestBody": {
           "content": {
             "application/json": {
@@ -277,6 +278,7 @@
     "/api/me": {
       "post": {
         "operationId": "me",
+        "summary": "The name one is known by",
         "requestBody": {
           "content": {
             "application/json": {
@@ -355,6 +357,7 @@
     "/api/health": {
       "post": {
         "operationId": "health",
+        "summary": "Whether the controller answers, and the version of its API",
         "requestBody": {
           "content": {
             "application/json": {
@@ -433,6 +436,7 @@
     "/api/agents": {
       "post": {
         "operationId": "agents",
+        "summary": "Hosts and their state",
         "requestBody": {
           "content": {
             "application/json": {
@@ -511,6 +515,7 @@
     "/api/jobs": {
       "post": {
         "operationId": "jobs",
+        "summary": "Jobs, the newest first",
         "requestBody": {
           "content": {
             "application/json": {
@@ -619,6 +624,7 @@
     "/api/job": {
       "post": {
         "operationId": "job",
+        "summary": "One job, with what it answered and the digest to approve it",
         "requestBody": {
           "content": {
             "application/json": {
@@ -704,6 +710,7 @@
     "/api/submit": {
       "post": {
         "operationId": "submit",
+        "summary": "Ask a host for an action. The same key gives back the same job. The reading action capabilities tells what the host accepts",
         "requestBody": {
           "content": {
             "application/json": {
@@ -806,6 +813,7 @@
     "/api/cancel": {
       "post": {
         "operationId": "cancel",
+        "summary": "Drop a waiting job, or mark a running one",
         "requestBody": {
           "content": {
             "application/json": {
@@ -910,6 +918,7 @@
     "/api/approve": {
       "post": {
         "operationId": "approve",
+        "summary": "Approve the waiting job of somebody else, by its digest",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1018,6 +1027,7 @@
     "/api/reconcile": {
       "post": {
         "operationId": "reconcile",
+        "summary": "Say whether a job of unknown result was applied",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1109,6 +1119,7 @@
     "/api/place": {
       "post": {
         "operationId": "place",
+        "summary": "Say what organisation, project and environment a host belongs to",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1206,6 +1217,7 @@
     "/api/enrol": {
       "post": {
         "operationId": "enrol",
+        "summary": "Sign the request of a new host, for some days",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1299,6 +1311,7 @@
     "/api/revoke": {
       "post": {
         "operationId": "revoke",
+        "summary": "Refuse a host from now on",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1386,6 +1399,7 @@
     "/api/rules": {
       "post": {
         "operationId": "rules",
+        "summary": "Rights one has, or could give",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1467,6 +1481,7 @@
     "/api/grant": {
       "post": {
         "operationId": "grant",
+        "summary": "Give or deny a right",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1545,6 +1560,7 @@
     "/api/ungrant": {
       "post": {
         "operationId": "ungrant",
+        "summary": "Take back a rule",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1623,6 +1639,7 @@
     "/api/members": {
       "post": {
         "operationId": "members",
+        "summary": "Teams one is in, or governs",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1704,6 +1721,7 @@
     "/api/join": {
       "post": {
         "operationId": "join",
+        "summary": "Put somebody in a team",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1782,6 +1800,7 @@
     "/api/leave": {
       "post": {
         "operationId": "leave",
+        "summary": "Take somebody out of a team",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1860,6 +1879,7 @@
     "/api/audit": {
       "post": {
         "operationId": "audit",
+        "summary": "Decisions, the newest first",
         "requestBody": {
           "content": {
             "application/json": {

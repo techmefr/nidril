@@ -98,4 +98,5 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Load of the host over time, by a tool that can be changed
 - [x] Requests, failures and duration of each application, with an alert
 - [ ] Load and memory of each application over time, other bricks
-- [ ] Script catalogue, optional MCP access
+- [x] MCP access, to read or to act as an operator
+- [ ] Script catalogue

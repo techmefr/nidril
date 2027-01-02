@@ -17,7 +17,7 @@ pub use nidril_store::{Place, Seen};
 use rustls::{pki_types::CertificateDer, ServerConfig, ServerConnection, StreamOwned};
 use std::{
     fmt, io,
-    net::{TcpListener, TcpStream},
+    net::{IpAddr, TcpListener, TcpStream},
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, Mutex, MutexGuard,
@@ -214,6 +214,8 @@ struct Renewal {
 
 struct State {
     store: Store,
+    /// Who was last refused for calling from elsewhere, from where and when.
+    elsewhere: Option<(String, IpAddr, u64)>,
 }
 
 const STALE: &str = "the plan changed, or was never approved";
@@ -276,7 +278,10 @@ impl Controller {
     /// Running jobs are left as they are: their agents may still answer.
     pub fn new(store: Store) -> Self {
         Self {
-            state: Mutex::new(State { store }),
+            state: Mutex::new(State {
+                store,
+                elsewhere: None,
+            }),
             open: AtomicUsize::new(0),
             polling: AtomicUsize::new(0),
             renewal: None,
@@ -886,6 +891,7 @@ impl Controller {
 
     fn answer(&self, socket: TcpStream, tls: Arc<ServerConfig>, wait: Duration) -> io::Result<()> {
         socket.set_write_timeout(Some(IO_TIMEOUT))?;
+        let from = socket.peer_addr()?.ip();
         let connection = ServerConnection::new(tls).map_err(io::Error::other)?;
         let timed = Timed {
             socket,
@@ -905,7 +911,7 @@ impl Controller {
             .and_then(|rest| rest.strip_suffix(" HTTP/1.1"))
             .unwrap_or("");
         if let Some(call) = path.strip_prefix("/api/") {
-            let Some(principal) = self.operator_of(&peer) else {
+            let Some(principal) = self.operator_of(&peer, from) else {
                 return finish(&mut stream, "403 Forbidden", "");
             };
             let (status, body) = self.api(&principal, call, &request.body);

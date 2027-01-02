@@ -16,6 +16,9 @@ let
 
   path = lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.gnugrep pkgs.gnused pkgs.curl pkgs.jq pkgs.openssl config.systemd.package ];
 
+  # Told early enough to ask for the next certificate without hurry.
+  accessDays = 7;
+
   # Where it is told. The address of a webhook is a secret: it goes by the
   # standard input, never as an argument others could read.
   telling = ''
@@ -125,6 +128,11 @@ let
       used=$(df --output=pcent "$path" | tail -1 | tr -dc 0-9)
       [ "''${used:-100}" -lt ${toString cfg.diskPercent} ] || problem "disk $path" "disk $path is ''${used:-unreadable} % full"
     done
+    ${lib.optionalString config.services.nidril.controller.enable ''
+      while read -r name end; do
+        problem "access $name" "the access of $name to the controller ends on $(date -u -d "@$end" +%F): renew or revoke it"
+      done < <(${pkgs.util-linux}/bin/runuser -u nidril-controller -- ${config.services.nidril.package}/bin/nidril-fleet operators-ending /var/lib/nidril-controller ${toString accessDays})
+    ''}
     ${lib.optionalString (isOn "memory") ''
       left=$(awk '$1 == "MemTotal:" { all = $2 } $1 == "MemAvailable:" { free = $2 } END { if (all) print int(100 * free / all) }' /proc/meminfo)
       [ "''${left:-100}" -ge ${toString cfg.memoryPercent} ] || problem memory "only $left % of the memory is left"

@@ -54,6 +54,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A Node application stopped without visitors, and started by the next one
 - [x] Publish by `git push` to the host, or a folder as it is, without a forge
 - [x] Publish the branch from the console, without a push
+- [x] An operator limited to addresses or networks, and told before their access ends
 - [x] The former proxy of a host kept beside Nidril, and its domains moved one at a time
 - [x] Certificates of a former installation served until they near their end
 - [x] The address and public keys of a backend given to its front, without a copy

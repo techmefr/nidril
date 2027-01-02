@@ -19,6 +19,10 @@ With the brick `probes`, so is one that runs and has not answered three calls in
 (`missedCalls`), an [address elsewhere](bricks.md#availability) that is watched, and the
 certificate of one that ends soon.
 
+On the host of the controller, the access of an operator that ends within seven days is told once. It stays
+until `operator-add` gives that operator a new certificate, or `operator-revoke` removes them. Agents
+renew theirs by themselves.
+
 ## Usual alerts
 
 Four things are told of any host without having been asked for:

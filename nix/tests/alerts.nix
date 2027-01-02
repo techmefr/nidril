@@ -156,6 +156,18 @@ pkgs.testers.runNixOSTest {
     host.fail("grep -qE 'memory|processors|broken' /var/lib/nidril-alerts/now")
     host.succeed("umount /proc/meminfo /proc/loadavg; /run/booted-system/bin/switch-to-configuration test >&2; systemctl reset-failed; " + check)
 
+    # The access of an operator is told once before it ends, until it is renewed.
+    fleet = "runuser -u nidril-controller -- nidril-fleet"
+    state = "/var/lib/nidril-controller"
+    host.succeed("mkdir -p /tmp/ana && nidril-fleet operator-keys /tmp/ana && install -d -o nidril-controller /tmp/given && install -m 0644 /tmp/ana/operator.csr /tmp/given/ana.csr")
+    add = lambda days: host.succeed(f"{fleet} operator-add {state} /tmp/given/ana.csr ana /tmp/given/operator.crt {days} 127.0.0.0/8")
+    add(6)
+    host.succeed(check + "; " + check)
+    assert count("the access of ana to the controller ends on") == 1
+    add(30)
+    host.succeed(check)
+    assert count("over: the access of ana") == 1
+
     # The last publication that ended counts, and the one of a branch does not.
     board = "/var/lib/nidril-sites/blog/builds/board"
     host.succeed("systemctl stop nidril-site-blog.service")

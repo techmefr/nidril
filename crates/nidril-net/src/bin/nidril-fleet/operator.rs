@@ -7,7 +7,7 @@ use crate::{
     Outcome,
 };
 use aws_lc_rs::rand;
-use nidril_net::{serve_console, AgentError, Controller, Operator, Patience};
+use nidril_net::{is_network_list, serve_console, AgentError, Controller, Operator, Patience};
 use nidril_pki::{agent_tls, Keys, Role};
 use nidril_store::Store;
 use std::{
@@ -32,9 +32,19 @@ pub fn keys(dir: &Path) -> Outcome {
     Ok(())
 }
 
-pub fn add(dir: &Path, request: &Path, principal: &str, out: &Path, days: i64) -> Outcome {
+pub fn add(
+    dir: &Path,
+    request: &Path,
+    principal: &str,
+    out: &Path,
+    days: i64,
+    networks: Option<&str>,
+) -> Outcome {
     if !(1..=LEAF_DAYS).contains(&days) {
         return Err(format!("a certificate lasts 1 to {LEAF_DAYS} days").into());
+    }
+    if networks.is_some_and(|networks| !is_network_list(networks)) {
+        return Err("networks are written as 192.0.2.7 or 10.0.0.0/8, separated by commas".into());
     }
     let now = OffsetDateTime::now_utc();
     let certificate = authority(dir)?.issue(
@@ -49,14 +59,29 @@ pub fn add(dir: &Path, request: &Path, principal: &str, out: &Path, days: i64) -
         &mut store,
         "operator-add",
         principal,
-        &format!("certificate until {expires}"),
+        &match networks {
+            Some(networks) => format!("certificate until {expires}, from {networks}"),
+            None => format!("certificate until {expires}"),
+        },
     )?;
-    Controller::new(store).add_operator(&certificate, principal, expires)?;
+    Controller::new(store).add_operator(&certificate, principal, expires, networks)?;
     replace(out, &certificate)?;
     replace(
         &out.with_file_name("ca.crt"),
         &authority(dir)?.certificate(),
     )?;
+    Ok(())
+}
+
+/// Operators whose last certificate ends within these days, or has ended.
+pub fn ending(dir: &Path, days: u32) -> Outcome {
+    let soon = OffsetDateTime::now_utc() + Duration::days(i64::from(days));
+    let soon = u64::try_from(soon.unix_timestamp())?;
+    for (principal, end) in Store::open(&dir.join("state.db"))?.operators()? {
+        if end < soon {
+            println!("{principal} {end}");
+        }
+    }
     Ok(())
 }
 

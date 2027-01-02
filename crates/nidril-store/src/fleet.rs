@@ -52,6 +52,9 @@ CREATE TABLE operators (
 );
 ";
 
+/// From where an operator may call: anywhere without it.
+pub(crate) const ADD_NETWORKS: &str = "ALTER TABLE operators ADD COLUMN networks TEXT";
+
 pub(crate) const ADD_MEMBERS: &str = "
 CREATE TABLE members (
     organisation TEXT NOT NULL,
@@ -156,32 +159,42 @@ impl Store {
         Ok(())
     }
 
-    /// An operator's certificate, always with an end.
+    /// An operator's certificate, always with an end. Without networks, it is
+    /// good from anywhere.
     pub fn enrol_operator(
         &mut self,
         fingerprint: &[u8],
         principal: &str,
         expires_at: u64,
+        networks: Option<&str>,
     ) -> Result<(), StoreError> {
         // A rule for a team is written with its mark: nobody is called like one.
         if fingerprint.is_empty() || principal.is_empty() || team_of(principal).is_some() {
             return Err(StoreError::EmptyField);
         }
         self.connection.execute(
-            "INSERT OR REPLACE INTO operators (fingerprint, principal, expires_at)
-             VALUES (?1, ?2, ?3)",
-            params![fingerprint, principal, stored(Some(expires_at))?],
+            "INSERT OR REPLACE INTO operators (fingerprint, principal, expires_at, networks)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![fingerprint, principal, stored(Some(expires_at))?, networks],
         )?;
         Ok(())
     }
 
-    /// The operator this certificate stands for at `now`.
-    pub fn operator_at(&self, fingerprint: &[u8], now: u64) -> Result<Option<String>, StoreError> {
+    /// The operator this certificate stands for at `now`, and the networks it
+    /// is limited to.
+    pub fn operator_at(
+        &self,
+        fingerprint: &[u8],
+        now: u64,
+    ) -> Result<Option<(String, Option<String>)>, StoreError> {
         let mut statement = self.connection.prepare(
-            "SELECT principal FROM operators WHERE fingerprint = ?1 AND expires_at > ?2",
+            "SELECT principal, networks FROM operators WHERE fingerprint = ?1 AND expires_at > ?2",
         )?;
         let mut rows = statement.query(params![fingerprint, stored(Some(now))?])?;
-        Ok(rows.next()?.map(|row| row.get(0)).transpose()?)
+        let found = rows.next()?;
+        Ok(found
+            .map(|row| Ok::<_, rusqlite::Error>((row.get(0)?, row.get(1)?)))
+            .transpose()?)
     }
 
     pub fn revoke_operator(&mut self, principal: &str) -> Result<(), StoreError> {

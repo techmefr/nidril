@@ -30,8 +30,9 @@ const USAGE: &str = "usage:
                     [<project> [<environment> [<host> [<resource>]]]]
   nidril-fleet submit-as <controller-dir> <principal> <agent> <key> <action>
   nidril-fleet operator-keys <dir>
-  nidril-fleet operator-add <controller-dir> <request-file> <principal> <out-certificate> <days>
+  nidril-fleet operator-add <controller-dir> <request-file> <principal> <out-certificate> <days> [<networks>]
   nidril-fleet operator-revoke <controller-dir> <principal>
+  nidril-fleet operators-ending <controller-dir> <days>
   nidril-fleet api <operator-dir> <controller-address> <call> [<json>]
   nidril-fleet console <operator-dir> <controller-address> [<port>]
   nidril-fleet mcp <operator-dir> <controller-address> [act]
@@ -86,13 +87,19 @@ fn run(args: &[&str]) -> Outcome {
             access::submit_as(dir.as_ref(), principal, agent, key, action)
         }
         ["operator-keys", dir] => operator::keys(dir.as_ref()),
-        ["operator-add", dir, request, principal, out, days] => operator::add(
-            dir.as_ref(),
-            request.as_ref(),
-            principal,
-            out.as_ref(),
-            days.parse()?,
-        ),
+        ["operator-add", dir, request, principal, out, days, ref networks @ ..]
+            if networks.len() <= 1 =>
+        {
+            operator::add(
+                dir.as_ref(),
+                request.as_ref(),
+                principal,
+                out.as_ref(),
+                days.parse()?,
+                networks.first().copied(),
+            )
+        }
+        ["operators-ending", dir, days] => operator::ending(dir.as_ref(), days.parse()?),
         ["operator-revoke", dir, principal] => operator::revoke(dir.as_ref(), principal),
         ["mcp", dir, address] => operator::mcp(dir.as_ref(), address, false),
         ["mcp", dir, address, "act"] => operator::mcp(dir.as_ref(), address, true),

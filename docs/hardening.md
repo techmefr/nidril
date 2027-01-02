@@ -30,6 +30,18 @@ not seen, and one that only a VPN can reach is still shown.
 `services.nidril.audit.days` changes the 30 days, `services.nidril.audit.enable = false`
 turns the reading off.
 
+## From where an operator may call
+
+    nidril-fleet operator-add <controller-dir> <request-file> ana operator.crt 90 192.0.2.7,10.0.0.0/8
+
+Only these addresses and networks, 16 at most, can use this certificate. Anywhere else it is refused
+although it is valid, and the audit journal keeps who and from where, once a minute for the same call. Without
+the last argument it is good from anywhere. To change the list, issue another certificate and revoke
+the operator first: each certificate keeps the networks it was given.
+
+The address is the one the controller sees. Through an SSH tunnel it is `127.0.0.1`, and behind a relay that
+of the relay.
+
 ## Who signs the images
 
 An image can be refused unless it was signed by who it should be, with

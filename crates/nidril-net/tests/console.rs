@@ -51,7 +51,9 @@ fn console() -> SocketAddr {
         .unwrap()
         .as_secs()
         + 3600;
-    controller.add_operator(&certificate, "ana", later).unwrap();
+    controller
+        .add_operator(&certificate, "ana", later, None)
+        .unwrap();
     thread::spawn(move || controller.serve(listener, Arc::new(tls), Duration::from_millis(200)));
     let tls = agent_tls(authority.certificate(), certificate, &keys).unwrap();
     let operator = Operator::new(address, NAME, tls).unwrap();

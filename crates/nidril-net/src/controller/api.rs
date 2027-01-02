@@ -4,7 +4,7 @@
 //! that speaks for someone else.
 
 use super::{boards::Board, fingerprint, held, need, now, Caller, Controller, ControllerError};
-use crate::wire;
+use crate::{networks::hold, wire};
 use nidril_core::{
     access::{decide, Effect, Object, Rule, Scope, Verb},
     job::{JobState, Observation},
@@ -16,6 +16,7 @@ use nidril_store::{Decision, Job, Place, StoreError};
 use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::net::IpAddr;
 
 /// Longer than a long poll and its retry.
 const ONLINE_SECONDS: u64 = 90;
@@ -28,6 +29,8 @@ const JOBS_SHOWN: usize = 100;
 const AUDIT_SHOWN: usize = 200;
 const CERTIFICATE_DAYS: u64 = 90;
 const MOST_BOARDS: usize = 20;
+/// How long the same refusal is not written again.
+const QUIET: u64 = 60;
 
 enum Failure {
     Bad,
@@ -335,10 +338,14 @@ impl Controller {
         certificate: &CertificateDer<'_>,
         principal: &str,
         expires_at: u64,
+        networks: Option<&str>,
     ) -> Result<(), ControllerError> {
-        self.state()
-            .store
-            .enrol_operator(&fingerprint(certificate), principal, expires_at)?;
+        self.state().store.enrol_operator(
+            &fingerprint(certificate),
+            principal,
+            expires_at,
+            networks,
+        )?;
         Ok(())
     }
 
@@ -347,10 +354,42 @@ impl Controller {
         Ok(())
     }
 
-    /// The operator this certificate stands for. An unreadable store lets
-    /// nobody in.
-    pub(super) fn operator_of(&self, peer: &[u8]) -> Option<String> {
-        self.state().store.operator_at(peer, now()).ok().flatten()
+    /// The operator this certificate stands for, when it may call from there.
+    /// An unreadable store lets nobody in.
+    pub(super) fn operator_of(&self, peer: &[u8], from: IpAddr) -> Option<String> {
+        let found = self.state().store.operator_at(peer, now()).ok().flatten();
+        let (principal, networks) = found?;
+        if networks.is_none_or(|networks| hold(&networks, from)) {
+            return Some(principal);
+        }
+        self.note_elsewhere(principal, from);
+        None
+    }
+
+    /// Kept in the journal, once a minute for the same call: a loop must not
+    /// fill it.
+    fn note_elsewhere(&self, principal: String, from: IpAddr) {
+        let at = now();
+        let mut state = self.state();
+        let is_told = state.elsewhere.as_ref().is_some_and(|(who, place, since)| {
+            *who == principal && *place == from && at < since.saturating_add(QUIET)
+        });
+        if is_told {
+            return;
+        }
+        let refused = Decision {
+            actor: principal.clone(),
+            verb: "connect".into(),
+            target: "controller".into(),
+            resource: String::new(),
+            reference: format!("from {from}, outside its networks"),
+            allowed: false,
+            at,
+        };
+        match state.store.record_decision(&refused) {
+            Ok(()) => state.elsewhere = Some((principal, from, at)),
+            Err(e) => eprintln!("a refusal could not be kept: {e}"),
+        }
     }
 
     /// Answer one operator call. Returns the status line and a JSON body.

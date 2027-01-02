@@ -95,7 +95,7 @@ impl Lab {
     fn registered(&self, name: &str) -> Operator {
         let (operator, certificate) = self.operator(name);
         self.controller
-            .add_operator(&certificate, name, now() + 3600)
+            .add_operator(&certificate, name, now() + 3600, None)
             .unwrap();
         operator
     }
@@ -179,7 +179,7 @@ fn an_agent_is_not_an_operator_and_an_operator_is_not_an_agent() {
 
     let (keys, certificate) = lab.identity("ana");
     lab.controller
-        .add_operator(&certificate, "ana", now() + 3600)
+        .add_operator(&certificate, "ana", now() + 3600, None)
         .unwrap();
     let tls = agent_tls(lab.authority.certificate(), certificate, &keys).unwrap();
     let as_agent = Agent::new(lab.address, NAME, tls).unwrap();
@@ -341,7 +341,7 @@ fn a_team_gives_its_rights_to_its_members_until_they_leave_it() {
     let (_, certificate) = lab.operator("@web");
     assert!(lab
         .controller
-        .add_operator(&certificate, "@web", now() + 3600)
+        .add_operator(&certificate, "@web", now() + 3600, None)
         .is_err());
 }
 
@@ -800,4 +800,28 @@ fn a_board_that_cannot_be_drawn_is_refused_and_so_is_one_too_many() {
     }
     assert_eq!(call(&ana, "board", of("more", good.clone())).0, 409);
     assert_eq!(call(&ana, "board", of("n3", good)).0, 200);
+}
+
+#[test]
+fn an_identity_limited_to_a_network_is_refused_elsewhere_and_the_refusal_is_kept() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let end = now() + 3600;
+    let (ben, certificate) = lab.operator("ben");
+    let from = |networks| {
+        let add = &lab.controller;
+        add.add_operator(&certificate, "ben", end, Some(networks))
+            .unwrap();
+        call(&ben, "me", json!({})).0
+    };
+    assert_eq!(from("127.0.0.0/8,2001:db8::/32"), 200);
+    assert_eq!(from("192.0.2.0/24"), 403);
+    assert_eq!(call(&ben, "me", json!({})).0, 403);
+    assert_eq!(from(""), 403);
+    assert_eq!(call(&ana, "me", json!({})).0, 200);
+    let kept = Store::open(&lab.dir.join("state.db")).unwrap();
+    let kept = kept.decisions().unwrap();
+    let refused: Vec<_> = kept.iter().filter(|one| one.actor == "ben").collect();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(!refused[0].allowed && refused[0].reference.contains("from 127.0.0.1"));
 }

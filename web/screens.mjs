@@ -408,7 +408,8 @@ export function screens({ t, element, button, when, soon, act }) {
       const keeping = canKeep ? button(t('configure'), () => act.pages({ agent: row.agent, name: row.name, minutes })) : null
       const isKept = facts.keptPages(read('pages'), Date.now() / 1000).some((one) => one.name === row.name)
       const isBuilt = facts.capabilities(read('capabilities')).built.includes(row.name)
-      const published = isBuilt ? [buildsPanel(data, buildsOf(data).filter(isHere)), ...buildJournal(data, isHere)] : []
+      const freezing = freezesOf(data).some(isHere) ? null : button(t('freeze'), () => act.freeze({ agent: row.agent, name: row.name }))
+      const published = isBuilt ? [...freezesPanel(data, isHere), buildsPanel(data, buildsOf(data).filter(isHere), freezing), ...buildJournal(data, isHere)] : []
       return [...published, ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },
     logs: (row, data) => {
@@ -592,10 +593,22 @@ export function screens({ t, element, button, when, soon, act }) {
   const HALTABLE = ['queued', 'running']
   const REBUILDABLE = ['failed', 'cancelled']
   const steer = (one) => {
-    if (HALTABLE.includes(one.state)) return button(t('halt'), () => act.change(one, `halt ${one.name} ${one.id}`, 'halt'))
-    return REBUILDABLE.includes(one.state) ? button(t('rebuild'), () => act.change(one, `rebuild ${one.name} ${one.id}`, 'rebuild')) : ''
+    const verb = (HALTABLE.includes(one.state) && 'halt') || (REBUILDABLE.includes(one.state) && 'rebuild')
+    return verb ? button(t(verb), () => act.steer({ ...one, verb })) : ''
   }
-  const buildsPanel = (data, list, title = 'publications') => {
+
+  const freezesOf = (data) => {
+    const now = Date.now() / 1000
+    return data.agents.flatMap(({ agent }) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).built.flatMap((name) => {
+      const found = facts.freeze(data.readings.get(facts.readingKey(agent, `builds ${name}`))?.output, now)
+      return found ? [{ ...found, agent, name }] : []
+    }))
+  }
+  const freezesPanel = (data, isShown = () => true) => {
+    const rows = freezesOf(data).filter(isShown).map((one) => [link(one.name, serviceHref(one, 'deployments')), one.reason, when(one.until), button(t('thaw'), () => act.thaw(one))])
+    return rows.length ? [panel(t('frozen'), table(t('frozen'), ['service', 'freezeReason', 'freezeEnd', ''], rows, 'noPublication'), null, t('frozenNote'))] : []
+  }
+  const buildsPanel = (data, list, extra = null) => {
     const rows = list.slice(0, SHOWN_BUILDS).map((one) => [
       box('span', null, link(one.name, serviceHref(one, 'deployments')), element('small', one.agent, 'muted block-text')),
       one.commit ? element('code', one.commit.slice(0, SHORT_REVISION)) : '—',
@@ -605,7 +618,7 @@ export function screens({ t, element, button, when, soon, act }) {
       one.asked === null ? '—' : when(one.asked),
       box('div', 'actions', button(t('journal'), () => act.readBuild(one)), steer(one)),
     ])
-    return panel(t(title), table(t(title), ['service', 'version', 'destination', 'state', 'duration', 'date', ''], rows, 'noPublication'), null, t('publicationsNote'))
+    return panel(t('publications'), table(t('publications'), ['service', 'version', 'destination', 'state', 'duration', 'date', ''], rows, 'noPublication'), extra, t('publicationsNote'))
   }
 
   const buildJournal = (data, isHere) => {
@@ -630,6 +643,7 @@ export function screens({ t, element, button, when, soon, act }) {
         stat('shield', t('awaiting_approval'), total('awaiting_approval'), t('changesNote')),
         stat('warning', t('failed'), total('failed', 'unknown'), t('verify')),
       ),
+      ...freezesPanel(data),
       buildsPanel(data, buildsOf(data).filter((one) => act.matches([one.name, one.agent, one.commit ?? '', one.preview ?? '', t(`build_${one.state}`)]))),
       ...buildJournal(data, () => true),
       rolloutsPanel(data),

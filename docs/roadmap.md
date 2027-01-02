@@ -18,6 +18,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Speed seen by visitors, without their address or a cookie
 - [x] Publications with their time and journal, a failed build included
 - [x] A build stopped, or tried again, from the console
+- [x] Publications frozen for a while, with the reason told to whoever asks
 - [x] A preview shown to someone by a link that expires, or to a machine by a token
 - [x] A release shown to a growing share of the visitors, compared with the live one, given up at any time
 - [x] Pages already open kept on their release, and no interruption between two releases of a Node application

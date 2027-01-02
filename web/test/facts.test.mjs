@@ -531,3 +531,14 @@ test('the other addresses of an application are read with what they lead to', ()
   assert.deepEqual(redirects, [{ name: 'shop', address: 'www.example.org' }, { name: 'shop', address: 'example.com' }])
   assert.deepEqual(facts.declared('shop node').redirects, [])
 })
+
+test('a freeze is told with its reason until it ends, and a reason is a few words', () => {
+  const output = 'frozen 200 sales week\n41 failed live - 1 2 3'
+  assert.deepEqual(facts.freeze(output, 100), { until: 200, reason: 'sales week' })
+  assert.equal(facts.freeze(output, 200), null)
+  assert.equal(facts.freeze('41 failed live - 1 2 3', 100), null)
+  assert.equal(facts.freeze(undefined, 100), null)
+  assert.equal(facts.builds(output, 100).length, 1)
+  assert.equal(facts.freezeReason('  semaine  des soldes '), 'semaine des soldes')
+  for (const wrong of ['', '  ', 'a'.repeat(33), 'a '.repeat(25)]) assert.equal(facts.freezeReason(wrong), null)
+})

@@ -120,7 +120,9 @@ impl Publisher {
         let store = self.store()?;
         let mut jobs = store.jobs(usize::MAX)?;
         jobs.sort_by_key(|job| std::cmp::Reverse(job.id));
-        let mut lines = String::new();
+        let mut lines = self.frozen()?.map_or(String::new(), |freeze| {
+            format!("frozen {} {}\n", freeze.until, freeze.reason)
+        });
         let mut listed = BTreeSet::new();
         for job in jobs {
             let report = store.output(job.id)?.unwrap_or_default();

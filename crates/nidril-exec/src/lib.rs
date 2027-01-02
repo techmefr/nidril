@@ -209,9 +209,8 @@ impl FromStr for Action {
             ["stages"] => Ok(Self::Stages),
             ["pages"] => Ok(Self::Pages),
             ["copies"] => Ok(Self::Copies),
-            words @ ["advance" | "abandon" | "drop" | "refresh" | "halt" | "rebuild", ..] => {
-                Step::parse(words).map(Self::Step).ok_or(Refused)
-            }
+            words @ ["advance" | "abandon" | "drop" | "refresh" | "halt" | "rebuild" | "freeze"
+            | "thaw", ..] => Step::parse(words).map(Self::Step).ok_or(Refused),
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
             ["variables"] => Ok(Self::Variables),
             words @ ["set" | "unset" | "import", ..] => {
@@ -892,9 +891,12 @@ impl Executor {
             Action::Copies => return stages::list(&self.copies, "copies"),
             Action::Step(step @ Step::Refresh { .. }) => return step.pass(&self.copies),
             Action::Step(step @ Step::Drop { .. }) => return step.pass(&self.pages),
-            Action::Step(step @ (Step::Halt { .. } | Step::Rebuild { .. })) => {
-                return step.pass(&self.publishers())
-            }
+            Action::Step(
+                step @ (Step::Halt { .. }
+                | Step::Rebuild { .. }
+                | Step::Freeze { .. }
+                | Step::Thaw { .. }),
+            ) => return step.pass(&self.publishers()),
             Action::Step(step) => return step.pass(&self.desks),
             Action::Ports => return self.ports(),
             Action::Capabilities => return Ok(self.capabilities()),

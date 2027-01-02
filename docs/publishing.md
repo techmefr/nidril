@@ -68,6 +68,14 @@ time limit. It can read that account's files, including the secrets and the
 served releases. Publish only branches whose authors you trust, dependencies
 included, until the build is sandboxed.
 
+## Freezing what goes live
+
+`nidril-publish freeze <config> <secrets> <hours> <reason>`, or the console, lets nothing
+new go live for a while: a push, a content call, a promotion, another try or the next
+step of a rollout is refused with the reason, and stays in the list to be tried again.
+Previews go on, a rollout can still be given up and a release rolled back. A build under
+way is not stopped: use `halt`. `thaw` ends it before its time.
+
 ## Limits
 
 - Listen on the loopback, behind a proxy that does TLS. Nidril opens no port.

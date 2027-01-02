@@ -1,6 +1,7 @@
 //! Applications asked for from the console. Only a fixed shape is written down;
 //! the system configuration reads it and checks it again.
 
+use crate::stages::is_reason;
 use serde_json::{json, Map, Value};
 use std::{fmt, fs, io, net::IpAddr, ops::RangeInclusive, path::Path};
 
@@ -291,6 +292,11 @@ pub enum Change {
         name: String,
         rate: Option<u32>,
     },
+    /// Answer visitors that it is closed for now, with a few words, or open again.
+    Maintain {
+        name: String,
+        notice: Option<String>,
+    },
     /// Let the pages say how fast they showed, or stop doing so.
     Measure {
         name: String,
@@ -570,6 +576,18 @@ impl Change {
                 name: (*name).into(),
                 is_followed: *word == "follow",
             }),
+            ["maintain", name, "off"] if is_name(name) => Some(Self::Maintain {
+                name: (*name).into(),
+                notice: None,
+            }),
+            ["maintain", name, "on", notice @ ..]
+                if is_name(name) && (notice.is_empty() || is_reason(notice)) =>
+            {
+                Some(Self::Maintain {
+                    name: (*name).into(),
+                    notice: Some(notice.join(" ")),
+                })
+            }
             ["measure", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Measure {
                 name: (*name).into(),
                 is_measured: *word == "on",
@@ -671,6 +689,7 @@ impl Change {
             | Self::Share { name, .. }
             | Self::Limit { name, .. }
             | Self::Measure { name, .. }
+            | Self::Maintain { name, .. }
             | Self::Follow { name, .. }
             | Self::Previews { name, .. }
             | Self::Stages { name, .. }
@@ -931,6 +950,13 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["limit"] = json!(rate);
+            }
+            Self::Maintain { name, notice } => {
+                let app = reached(&mut apps, name)?;
+                if app["maintenance"].as_str() == notice.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["maintenance"] = json!(notice);
             }
             Self::Measure { name, is_measured } => {
                 let app = reached(&mut apps, name)?;
@@ -1234,6 +1260,10 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         }),
     );
     lines.extend(apps.iter().filter_map(|(name, app)| {
+        let notice = app["maintenance"].as_str()?;
+        Some(format!("maintenance={name} {notice}").trim_end().into())
+    }));
+    lines.extend(apps.iter().filter_map(|(name, app)| {
         let rate = app["limit"].as_u64()?;
         Some(format!("limit={name} {rate}"))
     }));
@@ -1311,6 +1341,11 @@ impl fmt::Display for Change {
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })
             }
+            Self::Maintain { name, notice } => match notice.as_deref() {
+                None => write!(f, "maintain {name} off"),
+                Some("") => write!(f, "maintain {name} on"),
+                Some(notice) => write!(f, "maintain {name} on {notice}"),
+            },
             Self::Measure { name, is_measured } => {
                 let word = if *is_measured { "on" } else { "off" };
                 write!(f, "measure {name} {word}")

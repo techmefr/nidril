@@ -90,6 +90,17 @@ Each address has a certificate of its own, asked like the one of the application
 own DNS record. That of a private application answers 403 to who may not see it. Up to
 20 for each application; none can be the address of another.
 
+### Maintenance
+
+    maintain shop on back at 6 pm
+    maintain shop off
+
+Visitors get a page that says `Maintenance` and these words, if any, with the status 503
+and nothing kept by their browser. Who may not see a private application still gets 403.
+The application itself goes on: the webhook of the forge, its probes and the renewal of
+the certificate still work, and these answers are not counted as its errors, so no alert
+is sent about them.
+
 ## Visitors
 
     limit shop 120

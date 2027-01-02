@@ -87,7 +87,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A second tool for blocking
 - [x] A registry for the images of one's own applications
 - [x] Applications ready to install, with their image, port and data folder known
-- [ ] Rights by project in the registry, and a second tool
+- [x] Rights by project in the registry
+- [ ] A second tool for the registry
 - [x] A vault for the secrets of applications, filled on the host
 - [x] Variables sent from the console kept in the vault, where there is one
 - [x] The vault for Compose files

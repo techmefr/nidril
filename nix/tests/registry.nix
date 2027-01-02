@@ -48,6 +48,8 @@ pkgs.testers.runNixOSTest {
   nodes.stranger.networking.hosts."192.168.1.2" = [ "registry.home.test" ];
 
   testScript = { nodes, ... }: ''
+    import json
+
     PLACE = "docker://registry.home.test/me/web"
     LOGIN = "/var/lib/nidril-registry/login.json"
 
@@ -105,6 +107,47 @@ pkgs.testers.runNixOSTest {
         machine.fail("nidril-registry remove ci")
         machine.fail("nidril-registry account nidril")
         machine.fail("nidril-registry account 'a:b'")
+
+    with subtest("an account held to a project reaches no other"):
+        shop = machine.succeed("nidril-registry account shop push me/shop").split()[-1]
+        held = f"--dest-creds shop:{shop}"
+        OTHER = "docker://registry.home.test/me/shop"
+        builder.fail(push(builder, "4", held))
+        builder.fail(f"skopeo inspect --tls-verify=false --creds shop:{shop} {PLACE}:3")
+        for name in ["me/shop", "me/shop/worker"]:
+            builder.succeed(f"skopeo --insecure-policy copy --dest-tls-verify=false {held} docker-archive:${image} docker://registry.home.test/{name}:1")
+        builder.fail(f"skopeo --insecure-policy copy --dest-tls-verify=false {held} docker-archive:${image} docker://registry.home.test/me/shopping:1")
+        builder.succeed(f"skopeo inspect --tls-verify=false --creds shop:{shop} {OTHER}:1")
+
+        def code(path, who=f"shop:{shop}", more=""):
+            return builder.succeed(f"curl -4ks --path-as-is -o /tmp/said -w '%{{http_code}}' -u {who} {more} 'https://registry.home.test{path}'")
+
+        assert code("/v2/") == "200" and code("/v2/me/shop/tags/list") == "200"
+        for path in ["/v2/_catalog", "/v2/me/web/tags/list", "/v2/me/shop/../web/tags/list", "/v2/me/shop/%2e%2e/web/tags/list", "/v2//me/web/tags/list", "/v2/me%2fweb/tags/list", "/v2/me/shop%2f..%2fweb/tags/list"]:
+            assert code(path) == "403", (path, code(path))
+        assert code("/v2/me/shop/tags/list", "shop:wrong") == "401"
+        # A layer of another image is not had by its name.
+        layer = json.loads(builder.succeed(f"skopeo inspect --raw --tls-verify=false --creds ana:{other} {PLACE}:3"))["layers"][0]["digest"]
+        ask = f"/v2/me/shop/fresh/blobs/uploads/?mount={layer}&from=me/web"
+        assert code(ask, more="-X POST") == "202"
+        assert code(ask.replace("from", "%66rom").replace("mount", "moun%74"), more="-X POST") == "202"
+        assert code(ask, f"ana:{other}", "-X POST") == "201"
+
+    with subtest("an account that reads replaces nothing"):
+        reading = machine.succeed("nidril-registry account look read me partner/site").split()[-1]
+        builder.succeed(f"skopeo inspect --tls-verify=false --creds look:{reading} {PLACE}:3")
+        builder.fail(push(builder, "3", f"--dest-creds look:{reading}"))
+        assert sorted(machine.succeed("nidril-registry list").splitlines()) == ["ana", "look read me partner/site", "shop push me/shop"]
+        for wrong in ["account x push", "account x write me", "account x push ../me", "account x push me/blobs", "account x push Me", "account x push 'me;'", "account x push me/"]:
+            machine.fail(f"nidril-registry {wrong}")
+
+    with subtest("made again, an account has its new rights only"):
+        again = machine.succeed("nidril-registry account shop read me/web").split()[-1]
+        assert code("/v2/me/web/tags/list") == "401"
+        assert code("/v2/me/web/tags/list", f"shop:{again}") == "200"
+        assert code("/v2/me/shop/tags/list", f"shop:{again}") == "403"
+        machine.succeed("nidril-registry remove shop", "nidril-registry remove look", "! ls /var/lib/nidril-registry-rights/* 2>/dev/null")
+        assert machine.succeed("nidril-registry list").split() == ["ana"]
 
     with subtest("what is deleted gives its room back, and the rest stays"):
         machine.succeed(f"skopeo --insecure-policy copy --src-tls-verify=false --dest-tls-verify=false --src-authfile {LOGIN} --dest-creds ana:{other} {PLACE}:1 docker://registry.home.test/me/kept:1")

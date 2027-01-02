@@ -1056,14 +1056,18 @@ export function screens({ t, element, button, when, soon, act }) {
   const OF_FORGE = '@forge'
   const OF_ALERTS = '@alerts'
   const OF_WEBHOOK = '@webhook'
+  const OF_JOURNALS = '@journals'
   const WEBHOOK_SECRET = 'SECRET'
   const FORGE_TOKEN = 'TOKEN'
   const ALERT_ADDRESS = 'URL'
   const isOfAlerts = ({ application }) => application.endsWith(OF_ALERTS)
+  const isOfJournals = ({ application }) => application.endsWith(OF_JOURNALS)
   const isOfWebhook = ({ application }) => application.endsWith(OF_WEBHOOK)
   const isOfForge = ({ application }) => application.endsWith(OF_FORGE)
   const isOfPreviews = ({ application }) => application.endsWith(OF_PREVIEWS)
-  const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
+  // What the host holds for itself is no group to take.
+  const isShared = (one) => one.isGroup && !one.application.includes('@')
+  const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfJournals(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
   const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
 
   const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application, more = []) => {
@@ -1085,8 +1089,8 @@ export function screens({ t, element, button, when, soon, act }) {
     const hosts = data.agents.map(({ agent }) => agent).filter((agent) => canShare(data, agent))
     if (!hosts.length) return []
     const change = ({ agent, application }, action, verb) => act.change({ name: application, agent }, action, verb)
-    const rows = list.filter(isConfigured).filter(({ agent, groups }) => hosts.includes(agent) && (groups.length || list.some((one) => one.isGroup && one.agent === agent))).map((one) => {
-      const free = list.filter(({ isGroup, agent, application }) => isGroup && agent === one.agent && !one.groups.includes(application)).map(({ application }) => application)
+    const rows = list.filter(isConfigured).filter(({ agent, groups }) => hosts.includes(agent) && (groups.length || list.some((one) => isShared(one) && one.agent === agent))).map((one) => {
+      const free = list.filter((other) => isShared(other) && other.agent === one.agent && !one.groups.includes(other.application)).map(({ application }) => application)
       const taken = one.groups.map((group) => button(`${t('untakeGroup')} ${group}`, () => change(one, `unshare ${group} ${one.application}`, 'untakeGroup')))
       const order = one.groups.length ? [...one.groups, one.application].join(' < ') : '—'
       const state = one.isApart ? element('span', t('groupUnread'), 'badge failed') : ''
@@ -1117,7 +1121,7 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const secretsPage = (data) => {
-    const every = variablesOf(data).filter((one) => !isOfAlerts(one) && !isOfWebhook(one))
+    const every = variablesOf(data).filter((one) => !isOfAlerts(one) && !isOfJournals(one) && !isOfWebhook(one))
     const forges = every.filter((one) => isOfForge(one) && act.matches([one.application, one.agent]))
     const all = every.filter((one) => !isOfForge(one))
     if (!every.length) return [nothing('neverMeasured')]
@@ -1172,16 +1176,20 @@ export function screens({ t, element, button, when, soon, act }) {
 
   // Where each host tells what is wrong. The address is a secret: only whether
   // one was given is known here.
-  const channelPanel = (data) => {
-    const rows = variablesOf(data).filter(isOfAlerts).map(({ agent, key, application, variables }) => {
-      const isGiven = variables.includes(ALERT_ADDRESS)
-      const give = button(t(isGiven ? 'replaceVariable' : 'giveChannel'), () => act.setChannel({ agent, key, application, name: ALERT_ADDRESS }))
-      const forget = button(t('removeVariable'), () => act.unsetVariable({ agent, application, name: ALERT_ADDRESS }), 'danger')
-      const commands = [...(key ? [give] : []), ...(key && isGiven ? [forget] : [])]
-      return [element('b', agent), element('span', t(isGiven ? 'channelGiven' : 'channelMissing'), `badge ${isGiven ? 'succeeded' : ''}`), box('div', 'actions', ...commands)]
+  const channelTable = (data, isOfIt, give, note, title) => {
+    const rows = variablesOf(data).filter(isOfIt).map((one) => {
+      const isGiven = one.variables.includes(ALERT_ADDRESS)
+      const choose = button(t(isGiven ? 'replaceVariable' : 'giveChannel'), () => give({ ...one, name: ALERT_ADDRESS }))
+      const forget = button(t('removeVariable'), () => act.unsetVariable({ agent: one.agent, application: one.application, name: ALERT_ADDRESS }), 'danger')
+      const commands = [...(one.key ? [choose] : []), ...(one.key && isGiven ? [forget] : [])]
+      return [element('b', one.agent), element('span', t(isGiven ? 'channelGiven' : 'channelMissing'), `badge ${isGiven ? 'succeeded' : ''}`), box('div', 'actions', ...commands)]
     })
-    return rows.length ? [panel(t('alertChannel'), table(t('alertChannel'), ['agent', 'state', 'commands'], rows, 'noMatch'), null, t('alertChannelNote'))] : []
+    return rows.length ? [panel(t(title), table(t(title), ['agent', 'state', 'commands'], rows, 'noMatch'), null, t(note))] : []
   }
+  const channelPanel = (data) => [
+    ...channelTable(data, isOfAlerts, act.setChannel, 'alertChannelNote', 'alertChannel'),
+    ...channelTable(data, isOfJournals, act.setDrain, 'logDrainNote', 'logDrain'),
+  ]
 
   const observabilityPage = (data) => {
     const last = data.samples.at(-1) ?? { load: null, memory: null }
@@ -1300,7 +1308,8 @@ export function screens({ t, element, button, when, soon, act }) {
     const options = readable.map((one) => [`${one.agent}/${one.name}`, `${one.name} · ${one.agent}`])
     const lines = (reading?.output ?? '').split('\n').filter((line) => line && act.matches([line])).length
     const filter = choice(t('service'), options, `${row.agent}/${row.name}`, (value) => act.go(`logs/${value}`))
-    return [searchBar(t('search'), lines, filter, button(t('read'), () => act.read(row.agent, `logs ${row.unit}`), 'primary')), box('section', 'panel', journal(reading?.output), element('p', t('logsMasked'), 'muted note')), ...keptPanel(data, row)]
+    const save = reading?.output ? [button(t('download'), () => act.save(`${row.name}.log`, reading.output))] : []
+    return [searchBar(t('search'), lines, filter, button(t('read'), () => act.read(row.agent, `logs ${row.unit}`), 'primary'), ...save), box('section', 'panel', journal(reading?.output), element('p', t('logsMasked'), 'muted note')), ...keptPanel(data, row)]
   }
 
   const mcpPage = () => {

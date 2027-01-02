@@ -652,6 +652,7 @@ async function setVariable({ agent, key, application, name }) {
 }
 
 const WEBHOOK = /^https?:\/\/[^\s"'\\`<>{}|^]+$/
+const COLLECTOR_TOKEN = /^[\w.~+/=:-]*$/
 
 async function setChannel({ agent, key, application, name }) {
   const values = await ask(`${t('alertChannel')} · ${agent}`, t('saveVariable'), [{ name: 'channelAddress', type: 'password' }], t('channelHelp'))
@@ -662,6 +663,20 @@ async function setChannel({ agent, key, application, name }) {
     await changeVariable(agent, `set ${application} ${name} ${await seal(key, application, name, address)}`, 'channelSaved', 'channelHello')
   } catch {
     toast('failed', t('refused'), t('notSealed'))
+  }
+}
+
+async function setDrain({ agent, key, application }) {
+  const fields = [{ name: 'collectorAddress', type: 'password' }, { name: 'collectorToken', type: 'password', optional: true }]
+  const values = await ask(`${t('logDrain')} · ${agent}`, t('saveVariable'), fields, t('logDrainHelp'))
+  if (!values) return
+  const given = { TOKEN: values.collectorToken.trim(), URL: values.collectorAddress.trim() }
+  if (!WEBHOOK.test(given.URL) || !COLLECTOR_TOKEN.test(given.TOKEN)) return toast('failed', t('refused'), t('badCollector'))
+  // The token first: nothing leaves without it.
+  for (const [name, value] of Object.entries(given).filter(([, value]) => value)) {
+    const sealed = await seal(key, application, name, value).catch(() => null)
+    if (!sealed) return toast('failed', t('refused'), t('notSealed'))
+    if (!(await changeVariable(agent, `set ${application} ${name} ${sealed}`, 'channelSaved', 'logDrainSaved'))) return
   }
 }
 
@@ -847,6 +862,7 @@ const drawn = screens({
     reopen: reopenFlaw,
     setVariable,
     setChannel,
+    setDrain,
     importVariables,
     unsetVariable,
     newGroup,

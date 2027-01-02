@@ -209,6 +209,12 @@ bytes. What looks like a secret is masked before the words are looked for, so th
 guessing a hidden value tells nothing: a word that comes after one on its line is
 not found either.
 
+With the same brick, the journals can also be sent elsewhere as they are written: give the
+address of a collector from the Observability page, and its token if it wants one. It receives
+one line of JSON per message, with `message`, `timestamp`, `service` and `host`. What looks
+like a secret is masked before it leaves. While the collector does not answer, lines are lost
+past the last two thousand, and nothing else is held back.
+
 On the host itself, the lines are kept as they were written, secrets included: an
 administrator of the host reads them, as in the journal. They are not in the backups.
 

@@ -22,7 +22,7 @@ pub struct Variable {
 
 /// What the previews of an application are given, and what tells the forge about
 /// it, are apart from what it is given. So is where the alerts of the host go.
-const APART: [&str; 4] = ["@previews", "@forge", "@alerts", "@webhook"];
+const APART: [&str; 5] = ["@previews", "@forge", "@alerts", "@webhook", "@journals"];
 
 fn owner(text: &str) -> &str {
     APART

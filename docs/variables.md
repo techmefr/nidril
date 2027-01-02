@@ -48,6 +48,9 @@ application never receives it.
 console makes it, shows it once with what to fill in the forge, and it takes the place of the
 one the host made.
 
+`host@journals` holds `URL` and, if the collector wants one, `TOKEN`: where the host sends the
+[journals of its services](bricks.md) as they are written.
+
 `host@alerts` holds one variable, `URL`: where the host sends its [alerts](alerts.md). It
 takes the right to deploy `host`.
 

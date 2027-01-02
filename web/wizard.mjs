@@ -1,14 +1,13 @@
 import { PUSHED, wizardProblem } from './facts.mjs'
-import { CREATIONS, ENGINES, creationText, fullImage } from './views.mjs'
+import { CREATIONS, ENGINES, MEMORIES, creationText, fullImage } from './views.mjs'
 
 const LAST = 3
-const CONTAINER_MEMORY = '512 MiB'
-const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', entry: 'web', innerPort: '80', dataPath: '', agent: '', engine: 'postgresql' }
+const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', entry: 'web', innerPort: '80', dataPath: '', agent: '', engine: 'postgresql', memory: MEMORIES[0] }
 
 export function wizard({ t, element, button, dialog, agents, kind, template = null }) {
   const online = agents.filter((agent) => agent.online && agent.place)
   const values = { ...START, kind: CREATIONS.includes(kind) ? kind : START.kind, agent: online[0]?.agent ?? '' }
-  if (template) Object.assign(values, { kind: 'image', name: template.name, imageName: template.image, innerPort: template.port, dataPath: template.data })
+  if (template) Object.assign(values, { kind: 'image', name: template.name, imageName: template.image, innerPort: template.port, dataPath: template.data, memory: template.memory ?? MEMORIES[0] })
   let step = template ? 1 : 0
   let problem = null
 
@@ -43,7 +42,8 @@ export function wizard({ t, element, button, dialog, agents, kind, template = nu
   const isDockerfile = () => values.kind === 'dockerfile'
   const isCompose = () => values.kind === 'compose'
   const containerFields = () => [text('innerPort', isDockerfile() ? 'portGiven' : null), text('dataPath', 'dataPathHelp', '/data')]
-  const containerLines = () => [['innerPort', values.innerPort], ['dataPath', values.dataPath || '—'], ['memory', CONTAINER_MEMORY]]
+  const containerLines = () => [['innerPort', values.innerPort], ['dataPath', values.dataPath || '—'], ['memory', inMemory(isImage() ? values.memory : MEMORIES[0])]]
+  const inMemory = (size) => `${size} MiB`
   const isPushed = () => values.source === PUSHED
   const originField = (draw) => {
     const ways = element('div', null, 'segmented')
@@ -60,7 +60,7 @@ export function wizard({ t, element, button, dialog, agents, kind, template = nu
   }
   const sourceFields = (draw) => {
     if (isDatabase()) return [element('p', t('databaseHelp'), 'muted'), select('engine', Object.entries(ENGINES))]
-    if (isImage()) return [element('p', t('imageHelp'), 'muted'), text('imageName', null, 'nginx:1.27'), ...containerFields()]
+    if (isImage()) return [element('p', t('imageHelp'), 'muted'), text('imageName', null, 'nginx:1.27'), ...containerFields(), select('memory', MEMORIES.map((size) => [size, inMemory(size)]))]
     const git = [originField(draw), isPushed() ? element('p', t('fromPushHelp'), 'muted') : text('source', null, 'https://'), text('branch')]
     if (isCompose()) return [element('p', t('composeHelp'), 'muted'), ...git, text('entry', 'entryHelp', 'web'), text('innerPort')]
     return isDockerfile() ? [element('p', t('dockerfileHelp'), 'muted'), ...git, ...containerFields()] : git

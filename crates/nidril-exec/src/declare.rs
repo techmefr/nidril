@@ -285,6 +285,8 @@ pub enum Change {
         image: String,
         port: u16,
         data: Option<String>,
+        /// In MiB, when it takes more than what containers are given.
+        memory: Option<u16>,
     },
     /// Give a role to one of the tools that can hold it, instead of another.
     Use {
@@ -721,6 +723,22 @@ fn is_script(text: &str) -> bool {
 }
 
 /// The folder to keep, if one is given. `None` when it is not acceptable.
+const MEMORY: &str = "memory=";
+/// In MiB. Without one of them, a container is given 512.
+const MEMORIES: [u16; 3] = [1024, 2048, 4096];
+
+/// The memory asked for, said last, apart from what comes before it.
+fn sized<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Option<u16>)> {
+    let Some((last, before)) = words.split_last() else {
+        return Some((words, None));
+    };
+    let Some(size) = last.strip_prefix(MEMORY) else {
+        return Some((words, None));
+    };
+    let memory = MEMORIES.into_iter().find(|one| one.to_string() == size)?;
+    Some((before, Some(memory)))
+}
+
 fn kept(words: &[&str]) -> Option<Option<String>> {
     match words {
         [] => Some(None),
@@ -1021,11 +1039,13 @@ impl Change {
             ["create", "image", name, image, port, data @ ..]
                 if is_name(name) && is_image(image) =>
             {
+                let (data, memory) = sized(data)?;
                 Some(Self::Image {
                     name: (*name).into(),
                     image: (*image).into(),
                     port: port_of(port)?,
                     data: kept(data)?,
+                    memory,
                 })
             }
             ["create", "compose", name, source, branch, entry, port]
@@ -1753,6 +1773,7 @@ impl Change {
                 image,
                 port,
                 data,
+                memory,
             } => {
                 let app = json!({
                     "kind": "image",
@@ -1760,6 +1781,7 @@ impl Change {
                     "port": free_port(&apps),
                     "inner": port,
                     "data": data,
+                    "memory": memory,
                     "asked": 1,
                 });
                 apps.insert(name.clone(), app);
@@ -2216,9 +2238,11 @@ impl fmt::Display for Change {
                 image,
                 port,
                 data,
+                memory,
             } => {
                 write!(f, "create image {name} {image} {port}")?;
-                keep(f, data.as_deref())
+                keep(f, data.as_deref())?;
+                memory.map_or(Ok(()), |size| write!(f, " {MEMORY}{size}"))
             }
             Self::Dockerfile {
                 name,

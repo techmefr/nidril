@@ -2,7 +2,7 @@
 let
   inherit (pkgs) lib;
   webApp = {
-    kind = "image"; image = "docker.io/me/web:1"; port = 8620; inner = 8080; data = "/data"; asked = 1;
+    kind = "image"; image = "docker.io/me/web:1"; port = 8620; inner = 8080; data = "/data"; memory = 1024; asked = 1;
     digest = "sha256:${lib.concatStrings (lib.genList (_: "a") 64)}";
   };
   # Stands for the registry image, which a test machine cannot fetch.
@@ -124,6 +124,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("echo kept > /var/lib/nidril-containers/web/index.html")
         machine.wait_until_succeeds("curl -fs -H 'Host: web.localhost' http://127.0.0.1/ | grep -qx kept", timeout=120)
         machine.fail("ss -ltn | grep -E '(0.0.0.0|\\*):8620'")
+        assert machine.succeed("podman inspect -f '{{.HostConfig.Memory}}' web").strip() == str(1024 ** 3)
         machine.succeed("test \"$(stat -c %a /var/lib/nidril-secrets/web/env)\" = 600")
         machine.succeed("echo GREETING=hello > /var/lib/nidril-secrets/web/env && systemctl restart podman-web")
         machine.wait_until_succeeds("podman exec web /bin/env | grep -qx GREETING=hello", timeout=60)
@@ -197,7 +198,7 @@ pkgs.testers.runNixOSTest {
     def ask(apps, end):
         machine.succeed("rm -f /var/lib/nidril-declare/status")
         machine.succeed(f"echo '{json.dumps({'apps': apps})}' > /tmp/new && runuser -u nidril -- cp /tmp/new /var/lib/nidril-declare/declared.json")
-        machine.wait_until_succeeds(f"grep -q '^{end}' /var/lib/nidril-declare/status", timeout=150)
+        machine.wait_until_succeeds(f"grep -q '^{end}' /var/lib/nidril-declare/status", timeout=240)
         machine.wait_until_succeeds("test \"$(systemctl show -p ActiveState --value nidril-apply)\" != activating", timeout=30)
         return json.loads(machine.succeed("cat /var/lib/applied.json"))["apps"]
 

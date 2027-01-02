@@ -137,7 +137,7 @@ const LINK: &str = "link";
 const MOST_SHOWN: usize = 50;
 const MOST_ADDRESS: usize = 200;
 const MOST_GROUPS: usize = 8;
-const CONFIGURED: [&str; 4] = ["node", "dockerfile", "compose", "image"];
+const CONFIGURED: [&str; 5] = ["site", "node", "dockerfile", "compose", "image"];
 const BY_HAND: &str = "by-hand";
 /// How often a task can be run.
 const MOST_TOGETHER: usize = 20;

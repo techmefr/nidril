@@ -22,6 +22,7 @@ use std::{fs, path::PathBuf};
 
 /// Written into every release, so that the server can be asked which it serves.
 pub const RELEASE_FILE: &str = "nidril-release.txt";
+const SHORTEST_SECRET: usize = 16;
 const TARGET: &str = "site";
 
 pub struct Publisher {
@@ -244,6 +245,7 @@ impl Publisher {
                 cms: self.secrets.cms.clone(),
                 refresh: None,
                 build: Default::default(),
+                public: self.secrets.public.clone(),
             },
         };
         let tree = self.config.state.join("tree");
@@ -331,7 +333,7 @@ impl Publisher {
         let state = pushed::state(tree, job).map(|state| format!("\nstate={state}"));
         let output = build::run(
             &self.config,
-            &self.secrets.build,
+            &self.secrets,
             tree,
             &self.log(job.id),
             &is_halted,
@@ -356,6 +358,11 @@ impl Publisher {
             &self.config.environment,
             &self.config.secret_environment,
         ))?;
+        // They are in the pages: another value makes another release.
+        let how = match self.secrets.public.is_empty() {
+            true => how,
+            false => how + &serde_json::to_string(&self.secrets.public)?,
+        };
         let provenance = format!(
             "{prefix}release={release}\n{prefix}commit={commit}\nsha256={sealed}\nrepository={}\nbuild={}\ninitiator={}{}",
             self.config.repository,
@@ -401,7 +408,15 @@ impl Publisher {
         let mut secrets = vec![self.secrets.webhook.as_slice()];
         secrets.extend(self.secrets.cms.as_deref());
         secrets.extend(self.secrets.refresh.as_deref());
-        secrets.extend(self.secrets.build.values().map(String::as_bytes));
+        // A short word is found anywhere: it says nothing of a leak.
+        let long = |value: &&[u8]| value.len() >= SHORTEST_SECRET;
+        secrets.extend(
+            self.secrets
+                .build
+                .values()
+                .map(String::as_bytes)
+                .filter(long),
+        );
         artifact::seal(
             artifact,
             &self.config.exclude,

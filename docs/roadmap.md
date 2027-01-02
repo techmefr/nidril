@@ -55,6 +55,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Publish by `git push` to the host, or a folder as it is, without a forge
 - [x] Publish the branch from the console, without a push
 - [x] Certificates of a former installation served until they near their end
+- [x] Variables given to the build: the public ones, and all those of a static site
 - [x] Protect a service from being removed, restored over or loaded into
 - [x] Publish in one go what bears the same label, on every host, with the outcome of each
 - [x] Size of the requests, delay of the answers and HTTP headers of each application

@@ -1471,7 +1471,7 @@ export function screens({ t, element, button, when, soon, act }) {
 
   const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application, more = []) => {
     const { agent, key, application, variables } = one
-    const note = [agent, ...(one.isKept ? [t('inVault')] : []), ...(one.outside && !one.outside.isRead ? [t('storeUnread').replace('{store}', one.outside.store)] : []), ...(isOfPreviews(one) ? [t('previewVariablesNote')] : [])].join(' · ')
+    const note = [agent, ...(one.isKept ? [t('inVault')] : []), ...(one.outside && !one.outside.isRead ? [t('storeUnread').replace('{store}', one.outside.store)] : []), ...(isOfPreviews(one) ? [t('previewVariablesNote')] : []), ...(one.built ? [t(`built_${one.built}`)] : [])].join(' · ')
     const add = key ? box('div', 'actions', button(t('importVariables'), () => act.importVariables({ agent, key, application, variables })), button(t('addVariable'), () => act.setVariable({ agent, key, application })), ...more) : null
     const rows = variables.map((name) => {
       const commands = key ? [button(t('replaceVariable'), () => act.setVariable({ agent, key, application, name })), button(t('removeVariable'), () => act.unsetVariable({ agent, application, name }), 'danger')] : []

@@ -604,6 +604,8 @@ export default {
   unread: "无响应",
   notStarted: "未开始",
   frozenNow: "已冻结",
+  built_every: "在构建站点时提供：重新发布后生效。预览只会收到名称表明为公开的变量（VITE_、PUBLIC_ 等）。",
+  built_public: "名称表明为公开的变量（NEXT_PUBLIC_、NUXT_PUBLIC_、VITE_ 等）也会提供给构建：重新发布后生效。",
   certificateTaken: "沿用自之前的安装",
   protect: "保护",
   protectHelp: "在解除保护之前，不能删除、覆盖恢复或导入。",

@@ -604,6 +604,8 @@ export default {
   unread: "Sin respuesta",
   notStarted: "No iniciada",
   frozenNow: "Congelada",
+  built_every: "Se dan al construir el sitio: publique de nuevo para aplicarlas. Las previews solo reciben aquellas cuyo nombre indica que son públicas (VITE_, PUBLIC_…).",
+  built_public: "Aquellas cuyo nombre indica que son públicas (NEXT_PUBLIC_, NUXT_PUBLIC_, VITE_…) se dan también a la construcción: publique de nuevo para aplicarlas.",
   certificateTaken: "Recuperado de la instalación anterior",
   protect: "Proteger",
   protectHelp: "Ni eliminación, ni restauración encima, ni importación, hasta que retire la protección.",

@@ -604,6 +604,8 @@ export default {
   unread: "Keine Antwort",
   notStarted: "Nicht begonnen",
   frozenNow: "Eingefroren",
+  built_every: "Werden beim Bauen der Website übergeben: Zum Anwenden erneut veröffentlichen. Vorschauen erhalten nur die, deren Name sie als öffentlich ausweist (VITE_, PUBLIC_…).",
+  built_public: "Die, deren Name sie als öffentlich ausweist (NEXT_PUBLIC_, NUXT_PUBLIC_, VITE_…), werden auch beim Bauen übergeben: Zum Anwenden erneut veröffentlichen.",
   certificateTaken: "Von der früheren Installation übernommen",
   protect: "Schützen",
   protectHelp: "Kein Löschen, kein Überschreiben durch Wiederherstellung und kein Import, bis Sie den Schutz aufheben.",

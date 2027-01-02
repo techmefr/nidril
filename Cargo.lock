@@ -408,6 +408,7 @@ name = "nidril-variables"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
+ "nidril-core",
  "rustix",
  "serde",
  "serde_json",

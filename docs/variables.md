@@ -1,6 +1,6 @@
 # Variables and secrets
 
-Applications created from the console (Node.js, Dockerfile, Compose, image) take
+Applications created from the console (static site, Node.js, Dockerfile, Compose, image) take
 their variables from the Secrets screen. A name can be added, replaced or removed.
 A value is never shown again, by the console or by the API.
 
@@ -59,6 +59,21 @@ takes the right to deploy `host`.
 
 `host@events` holds `URL` and `SECRET`: where the host sends [what happens on it](events.md), and
 what it signs it with. The console makes the secret and shows it once.
+
+## Variables of the build
+
+What a framework writes into its pages has to be known when they are built. A variable whose
+name says that it is for everyone is given to the build as well as to the application:
+`PUBLIC_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `VITE_`, `REACT_APP_`, `VUE_APP_`, `GATSBY_` and
+`EXPO_PUBLIC_`. Previews are built with the same ones. With a vault, these stay in the file of
+the host: anyone who visits reads them. Import them apart from the secrets.
+
+A static site has no other moment to read its variables, so its build is given all of them. The
+others never reach a preview, and a release that holds the value of one of them, when it has 16
+characters or more, is refused.
+
+The other variables of a Node application are never given to its build. A new value is in the
+pages from the next publication.
 
 ## Groups
 

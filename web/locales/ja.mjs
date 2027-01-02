@@ -604,6 +604,8 @@ export default {
   unread: "応答なし",
   notStarted: "未開始",
   frozenNow: "凍結中",
+  built_every: "サイトのビルド時に渡されます。反映するには再度公開してください。プレビューには、名前が公開を示すもの(VITE_、PUBLIC_ など)だけが渡されます。",
+  built_public: "名前が公開を示すもの(NEXT_PUBLIC_、NUXT_PUBLIC_、VITE_ など)はビルドにも渡されます。反映するには再度公開してください。",
   certificateTaken: "以前の環境から引き継ぎ",
   protect: "保護する",
   protectHelp: "保護を解除するまで、削除、上書きの復元、取り込みはできません。",

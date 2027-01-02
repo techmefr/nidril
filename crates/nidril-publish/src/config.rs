@@ -1,4 +1,5 @@
 use crate::Outcome;
+use nidril_core::environment_file::{import, is_public};
 use serde::Deserialize;
 use std::{collections::BTreeMap, fs, net::SocketAddr, path::Path, path::PathBuf};
 
@@ -407,6 +408,8 @@ pub struct Secrets {
     pub refresh: Option<Vec<u8>>,
     /// Handed to the build under these variable names.
     pub build: BTreeMap<String, String>,
+    /// Handed to every build, previews too: anyone can read them.
+    pub public: BTreeMap<String, String>,
 }
 
 impl Secrets {
@@ -430,6 +433,7 @@ impl Secrets {
             cms: read("cms")?,
             refresh: read("refresh")?,
             build: BTreeMap::new(),
+            public: BTreeMap::new(),
         })
     }
 
@@ -441,6 +445,20 @@ impl Secrets {
                 return Err(format!("{file}: at least 16 characters").into());
             }
             self.build.insert(variable.clone(), value);
+        }
+        let mut given = BTreeMap::new();
+        match fs::read_to_string(dir.join("build")) {
+            Ok(text) => import(&mut given, &text)
+                .map_err(|line| format!("the variables of the build: line {line} is not read"))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(e) => return Err(e.into()),
+        };
+        let (public, own): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            given.into_iter().partition(|(name, _)| is_public(name));
+        self.public = public;
+        // What the host itself was told to give prevails.
+        for (name, value) in own {
+            self.build.entry(name).or_insert(value);
         }
         Ok(self)
     }

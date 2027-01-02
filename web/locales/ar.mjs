@@ -604,6 +604,8 @@ export default {
   unread: "لا رد",
   notStarted: "لم يبدأ",
   frozenNow: "مجمّد",
+  built_every: "تُعطى عند بناء الموقع: انشر من جديد لتطبيقها. لا تتلقى المعاينات إلا ما يدل اسمه على أنه عام (VITE_، PUBLIC_…).",
+  built_public: "ما يدل اسمه على أنه عام (NEXT_PUBLIC_، NUXT_PUBLIC_، VITE_…) يُعطى أيضاً للبناء: انشر من جديد لتطبيقه.",
   certificateTaken: "مأخوذة من التثبيت السابق",
   protect: "حماية",
   protectHelp: "لا حذف ولا استعادة فوقها ولا استيراد حتى ترفع الحماية.",

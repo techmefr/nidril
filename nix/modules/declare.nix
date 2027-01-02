@@ -16,7 +16,7 @@ let
   composed = of "compose";
   served = of "node" // boxed // composed;
   published = of "site" // served;
-  configured = served // images;
+  configured = of "site" // served // images;
   images = of "image";
   roles = import ../bricks.nix;
   backend = config.virtualisation.oci-containers.backend;
@@ -537,8 +537,9 @@ in
         groups = app.groups or [ ];
         together = if app.groups or [ ] == [ ] then null else variablesOf name app;
         style = if boxed ? ${name} || images ? ${name} then "raw" else "quoted";
-        unit = if images ? ${name} then "${container name}.service" else "nidril-app-${name}.service";
-        publisher = if composed ? ${name} then "nidril-ship-${name}.service" else null;
+        unit = if images ? ${name} then "${container name}.service" else if app.kind == "site" then "nidril-site-${name}.service" else "nidril-app-${name}.service";
+        publisher = if composed ? ${name} || app.kind == "node" then "nidril-ship-${name}.service" else if app.kind == "site" then "nidril-site-${name}.service" else null;
+        build = if app.kind == "site" || app.kind == "node" then { file = "${secrets name}/build.env"; every = app.kind == "site"; } else null;
       }) configured // lib.mapAttrs' (name: _: lib.nameValuePair "${name}@previews" {
         file = "${secrets name}/previews.env";
         style = if boxed ? ${name} then "raw" else "quoted";

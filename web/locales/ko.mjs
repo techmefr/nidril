@@ -604,6 +604,8 @@ export default {
   unread: "응답 없음",
   notStarted: "시작되지 않음",
   frozenNow: "동결됨",
+  built_every: "사이트를 빌드할 때 전달됩니다. 적용하려면 다시 게시하세요. 미리보기에는 이름이 공개임을 나타내는 것(VITE_, PUBLIC_ 등)만 전달됩니다.",
+  built_public: "이름이 공개임을 나타내는 것(NEXT_PUBLIC_, NUXT_PUBLIC_, VITE_ 등)은 빌드에도 전달됩니다. 적용하려면 다시 게시하세요.",
   certificateTaken: "이전 설치에서 가져옴",
   protect: "보호",
   protectHelp: "보호를 해제할 때까지 삭제, 덮어쓰기 복원, 가져오기를 할 수 없습니다.",

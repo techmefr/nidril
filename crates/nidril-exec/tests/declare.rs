@@ -1069,8 +1069,12 @@ fn a_group_of_variables_is_given_in_order_to_those_who_take_it() {
     assert!(run(&host, "create group shop").is_err());
     assert!(run(&host, "share absent shop").is_err());
     assert!(run(&host, "share shop shop").is_err());
-    // A static site reads no variable, and a group takes none from another.
-    assert!(run(&host, "share company blog").is_err());
+    // A static site is built with them. A group takes none from another.
+    run(&host, "share company blog").unwrap();
+    run(&host, "unshare company blog").unwrap();
+    run(&host, "create database data").unwrap();
+    assert!(run(&host, "share company data").is_err());
+    run(&host, "remove data").unwrap();
     assert!(run(&host, "share company staging").is_err());
     run(&host, "share company shop").unwrap();
     run(&host, "share staging shop").unwrap();

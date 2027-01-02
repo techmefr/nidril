@@ -2,6 +2,23 @@
 
 use std::collections::BTreeMap;
 
+/// What frameworks write into the pages they build, for anyone to read.
+const PUBLIC_STARTS: [&str; 8] = [
+    "PUBLIC_",
+    "NEXT_PUBLIC_",
+    "NUXT_PUBLIC_",
+    "VITE_",
+    "REACT_APP_",
+    "VUE_APP_",
+    "GATSBY_",
+    "EXPO_PUBLIC_",
+];
+
+/// Whether the name itself says that the value is for everyone.
+pub fn is_public(name: &str) -> bool {
+    PUBLIC_STARTS.iter().any(|start| name.starts_with(start))
+}
+
 /// The line that cannot be read, and nothing imported.
 pub fn import(into: &mut BTreeMap<String, String>, text: &str) -> Result<usize, usize> {
     let mut read = BTreeMap::new();

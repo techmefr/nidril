@@ -26,6 +26,16 @@ in
           unit = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Service restarted after a change, unless it was stopped. Without one, this is a group of variables that others take."; };
           groups = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Groups whose variables it takes. For a same name, the last group prevails, and its own variable over them all."; };
           together = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Where the variables of its groups and its own are written together, for the service to read."; };
+          build = lib.mkOption {
+            default = null;
+            description = "What its builds are given, written in a file of its own. Without every, only the names that say they are for everyone: NEXT_PUBLIC_, VITE_ and the like.";
+            type = lib.types.nullOr (lib.types.submodule {
+              options = {
+                file = lib.mkOption { type = lib.types.str; description = "Where they are written."; };
+                every = lib.mkOption { type = lib.types.bool; default = false; description = "All of its variables."; };
+              };
+            });
+          };
           publisher = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Service that publishes it and reads the variables too."; };
         };
       });

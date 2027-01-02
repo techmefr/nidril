@@ -604,6 +604,8 @@ export default {
   unread: "Nessuna risposta",
   notStarted: "Non iniziata",
   frozenNow: "Congelata",
+  built_every: "Date alla costruzione del sito: pubblicate di nuovo per applicarle. Le anteprime ricevono solo quelle il cui nome le dice pubbliche (VITE_, PUBLIC_…).",
+  built_public: "Quelle il cui nome le dice pubbliche (NEXT_PUBLIC_, NUXT_PUBLIC_, VITE_…) servono anche alla costruzione: pubblicate di nuovo per applicarle.",
   certificateTaken: "Ripreso dall’installazione precedente",
   protect: "Proteggi",
   protectHelp: "Nessuna rimozione, nessun ripristino sopra e nessuna importazione, finché non togliete la protezione.",

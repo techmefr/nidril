@@ -135,6 +135,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a start takes nothing from them"):
         machine.succeed("systemctl restart nidril-ondemand.service nginx.service")
+        machine.wait_for_open_port(443, timeout=30)
         assert machine.succeed(visit("one.customer.test")) == "for one.customer.test"
   '';
 }

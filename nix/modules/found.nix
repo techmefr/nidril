@@ -14,8 +14,8 @@ let
     export LC_ALL=C PATH=${lib.makeBinPath ([ pkgs.coreutils pkgs.curl pkgs.findutils pkgs.gawk pkgs.gnugrep pkgs.gnused pkgs.iproute2 pkgs.jq config.systemd.package ]
       ++ lib.optional config.virtualisation.docker.enable config.virtualisation.docker.package
       ++ lib.optional config.virtualisation.podman.enable config.virtualisation.podman.package)}
-    # In the private /tmp of the service, which goes with it.
-    work=$(mktemp -d)
+    # Goes with the service, and only root reads it.
+    work=$(mktemp -d -p "$RUNTIME_DIRECTORY")
 
     # One line of JSON for each container of this engine that no service of the host runs.
     look() {
@@ -105,7 +105,11 @@ let
 
       # Stopped first: a database copied while it writes would be broken.
       "$engine" update --restart=no "$found" >/dev/null 2>&1
-      "$engine" stop --time 60 "$found" >/dev/null || { note failed stop; return; }
+      if ! "$engine" stop --time 60 "$found" >/dev/null && [ "$("$engine" inspect --type container -f '{{.State.Running}}' "$found")" != false ]; then
+        "$engine" update --restart="''${policy:-no}" "$found" >/dev/null 2>&1
+        "$engine" start "$found" >/dev/null
+        note failed stop; return
+      fi
       systemctl stop "$unit"
       cp -p "$file" "$work/env"
       if [ -n "$source" ]; then
@@ -198,6 +202,8 @@ in
           ProtectHome = "read-only";
           ProtectKernelModules = true;
           PrivateTmp = true;
+          RuntimeDirectory = "nidril-found";
+          RuntimeDirectoryMode = "0700";
           TimeoutStartSec = 120;
         };
       };
@@ -207,7 +213,9 @@ in
         # It waits for the host to change, and must not be stopped by that change.
         restartIfChanged = false;
         stopIfChanged = false;
-        serviceConfig = { Type = "oneshot"; ExecStart = take; TimeoutStartSec = "4h"; PrivateTmp = true; };
+        # No view of the disk of its own: it would hold the network of the container
+        # it stops, and podman could not take that network away.
+        serviceConfig = { Type = "oneshot"; ExecStart = take; TimeoutStartSec = "4h"; RuntimeDirectory = "nidril-found-take"; RuntimeDirectoryMode = "0700"; };
       };
     };
     systemd.timers.nidril-found = {

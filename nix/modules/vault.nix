@@ -31,7 +31,7 @@ let
     }
     # Open is not enough: for an instant, it is open and answers nothing yet.
     ready() {
-      for _ in $(seq 120); do
+      for _ in $(seq "''${NIDRIL_VAULT_TRIES:-120}"); do
         ! curl -fs -m 5 -o /dev/null --unix-socket /run/openbao/openbao.sock http://vault/v1/sys/health || return 0
         sleep 0.5
       done
@@ -95,6 +95,7 @@ let
   tool = pkgs.writeShellScriptBin "nidril-vault" ''
     usage() {
       echo "usage: nidril-vault put <application> <NAME>      (the value is read on the standard input)" >&2
+      echo "       nidril-vault merge <application>           (an object of names and values on the standard input, null to remove)" >&2
       echo "       nidril-vault unset <application> <NAME> | list [<application>] | history <application> | back <application> <version>" >&2
       exit 2
     }
@@ -130,7 +131,7 @@ let
         about "$2"
         [[ "$3" =~ ^[A-Za-z_][A-Za-z0-9_]{0,63}$ ]] && [[ ! "$3" =~ ^(PORT|HOME|PATH|(COMPOSE|DOCKER|PODMAN)_.*)$ ]] || { echo "this name is not accepted" >&2; exit 2; }
         token=$(enter) ;;
-      2-history|3-back|2-render|2-list) about "$2"; token=$(enter) ;;
+      2-history|3-back|2-render|2-list|2-merge) about "$2"; token=$(enter) ;;
       1-list|1-snapshot) token=$(enter) ;;
       *) usage ;;
     esac
@@ -144,6 +145,16 @@ let
           || body "$3" '{ options: { cas: 0 }, data: { ($name): $value } }' | call "$token" POST "nidril/data/$2" --data @- | jq -e .data.version >/dev/null \
           || { echo "the vault refused it, nothing changed" >&2; exit 1; }
         apply "$2" "$3 is set for $2" ;;
+      # What the console sends, already read by who received it: all of it in
+      # one version, or nothing.
+      merge)
+        asked=$(head -c 300000)
+        jq -e 'type == "object" and length > 0 and all(to_entries[]; (.key | test("^[A-Za-z_][A-Za-z0-9_]{0,63}$")) and (.value == null or (.value | type == "string" and (test("[[:cntrl:]]") | not))))' <<<"$asked" >/dev/null \
+          || { echo "this is not understood, nothing changed" >&2; exit 2; }
+        jq '{ data: . }' <<<"$asked" | change "$2" \
+          || jq '{ options: { cas: 0 }, data: with_entries(select(.value != null)) }' <<<"$asked" | call "$token" POST "nidril/data/$2" --data @- | jq -e .data.version >/dev/null \
+          || { echo "the vault refused it, nothing changed" >&2; exit 1; }
+        apply "$2" "written in the vault for $2" ;;
       unset)
         grep_name=$(names "$2" | jq -Rsr --arg name "$3" 'split("\n") | index($name) != null')
         [ "$grep_name" = true ] || { echo "this variable is not set" >&2; exit 1; }
@@ -233,6 +244,8 @@ in
       after = [ "nidril-vault-setup.service" ];
       serviceConfig = { Type = "oneshot"; RemainAfterExit = true; ExecStart = "${tool}/bin/nidril-vault render ${name}"; };
     }) own.applications;
+    # What the console sends goes there, and not in a file in clear.
+    services.nidril.variables.vaults = lib.mapAttrs (_: _: "${tool}/bin/nidril-vault") own.applications;
     services.nidril.backup.dumps.vault = lib.mkDefault "${tool}/bin/nidril-vault snapshot";
   };
 }

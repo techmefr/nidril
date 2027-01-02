@@ -49,7 +49,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Previews of a Compose file, with all its services and variables of their own
 - [x] Builds without the files, the processes or the loopback of the host
 - [x] Time and memory limits of a build, which gives way to what is served
-- [ ] A build stopped from the console, or made on another host
+- [x] A build stopped from the console, or asked again
+- [ ] A build made on another host
 
 ## Fleet and control
 
@@ -65,7 +66,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 ## Next
 
 - [x] Variables and secrets set from the console, sealed for their host
-- [ ] Import of a `.env` file, external secret stores
+- [ ] External secret stores
 - [x] Container, Dockerfile and Compose workloads
 - [x] Address of an application, private or public, from the console
 - [x] Other addresses sent to it, each with its certificate
@@ -88,17 +89,18 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Applications ready to install, with their image, port and data folder known
 - [ ] Rights by project in the registry, and a second tool
 - [x] A vault for the secrets of applications, filled on the host
-- [ ] The vault from the console, for Compose files, and a second tool
+- [x] Variables sent from the console kept in the vault, where there is one
+- [ ] The vault for Compose files, and a second tool
 - [x] One application restored alone from a backup, or one file of it
 - [x] Backups on a server of one's own over SSH, readable without Nidril, their key checked from its copy
 - [x] The same from the console, with a way back
 - [x] Requests limited and addresses refused, application by application
 - [x] Newer images told, and taken at night after a backup
 - [x] A .env file imported whole, without showing a value
-- [ ] Groups
+- [ ] Applications opened to some groups of the sign-in only
 - [x] Journals kept longer and searched, by a tool that can be changed
 - [x] Load of the host over time, by a tool that can be changed
 - [x] Requests, failures and duration of each application, with an alert
-- [ ] Load and memory of each application over time, other bricks
+- [x] Load and memory of each application over time
 - [x] MCP access, to read or to act as an operator
 - [ ] Script catalogue

@@ -36,6 +36,14 @@ impl Lab {
         fs::write(&systemctl, script).unwrap();
         fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o755)).unwrap();
         fs::write(root.join("state"), "active\n").unwrap();
+        // Stands for the vault: what it is given is one version, or nothing.
+        let vault = root.join("vault");
+        let script = format!(
+            "#!/bin/sh\ncd {}\n[ \"$1\" = merge ] || {{ cat vault-names 2>/dev/null; exit 0; }}\nif [ -e sealed ]; then echo 'the vault refused it, nothing changed' >&2; exit 1; fi\ncat >>vault-given\necho >>vault-given\n",
+            root.display()
+        );
+        fs::write(&vault, script).unwrap();
+        fs::set_permissions(&vault, fs::Permissions::from_mode(0o755)).unwrap();
         Self(root)
     }
 
@@ -46,6 +54,9 @@ impl Lab {
             "staging": { "file": self.0.join("staging/env"), "style": "raw" },
             "wiki": { "file": self.0.join("wiki/env"), "style": "quoted", "unit": "wiki.service",
                 "groups": ["company", "staging"], "together": self.0.join("wiki/together.env") },
+            "till": { "file": self.0.join("shop/till.env"), "style": "quoted", "unit": "till.service", "vault": self.0.join("vault") },
+            "yard": { "file": self.0.join("shop/yard.env"), "style": "quoted", "unit": "yard.service", "vault": self.0.join("vault"),
+                "groups": ["company"], "together": self.0.join("shop/yard-together.env") },
             "shop@previews": { "file": self.0.join("shop/previews.env"), "style": "quoted", "unit": "nidril-preview-shop@*.service" },
         });
         Host {
@@ -356,4 +367,70 @@ fn a_group_takes_no_value_that_one_of_its_applications_cannot_read() {
     fs::write(lab.0.join("company/env"), "PORT=1\nMAIL=now\n").unwrap();
     lab.host().run().unwrap();
     assert_eq!(lab.read("wiki/together.env"), "MAIL=now\n");
+}
+
+#[test]
+fn a_variable_goes_to_the_vault_and_leaves_the_file() {
+    let lab = Lab::new("vault");
+    fs::write(lab.0.join("shop/till.env"), "KEY=old\nZONE=here\n").unwrap();
+    let asked = format!("set till KEY {}", lab.sealed("till", "KEY", "new one"));
+    assert!(lab.ask("1-1", &asked).starts_with("ok"));
+    assert_eq!(lab.read("vault-given"), "{\"KEY\":\"new one\"}\n");
+    assert_eq!(lab.read("shop/till.env"), "ZONE=here\n");
+    // The vault restarts what reads it, and nobody else does.
+    assert!(!lab
+        .read("calls")
+        .contains("restart --no-block till.service"));
+
+    let sealed = lab.sealed("till", "ONE,ZONE", "1\n2");
+    assert!(lab
+        .ask("1-2", &format!("import till ONE,ZONE {sealed}"))
+        .starts_with("ok"));
+    assert!(lab
+        .read("vault-given")
+        .ends_with("{\"ONE\":\"1\",\"ZONE\":\"2\"}\n"));
+    assert_eq!(lab.read("shop/till.env"), "");
+
+    fs::write(lab.0.join("vault-names"), "KEY\nONE\nZONE\n").unwrap();
+    assert!(lab.ask("1-3", "unset till KEY").starts_with("ok"));
+    assert!(lab.read("vault-given").ends_with("{\"KEY\":null}\n"));
+    assert!(lab.ask("1-4", "unset till NONE").starts_with("failed"));
+    let status = lab.read("base/status");
+    assert!(
+        status.contains("vault till\nset till KEY\nset till ONE\nset till ZONE\n"),
+        "{status}"
+    );
+    assert!(!status.contains("vault shop"), "{status}");
+}
+
+#[test]
+fn what_the_vault_refuses_stays_where_it_was() {
+    let lab = Lab::new("vault-refuses");
+    fs::write(lab.0.join("shop/till.env"), "KEY=old\n").unwrap();
+    fs::write(lab.0.join("sealed"), "").unwrap();
+    let asked = format!("set till KEY {}", lab.sealed("till", "KEY", "new"));
+    assert_eq!(
+        lab.ask("1-1", &asked),
+        "failed\nthe vault refused it, nothing changed\n"
+    );
+    assert_eq!(lab.read("shop/till.env"), "KEY=old\n");
+    fs::remove_file(lab.0.join("sealed")).unwrap();
+    // A value the application could not read never reaches the vault.
+    let asked = format!("set till KEY {}", lab.sealed("till", "KEY", "it's"));
+    assert!(lab.ask("1-2", &asked).starts_with("failed"));
+    assert_eq!(lab.read("vault-given"), "");
+}
+
+#[test]
+fn what_a_group_gives_still_restarts_an_application_of_the_vault() {
+    let lab = Lab::new("vault-group");
+    let asked = format!(
+        "set company MAIL {}",
+        lab.sealed("company", "MAIL", "mail.company")
+    );
+    assert!(lab.ask("1-1", &asked).starts_with("ok"));
+    assert!(lab
+        .read("calls")
+        .contains("restart --no-block yard.service"));
+    assert_eq!(lab.read("vault-given"), "");
 }

@@ -639,6 +639,7 @@ export default {
   variableValue: "值",
   hiddenValue: "已隐藏",
   noVariable: "没有变量",
+  inVault: "已在保险库中加密",
   dns: "DNS",
   dnsNow: "当前",
   dnsWanted: "应为",

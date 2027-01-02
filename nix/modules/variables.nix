@@ -7,11 +7,14 @@ let
   own = cfg.variables;
   base = "/var/lib/nidril-variables";
   keys = "/var/lib/nidril-variables-key";
-  applications = pkgs.writeText "nidril-variables.json" (builtins.toJSON own.applications);
+  kept = lib.intersectAttrs own.applications own.vaults;
+  hasVault = kept != { };
+  applications = pkgs.writeText "nidril-variables.json" (builtins.toJSON (lib.mapAttrs (name: app: app // { vault = kept.${name} or null; }) own.applications));
 in
 {
   options.services.nidril.variables = {
     enable = lib.mkEnableOption "variables set from the console";
+    vaults = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; internal = true; description = "For some applications, the command that keeps their variables instead of the file."; };
     applications = lib.mkOption {
       default = { };
       description = "Applications whose variables may be set, never read, from the console.";
@@ -50,7 +53,7 @@ in
     systemd.services.nidril-variables = {
       description = "Write the variables set from the console";
       wantedBy = [ "multi-user.target" ];
-      after = [ "nidril-declared-secrets.service" ];
+      after = [ "nidril-declared-secrets.service" ] ++ lib.optional hasVault "nidril-vault-setup.service";
       path = [ config.systemd.package ];
       startLimitIntervalSec = 0;
       serviceConfig = {
@@ -60,7 +63,7 @@ in
         StateDirectory = "nidril-variables-key";
         StateDirectoryMode = "0700";
         ExecStart = "${cfg.package}/bin/nidril-variables apply ${applications} ${base} ${keys}/key";
-        ReadWritePaths = [ base ] ++ lib.unique (map (app: "-${dirOf app.file}") (lib.attrValues own.applications));
+        ReadWritePaths = [ base ] ++ lib.optional hasVault "/run/nidril-vault" ++ lib.unique (map (app: "-${dirOf app.file}") (lib.attrValues own.applications));
         NoNewPrivileges = true;
         ProtectSystem = "strict";
         ProtectHome = true;

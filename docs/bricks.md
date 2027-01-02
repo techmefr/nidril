@@ -190,6 +190,10 @@ the host, as root:
     nidril-vault history shop
     nidril-vault back shop 3
 
+A variable set, imported or removed from the console goes to the vault as well, and no
+longer to the file: each time is one version. Those already in the file stay there until
+they are set again. Variables of [groups](variables.md#groups) and of previews stay in files.
+
 The application is restarted if it was running. What is in the vault prevails over a
 variable of the same name. Values follow the same rules as the variables. No value
 is ever shown, by any of these commands.

@@ -639,6 +639,7 @@ export default {
   variableValue: "값",
   hiddenValue: "숨김",
   noVariable: "변수 없음",
+  inVault: "금고에 암호화됨",
   dns: "DNS",
   dnsNow: "현재",
   dnsWanted: "필요한 값",

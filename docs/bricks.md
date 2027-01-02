@@ -167,6 +167,8 @@ TLS, to the private networks. Everyone who pushes has an account, made on the ho
 as root; its password is shown once:
 
     nidril-registry account ci
+    nidril-registry account shop-ci push me/shop
+    nidril-registry account auditor read me partner/site
     nidril-registry list
     nidril-registry remove ci
 
@@ -177,8 +179,12 @@ Then, from a machine that builds:
 
 and, from the console or with the action, `create image shop
 registry.example.org/me/shop:1 3000`. The host reads with an account of its own,
-which can write nothing. An account can read and push every image: there are no
-rights by project yet.
+which can write nothing.
+
+Without more, an account reads and pushes every image. With `push` or `read`, it is held
+to the projects named: `me/shop` covers this image and those under it, `me` everything
+that begins with `me/`. It cannot list the others, nor take a layer from them. To change
+what an account may do, make it again: it is given another password.
 
 Deleted images give their room back on Sunday night, when the registry stops for a
 moment. Deleting the image of an application leaves it running, until it has to be

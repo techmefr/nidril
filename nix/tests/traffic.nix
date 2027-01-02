@@ -1,10 +1,15 @@
 { pkgs, module }:
 let
   inherit (pkgs) lib;
+  slow = pkgs.runCommand "slow" { } ''
+    mkdir -p $out/www/cgi-bin
+    printf '#!/bin/sh\nsleep "''${QUERY_STRING:-0}"\nprintf "X-Frame-Options: ALLOWALL\\r\\n\\r\\nsaid"\n' > $out/www/cgi-bin/say
+    chmod +x $out/www/cgi-bin/say
+  '';
   image = pkgs.dockerTools.buildImage {
     name = "nidril-test";
     tag = "latest";
-    copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox ]; pathsToLink = [ "/bin" ]; };
+    copyToRoot = pkgs.buildEnv { name = "root"; paths = [ pkgs.busybox slow ]; pathsToLink = [ "/bin" "/www" ]; };
   };
   app = port: more: {
     kind = "image"; image = "docker.io/me/web:1"; inherit port; inner = 8080; data = null; asked = 1;
@@ -20,6 +25,7 @@ let
     shop = app 8620 { limit = 5; };
     wiki = app 8630 { refused = [ "192.168.1.2" ]; };
     free = app 8640 { };
+    tuned = app 8670 { proxy = { body = 1; seconds = 2; }; headers = { X-Frame-Options = "DENY"; Content-Security-Policy = "default-src 'self'; report-to \"x\""; }; };
     shut = app 8650 { maintenance = "Back at 6 <b>pm</b>"; refused = [ "192.168.1.2" ]; };
     blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; database = false; cache = false; limit = 1; };
     notes = { kind = "site"; source = "https://forge.invalid/me/notes"; repository = "me/notes"; branch = "main"; port = 8660; database = false; cache = false; maintenance = ""; };
@@ -41,6 +47,10 @@ in
 assert accepts declared;
 assert !accepts { shop = app 8620 { limit = 0; }; };
 assert !accepts { shop = app 8620 { limit = "5r/m; }"; }; };
+assert !accepts { shop = app 8620 { proxy = { body = 0; seconds = 2; }; }; };
+assert !accepts { shop = app 8620 { headers = { "X-Y a; } server {" = "b"; }; }; };
+assert !accepts { shop = app 8620 { headers = { X-Y = "$host"; }; }; };
+assert !accepts { shop = app 8620 { headers = { X-Y = "a\\"; }; }; };
 assert !accepts { shop = app 8620 { maintenance = "two\nlines"; }; };
 assert !accepts { shop = app 8620 { refused = [ "1.2.3.4 0; } server {" ]; }; };
 pkgs.testers.runNixOSTest {
@@ -50,7 +60,7 @@ pkgs.testers.runNixOSTest {
     virtualisation.diskSize = 4096;
     virtualisation.memorySize = 2048;
     networking.firewall.allowedTCPPorts = [ 80 ];
-    services.nidril.containers = lib.genAttrs [ "shop" "wiki" "free" "shut" ] (_: box);
+    services.nidril.containers = lib.genAttrs [ "shop" "wiki" "free" "shut" ] (_: box) // { tuned = box // { command = [ "/bin/httpd" "-f" "-p" "8080" "-h" "/www" ]; }; };
   };
   nodes.calm = { };
   nodes.hasty = { };
@@ -92,6 +102,19 @@ pkgs.testers.runNixOSTest {
         assert ask(calm, "blog", "/hooks/git", 6, "--data '{}'") == ["401"] * 6
         assert ask(calm, "blog", times=4)[1:] == ["429"] * 3
         machine.succeed("for i in $(seq 30); do curl -fs -o /dev/null http://127.0.0.1:8620/echo || exit 1; done")
+
+    with subtest("a request too big and an answer too late are refused, and headers are added to every answer"):
+        machine.wait_for_unit("podman-tuned.service")
+        calm.wait_until_succeeds("curl -4fs -m 5 -o /dev/null -H 'Host: tuned.home.test' http://machine/cgi-bin/say", 60)
+        calm.succeed("head -c 2000000 /dev/zero > /tmp/big; head -c 500000 /dev/zero > /tmp/small")
+        assert ask(calm, "tuned", "/cgi-bin/say", more="--data-binary @/tmp/big") == ["413"]
+        assert ask(calm, "tuned", "/cgi-bin/say", more="--data-binary @/tmp/small") == ["200"]
+        assert ask(calm, "tuned", "/cgi-bin/say?4") == ["504"]
+        assert ask(calm, "free", more="--data-binary @/tmp/big") != ["413"]
+        for path in ["/cgi-bin/say", "/absent"]:
+            told = calm.succeed(f"curl -4si -H 'Host: tuned.home.test' http://machine{path}")
+            assert told.count("X-Frame-Options") == 1 and "X-Frame-Options: DENY" in told, told
+            assert "Content-Security-Policy: default-src 'self'; report-to \"x\"" in told, told
 
     with subtest("an application under maintenance says so, to who may see it, and still takes what the forge sends"):
         assert ask(calm, "shut", times=2) == ["503"] * 2

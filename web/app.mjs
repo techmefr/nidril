@@ -360,6 +360,23 @@ async function closeService({ agent, name, notice }) {
   await send(agent, `maintain ${name} on ${words}`.trim())
 }
 
+async function changeProxy({ agent, name, bounds }) {
+  const fields = [{ name: 'bodySize', value: String(bounds?.body ?? 10) }, { name: 'answerDelay', value: String(bounds?.seconds ?? 60) }]
+  const values = await ask(`${t('proxy')} · ${name}`, t('configure'), fields, t('proxyHelp'))
+  if (!values) return
+  const [body, seconds] = [values.bodySize.trim(), values.answerDelay.trim()]
+  if (!facts.isBody(body) || !facts.isDelay(seconds)) return toast('failed', t('refused'), t('badBounds'))
+  await send(agent, `proxy ${name} ${body} ${seconds}`)
+}
+
+async function addHeader({ agent, name, header, value }) {
+  const values = await ask(`${t('header')} · ${name}`, t('header'), [{ name: 'headerName', value: header ?? '' }, { name: 'headerValue', value: value ?? '' }], t('headerHelp'))
+  if (!values) return
+  const [wanted, text] = [values.headerName.trim(), values.headerValue.trim().replace(/\s+/g, ' ')]
+  if (!facts.isHeader(wanted) || !facts.isHeaderValue(text)) return toast('failed', t('refused'), t('badHeader'))
+  await send(agent, `header ${name} ${wanted} ${text}`)
+}
+
 const STEP_PACES = { step_hand: 'by-hand', step_15: '15', step_60: '60', step_360: '360', step_1440: '1440' }
 const USUAL_STEPS = '10, 50, 100'
 
@@ -718,6 +735,8 @@ const drawn = screens({
     port: changePort,
     limit: changeLimit,
     maintain: closeService,
+    proxy: changeProxy,
+    header: addHeader,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,

@@ -3,7 +3,7 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
-  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null) cfg.traffic;
+  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null || one.proxy != null || one.headers != { }) cfg.traffic;
   word = builtins.replaceStrings [ "-" ] [ "_" ];
   page = name: notice: pkgs.writeText "nidril-maintenance-${name}.html"
     (lib.replaceStrings [ "@notice@" ] [ (lib.escapeXML notice) ] (builtins.readFile ./maintenance.html));
@@ -16,6 +16,17 @@ in
       options = {
         domain = lib.mkOption { type = lib.types.str; description = "An address already served by this host."; };
         limit = lib.mkOption { type = lib.types.nullOr (lib.types.ints.between 1 100000); default = null; description = "Requests a visitor may make in a minute; more are answered 429."; };
+        proxy = lib.mkOption {
+          default = null;
+          description = "Bounds of a request and of its answer: 413 beyond the first, 504 beyond the second.";
+          type = lib.types.nullOr (lib.types.submodule {
+            options = {
+              body = lib.mkOption { type = lib.types.ints.between 1 2048; description = "Megabytes a visitor may send at once."; };
+              seconds = lib.mkOption { type = lib.types.ints.between 1 3600; description = "How long the application may take to answer."; };
+            };
+          });
+        };
+        headers = lib.mkOption { type = lib.types.attrsOf (lib.types.strMatching "[] !\"#%-[^-~]+"); default = { }; example = { X-Frame-Options = "DENY"; }; description = "Added to every answer, in place of those of the application."; };
         maintenance = lib.mkOption { type = lib.types.nullOr lib.types.singleLineStr; default = null; description = "What visitors read while everything is answered 503. The webhook of the forge still works."; };
         refused = lib.mkOption { type = lib.types.listOf (lib.types.strMatching "[0-9a-f.:]+(/[0-9]+)?"); default = [ ]; description = "Addresses and networks answered 403, webhooks included."; };
       };
@@ -52,6 +63,14 @@ in
       '' + lib.optionalString (one.limit != null) ''
         limit_req zone=nidril_${word name}${lib.optionalString (one.limit > 1) " burst=${toString (one.limit - 1)} nodelay"};
         limit_req_status 429;
+      '' + lib.optionalString (one.proxy != null) ''
+        client_max_body_size ${toString one.proxy.body}m;
+        proxy_read_timeout ${toString one.proxy.seconds}s;
+        proxy_send_timeout ${toString one.proxy.seconds}s;
+      '' + lib.optionalString (one.headers != { }) ''
+        # Kept where another part of Nidril adds its own.
+        add_header_inherit merge;
+        ${lib.concatStrings (lib.mapAttrsToList (header: value: "proxy_hide_header ${header};\nadd_header ${header} \"${lib.replaceStrings [ "\"" ] [ "\\\"" ] value}\" always;\n") one.headers)}
       '' + lib.optionalString (one.maintenance != null) ''
         if ($nidril_closed) { return 503; }
         error_page 503 /_nidril/maintenance;

@@ -204,6 +204,13 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"echo {text} | base64 -d > /tmp/action && chmod 0644 /tmp/action")
         return machine.succeed("runuser -u nidril-agent -- socat -,ignoreeof UNIX-CONNECT:/run/nidril-executor/socket < /tmp/action")
 
+    with subtest("the publications of an application are read by its name"):
+        assert "builds=api,blog,box,stack" in execute("capabilities")
+        machine.wait_until_succeeds("test -e /var/lib/nidril-sites/blog/builds/board", timeout=60)
+        assert execute("builds blog").startswith("ok")
+        assert execute("build blog 1").startswith("failed")
+        machine.succeed("test \"$(stat -c %a-%U-%G /var/lib/nidril-servers/api/builds)\" = 2750-nidril-ship-api-nidril-exec")
+
     with subtest("the releases of a declared application go by steps, and its publisher tells where they are"):
         machine.wait_until_succeeds("test -s /var/lib/nidril-servers/api/desk/status", timeout=60)
         told = execute("stages")

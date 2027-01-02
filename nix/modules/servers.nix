@@ -106,6 +106,7 @@ let
     check_host = app.domain;
     restart = [ "${config.systemd.package}/bin/systemctl" "restart" "${service name}.service" ];
     readiness = [ { type = "http"; path = app.healthPath; } ];
+    builds = "${base name}/builds";
   } // lib.optionalAttrs app.statuses.enable {
     statuses = "${base name}/statuses/board";
   } // lib.optionalAttrs app.previews.enable {
@@ -498,6 +499,8 @@ in
         "d ${base name} 0755 ${ship name} ${ship name} -"
         "d ${base name}/state 0700 ${ship name} ${ship name} -"
         "d ${base name}/root 0755 ${ship name} ${ship name} -"
+        # Its journals are for the console, which masks them, and nobody else.
+        "d ${base name}/builds 2750 ${ship name} ${if cfg.executor.enable then "nidril-exec" else ship name} -"
       ]) apps)
       ++ lib.mapAttrsToList (name: _: "d ${base name}/app 0700 ${service name} ${service name} -") composed
       ++ lib.optional (lib.any (app: app.data != null) (lib.attrValues boxed)) "d /var/lib/nidril-containers 0700 root root -"

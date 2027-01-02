@@ -2038,3 +2038,49 @@ fn copies_of_pages_belong_to_a_release_and_are_made_again_when_asked() {
     seen.sort();
     assert_eq!(seen, ["/blog/c", "/blog/d"]);
 }
+
+#[test]
+fn publications_are_listed_with_their_times_and_the_end_of_their_journal() {
+    use std::os::unix::fs::PermissionsExt;
+    let lab = Lab::new();
+    let board = lab.dir.join("builds");
+    fs::create_dir(&board).unwrap();
+    fs::write(board.join("log-99"), "of a publication that went").unwrap();
+    let publisher = lab.publisher();
+    let mut told = std::collections::BTreeSet::new();
+    let good = lab.commit(
+        "echo built && mkdir -p dist && cp page dist/index.html",
+        "one",
+    );
+    let (id, _) = publisher
+        .accept(&Event::Git(good.parse().unwrap()))
+        .unwrap();
+    publisher.note_builds(&board, &mut told).unwrap();
+    let list = || fs::read_to_string(board.join("board")).unwrap();
+    assert!(list().starts_with(&format!("{id} queued live {good} ")));
+    assert!(list().ends_with(" - -\n"), "{}", list());
+    assert!(told.is_empty() && !board.join("log-99").exists());
+
+    publisher.run_next().unwrap();
+    publisher.note_builds(&board, &mut told).unwrap();
+    let words: Vec<String> = list().split_whitespace().map(String::from).collect();
+    assert_eq!(words[1], "succeeded");
+    let times: Vec<i64> = words[4..].iter().map(|at| at.parse().unwrap()).collect();
+    assert_eq!(times.len(), 3);
+    assert!(times.windows(2).all(|pair| pair[0] <= pair[1]), "{times:?}");
+    let journal = board.join(format!("log-{id}"));
+    assert!(fs::read_to_string(&journal).unwrap().contains("built"));
+    let mode = fs::metadata(&journal).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o640);
+
+    // A long journal keeps its end, and says why it failed.
+    let bad = lab.commit("seq 1 20000; exit 1", "two");
+    let (state, _) = publish_commit(&publisher, &bad);
+    assert_eq!(state, JobState::Failed);
+    publisher.note_builds(&board, &mut told).unwrap();
+    assert!(list().starts_with(&format!("{} failed live {bad} ", id + 1)));
+    let text = fs::read_to_string(board.join(format!("log-{}", id + 1))).unwrap();
+    assert!(text.contains("\n20000\n") && !text.contains("\n1\n") && text.len() < 20_000);
+    assert!(text.contains("the build failed"), "{text}");
+    assert_eq!(told.len(), 2);
+}

@@ -15,6 +15,7 @@ const GUARD: &str = ":guard=";
 const UPDATES: &str = ":updates=";
 const DECISIONS: &str = ":decisions=";
 const PREVIEW: &str = ":preview=";
+const BUILDS: &str = ":builds=";
 const STAGES: &str = ":stages=";
 const PAGES: &str = ":pages=";
 const COPIES: &str = ":copies=";
@@ -70,6 +71,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (previews, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(PREVIEW));
+    let (builds, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(BUILDS));
     let (stages, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(STAGES));
@@ -154,6 +158,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     for text in previews.iter().filter_map(|d| d.strip_prefix(PREVIEW)) {
         executor = executor.previewing(text)?;
+    }
+    for text in builds.iter().filter_map(|d| d.strip_prefix(BUILDS)) {
+        executor = executor.building(text)?;
     }
     for text in stages.iter().filter_map(|d| d.strip_prefix(STAGES)) {
         executor = executor.staging(text)?;

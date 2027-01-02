@@ -93,6 +93,13 @@ pkgs.testers.runNixOSTest {
         push("hub", 8300, "work", broken)
         wait(broken, "/repos/me/hub/statuses/", "failure")
 
+    with subtest("publications and their journals are kept for the console alone"):
+        board = "/var/lib/nidril-sites/hub/builds"
+        machine.wait_until_succeeds(f"grep -E ' failed [a-z0-9-]+ {broken} [0-9]+ [0-9]+ [0-9]+$' {board}/board", timeout=60)
+        machine.succeed(f"grep -E ' succeeded live {first} ' {board}/board")
+        machine.succeed(f"grep -F 'the build failed' {board}/log-*")
+        machine.fail(f"runuser -u nobody -- cat {board}/board")
+
     with subtest("GitLab has its own words"):
         push("lab", 8310, "main", first)
         found = wait(first, "/projects/me%2Flab/statuses/", "success")

@@ -60,6 +60,9 @@ pub struct Config {
     /// Where what became of each commit is written, for the forge to be told.
     #[serde(default)]
     pub statuses: Option<PathBuf>,
+    /// Where the latest publications and their journals are written.
+    #[serde(default)]
+    pub builds: Option<PathBuf>,
     /// Publish every other branch of the repository beside the live site.
     #[serde(default)]
     pub previews: Option<Previews>,
@@ -321,6 +324,7 @@ impl Config {
             pages: None,
             copies: None,
             statuses: None,
+            builds: None,
             restart: previews.command("start", name),
             readiness: match previews.run.is_empty() {
                 true => Vec::new(),

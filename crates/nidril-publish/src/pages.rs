@@ -168,6 +168,8 @@ impl Publisher {
         };
         let artifact = self.config.root.join("releases").join(live.as_str());
         beside.activate(&artifact, live)?;
+        // An older release answered there until now, and left its pages.
+        self.renew_copies()?;
         pages.turn_to(turn, true)
     }
 

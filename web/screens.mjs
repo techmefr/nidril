@@ -408,7 +408,8 @@ export function screens({ t, element, button, when, soon, act }) {
       const keeping = canKeep ? button(t('configure'), () => act.pages({ agent: row.agent, name: row.name, minutes })) : null
       const isKept = facts.keptPages(read('pages'), Date.now() / 1000).some((one) => one.name === row.name)
       const isBuilt = facts.capabilities(read('capabilities')).built.includes(row.name)
-      const freezing = freezesOf(data).some(isHere) ? null : button(t('freeze'), () => act.freeze({ agent: row.agent, name: row.name }))
+      const target = { agent: row.agent, name: row.name }
+      const freezing = freezesOf(data).some(isHere) ? null : box('div', 'actions', button(t('publishNow'), () => act.publish(target), 'primary'), button(t('freeze'), () => act.freeze(target)))
       const published = isBuilt ? [...freezesPanel(data, isHere), buildsPanel(data, buildsOf(data).filter(isHere), freezing), ...buildJournal(data, isHere)] : []
       return [...published, ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },

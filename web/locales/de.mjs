@@ -638,6 +638,8 @@ export default {
   variableValue: "Wert",
   hiddenValue: "Verborgen",
   noVariable: "Keine Variable",
+  publishNow: "Jetzt veröffentlichen",
+  publishNowHelp: "Der letzte Commit des verfolgten Branches wird gebaut und veröffentlicht, auch wenn er schon aktiv ist: geänderte Build-Variablen werden übernommen.",
   proxy: "Grenzen der Anfragen",
   proxyHelp: "1 bis 2048 MB pro Anfrage und 1 bis 3600 Sekunden für die Antwort.",
   proxyNote: "Darüber erhält eine zu große Anfrage 413 und eine zu langsame Antwort 504.",

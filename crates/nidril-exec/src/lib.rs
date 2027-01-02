@@ -210,7 +210,7 @@ impl FromStr for Action {
             ["pages"] => Ok(Self::Pages),
             ["copies"] => Ok(Self::Copies),
             words @ ["advance" | "abandon" | "drop" | "refresh" | "halt" | "rebuild" | "freeze"
-            | "thaw", ..] => Step::parse(words).map(Self::Step).ok_or(Refused),
+            | "thaw" | "publish", ..] => Step::parse(words).map(Self::Step).ok_or(Refused),
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
             ["variables"] => Ok(Self::Variables),
             words @ ["set" | "unset" | "import", ..] => {
@@ -897,7 +897,8 @@ impl Executor {
                 step @ (Step::Halt { .. }
                 | Step::Rebuild { .. }
                 | Step::Freeze { .. }
-                | Step::Thaw { .. }),
+                | Step::Thaw { .. }
+                | Step::Publish { .. }),
             ) => return step.pass(&self.publishers()),
             Action::Step(step) => return step.pass(&self.desks),
             Action::Ports => return self.ports(),

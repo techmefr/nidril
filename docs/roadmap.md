@@ -18,6 +18,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Speed seen by visitors, without their address or a cookie
 - [x] Publications with their time and journal, a failed build included
 - [x] A build stopped, or tried again, from the console
+- [x] Publish the branch from the console, without a push
 - [x] Size of the requests, delay of the answers and HTTP headers of each application
 - [x] A task run before each release of a Node application, which a failure stops
 - [x] Applications put under maintenance, with a page of a few words

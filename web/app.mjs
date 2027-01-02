@@ -432,6 +432,7 @@ const USUAL_WIDTHS = '128, 256, 384, 640, 828, 1080, 1200, 1920, 3840'
 const USUAL_QUALITY = '75'
 
 const steerBuild = ({ agent, name, id, verb }) => askBuild(agent, name, verb, `${verb} ${name} ${id}`)
+const publishNow = ({ agent, name }) => askBuild(agent, name, 'publishNow', `publish ${name}`)
 const thawBuilds = ({ agent, name }) => askBuild(agent, name, 'thaw', `thaw ${name}`)
 
 async function askBuild(agent, name, verb, action) {
@@ -746,6 +747,7 @@ const drawn = screens({
     steer: steerBuild,
     freeze: freezeBuilds,
     thaw: thawBuilds,
+    publish: publishNow,
     copies: changeCopies,
     refresh: refreshPage,
     schedule: scheduleTask,

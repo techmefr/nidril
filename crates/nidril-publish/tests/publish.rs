@@ -1625,7 +1625,7 @@ fn the_console_asks_through_its_desk_and_only_what_is_known() {
         fs::read_to_string(desk.join("done").join(id)).unwrap_or_default()
     };
     assert!(ask("1", &format!("advance shop {two} 50")).starts_with("failed\n"));
-    assert!(ask("2", "publish shop").starts_with("failed\n"));
+    assert!(ask("2", "publish").starts_with("failed\n"));
     std::os::unix::fs::symlink("/etc/hostname", desk.join("inbox/3")).unwrap();
     publisher.attend().unwrap();
     assert!(fs::read_to_string(desk.join("done/3"))
@@ -2154,6 +2154,10 @@ fn a_build_is_stopped_from_the_console_and_tried_again() {
     assert_eq!(publisher.run_next().unwrap(), None);
     assert_eq!(lab.live(), "two");
     let done = accept(&slow);
+    lab.commit("mkdir dist && cp page dist/index.html", "asked");
+    assert!(ask("publish site".into()).starts_with("ok\nasked, job "));
+    publisher.run_next().unwrap();
+    assert_eq!(lab.live(), "asked");
     for wrong in ["halt site 999", "rebuild site 999", "halt site x"] {
         assert!(ask(wrong.into()).starts_with("failed\n"), "{wrong}");
     }

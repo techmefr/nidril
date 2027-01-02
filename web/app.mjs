@@ -436,6 +436,15 @@ async function changeProxy({ agent, name, bounds }) {
   await send(agent, `proxy ${name} ${body} ${seconds}`)
 }
 
+async function movePath({ agent, name, move }) {
+  const fields = [...(move ? [] : [{ name: 'movedFrom', value: '' }]), { name: 'movedTo', value: move?.to ?? '' }, { name: 'movedFor', options: ['movedForGood', 'movedForNow'], value: move?.isPermanent === false ? 'movedForNow' : 'movedForGood' }]
+  const values = await ask(`${t('forward')} · ${name}${move ? ` ${move.from}` : ''}`, t('forward'), fields, t('forwardHelp'))
+  if (!values) return
+  const [from, to] = [move?.from ?? values.movedFrom.trim(), values.movedTo.trim()]
+  if (!facts.isMove(from, to)) return toast('failed', t('refused'), t('badMove'))
+  await send(agent, `forward ${name} ${from} ${to} ${values.movedFor === 'movedForNow' ? 'temporary' : 'permanent'}`)
+}
+
 async function addHeader({ agent, name, header, value }) {
   const values = await ask(`${t('header')} · ${name}`, t('header'), [{ name: 'headerName', value: header ?? '' }, { name: 'headerValue', value: value ?? '' }], t('headerHelp'))
   if (!values) return
@@ -854,6 +863,7 @@ const drawn = screens({
     linkForge,
     recipe: changeRecipe,
     header: addHeader,
+    movePath,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,

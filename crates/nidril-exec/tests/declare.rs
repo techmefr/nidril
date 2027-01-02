@@ -84,6 +84,12 @@ fn only_a_plain_declaration_is_an_action() {
         "unredirect blog www.example.org",
         "measure blog on",
         "audience blog on",
+        "forward blog /old /new permanent",
+        "forward blog /docs/* /guide/* temporary",
+        "forward blog /docs/* / temporary",
+        "forward blog /shop/* https://shop.example.org/* permanent",
+        "forward blog /shop https://shop.example.org permanent",
+        "unforward blog /docs/*",
         "audience blog off",
         "measure blog off",
         "limit blog 60",
@@ -274,6 +280,25 @@ fn only_a_plain_declaration_is_an_action() {
         "measure blog",
         "measure blog yes",
         "audience blog",
+        "forward blog /old /new",
+        "forward blog /old /new forever",
+        "forward blog old /new permanent",
+        "forward blog / /new permanent",
+        "forward blog /* /new permanent",
+        "forward blog /old/ /new permanent",
+        "forward blog /old /new/* permanent",
+        "forward blog /old //evil.example permanent",
+        "forward blog /old http://example.org permanent",
+        "forward blog /old https://user@example.org permanent",
+        "forward blog /old /$host permanent",
+        "forward blog /old /a\";} permanent",
+        "forward blog /a/../b /new permanent",
+        "forward blog /old /new?x=1 permanent",
+        "forward blog /hooks/git /new permanent",
+        "forward blog /_nidril/* /new permanent",
+        "forward blog /.well-known/* /new permanent",
+        "forward blog /oauth2 /new permanent",
+        "unforward blog",
         "audience blog yes",
         "measure Blog on",
         "limit blog",
@@ -453,7 +478,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,public\n"
         ),
         "{told}"
     );
@@ -590,7 +615,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -936,6 +961,38 @@ fn copies_of_pages_are_kept_for_an_application_built_here() {
     }
     run(&host, "copies shop off").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("copies=shop"));
+}
+
+#[test]
+fn a_path_is_sent_elsewhere_once() {
+    let (_, host) = lab("moved-paths");
+    run(&host, "create site blog https://github.com/me/blog main").unwrap();
+    run(&host, "create database notes").unwrap();
+    run(&host, "forward blog /old /new permanent").unwrap();
+    assert!(run(&host, "forward blog /old /new permanent").is_err());
+    run(&host, "forward blog /docs/* /guide/* temporary").unwrap();
+    for line in [
+        "forward notes /old /new permanent",
+        "forward blog /new /old permanent",
+        "forward blog /a /old permanent",
+        "forward blog /a /docs/start permanent",
+        "forward blog /guide/* /else permanent",
+        "forward blog /loop/* /loop/again permanent",
+        "unforward blog /absent",
+    ] {
+        assert!(run(&host, line).is_err(), "{line}");
+    }
+    // A name that only starts the same is another path.
+    run(&host, "forward blog /guides /guide/all permanent").unwrap();
+    run(&host, "forward blog /old https://example.org/old temporary").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("\nmoved=blog /old https://example.org/old temporary"),
+        "{told}"
+    );
+    assert!(told.contains("\nmoved=blog /docs/* /guide/* temporary"));
+    run(&host, "unforward blog /docs/*").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("/docs"));
 }
 
 #[test]

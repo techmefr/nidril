@@ -3,8 +3,33 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
-  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null || one.proxy != null || one.headers != { }) cfg.traffic;
+  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null || one.proxy != null || one.headers != { } || one.moved != { }) cfg.traffic;
   word = builtins.replaceStrings [ "-" ] [ "_" ];
+  # Read from the address as it was sent: decoded, it could hold another line.
+  # What is below is kept, without a second slash that would name another site.
+  below = "/*";
+  trimmed = lib.removeSuffix below;
+  escaped = lib.replaceStrings [ "." ] [ "\\." ];
+  sendings = name: one: let
+    rest = "nidril_rest_${word name}";
+    private = lib.optionalString one.private "1 ";
+    asked = from:
+      if lib.hasSuffix below from
+      then ''"~^${private}${escaped (trimmed from)}(/(?<${rest}>([^/?][^?]*)?))?(\?|$)"''
+      else ''"~^${private}${escaped from}(\?|$)"'';
+    arrival = from: let to = one.moved.${from}.to; in
+      if lib.hasSuffix below from
+      then "${trimmed to}${lib.optionalString (lib.hasSuffix below to) "/\${${rest}}"}"
+      else to;
+    # The narrowest comes first, whether it is kept or not.
+    order = lib.sort (a: b: lib.hasSuffix below a == lib.hasSuffix below b && lib.stringLength a > lib.stringLength b || !lib.hasSuffix below a && lib.hasSuffix below b) (lib.attrNames one.moved);
+    table = variable: value: ''
+      map "${lib.optionalString one.private "$nidril_within "}$request_uri" $nidril_${variable}_${word name} {
+        default "";
+        ${lib.concatMapStringsSep "\n  " (from: ''${asked from} "${value from}";'') order}
+      }
+    '';
+  in table "moved" arrival + table "kept" (from: if one.moved.${from}.permanent then "1" else "0");
   page = name: notice: pkgs.writeText "nidril-maintenance-${name}.html"
     (lib.replaceStrings [ "@notice@" ] [ (lib.escapeXML notice) ] (builtins.readFile ./maintenance.html));
 in
@@ -27,6 +52,18 @@ in
           });
         };
         headers = lib.mkOption { type = lib.types.attrsOf (lib.types.strMatching "[] !\"#%-[^-~]+"); default = { }; example = { X-Frame-Options = "DENY"; }; description = "Added to every answer, in place of those of the application."; };
+        private = lib.mkOption { type = lib.types.bool; default = true; description = "Who is not in a private network is not told where a path is sent."; };
+        moved = lib.mkOption {
+          default = { };
+          example = { "/docs/*" = { to = "/guide/*"; }; };
+          description = "Paths sent elsewhere. One that ends with /* takes all there is below it, which an arrival with the same end keeps.";
+          type = lib.types.attrsOf (lib.types.submodule {
+            options = {
+              to = lib.mkOption { type = lib.types.strMatching "(https://[a-z0-9.-]+)?(/[A-Za-z0-9._~%-]+)*(/|/\\*)?"; };
+              permanent = lib.mkOption { type = lib.types.bool; default = true; description = "308, which browsers keep, or 307."; };
+            };
+          });
+        };
         maintenance = lib.mkOption { type = lib.types.nullOr lib.types.singleLineStr; default = null; description = "What visitors read while everything is answered 503. The webhook of the forge still works."; };
         refused = lib.mkOption { type = lib.types.listOf (lib.types.strMatching "[0-9a-f.:]+(/[0-9]+)?"); default = [ ]; description = "Addresses and networks answered 403, webhooks included."; };
       };
@@ -34,6 +71,10 @@ in
   };
 
   config = lib.mkIf (applications != { }) {
+    assertions = lib.mapAttrsToList (name: one: {
+      assertion = lib.all (from: builtins.match "(/[A-Za-z0-9._~%-]+)+(/\\*)?" from != null) (lib.attrNames one.moved);
+      message = "services.nidril.traffic: a path of ${name} sent elsewhere is not acceptable.";
+    }) applications;
     services.nginx.commonHttpConfig = ''
       # A forge sends what it signs when it likes: it is not counted.
       map $uri $nidril_visitor {
@@ -49,7 +90,13 @@ in
         /_nidril/maintenance 0;
         ~^/\.well-known/acme-challenge/ 0;
       }
-    '' + lib.concatStrings (lib.mapAttrsToList (name: one: lib.optionalString (one.limit != null) ''
+    '' + lib.optionalString (lib.any (one: one.moved != { } && one.private) (lib.attrValues applications)) ''
+      geo $nidril_within {
+        default 0;
+        ${lib.concatMapStringsSep "\n  " (network: "${network} 1;") cfg.privateNetworks}
+      }
+    '' + lib.concatStrings (lib.mapAttrsToList (name: one: lib.optionalString (one.moved != { }) (sendings name one)
+    + lib.optionalString (one.limit != null) ''
       limit_req_zone $nidril_visitor zone=nidril_${word name}:2m rate=${toString one.limit}r/m;
     '' + lib.optionalString (one.refused != [ ]) ''
       geo $nidril_refused_${word name} {
@@ -71,6 +118,9 @@ in
         # Kept where another part of Nidril adds its own.
         add_header_inherit merge;
         ${lib.concatStrings (lib.mapAttrsToList (header: value: "proxy_hide_header ${header};\nadd_header ${header} \"${lib.replaceStrings [ "\"" ] [ "\\\"" ] value}\" always;\n") one.headers)}
+      '' + lib.optionalString (one.moved != { } && one.maintenance == null) ''
+        if ($nidril_kept_${word name}) { return 308 $nidril_moved_${word name}$is_args$args; }
+        if ($nidril_moved_${word name}) { return 307 $nidril_moved_${word name}$is_args$args; }
       '' + lib.optionalString (one.maintenance != null) ''
         if ($nidril_closed) { return 503; }
         error_page 503 /_nidril/maintenance;

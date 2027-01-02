@@ -2,12 +2,14 @@ import { PUSHED, wizardProblem } from './facts.mjs'
 import { CREATIONS, ENGINES, creationText, fullImage } from './views.mjs'
 
 const LAST = 3
+const CONTAINER_MEMORY = '512 MiB'
 const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', entry: 'web', innerPort: '80', dataPath: '', agent: '', engine: 'postgresql' }
 
-export function wizard({ t, element, button, dialog, agents, kind }) {
+export function wizard({ t, element, button, dialog, agents, kind, template = null }) {
   const online = agents.filter((agent) => agent.online && agent.place)
   const values = { ...START, kind: CREATIONS.includes(kind) ? kind : START.kind, agent: online[0]?.agent ?? '' }
-  let step = 0
+  if (template) Object.assign(values, { kind: 'image', name: template.name, imageName: template.image, innerPort: template.port, dataPath: template.data })
+  let step = template ? 1 : 0
   let problem = null
 
   const field = (name, input, help) => {
@@ -41,7 +43,7 @@ export function wizard({ t, element, button, dialog, agents, kind }) {
   const isDockerfile = () => values.kind === 'dockerfile'
   const isCompose = () => values.kind === 'compose'
   const containerFields = () => [text('innerPort', isDockerfile() ? 'portGiven' : null), text('dataPath', 'dataPathHelp', '/data')]
-  const containerLines = () => [['innerPort', values.innerPort], ['dataPath', values.dataPath || '—']]
+  const containerLines = () => [['innerPort', values.innerPort], ['dataPath', values.dataPath || '—'], ['memory', CONTAINER_MEMORY]]
   const isPushed = () => values.source === PUSHED
   const originField = (draw) => {
     const ways = element('div', null, 'segmented')
@@ -104,7 +106,8 @@ export function wizard({ t, element, button, dialog, agents, kind }) {
       line.append(element('dt', t(label)), element('dd', value))
       return line
     }))
-    return [list, element('p', t('createHelp'), 'notice calm')]
+    const isTemplate = template && values.kind === 'image' && fullImage(values.imageName) === template.image
+    return [list, isTemplate ? element('p', t(template.access), 'notice') : null, element('p', t('createHelp'), 'notice calm')].filter(Boolean)
   }
   const STEPS = [['kind', sourceStep], ['runtime', runtimeStep], ['environment', hostStep], ['plan', planStep]]
 

@@ -211,7 +211,7 @@ async function submit() {
   if (values) await change('submit', { agent: values.agent, key, action: views.actionText(values) })
 }
 
-async function createApp(kind) {
+async function createApp(kind, template = null) {
   if (!call) return
   try {
     const agents = await call('agents')
@@ -219,7 +219,7 @@ async function createApp(kind) {
       const known = data?.readings?.get(facts.readingKey(agent.agent, 'capabilities'))
       return known !== undefined && !facts.capabilities(known.output).changes.includes('create')
     }
-    const wanted = await wizard({ t, element, button, dialog: $('wizard'), agents: agents.filter((agent) => !closed(agent)), kind })
+    const wanted = await wizard({ t, element, button, dialog: $('wizard'), agents: agents.filter((agent) => !closed(agent)), kind, template })
     if (wanted) await send(wanted.agent, wanted.action)
   } catch (error) {
     toast('failed', t('refused'), explain(error))

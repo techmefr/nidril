@@ -1,0 +1,10 @@
+{
+  "name": "kit",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build:kit": "node -e \"require('fs').writeFileSync('built', 'built')\"",
+    "serve": "node server.js"
+  },
+  "dependencies": { "words": "workspace:*" }
+}

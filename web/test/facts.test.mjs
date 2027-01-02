@@ -594,3 +594,11 @@ test('the database given to each application is read from the declarations', () 
   assert.deepEqual([...attached], [['shop', 'ledger']])
   assert.equal(items.length, 2)
 })
+
+test('build settings are sent without what is usual, and refused when they lead elsewhere', () => {
+  const given = { folder: 'apps/web', script: '', start: 'serve', node: '22', watch: 'apps/web,  packages' }
+  assert.equal(facts.recipe(given), 'folder=apps/web start=serve node=22 watch=apps/web,packages')
+  assert.equal(facts.recipe({ folder: '', watch: ' ' }), 'usual')
+  for (const wrong of [{ folder: '../other' }, { folder: '/etc' }, { folder: '-x' }, { script: 'a b' }, { node: '8' }, { watch: 'a, ..' }]) assert.equal(facts.recipe(wrong), null)
+  assert.deepEqual(facts.declared('shop node\nrecipe=shop folder=apps/web node=22').recipes.get('shop'), { folder: 'apps/web', node: '22' })
+})

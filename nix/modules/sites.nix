@@ -17,7 +17,8 @@ let
     root = "${base name}/root";
     state = "${base name}/state";
     builds = "${base name}/builds";
-    inherit (site) hooks;
+    inherit (site) hooks script;
+    paths = site.watched;
     desk = "${base name}/desk";
     isolate = lib.optional cfg.isolateBuilds "${isolate}";
     check = "127.0.0.1:${toString site.checkPort}";
@@ -151,6 +152,9 @@ in
           default = { };
           description = "Secret addresses that publish it, by name: the SHA-256 of what follows /hooks/git?deploy=.";
         };
+        script = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; example = "build:web"; description = "The script of package.json that builds, when the build is found from the lock file."; };
+        node = lib.mkOption { type = lib.types.nullOr (lib.types.enum [ "22" "24" "26" ]); default = null; description = "Version of Node, the one of nixpkgs otherwise."; };
+        watched = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; example = [ "apps/web" ]; description = "A push that changes none of these publishes nothing. Empty: any push does."; };
         secretsDirectory = lib.mkOption { type = lib.types.str; description = "Holds the webhook secret."; };
         timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 900; };
         hookPort = lib.mkOption { type = lib.types.port; description = "Where the publisher receives the forge."; };

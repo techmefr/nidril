@@ -1,0 +1,17 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  apps/kit:
+    dependencies:
+      words:
+        specifier: workspace:*
+        version: link:../../packages/words
+
+  packages/words: {}

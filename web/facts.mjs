@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'certificates', 'audit', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -132,6 +132,7 @@ export function declared(output) {
   const headers = lines.map((line) => /^header=(\S+) (\S+) (.+)$/.exec(line)).filter(Boolean).map(([, name, header, value]) => ({ name, header, value }))
   const pushed = new Map(lines.filter((line) => line.startsWith('push=')).map((line) => line.slice('push='.length).split(' ')))
   const keys = lines.map((line) => /^key=(\S+) (\S+) (\S+)$/.exec(line)).filter(Boolean).map(([, name, label, kind]) => ({ name, label, kind }))
+  const recipes = new Map(lines.filter((line) => line.startsWith('recipe=')).map((line) => line.slice('recipe='.length).split(' ')).map(([name, ...given]) => [name, Object.fromEntries(given.map((one) => one.split('=')))]))
   const hooks = lines.filter((line) => line.startsWith('hook=')).map((line) => line.slice('hook='.length).split(' ')).map(([name, label]) => ({ name, label }))
   const attached = new Map(lines.filter((line) => line.startsWith('attached=')).map((line) => line.slice('attached='.length).split(' ')))
   const sleeping = new Map(lines.filter((line) => line.startsWith('sleep=')).map((line) => line.slice('sleep='.length).split(' ')))
@@ -141,7 +142,7 @@ export function declared(output) {
   const redirects = lines.filter((line) => line.startsWith('redirect=')).map((line) => line.slice('redirect='.length).split(' ')).map(([name, address]) => ({ name, address }))
   const isBrick = (item) => item.kind === 'brick'
   const isGroup = (item) => item.kind === 'group'
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, copied, schedules, measured, before, proxied, headers, pushed, keys, hooks, attached, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, copied, schedules, measured, before, proxied, headers, pushed, keys, recipes, hooks, attached, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {
@@ -212,6 +213,27 @@ export function creation(jobs, agent, name) {
 
 // Stopped for want of visitors, and not by someone.
 const isAsleep = (row, inspected, sleeping) => sleeping.has(row.name) && pairs(inspected?.output).ActiveState === 'inactive'
+
+// What may be said of a build, for each kind of application.
+export const RECIPES = {
+  site: ['folder', 'script', 'result', 'node', 'watch'],
+  node: ['folder', 'script', 'start', 'node', 'watch'],
+  dockerfile: ['folder', 'watch'],
+  compose: ['folder', 'watch'],
+}
+const IN_REPOSITORY = /^(?!-)[\w.-]+(\/(?!-)[\w.-]+)*$/
+const isInside = (text) => text.length <= 200 && IN_REPOSITORY.test(text) && !text.split('/').some((part) => part === '.' || part === '..')
+const isCommand = (text) => /^[A-Za-z0-9][\w:.-]{0,59}$/.test(text)
+const SETTINGS = { folder: isInside, result: isInside, script: isCommand, start: isCommand, node: (text) => ['22', '24', '26'].includes(text), watch: (text) => text.split(',').every(isInside) }
+
+// The settings as they are sent, or null when one is not acceptable.
+export function recipe(values) {
+  const given = Object.entries(values)
+    .map(([name, value]) => [name, name === 'watch' ? value.split(/[\s,]+/).filter(Boolean).join(',') : value])
+    .filter(([, value]) => value)
+  if (!given.every(([name, value]) => SETTINGS[name](value))) return null
+  return given.map(([name, value]) => `${name}=${value}`).join(' ') || 'usual'
+}
 
 export function services({ agents, jobs, readings, tiles }) {
   const rows = []

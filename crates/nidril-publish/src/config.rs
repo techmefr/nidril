@@ -43,6 +43,9 @@ pub struct Config {
     /// Empty: found from the lock file.
     #[serde(default)]
     pub build: Vec<String>,
+    /// The script of `package.json` that builds, when it is found from the lock file.
+    #[serde(default)]
+    pub script: Option<String>,
     /// Runs the build apart from the rest of the host: followed by the checkout, then
     /// by the build. Empty: as this account.
     #[serde(default)]

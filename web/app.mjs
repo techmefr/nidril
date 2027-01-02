@@ -370,6 +370,21 @@ async function allowKey({ agent, name }) {
   await send(agent, `key ${name} ${values.keyLabel} ${key}`)
 }
 
+const NODES = ['node_usual', '22', '24', '26']
+
+async function changeRecipe({ agent, name, settings, given }) {
+  const fields = settings.map((setting) => {
+    const field = { name: `recipe_${setting}`, value: (given[setting] ?? '').replaceAll(',', ', '), optional: true }
+    return setting === 'node' ? { ...field, options: NODES, value: given.node ?? NODES[0] } : field
+  })
+  const values = await ask(`${t('recipe')} · ${name}`, t('configure'), fields, t('recipeHelp'))
+  if (!values) return
+  const wanted = Object.fromEntries(settings.map((setting) => [setting, values[`recipe_${setting}`] === NODES[0] ? '' : values[`recipe_${setting}`]]))
+  const recipe = facts.recipe(wanted)
+  if (!recipe) return toast('failed', t('refused'), t('badRecipe'))
+  await send(agent, `recipe ${name} ${recipe}`)
+}
+
 const HOOK_BYTES = 32
 const inHex = (bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 
@@ -794,6 +809,7 @@ const drawn = screens({
     sleep: changeSleep,
     attach: attachDatabase,
     addHook,
+    recipe: changeRecipe,
     header: addHeader,
     stages: changeStages,
     advance: advanceRollout,

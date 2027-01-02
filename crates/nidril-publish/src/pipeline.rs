@@ -350,6 +350,7 @@ impl Publisher {
         // Names of secrets, never their values.
         let how = serde_json::to_string(&(
             &self.config.build,
+            &self.config.script,
             &self.config.directory,
             &self.config.output,
             &self.config.environment,

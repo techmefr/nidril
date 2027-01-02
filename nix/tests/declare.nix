@@ -18,7 +18,7 @@ let
   '';
   declarations = pkgs.writeText "declared.json" (builtins.toJSON {
     apps = {
-      blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; hooks.cms = "b4d87524393b45e7793e23f192e6a85a10bae6fb2679e996a7acb8ca60b4c88d"; database = false; cache = false; };
+      blog = { kind = "site"; source = "https://forge.invalid/me/blog"; repository = "me/blog"; branch = "main"; port = 8600; recipe = { folder = "apps/blog"; result = ".output/public"; script = "build:blog"; node = "22"; watch = "apps/blog,packages"; }; hooks.cms = "b4d87524393b45e7793e23f192e6a85a10bae6fb2679e996a7acb8ca60b4c88d"; database = false; cache = false; };
       api = { kind = "node"; source = "https://forge.invalid/me/api"; repository = "me/api"; branch = "main"; port = 8610; previews = 8650; stages = { port = 8660; steps = [ 20 100 ]; minutes = null; }; pages = { port = 8670; minutes = 30; }; images = { port = 8680; widths = [ 640 ]; qualities = [ 75 ]; origins = [ ]; }; attached = "shop"; copies = { port = 8681; seconds = 60; paths = [ "/" ]; }; schedules.clean = "daily"; groups = [ "company" "staging" ]; database = false; cache = false; };
       shop = { kind = "database"; };
       box = { kind = "dockerfile"; source = "https://forge.invalid/me/box"; repository = "me/box"; branch = "main"; port = 8630; inner = 3000; data = "/data"; previews = 8690; };

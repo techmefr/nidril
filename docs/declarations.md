@@ -105,6 +105,16 @@ The application itself goes on: the webhook of the forge, its probes and the ren
 the certificate still work, and these answers are not counted as its errors, so no alert
 is sent about them.
 
+`recipe shop folder=apps/web script=build:web start=serve node=22 watch=apps/web,packages`
+says how an application is built, when it is not as usual: where it is in the repository, the
+scripts of `package.json` that build and start it, the version of Node, and what a push must
+change to publish it. A static site has `result=` in place of `start=`, the folder its build
+writes; an application built from a Dockerfile or a Compose file takes `folder` and `watch`.
+It replaces what was said before, and `recipe shop usual` forgets it all.
+
+npm, pnpm or yarn is recognised by its lock file, the one of the folder or the one of the
+whole repository.
+
 `hook shop cms <SHA-256>` lets whoever calls
 `https://<address>/hooks/git?deploy=<secret>` publish the last commit of an application,
 under the name `cms`: the console draws the secret, shows the address once and sends the host

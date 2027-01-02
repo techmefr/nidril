@@ -59,6 +59,19 @@ pkgs.testers.runNixOSTest {
       previews = { enable = true; checkPort = 8302; max = 2; };
       schedules.note = { every = "daily"; run = "cat page > /tmp/x && echo \"ran $(cat /tmp/x) $GREETING\""; };
     };
+    services.nidril.servers.kit = {
+      runtime = "node";
+      repository = "me/all";
+      source = "/var/lib/kit-source";
+      folder = "apps/kit";
+      script = "build:kit";
+      start = "serve";
+      port = 8330;
+      hookPort = 8331;
+      secretsDirectory = "/var/lib/web-secrets";
+      domain = "kit.test";
+      schedules.where = { every = "daily"; run = "cat built"; };
+    };
     services.nidril.servers.api = {
       runtime = "node";
       repository = "me/api";
@@ -89,12 +102,13 @@ pkgs.testers.runNixOSTest {
     };
     security.acme = { acceptTerms = true; defaults.email = "ops@example.invalid"; };
     environment.systemPackages = [ pkgs.git pkgs.openssl ];
-    networking.hosts."127.0.0.1" = [ "web.test" "api.test" "www.api.test" ];
+    networking.hosts."127.0.0.1" = [ "kit.test" "web.test" "api.test" "www.api.test" ];
     systemd.tmpfiles.rules = [
       "d /var/lib/web-secrets 0700 root root -"
       "f /var/lib/web-secrets/webhook 0600 root root - a-webhook-secret-for-the-test"
       "f /var/lib/web-secrets/env 0600 root root - GREETING=salut"
       "d /var/lib/site 0755 nidril-ship-web nidril-ship-web -"
+      "d /var/lib/kit-source 0755 nidril-ship-kit nidril-ship-kit -"
       "d /var/lib/api-source 0755 nidril-ship-api nidril-ship-api -"
     ];
   };
@@ -166,6 +180,21 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed("runuser -u postgres -- psql -d api -Atc 'select count(*) from seen'").strip() == "1"
         assert machine.succeed("runuser -u postgres -- psql -Atc \"select pg_get_userbyid(datdba) from pg_database where datname = 'api'\"").strip() == "api"
         machine.fail("ss -ltnH | grep -E ':(5432|6379) ' | grep -vE '127.0.0.1|\\[::1\\]'")
+
+    with subtest("a package of a larger repository is built, started and found by its neighbours from its folder"):
+        kit = "runuser -u nidril-ship-kit -- git -C /var/lib/kit-source -c user.name=t -c user.email=t@example.invalid "
+        machine.succeed("cp -r --no-preserve=mode,ownership ${./workspace}/. /var/lib/kit-source/ && chown -R nidril-ship-kit: /var/lib/kit-source")
+        machine.succeed(f"{kit} init -q -b main && {kit} add -A && {kit} commit -qm first")
+        machine.wait_for_unit("nidril-ship-kit.service")
+        number = machine.succeed("nidril-server kit publish " + machine.succeed(kit + "rev-parse HEAD").strip()).split()[-1]
+        machine.wait_until_succeeds(f"nidril-server kit job {number} | head -1 | grep -E 'Succeeded|Failed'", timeout=300)
+        told = machine.succeed(f"nidril-server kit job {number}")
+        if not told.startswith("Succeeded"):
+            print(machine.execute("tail -n 40 /var/lib/nidril-servers/kit/state/job-*.log; journalctl --no-pager -u nidril-ship-kit -u nidril-app-kit | tail -40")[1])
+        assert told.startswith("Succeeded"), told
+        assert machine.succeed("curl -fsS http://kit.test/") == "words of the neighbour built"
+        machine.fail("test -e /var/lib/nidril-servers/kit/root/current/.local")
+        machine.succeed("systemctl start nidril-job-kit-where.service && journalctl -u nidril-job-kit-where.service | grep -q built")
 
     with subtest("a database made apart opens to the application it is given to, and to no other"):
         pid = machine.succeed("systemctl show -P MainPID nidril-app-web.service").strip()

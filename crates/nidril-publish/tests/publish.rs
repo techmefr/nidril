@@ -4,6 +4,7 @@ use nidril_publish::{
     serve, Access, Before, Config, Copies, Event, Previews, Probe, Publisher, Rejected, Secrets,
     RELEASE_FILE,
 };
+use std::os::unix::fs::PermissionsExt;
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -539,6 +540,40 @@ fn a_secret_address_publishes_under_its_name_and_no_other_does() {
         reply.starts_with("HTTP/1.1 202") && reply.ends_with("job 1"),
         "{reply}"
     );
+}
+
+#[test]
+fn a_package_of_a_larger_repository_is_built_with_the_lock_file_above_it() {
+    let lab = Lab::new();
+    let (repo, tools) = (lab.dir.join("repo"), lab.dir.join("tools"));
+    fs::create_dir_all(repo.join("apps/blog")).unwrap();
+    fs::create_dir_all(&tools).unwrap();
+    fs::write(repo.join("package.json"), "{}").unwrap();
+    fs::write(repo.join("package-lock.json"), "{}").unwrap();
+    fs::write(repo.join("apps/blog/package.json"), "{}").unwrap();
+    // Says where it was called and with what, as npm would be.
+    let npm = "#!/bin/sh\nmkdir -p \"$HOME/apps/blog/public\"\n\
+        echo \"${PWD#\"$HOME\"} $*\" >> \"$HOME/apps/blog/public/index.html\"\n";
+    fs::write(tools.join("npm"), npm).unwrap();
+    fs::set_permissions(tools.join("npm"), fs::Permissions::from_mode(0o755)).unwrap();
+    let commit = lab.commit("exit 9", "one");
+
+    let mut config = lab.config();
+    config.build = Vec::new();
+    config.directory = "apps/blog".into();
+    config.output = "public".into();
+    config.script = Some("build:blog".into());
+    let path = std::env::var("PATH").unwrap();
+    let path = format!("{}:{path}", tools.display());
+    config.environment.insert("PATH".into(), path);
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    publisher
+        .accept(&Event::Git(commit.parse().unwrap()))
+        .unwrap();
+    let id = publisher.run_next().unwrap().unwrap();
+    let (state, report) = publisher.job(id).unwrap();
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert_eq!(lab.live(), " ci\n/apps/blog run build:blog\n");
 }
 
 #[test]

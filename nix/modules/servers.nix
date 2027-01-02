@@ -12,6 +12,8 @@ let
   # A Dockerfile is built by the publisher's own account, without root, into an
   # archive which is the release; the runtime then loads that archive.
   boxed = lib.filterAttrs (_: app: app.runtime == "dockerfile") apps;
+  nodeOf = app: if app.node == null then pkgs.nodejs else pkgs."nodejs_${app.node}";
+  inFolder = lib.types.strMatching "([A-Za-z0-9._][A-Za-z0-9._-]*(/[A-Za-z0-9._][A-Za-z0-9._-]*)*)?";
   podman = "${config.virtualisation.podman.package}/bin/podman";
   registries = pkgs.writeText "nidril-registries.conf" ''
     unqualified-search-registries = ["docker.io"]
@@ -111,7 +113,8 @@ let
     restart = [ "${config.systemd.package}/bin/systemctl" "restart" "${service name}.service" ];
     readiness = [ { type = "http"; path = app.healthPath; } ];
     builds = "${base name}/builds";
-    inherit (app) hooks;
+    inherit (app) hooks script;
+    paths = app.watched;
     desk = "${base name}/desk";
   } // lib.optionalAttrs (preparing ? ${name}) {
     before = {
@@ -368,7 +371,7 @@ let
       DynamicUser = true;
       WorkingDirectory = "-${root}/current";
       # A file: systemd would split a script of several lines and read its "$".
-      ExecStart = pkgs.writeShellScript unit "set -eu\n${run}";
+      ExecStart = pkgs.writeShellScript unit "set -eu\n${lib.optionalString (app.folder != "") "cd ${lib.escapeShellArg app.folder}\n"}${run}";
       EnvironmentFile = lib.optional (app.environmentFile != null) app.environmentFile ++ fromVault name;
       TimeoutStartSec = timeoutSeconds;
       NoNewPrivileges = true;
@@ -453,16 +456,31 @@ in
         memory = lib.mkDefault "2g";
       }) (lib.mkIf (config.runtime == "node") {
         # The release is the checkout without its history or npm's cache.
+        # In a repository of several packages it is kept whole: they use one another.
         build = lib.mkDefault [ "bash" "-euc" ''
-          npm ci --no-audit --no-fund
-          npm run --if-present build
+          folder=${lib.escapeShellArg (if config.folder == "" then "." else config.folder)}
+          [ -f "$folder/package.json" ] || { echo "no package.json in $folder"; exit 1; }
+          at=$folder
+          [ -f "$at/package-lock.json" ] || [ -f "$at/pnpm-lock.yaml" ] || [ -f "$at/yarn.lock" ] || at=.
+          # The version of pnpm is the one of the host, not one fetched meanwhile.
+          export pnpm_config_manage_package_manager_versions=false npm_config_manage_package_manager_versions=false
+          (
+            cd "$at"
+            if [ -f package-lock.json ]; then npm ci --no-audit --no-fund
+            elif [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile
+            elif [ -f yarn.lock ]; then yarn install --frozen-lockfile
+            else echo "no lock file: commit the one of npm, pnpm or yarn"; exit 1; fi
+          )
+          (cd "$folder" && npm run --if-present ${lib.escapeShellArg (if config.script == null then "build" else config.script)})
           rm -rf nidril-release && mkdir nidril-release
-          tar --exclude=./.git --exclude=./.npm --exclude=./nidril-release -cf - . | tar -xf - -C nidril-release
+          tar --exclude=./.git --exclude=./.npm --exclude=./.cache --exclude=./.local --exclude=./nidril-release -cf - . | tar -xf - -C nidril-release
         '' ];
         output = lib.mkDefault "nidril-release";
         # npm start runs its script through sh.
-        packages = [ pkgs.nodejs pkgs.gnutar pkgs.bash ];
-        command = lib.mkDefault [ "${pkgs.nodejs}/bin/npm" "start" ];
+        packages = [ (nodeOf config) pkgs.pnpm pkgs.yarn pkgs.gnutar pkgs.bash ];
+        command = lib.mkDefault (if config.folder == "" && config.start == "start"
+          then [ "${nodeOf config}/bin/npm" "start" ]
+          else [ "${pkgs.bash}/bin/bash" "-c" "cd ${lib.escapeShellArg (if config.folder == "" then "." else config.folder)} && exec ${nodeOf config}/bin/npm run ${lib.escapeShellArg config.start}" ]);
       }) ];
       options = {
         runtime = lib.mkOption { type = lib.types.nullOr (lib.types.enum [ "node" "dockerfile" "compose" ]); default = null; description = "node: build from the lock file, run npm start. dockerfile: build the Dockerfile without root, run the image. compose: the same with the services of the Compose file."; };
@@ -475,6 +493,8 @@ in
         source = lib.mkOption { type = lib.types.str; description = "What git clone is given."; };
         build = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Empty: found from the lock file."; };
         directory = lib.mkOption { type = lib.types.str; default = ""; };
+        folder = lib.mkOption { type = inFolder; default = ""; example = "apps/web"; description = "node: where the application is in a repository of several packages. The release holds them all, and it is started from there."; };
+        start = lib.mkOption { type = lib.types.str; default = "start"; description = "node: the script of package.json that starts it."; };
         output = lib.mkOption { type = lib.types.str; default = "dist"; description = "What is run. Self-contained, without links."; };
         packages = lib.mkOption { type = lib.types.listOf lib.types.package; default = [ ]; description = "Tools to build and run it."; };
         command = lib.mkOption { type = lib.types.nonEmptyListOf lib.types.str; description = "Run in the release; listens on $PORT, on the loopback."; };
@@ -495,6 +515,9 @@ in
           default = { };
           description = "Secret addresses that publish it, by name: the SHA-256 of what follows /hooks/git?deploy=.";
         };
+        script = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; example = "build:web"; description = "The script of package.json that builds, when the build is found from the lock file."; };
+        node = lib.mkOption { type = lib.types.nullOr (lib.types.enum [ "22" "24" "26" ]); default = null; description = "Version of Node, the one of nixpkgs otherwise."; };
+        watched = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; example = [ "apps/web" ]; description = "A push that changes none of these publishes nothing. Empty: any push does."; };
         secretsDirectory = lib.mkOption { type = lib.types.str; description = "Holds the webhook secret."; };
         timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 900; };
         startSeconds = lib.mkOption { type = lib.types.ints.positive; default = 60; };

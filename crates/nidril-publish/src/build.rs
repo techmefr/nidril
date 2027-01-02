@@ -165,6 +165,33 @@ fn within(tree: &Path, path: &Path) -> Outcome<PathBuf> {
     Ok(real)
 }
 
+fn names(directory: &Path) -> Outcome<Vec<String>> {
+    Ok(fs::read_dir(directory)?
+        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+        .collect::<std::io::Result<Vec<_>>>()?)
+}
+
+/// What builds `directory`. In a repository of several packages, the lock file is
+/// often that of all of them, further up.
+fn found(tree: &Path, directory: &Path, script: Option<&str>) -> Outcome<Vec<String>> {
+    let tree = fs::canonicalize(tree)?;
+    let mut files = names(directory)?;
+    let mut above = String::new();
+    let parents = directory.ancestors().skip(1);
+    for parent in parents.take_while(|parent| parent.starts_with(&tree)) {
+        if detect::is_locked(&files.iter().map(String::as_str).collect::<Vec<_>>()) {
+            break;
+        }
+        above += "../";
+        let more = names(parent)?;
+        files.extend(more.into_iter().filter(|name| detect::is_locked(&[name])));
+    }
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let above = (!above.is_empty()).then_some(above.as_str());
+    let script = script.unwrap_or(detect::USUAL);
+    Ok(detect::command_from(&files, script, above)?)
+}
+
 /// Run the build; return the directory it produced.
 pub fn run(
     config: &Config,
@@ -176,10 +203,7 @@ pub fn run(
     let log = fs::File::create(log)?;
     let directory = within(tree, &tree.join(&config.directory))?;
     let build = if config.build.is_empty() {
-        let names = fs::read_dir(&directory)?
-            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
-            .collect::<std::io::Result<Vec<_>>>()?;
-        detect::command(&names.iter().map(String::as_str).collect::<Vec<_>>())?
+        found(tree, &directory, config.script.as_deref())?
     } else {
         config.build.clone()
     };

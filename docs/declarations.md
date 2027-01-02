@@ -105,6 +105,18 @@ The application itself goes on: the webhook of the forge, its probes and the ren
 the certificate still work, and these answers are not counted as its errors, so no alert
 is sent about them.
 
+### Requests and headers
+
+    proxy shop 50 60
+    header shop X-Frame-Options DENY
+    unheader shop X-Frame-Options
+
+`proxy` bounds what a visitor sends, in megabytes, and how long the application may take
+to answer, in seconds: beyond, the answer is 413 or 504. `proxy shop none` goes back to
+the usual bounds. `header` adds one to every answer, in place of the application's own, up
+to 30. Cookies and the headers the server writes itself are refused, like `$` and `\` in a
+value.
+
 ## Visitors
 
     limit shop 120

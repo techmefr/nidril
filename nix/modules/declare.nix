@@ -71,7 +71,7 @@ let
   };
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
-  guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null) reached;
+  guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null || app.proxy or null != null || app.headers or { } != { }) reached;
   addresses = lib.mapAttrsToList domainOf images ++ map (one: one.from) sent
     ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
@@ -303,6 +303,10 @@ in
       message = "services.nidril.declare: the copies of the pages of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = (app.limit or null == null || (builtins.isInt app.limit && app.limit > 0 && app.limit <= 100000))
+        && (app.proxy or null == null || (let inherit (app.proxy) body seconds; in
+          builtins.isInt body && body > 0 && body <= 2048 && builtins.isInt seconds && seconds > 0 && seconds <= 3600))
+        && lib.all (header: builtins.match "[A-Za-z][A-Za-z0-9-]{0,63}" header != null) (builtins.attrNames (app.headers or { }))
+        && lib.all (value: lib.isString value && builtins.match "[] !\"#%-[^-~]{1,1000}" value != null) (builtins.attrValues (app.headers or { }))
         && (app.maintenance or null == null || (lib.isString app.maintenance && !lib.hasInfix "\n" app.maintenance && lib.stringLength app.maintenance < 1000))
         && lib.all (address: lib.isString address && builtins.match "[0-9a-f.:]+(/[0-9]+)?" address != null) (app.refused or [ ]);
       message = "services.nidril.declare: what the visitors of ${name} may do is not acceptable.";
@@ -442,7 +446,7 @@ in
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
-    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; }) guarded;
+    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; headers = app.headers or { }; }) guarded;
     services.nidril.requests.applications = lib.mapAttrs domainOf reached;
     services.nidril.requests.speed = lib.mapAttrs (_: app: { public = app.public or false; }) (lib.filterAttrs (_: app: app.measured or false == true) reached);
     services.nidril.vault = {

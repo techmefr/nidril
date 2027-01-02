@@ -58,6 +58,10 @@ fn only_a_plain_declaration_is_an_action() {
         "maintain blog off",
         "before shop migrate",
         "before shop none",
+        "proxy shop 50 60",
+        "proxy shop none",
+        "header shop Content-Security-Policy default-src 'self'; img-src *",
+        "unheader shop X-Frame-Options",
         "redirect blog www.example.org",
         "unredirect blog www.example.org",
         "measure blog on",
@@ -199,6 +203,18 @@ fn only_a_plain_declaration_is_an_action() {
         "previews ../shop on",
         "maintain blog",
         "before shop",
+        "proxy shop 50",
+        "proxy shop 0 60",
+        "proxy shop 2049 60",
+        "proxy shop 50 3601",
+        "proxy shop 050 60",
+        "header shop X-Frame-Options",
+        "header shop Set-Cookie a=b",
+        "header shop content-length 3",
+        "header shop X_Y a",
+        "header shop X-Y a$host",
+        "header shop X-Y a\\",
+        "header shop X-Y a\u{e9}",
         "before shop Migrate",
         "before shop a; b",
         "maintain blog off now",
@@ -382,7 +398,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,public\n"
         ),
         "{told}"
     );
@@ -515,7 +531,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -966,5 +982,36 @@ fn a_node_application_has_one_task_before_its_releases() {
         .contains("\nbefore=shop migrate"));
     run(&host, "before shop none").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("before="));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn an_application_has_bounds_and_headers_of_its_own() {
+    let (file, host) = lab("proxy");
+    run(&host, "create site blog https://forge.test/me/blog main").unwrap();
+    run(&host, "create database data").unwrap();
+    assert!(run(&host, "proxy data 50 60").is_err());
+    assert!(run(&host, "proxy blog none").is_err());
+    run(&host, "proxy blog 50 60").unwrap();
+    assert!(run(&host, "proxy blog 50 60").is_err());
+    run(&host, "header blog X-Frame-Options DENY").unwrap();
+    assert!(run(&host, "header blog X-Frame-Options DENY").is_err());
+    run(&host, "header blog x-frame-options SAMEORIGIN").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("\nproxy=blog 50 60"), "{told}");
+    assert!(told.contains("\nheader=blog x-frame-options SAMEORIGIN"));
+    assert!(!told.contains("DENY"));
+    for number in 1..30 {
+        run(&host, &format!("header blog X-{number} a")).unwrap();
+    }
+    assert!(run(&host, "header blog X-30 a").is_err());
+    run(&host, "unheader blog X-Frame-Options").unwrap();
+    assert!(run(&host, "unheader blog X-Frame-Options").is_err());
+    run(&host, "proxy blog none").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        !told.contains("proxy=") && !told.contains("rame-"),
+        "{told}"
+    );
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

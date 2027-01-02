@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'certificates', 'audit', 'firewall', 'backups', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'maintain', 'before', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'maintain', 'before', 'proxy', 'header', 'unheader', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -84,6 +84,14 @@ export function fewWords(text) {
   return isShort && new TextEncoder().encode(reason).length < 800 ? reason : null
 }
 
+const isWithin = (text, most) => /^[1-9]\d*$/.test(text) && Number(text) <= most
+export const isBody = (text) => isWithin(text, 2048)
+export const isDelay = (text) => isWithin(text, 3600)
+
+const OWN_HEADERS = ['connection', 'content-encoding', 'content-length', 'content-type', 'date', 'keep-alive', 'location', 'server', 'set-cookie', 'trailer', 'transfer-encoding', 'upgrade']
+export const isHeader = (text) => /^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(text) && !OWN_HEADERS.includes(text.toLowerCase())
+export const isHeaderValue = (text) => /^[ -~]{1,1000}$/.test(text) && !/[$\\]/.test(text)
+
 // Half of them took less: one slow build does not hide the others.
 export function usualTime(list) {
   const times = list.filter(({ state, seconds }) => state === 'succeeded' && seconds !== null).map(({ seconds }) => seconds).sort((a, b) => a - b)
@@ -113,13 +121,15 @@ export function declared(output) {
   const schedules = lines.filter((line) => line.startsWith('schedule=')).map((line) => line.slice('schedule='.length).split(' ')).filter(([name, script, pace]) => name && script && PACES.includes(pace)).map(([name, script, pace]) => ({ name, script, pace }))
   const measured = new Set(lines.filter((line) => line.startsWith('measured=')).map((line) => line.slice('measured='.length)))
   const before = new Map(lines.filter((line) => line.startsWith('before=')).map((line) => line.slice('before='.length).split(' ')))
+  const proxied = new Map(lines.map((line) => /^proxy=(\S+) (\d+) (\d+)$/.exec(line)).filter(Boolean).map(([, name, body, seconds]) => [name, { body: Number(body), seconds: Number(seconds) }]))
+  const headers = lines.map((line) => /^header=(\S+) (\S+) (.+)$/.exec(line)).filter(Boolean).map(([, name, header, value]) => ({ name, header, value }))
   const closed = new Map(lines.filter((line) => line.startsWith('maintenance=')).map((line) => /^(\S+) ?(.*)$/.exec(line.slice('maintenance='.length))).filter(Boolean).map(([, name, notice]) => [name, notice]))
   const limits = new Map(lines.filter((line) => line.startsWith('limit=')).map((line) => line.slice('limit='.length).split(' ')).map(([name, rate]) => [name, quantity(rate)]))
   const refused = lines.filter((line) => line.startsWith('refused=')).map((line) => line.slice('refused='.length).split(' ')).map(([name, address]) => ({ name, address }))
   const redirects = lines.filter((line) => line.startsWith('redirect=')).map((line) => line.slice('redirect='.length).split(' ')).map(([name, address]) => ({ name, address }))
   const isBrick = (item) => item.kind === 'brick'
   const isGroup = (item) => item.kind === 'group'
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, copied, schedules, measured, before, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item)), bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, followed, previewed, staged, kept, resized, copied, schedules, measured, before, proxied, headers, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {

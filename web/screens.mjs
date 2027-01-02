@@ -419,6 +419,7 @@ export function screens({ t, element, button, when, soon, act }) {
     },
     configuration: (row, data) => [
       panel(t('configuration'), configuration(row)),
+      ...answersPanel(data, row),
       ...copiesPanel(data, row),
       ...imagesPanel(data, row),
       ...variablesOf(data).filter((one) => !isOfForge(one) && one.agent === row.agent && ownerOf(one) === row.name).map((one) => variablesPanel(one, t(isOfPreviews(one) ? 'previewVariables' : 'secrets'))),
@@ -758,6 +759,23 @@ export function screens({ t, element, button, when, soon, act }) {
   const speedPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => speedsOf(data, agent).map((one) => [link(one.name, serviceHref({ agent, name: one.name })), ...SPEEDS.map(([kind, , told]) => graded(one, kind, told)), number(one.visits), agent]))
     return panel(t('speed'), table(t('speed'), ['service', ...SPEEDS.map(([, word]) => word), 'speedVisits', 'agent'], rows, 'noSpeed'), null, t('speedNote'))
+  }
+
+  const answersPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { proxied, headers } = facts.declared(read('declared'))
+    const canChange = ROUTED.includes(row.made?.kind) && facts.capabilities(read('capabilities')).changes.includes('proxy')
+    const bounds = proxied.get(row.name) ?? null
+    const own = headers.filter((one) => one.name === row.name)
+    if (!canChange && !bounds && !own.length) return []
+    const target = { agent: row.agent, name: row.name }
+    const forget = bounds && canChange ? [button(t('usualBounds'), () => act.change(row, `proxy ${row.name} none`, 'usualBounds'))] : []
+    const limits = pairs([[t('bodySize'), bounds ? `${number(bounds.body)} ${t('megabytes')}` : t('usual')], [t('answerDelay'), bounds ? lasting(bounds.seconds) : t('usual')]])
+    const rows = own.map(({ header, value }) => [element('b', header), element('code', value), canChange ? box('div', 'actions', button(t('configure'), () => act.header({ ...target, header, value })), button(t('unheader'), () => act.change(row, `unheader ${row.name} ${header}`, 'unheader'), 'danger')) : ''])
+    return [
+      panel(t('proxy'), limits, canChange ? box('div', 'actions', button(t('configure'), () => act.proxy({ ...target, bounds })), ...forget) : null, t('proxyNote')),
+      panel(t('headers'), table(t('headers'), ['headerName', 'headerValue', ''], rows, 'noHeader'), canChange ? button(t('header'), () => act.header(target)) : null, t('headersNote')),
+    ]
   }
 
   const speedOf = (data, row) => {

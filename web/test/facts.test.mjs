@@ -553,3 +553,13 @@ test('the task before the releases of an application is told', () => {
   assert.equal(facts.declared('shop node\nbefore=shop migrate').before.get('shop'), 'migrate')
   assert.equal(facts.declared('shop node').before.size, 0)
 })
+
+test('the bounds and headers of an application are told, and only what the host takes is sent', () => {
+  const { proxied, headers } = facts.declared("shop node\nproxy=shop 50 30\nheader=shop X-A default-src 'self'; b")
+  assert.deepEqual(proxied.get('shop'), { body: 50, seconds: 30 })
+  assert.deepEqual(headers, [{ name: 'shop', header: 'X-A', value: "default-src 'self'; b" }])
+  assert.ok(facts.isBody('2048') && facts.isDelay('3600') && facts.isHeader('X-Frame-Options') && facts.isHeaderValue('a; "b"'))
+  for (const wrong of ['0', '2049', '01', '1.5', '']) assert.ok(!facts.isBody(wrong), wrong)
+  for (const wrong of ['Set-Cookie', 'X Y', '1X', '']) assert.ok(!facts.isHeader(wrong), wrong)
+  for (const wrong of ['$host', 'a\\', 'é', '']) assert.ok(!facts.isHeaderValue(wrong), wrong)
+})

@@ -28,6 +28,26 @@ const FIREWALL: &str = "firewall";
 const SIGNIN: &str = "signin";
 const MOST_REDIRECTS: usize = 20;
 const MOST_REQUESTS: u32 = 100_000;
+const MOST_HEADERS: usize = 30;
+/// Megabytes a visitor may send at once.
+const BODIES: RangeInclusive<u32> = 1..=2048;
+/// Seconds an application may take to answer.
+const DELAYS: RangeInclusive<u32> = 1..=3600;
+/// Said by the web server itself, or by the application for each visitor.
+const OWN_HEADERS: [&str; 12] = [
+    "connection",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "keep-alive",
+    "location",
+    "server",
+    "set-cookie",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
 const MOST_REFUSED: usize = 200;
 const PREVIEWED: [&str; 4] = ["site", "node", "dockerfile", "compose"];
 const MOST_SCHEDULES: usize = 20;
@@ -292,6 +312,17 @@ pub enum Change {
         name: String,
         script: Option<String>,
     },
+    /// The megabytes of a request and the seconds of an answer, at most.
+    Proxy {
+        name: String,
+        bounds: Option<(u32, u32)>,
+    },
+    /// A header added to every answer, in place of the application's own.
+    Header {
+        name: String,
+        header: String,
+        value: Option<String>,
+    },
     /// How many requests a visitor may make in a minute, or as many as they want.
     Limit {
         name: String,
@@ -339,6 +370,26 @@ fn is_brick(role: &str, tool: &str) -> bool {
     ROLES
         .iter()
         .any(|(name, tools)| *name == role && tools.contains(&tool))
+}
+
+fn number_in(text: &str, range: RangeInclusive<u32>) -> Option<u32> {
+    let number: u32 = text.parse().ok()?;
+    (range.contains(&number) && number.to_string() == text).then_some(number)
+}
+
+fn is_header(text: &str) -> bool {
+    text.len() <= 64
+        && text.starts_with(|c: char| c.is_ascii_alphabetic())
+        && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !OWN_HEADERS.contains(&text.to_ascii_lowercase().as_str())
+}
+
+/// The web server would read more than text in "$" and "\\".
+fn is_header_value(text: &str) -> bool {
+    (1..=1000).contains(&text.len())
+        && text.bytes().all(|b| b == b' ' || b.is_ascii_graphic())
+        && !text.contains(['$', '\\'])
+        && text.trim() == text
 }
 
 /// An address, or a network written by its first one. Not half of the world.
@@ -539,6 +590,30 @@ impl Change {
                     pace: None,
                 })
             }
+            ["proxy", name, "none"] if is_name(name) => Some(Self::Proxy {
+                name: (*name).into(),
+                bounds: None,
+            }),
+            ["proxy", name, body, delay] if is_name(name) => Some(Self::Proxy {
+                name: (*name).into(),
+                bounds: Some((number_in(body, BODIES)?, number_in(delay, DELAYS)?)),
+            }),
+            ["header", name, header, value @ ..]
+                if is_name(name) && is_header(header) && is_header_value(&value.join(" ")) =>
+            {
+                Some(Self::Header {
+                    name: (*name).into(),
+                    header: (*header).into(),
+                    value: Some(value.join(" ")),
+                })
+            }
+            ["unheader", name, header] if is_name(name) && is_header(header) => {
+                Some(Self::Header {
+                    name: (*name).into(),
+                    header: (*header).into(),
+                    value: None,
+                })
+            }
             ["before", name, "none"] if is_name(name) => Some(Self::Before {
                 name: (*name).into(),
                 script: None,
@@ -703,6 +778,8 @@ impl Change {
             | Self::Limit { name, .. }
             | Self::Measure { name, .. }
             | Self::Before { name, .. }
+            | Self::Proxy { name, .. }
+            | Self::Header { name, .. }
             | Self::Maintain { name, .. }
             | Self::Follow { name, .. }
             | Self::Previews { name, .. }
@@ -852,6 +929,35 @@ impl Change {
                     return Err("too many tasks are scheduled already".into());
                 }
                 app["schedules"] = tasks.into();
+            }
+            Self::Proxy { name, bounds } => {
+                let app = reached(&mut apps, name)?;
+                let wanted =
+                    bounds.map(|(body, seconds)| json!({"body": body, "seconds": seconds}));
+                if app["proxy"] == json!(wanted) {
+                    return Err("this is already so".into());
+                }
+                app["proxy"] = json!(wanted);
+            }
+            Self::Header {
+                name,
+                header,
+                value,
+            } => {
+                let app = reached(&mut apps, name)?;
+                let mut headers = app["headers"].as_object().cloned().unwrap_or_default();
+                let before = headers.clone();
+                headers.retain(|one, _| !one.eq_ignore_ascii_case(header));
+                if let Some(value) = value {
+                    headers.insert(header.clone(), json!(value));
+                }
+                if headers == before {
+                    return Err("this is already so".into());
+                }
+                if headers.len() > MOST_HEADERS {
+                    return Err("too many headers are added already".into());
+                }
+                app["headers"] = headers.into();
             }
             Self::Before { name, script } => {
                 let app = apps
@@ -1284,6 +1390,22 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         }),
     );
     lines.extend(apps.iter().filter_map(|(name, app)| {
+        let (body, seconds) = (
+            app["proxy"]["body"].as_u64()?,
+            app["proxy"]["seconds"].as_u64()?,
+        );
+        Some(format!("proxy={name} {body} {seconds}"))
+    }));
+    lines.extend(
+        apps.iter()
+            .filter_map(|(name, app)| Some((name, app["headers"].as_object()?)))
+            .flat_map(|(name, headers)| {
+                headers.iter().filter_map(move |(header, value)| {
+                    Some(format!("header={name} {header} {}", value.as_str()?))
+                })
+            }),
+    );
+    lines.extend(apps.iter().filter_map(|(name, app)| {
         let script = app["before"].as_str()?;
         Some(format!("before={name} {script}"))
     }));
@@ -1369,6 +1491,18 @@ impl fmt::Display for Change {
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })
             }
+            Self::Proxy { name, bounds } => match bounds {
+                Some((body, seconds)) => write!(f, "proxy {name} {body} {seconds}"),
+                None => write!(f, "proxy {name} none"),
+            },
+            Self::Header {
+                name,
+                header,
+                value,
+            } => match value {
+                Some(value) => write!(f, "header {name} {header} {value}"),
+                None => write!(f, "unheader {name} {header}"),
+            },
             Self::Before { name, script } => {
                 write!(f, "before {name} {}", script.as_deref().unwrap_or("none"))
             }

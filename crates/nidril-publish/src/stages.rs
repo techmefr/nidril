@@ -6,6 +6,7 @@ use crate::{
     config::{Config, Stages},
     events::Event,
     pipeline::{field, Publisher},
+    pushed::is_label,
     Outcome,
 };
 use nidril_core::{job::JobState, Revision};
@@ -547,6 +548,9 @@ impl Publisher {
                 let seed = format!("console-{}", seconds(SystemTime::now()));
                 let (id, _) = self.accept_by(&Event::Content(seed), "console")?;
                 return Ok(format!("asked, job {id}"));
+            }
+            ["pushed", _, who, branch, after] if is_label(who) => {
+                return self.take_push(who, branch, after.parse()?);
             }
             ["thaw", _] => {
                 self.thaw()?;

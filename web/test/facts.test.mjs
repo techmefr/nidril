@@ -563,3 +563,13 @@ test('the bounds and headers of an application are told, and only what the host 
   for (const wrong of ['Set-Cookie', 'X Y', '1X', '']) assert.ok(!facts.isHeader(wrong), wrong)
   for (const wrong of ['$host', 'a\\', 'é', '']) assert.ok(!facts.isHeaderValue(wrong), wrong)
 })
+
+test('an application pushed to shows its keys, and only a public key is sent', () => {
+  const { pushed, keys } = facts.declared('shop node\npush=shop main\nkey=shop ana ssh-ed25519')
+  assert.equal(pushed.get('shop'), 'main')
+  assert.deepEqual(keys, [{ name: 'shop', label: 'ana', kind: 'ssh-ed25519' }])
+  assert.equal(facts.publicKey(' ssh-ed25519 AAAAC3Nz ana@desk\n'), 'ssh-ed25519 AAAAC3Nz')
+  for (const wrong of ['-----BEGIN OPENSSH PRIVATE KEY-----', 'ssh-rsa AAAAB3', 'ssh-ed25519 AAAA"x', '']) assert.equal(facts.publicKey(wrong), null, wrong)
+  assert.equal(facts.wizardProblem(0, { kind: 'site', source: facts.PUSHED, branch: 'main' }), null)
+  assert.equal(facts.wizardProblem(0, { kind: 'site', source: 'pushed', branch: 'main' }), 'badSource')
+})

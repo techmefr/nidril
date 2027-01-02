@@ -15,6 +15,7 @@ mod events;
 mod freeze;
 mod pages;
 mod pipeline;
+mod pushed;
 mod secrets_import;
 mod server;
 mod stages;

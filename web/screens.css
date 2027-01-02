@@ -878,6 +878,9 @@ pre.terminal {
   gap: 0.6rem;
   margin-top: 0.8rem;
 }
+.source-grid + .segmented {
+  margin-top: 0.8rem;
+}
 .source-grid button {
   min-height: 3.5rem;
   background: var(--bg);

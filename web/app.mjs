@@ -360,6 +360,14 @@ async function closeService({ agent, name, notice }) {
   await send(agent, `maintain ${name} on ${words}`.trim())
 }
 
+async function allowKey({ agent, name }) {
+  const values = await ask(`${t('allowKey')} · ${name}`, t('allowKey'), [{ name: 'keyLabel' }, { name: 'publicKey' }], t('allowKeyHelp'))
+  if (!values) return
+  const key = facts.publicKey(values.publicKey)
+  if (!facts.isScript(values.keyLabel) || !key) return toast('failed', t('refused'), t('badKey'))
+  await send(agent, `key ${name} ${values.keyLabel} ${key}`)
+}
+
 async function changeProxy({ agent, name, bounds }) {
   const fields = [{ name: 'bodySize', value: String(bounds?.body ?? 10) }, { name: 'answerDelay', value: String(bounds?.seconds ?? 60) }]
   const values = await ask(`${t('proxy')} · ${name}`, t('configure'), fields, t('proxyHelp'))
@@ -737,6 +745,7 @@ const drawn = screens({
     limit: changeLimit,
     maintain: closeService,
     proxy: changeProxy,
+    allowKey,
     header: addHeader,
     stages: changeStages,
     advance: advanceRollout,

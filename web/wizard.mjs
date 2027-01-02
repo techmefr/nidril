@@ -1,4 +1,4 @@
-import { wizardProblem } from './facts.mjs'
+import { PUSHED, wizardProblem } from './facts.mjs'
 import { CREATIONS, creationText, fullImage } from './views.mjs'
 
 const LAST = 3
@@ -42,17 +42,31 @@ export function wizard({ t, element, button, dialog, agents, kind }) {
   const isCompose = () => values.kind === 'compose'
   const containerFields = () => [text('innerPort', isDockerfile() ? 'portGiven' : null), text('dataPath', 'dataPathHelp', '/data')]
   const containerLines = () => [['innerPort', values.innerPort], ['dataPath', values.dataPath || '—']]
-  const sourceFields = () => {
+  const isPushed = () => values.source === PUSHED
+  const originField = (draw) => {
+    const ways = element('div', null, 'segmented')
+    ways.append(...[['fromForge', ''], ['fromPush', PUSHED]].map(([name, source]) => {
+      const node = button(t(name), () => {
+        if (isPushed() !== (source === PUSHED)) values.source = source
+        problem = null
+        draw()
+      })
+      node.setAttribute('aria-pressed', String(isPushed() === (source === PUSHED)))
+      return node
+    }))
+    return ways
+  }
+  const sourceFields = (draw) => {
     if (isDatabase()) return [element('p', t('databaseHelp'), 'muted')]
     if (isImage()) return [element('p', t('imageHelp'), 'muted'), text('imageName', null, 'nginx:1.27'), ...containerFields()]
-    const git = [text('source', null, 'https://'), text('branch')]
+    const git = [originField(draw), isPushed() ? element('p', t('fromPushHelp'), 'muted') : text('source', null, 'https://'), text('branch')]
     if (isCompose()) return [element('p', t('composeHelp'), 'muted'), ...git, text('entry', 'entryHelp', 'web'), text('innerPort')]
     return isDockerfile() ? [element('p', t('dockerfileHelp'), 'muted'), ...git, ...containerFields()] : git
   }
   const sourceLines = () => {
     if (isDatabase()) return []
     if (isImage()) return [['imageName', fullImage(values.imageName)], ...containerLines()]
-    const git = [['source', values.source], ['branch', values.branch || 'main']]
+    const git = [['source', isPushed() ? t('fromPush') : values.source], ['branch', values.branch || 'main']]
     if (isCompose()) return [...git, ['entry', values.entry], ['innerPort', values.innerPort]]
     return isDockerfile() ? [...git, ...containerLines()] : git
   }
@@ -68,7 +82,7 @@ export function wizard({ t, element, button, dialog, agents, kind }) {
       node.setAttribute('aria-pressed', String(one === values.kind))
       return node
     }))
-    return [kinds, ...sourceFields()]
+    return [kinds, ...sourceFields(draw)]
   }
   const runtimeStep = () => [text('name', 'badName'), ...(values.kind === 'node' ? [select('database', either), select('cache', either)] : [])]
   const hostStep = () =>

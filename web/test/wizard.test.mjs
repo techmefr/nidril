@@ -72,3 +72,18 @@ test('a Compose file says which service answers', async () => {
   submit()
   assert.deepEqual(await answer, { agent: 'web-1', action: 'create compose stack https://forge.example/me/stack main front 3000' })
 })
+
+test('code pushed from a computer needs no address', async () => {
+  const { answer, names, press, fill, submit } = open()
+  press('fromPush')
+  assert.deepEqual(names(), ['branch'])
+  press('fromForge')
+  assert.deepEqual(names(), ['source', 'branch'])
+  press('fromPush')
+  submit()
+  fill({ name: 'blog' })
+  submit()
+  submit()
+  submit()
+  assert.deepEqual(await answer, { agent: 'web-1', action: 'create site blog push main' })
+})

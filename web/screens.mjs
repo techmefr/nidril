@@ -411,7 +411,7 @@ export function screens({ t, element, button, when, soon, act }) {
       const target = { agent: row.agent, name: row.name }
       const freezing = freezesOf(data).some(isHere) ? null : box('div', 'actions', button(t('publishNow'), () => act.publish(target), 'primary'), button(t('freeze'), () => act.freeze(target)))
       const published = isBuilt ? [...freezesPanel(data, isHere), buildsPanel(data, buildsOf(data).filter(isHere), freezing), ...buildJournal(data, isHere)] : []
-      return [...published, ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
+      return [...pushPanel(data, row), ...published, ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },
     logs: (row, data) => {
       if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
@@ -760,6 +760,20 @@ export function screens({ t, element, button, when, soon, act }) {
   const speedPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => speedsOf(data, agent).map((one) => [link(one.name, serviceHref({ agent, name: one.name })), ...SPEEDS.map(([kind, , told]) => graded(one, kind, told)), number(one.visits), agent]))
     return panel(t('speed'), table(t('speed'), ['service', ...SPEEDS.map(([, word]) => word), 'speedVisits', 'agent'], rows, 'noSpeed'), null, t('speedNote'))
+  }
+
+  const pushPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { pushed, keys, routes } = facts.declared(read('declared'))
+    const branch = pushed.get(row.name)
+    if (!branch) return []
+    const host = routes.get(row.name)?.domain ?? (row.url ? new URL(row.url).hostname : row.agent)
+    const address = `ssh://nidril-push@${host}/${row.name}`
+    const canChange = facts.capabilities(read('capabilities')).changes.includes('push')
+    const rows = keys.filter((one) => one.name === row.name).map(({ label, kind }) => [element('b', label), element('code', kind), canChange ? box('div', 'actions', button(t('unkey'), () => act.change(row, `unkey ${row.name} ${label}`, 'unkey'), 'danger')) : ''])
+    const ways = pairs([[t('pushCommit'), element('code', `git push ${address} ${branch}`)], [t('pushFolder'), element('code', `nidril-deploy ${address} ${branch}`)]])
+    const allow = canChange ? button(t('allowKey'), () => act.allowKey({ agent: row.agent, name: row.name })) : null
+    return [panel(t('pushed'), ways, null, t('pushedNote')), panel(t('pushKeys'), table(t('pushKeys'), ['keyLabel', 'kind', ''], rows, 'noKey'), allow, t('pushKeysNote'))]
   }
 
   const answersPanel = (data, row) => {

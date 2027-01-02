@@ -483,6 +483,36 @@ so changing one for the other changes neither the measures nor the address.
 The previous tool is stopped, and its data stays in `/var/lib`: taking it back
 finds its history again. The history does not go from one tool to the other.
 
+## NAS
+
+A NAS of the house is read by the API of its maker: nothing is installed on it, and nothing
+is changed there. TrueNAS 25.04 or later and Unraid 7.2 or later are known.
+
+    services.nidril.nas.attic = {
+      product = "truenas";
+      host = "192.168.1.20";
+      user = "nidril";
+      keyFile = "/root/attic.key";
+      certificateFile = "/root/attic.pem";
+    };
+
+1. Make a key that only reads. On TrueNAS, a user `nidril` with the role Readonly Admin, and
+   an API key of its own. On Unraid, a key with the reading rights on the array, Docker and
+   the notifications.
+2. Write it in a file of the host, readable by root alone. It is never in the store.
+3. A NAS makes its own certificate. Save it once, from a network you trust, and compare its
+   fingerprint with the one the NAS shows:
+
+        openssl s_client -connect 192.168.1.20:443 </dev/null | openssl x509 > /root/attic.pem
+
+   No other certificate is spoken to afterwards. Without `certificateFile`, one that the
+   public authorities vouch for is expected.
+
+Every five minutes, the pools, the disks, the applications and the alerts are read, and shown
+on the Observability screen. A failing pool or disk, an application that crashed, a serious
+alert of the NAS, or a NAS that does not answer raises an alert here. A key that can also
+write is told. The containers of a NAS are shown, never driven from here.
+
 ## Limits
 
 - Applications are called from their own host: a broken domain, certificate or

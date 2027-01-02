@@ -1704,6 +1704,7 @@ export function screens({ t, element, button, when, soon, act }) {
       metricsPanel(data),
       loadsPanel(data),
       ...disksPanel(data),
+      ...nasPanel(data),
       ...spacePanels(data),
       resources(data),
       everything(data),
@@ -1793,6 +1794,27 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const DISK_BADGES = { bad: 'failed', worn: 'awaiting_approval', unknown: 'unknown', good: 'succeeded' }
+  const NAS_PRODUCTS = { truenas: 'TrueNAS', unraid: 'Unraid' }
+  const nasPanel = (data) => {
+    const now = Date.now() / 1000
+    const rows = data.agents.flatMap(({ agent }) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).nas.map((name) => {
+      const read = facts.nas(data.readings.get(facts.readingKey(agent, `nas ${name}`))?.output, now)
+      if (!read) return [element('span', t('disk_unknown'), 'badge unknown'), element('b', name), '—', '—', '—', agent]
+      const hurt = read.parts.filter(({ state }) => state !== 'good').map((one) => `${t(`nas_${one.kind}`)} ${one.name} : ${one.why}`)
+      const said = [read.answer === 'here' ? null : t(`nas_${read.answer}`), ...hurt, ...read.alerts.map(({ text }) => text), read.canWrite ? t('nasWrites') : null, read.unread.length ? t('nasUnread') : null].filter(Boolean)
+      const held = Object.entries(read.counts).filter(([, count]) => count !== null).map(([kind, count]) => `${t(`nas_${kind}`)} ${count}`)
+      return [
+        element('span', t(`disk_${read.state}`), `badge ${DISK_BADGES[read.state]}`),
+        box('div', null, element('b', name), element('small', NAS_PRODUCTS[read.product] ?? read.product, 'muted block-text')),
+        said.length ? box('div', null, ...said.map((line) => element('span', line, 'block-text'))) : '—',
+        held.join(' · ') || '—',
+        when(read.at),
+        agent,
+      ]
+    }))
+    return rows.length ? [panel(t('nasTitle'), table(t('nasTitle'), ['state', 'name', 'diskSigns', 'nasHolds', 'seen', 'agent'], rows, 'noMatch'), null, t('nasNote'))] : []
+  }
+
   const disksPanel = (data) => {
     const now = Date.now() / 1000
     const rows = data.agents.flatMap(({ agent }) => {

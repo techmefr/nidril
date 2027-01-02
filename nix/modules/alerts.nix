@@ -151,6 +151,27 @@ let
         esac
       done < <(grep -E '^(disk|array|volume) ' /var/lib/nidril-disks/status 2>/dev/null)
     ''}
+    ${lib.optionalString (config.services.nidril.nas != { }) ''
+      for told in /var/lib/nidril-nas/*; do
+        [ -f "$told" ] || continue
+        nas=''${told##*/}
+        raised=0 first=
+        while read -r kind name state why; do
+          case "$kind $state" in
+            "nas silent") problem "nas $nas" "the NAS $nas does not answer" ;;
+            "nas refused") problem "nas $nas" "the NAS $nas refuses the key of Nidril" ;;
+            "pool bad") problem "nas $nas pool $name" "$name of the NAS $nas is failing ($why)" ;;
+            "disk bad") problem "nas $nas disk $name" "the disk $name of the NAS $nas is failing ($why): replace it" ;;
+            "app bad") problem "nas $nas app $name" "$name of the NAS $nas is down ($why)" ;;
+          esac
+          if [ "$kind $name" = "alert bad" ]; then
+            raised=$((raised + 1))
+            [ -n "$first" ] || first="$state $why"
+          fi
+        done < "$told"
+        [ "$raised" = 0 ] || problem "nas $nas alerts" "the NAS $nas raises an alert: $first"
+      done
+    ''}
     ${lib.optionalString config.services.nidril.probes.enable ''
       # One call without an answer is no outage.
       seen=/var/lib/nidril-probes/status

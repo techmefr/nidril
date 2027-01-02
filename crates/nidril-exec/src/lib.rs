@@ -167,6 +167,8 @@ pub enum Action {
     Devices,
     /// The key of this host, and the line to its gateway.
     Uplink,
+    /// How a NAS of the house says it is.
+    Nas(String),
     /// The domains brought by the customers of an application.
     Domains,
     /// Keep quiet about something, or tell it again.
@@ -346,6 +348,7 @@ impl FromStr for Action {
             ["signals"] => Ok(Self::Signals),
             ["devices"] => Ok(Self::Devices),
             ["uplink"] => Ok(Self::Uplink),
+            ["nas", name] if is_name(name) => Ok(Self::Nas((*name).into())),
             ["domains"] => Ok(Self::Domains),
             ["units"] => Ok(Self::Units),
             words @ ["silence" | "unsilence", ..] => {
@@ -463,6 +466,7 @@ impl fmt::Display for Action {
             Self::Signals => f.write_str("signals"),
             Self::Devices => f.write_str("devices"),
             Self::Uplink => f.write_str("uplink"),
+            Self::Nas(name) => write!(f, "nas {name}"),
             Self::Domains => f.write_str("domains"),
             Self::Units => f.write_str("units"),
             Self::Silence(asked) => asked.fmt(f),
@@ -541,6 +545,7 @@ pub struct Executor {
     signals: Option<PathBuf>,
     network: Option<PathBuf>,
     uplink: Option<PathBuf>,
+    nas: Option<PathBuf>,
     domains: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
@@ -601,6 +606,7 @@ impl Executor {
             signals: None,
             network: None,
             uplink: None,
+            nas: None,
             domains: None,
             variables: None,
             guard: None,
@@ -798,6 +804,13 @@ impl Executor {
     /// Keep quiet about what is asked, through this directory.
     pub fn with_silences(mut self, directory: PathBuf) -> Self {
         self.silences = Some(directory);
+        self
+    }
+
+    /// Show how the NAS of the house are, from this directory.
+    #[must_use]
+    pub fn with_nas(mut self, directory: PathBuf) -> Self {
+        self.nas = Some(directory);
         self
     }
 
@@ -1259,6 +1272,9 @@ impl Executor {
             + self.signals.as_ref().map_or("", |_| "\nsignals=on")
             + self.network.as_ref().map_or("", |_| "\ndevices=on")
             + self.uplink.as_ref().map_or("", |_| "\nuplink=on")
+            + &self.nas.as_deref().map_or_else(String::new, |directory| {
+                format!("\nnas={}", Self::reported(Some(directory)).join(","))
+            })
             + self.domains.as_ref().map_or("", |_| "\ndomains=on")
             + self.rules.as_ref().map_or("", |_| "\nrules=on\ndraws=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
@@ -1325,6 +1341,7 @@ impl Executor {
             Action::Signals => return Self::report(self.signals.as_deref(), STATUS),
             Action::Devices => return Self::report(self.network.as_deref(), STATUS),
             Action::Uplink => return Self::report(self.uplink.as_deref(), STATUS),
+            Action::Nas(name) => return Self::report(self.nas.as_deref(), name),
             Action::Domains => return Self::report(self.domains.as_deref(), STATUS),
             Action::Silence(asked) => {
                 let directory = self.silences.as_deref();
@@ -1457,6 +1474,7 @@ impl Executor {
             | Action::Signals
             | Action::Devices
             | Action::Uplink
+            | Action::Nas(_)
             | Action::Domains
             | Action::Silence(_)
             | Action::Accounts

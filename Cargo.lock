@@ -327,6 +327,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nidril-nas"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "rcgen",
+ "rustls",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nidril-net"
 version = "0.1.0"
 dependencies = [

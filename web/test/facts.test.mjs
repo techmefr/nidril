@@ -957,3 +957,15 @@ test('the line of a hidden host is up while it is heard of', () => {
   assert.deepEqual(relayed, [{ name: 'photos', domain: 'photos.example', device: 'home', how: 'https' }])
   assert.equal(uplink, 'gateway')
 })
+
+test('a NAS is as well as the worst of what it says', () => {
+  const said = 'nas truenas here 1000\nkey writes\npools 2\npool tank bad degraded:42%\npool boot good online\ndisks 4\nalerts 1\nalert worn Update the keys\nunread apps'
+  const read = facts.nas(said, 1100)
+  assert.equal(read.state, 'bad')
+  assert.ok(read.canWrite)
+  assert.deepEqual([read.counts, read.unread, read.alerts], [{ pools: 2, disks: 4, apps: null, alerts: 1 }, ['apps'], [{ state: 'worn', text: 'Update the keys' }]])
+  assert.equal(facts.nas(said, 9000).state, 'unknown')
+  assert.equal(facts.nas('nas unraid silent 1000', 1100).state, 'bad')
+  assert.equal(facts.nas('nothing', 1100), null)
+  assert.ok(facts.measures('a', 'nas=attic').some(({ action }) => action === 'nas attic'))
+})

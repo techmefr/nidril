@@ -110,6 +110,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      nas = import ./nix/tests/nas.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       uplink = import ./nix/tests/uplink.nix {
         inherit pkgs;
         module = self.nixosModules.default;

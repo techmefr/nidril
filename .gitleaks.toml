@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "A password nobody has, which the registry has to refuse"
+regexTarget = "line"
+regexes = ['''-u "\$name:none" "https://''']

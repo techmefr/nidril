@@ -294,6 +294,10 @@ in
       assertion = lib.isBool (app.signin or false);
       message = "services.nidril.declare: whether ${name} asks for the sign-in is not said plainly.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = app.among or [ ] == [ ] || ((app.signin or false) && lib.isList app.among
+        && lib.all (group: lib.isString group && builtins.match "[a-z][a-z0-9-]{0,39}" group != null) app.among);
+      message = "services.nidril.declare: the groups ${name} opens to are not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.before or null == null
         || (app.kind == "node" && lib.isString app.before && builtins.match "[a-z][a-z0-9-]{0,39}" app.before != null);
       message = "services.nidril.declare: the task before the releases of ${name} is not acceptable.";
@@ -549,7 +553,7 @@ in
     services.nidril.signin = {
       enable = lib.mkIf (of "brick" ? signin) true;
       tool = lib.mkIf (of "brick" ? signin) (of "brick").signin.tool;
-      joined = lib.mapAttrs (name: app: { domain = domainOf name app; hook = published ? ${name}; isProxied = app.kind != "site"; }) joined;
+      joined = lib.mapAttrs (name: app: { domain = domainOf name app; hook = published ? ${name}; isProxied = app.kind != "site"; groups = app.among or [ ]; }) joined;
     };
     services.nidril.logs = {
       enable = lib.mkIf (of "brick" ? logs) true;

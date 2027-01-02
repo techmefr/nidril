@@ -1001,23 +1001,24 @@ export function screens({ t, element, button, when, soon, act }) {
   const addressesPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => {
       const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
-      const { items, routes, joined, previewed, closed, limits, refused } = facts.declared(read('declared'))
+      const { items, routes, joined, among, previewed, closed, limits, refused } = facts.declared(read('declared'))
       const { changes } = facts.capabilities(read('capabilities'))
       return items.filter((item) => ROUTED.includes(item.kind)).map((item) => {
         const route = routes.get(item.name) ?? { domain: null, isPublic: false }
         const reach = element('span', t(route.isPublic ? 'reach_public' : 'reach_private'), `badge ${route.isPublic ? 'unknown' : ''}`)
         const edit = changes.includes('route') ? button(t('route'), () => act.route({ agent, name: item.name, kind: item.kind, ...route, mayPublish: changes.includes('public') })) : ''
         const isJoined = joined.has(item.name)
-        const verb = isJoined ? 'leave' : 'join'
-        const sign = isJoined || changes.includes('join') ? button(t(verb), () => act.change({ name: item.name, agent }, `${verb} ${item.name}`, verb)) : ''
-        const access = box('span', null, reach, ...(closed.has(item.name) ? [' ', element('span', t('closed'), 'badge failed')] : []), ...(isJoined ? [' ', element('span', t('join_signin'), 'badge succeeded')] : []), ...(limits.has(item.name) ? [' ', element('span', t('atMost').replace('{count}', limits.get(item.name)), 'badge')] : []), ...(refused.some((one) => one.name === item.name) ? [' ', element('span', t('refusedCount').replace('{count}', refused.filter((one) => one.name === item.name).length), 'badge')] : []))
+        const groups = among.get(item.name) ?? []
+        const ask = changes.includes('join') ? button(t(isJoined ? 'admitted' : 'join'), () => act.join({ agent, name: item.name, isJoined, groups })) : ''
+        const leave = isJoined ? button(t('leave'), () => act.change({ name: item.name, agent }, `leave ${item.name}`, 'leave')) : ''
+        const access = box('span', null, reach, ...(closed.has(item.name) ? [' ', element('span', t('closed'), 'badge failed')] : []), ...(isJoined ? [' ', element('span', [t('join_signin'), ...groups].join(' · '), 'badge succeeded')] : []), ...(limits.has(item.name) ? [' ', element('span', t('atMost').replace('{count}', limits.get(item.name)), 'badge')] : []), ...(refused.some((one) => one.name === item.name) ? [' ', element('span', t('refusedCount').replace('{count}', refused.filter((one) => one.name === item.name).length), 'badge')] : []))
         const more = changes.includes('redirect') ? button(t('redirect'), () => act.redirect({ agent, name: item.name, address: route.domain ?? t('defaultAddress') })) : ''
         const slow = changes.includes('limit') ? button(t('limit'), () => act.limit({ agent, name: item.name, rate: limits.get(item.name) ?? null })) : ''
         const refuse = changes.includes('refuse') ? button(t('refuse'), () => act.refuse({ agent, name: item.name })) : ''
         const shut = closed.has(item.name) ? button(t('maintainOff'), () => act.change({ name: item.name, agent }, `maintain ${item.name} off`, 'maintainOff')) : changes.includes('maintain') ? button(t('maintain'), () => act.maintain({ agent, name: item.name })) : ''
         const isPreviewed = previewed.has(item.name)
         const branches = PREVIEWED.includes(item.kind) && changes.includes('previews') ? button(t(isPreviewed ? 'previewsOff' : 'previewsOn'), () => act.change({ name: item.name, agent }, `previews ${item.name} ${isPreviewed ? 'off' : 'on'}`, isPreviewed ? 'previewsOff' : 'previewsOn')) : ''
-        return [element('b', item.name), route.domain ?? t('defaultAddress'), access, agent, box('div', 'actions', edit, more, sign, slow, refuse, shut, branches)]
+        return [element('b', item.name), route.domain ?? t('defaultAddress'), access, agent, box('div', 'actions', edit, more, ask, leave, slow, refuse, shut, branches)]
       })
     })
     return panel(t('addresses'), table(t('addresses'), ['service', 'address', 'access', 'agent', ''], rows, 'noAddress'), null, t('addressesNote'))

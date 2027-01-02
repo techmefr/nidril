@@ -48,6 +48,12 @@ let
           defaultText = "services.nidril.certificate";
           description = "Name of a security.acme certificate covering the domain. Without one, plain HTTP.";
         };
+        groups = lib.mkOption {
+          type = lib.types.listOf (lib.types.strMatching "[a-z][a-z0-9-]{0,39}");
+          default = [ ];
+          example = [ "editors" ];
+          description = "With the sign-in, only who is in one of these groups comes in. Without any, whoever signs in.";
+        };
         signin = lib.mkOption {
           type = lib.types.bool;
           default = cfg.signin.enable && !(app.hasAccounts or true);

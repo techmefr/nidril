@@ -641,3 +641,12 @@ test('the copy of the key is proven, not proven, or not told by an older host', 
   assert.deepEqual([told('key=-\n').isKeyKnown, told('key=-\n').keyAt], [true, null])
   assert.equal(told('').isKeyKnown, false)
 })
+
+test('an application opens to some groups, or to whoever signs in', () => {
+  const { joined, among } = facts.declared('shop node\nwiki image\njoin=shop\njoin=wiki\namong=wiki editors,writers\namong=odd')
+  assert.deepEqual([...joined], ['shop', 'wiki'])
+  assert.deepEqual([...among], [['wiki', ['editors', 'writers']]])
+  assert.deepEqual(facts.circles(' writers, editors writers '), ['editors', 'writers'])
+  assert.deepEqual(facts.circles(''), [])
+  for (const wrong of ['Editors', 'a&b', '-a', 'a b c d e f g h i']) assert.equal(facts.circles(wrong), null)
+})

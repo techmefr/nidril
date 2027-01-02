@@ -12,6 +12,7 @@ pkgs.testers.runNixOSTest {
       metrics.enable = true;
       probes.enable = true;
       signin = { enable = true; tool = "authelia"; };
+      apps.gatus.groups = [ "editors" ];
       backup.enable = true;
     };
     # No authority answers there: a temporary certificate is served.
@@ -72,7 +73,14 @@ pkgs.testers.runNixOSTest {
         code, end = browse("ana", METRICS)
         assert code == "200" and end == METRICS, (code, end)
         machine.succeed("grep -q resultType /tmp/page")
-        assert browse("ana", "https://probes.home.test/")[1] == "https://probes.home.test/"
+        assert browse("ana", "https://probes.home.test/")[0] == "403"
+        machine.succeed("nidril-signin group ana editors")
+        assert browse("ana", "https://probes.home.test/") == ["200", "https://probes.home.test/"]
+
+    with subtest("out of the group, the application closes, and the others stay open"):
+        machine.succeed("nidril-signin ungroup ana editors")
+        assert browse("ana", "https://probes.home.test/")[0] == "403"
+        assert browse("ana", METRICS) == ["200", METRICS]
 
     with subtest("several people are invited in a row"):
         for who in ["bob", "eve", "joe", "kim", "lea", "max"]:

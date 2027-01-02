@@ -98,7 +98,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Requests limited and addresses refused, application by application
 - [x] Newer images told, and taken at night after a backup
 - [x] A .env file imported whole, without showing a value
-- [ ] Applications opened to some groups of the sign-in only
+- [x] Applications opened to some groups of the sign-in only
 - [x] Journals kept longer and searched, by a tool that can be changed
 - [x] Load of the host over time, by a tool that can be changed
 - [x] Requests, failures and duration of each application, with an alert

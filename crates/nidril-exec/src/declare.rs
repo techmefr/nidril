@@ -3,7 +3,7 @@
 
 use crate::stages::is_reason;
 use serde_json::{json, Map, Value};
-use std::{fmt, fs, io, net::IpAddr, ops::RangeInclusive, path::Path};
+use std::{collections::BTreeSet, fmt, fs, io, net::IpAddr, ops::RangeInclusive, path::Path};
 
 /// Where ports of declared applications start: two for each.
 const FIRST_PORT: u64 = 8600;
@@ -26,6 +26,7 @@ impl Kind {
 /// The one entry that holds the ports opened from the console.
 const FIREWALL: &str = "firewall";
 const SIGNIN: &str = "signin";
+const MOST_CIRCLES: usize = 8;
 const MOST_REDIRECTS: usize = 20;
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_HEADERS: usize = 30;
@@ -309,6 +310,8 @@ pub enum Change {
     Join {
         name: String,
         is_joined: bool,
+        /// Only who is in one of these groups comes in. Without any, whoever signs in.
+        groups: Vec<String>,
     },
     /// A page that tells anyone whether chosen applications answer.
     StatusPage(String),
@@ -713,6 +716,24 @@ fn is_digest(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Groups of people, as the sign-in names them. Sorted, so that the same ones are
+/// always written the same way.
+fn circles(text: &str) -> Option<Vec<String>> {
+    let named: Vec<&str> = text.split(',').collect();
+    let groups: BTreeSet<String> = named.iter().map(|one| (*one).to_string()).collect();
+    (named.len() <= MOST_CIRCLES
+        && groups.len() == named.len()
+        && named.iter().all(|one| is_script(one)))
+    .then(|| groups.into_iter().collect())
+}
+
+fn circles_of(app: &Value) -> Vec<String> {
+    let groups = app["among"].as_array().into_iter().flatten();
+    groups
+        .filter_map(|one| one.as_str().map(String::from))
+        .collect()
+}
+
 /// The name of a script, which is also part of the name of a unit.
 fn is_script(text: &str) -> bool {
     text.len() <= 40
@@ -820,6 +841,12 @@ impl Change {
             [word @ ("join" | "leave"), name] if is_name(name) => Some(Self::Join {
                 name: (*name).into(),
                 is_joined: *word == "join",
+                groups: Vec::new(),
+            }),
+            ["join", name, "for", groups] if is_name(name) => Some(Self::Join {
+                name: (*name).into(),
+                is_joined: true,
+                groups: circles(groups)?,
             }),
             ["schedule", name, script, pace]
                 if is_name(name) && is_script(script) && PACES.contains(pace) =>
@@ -1241,15 +1268,20 @@ impl Change {
                 }
                 app["redirects"] = json!(kept);
             }
-            Self::Join { name, is_joined } => {
+            Self::Join {
+                name,
+                is_joined,
+                groups,
+            } => {
                 if *is_joined && !allowed.has_signin {
                     return Err("there is no sign-in on this host".into());
                 }
                 let app = reached(&mut apps, name)?;
-                if (app["signin"] == true) == *is_joined {
+                if (app["signin"] == true) == *is_joined && circles_of(app) == *groups {
                     return Err("this is already so".into());
                 }
                 app["signin"] = json!(is_joined);
+                app["among"] = json!(groups);
             }
             Self::Announce {
                 page,
@@ -1895,6 +1927,10 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["signin"] == true)
             .map(|(name, _)| format!("join={name}")),
     );
+    lines.extend(apps.iter().filter_map(|(name, app)| {
+        let groups = circles_of(app);
+        (!groups.is_empty()).then(|| format!("among={name} {}", groups.join(",")))
+    }));
     lines.extend(apps.iter().flat_map(|(name, app)| {
         groups_of(app)
             .into_iter()
@@ -2116,8 +2152,16 @@ impl fmt::Display for Change {
                 let word = if *is_shared { "share" } else { "unshare" };
                 write!(f, "{word} {group} {name}")
             }
-            Self::Join { name, is_joined } => {
-                write!(f, "{} {name}", if *is_joined { "join" } else { "leave" })
+            Self::Join {
+                name,
+                is_joined,
+                groups,
+            } => {
+                write!(f, "{} {name}", if *is_joined { "join" } else { "leave" })?;
+                if groups.is_empty() {
+                    return Ok(());
+                }
+                write!(f, " for {}", groups.join(","))
             }
             Self::Schedule { name, script, pace } => match pace {
                 Some(pace) => write!(f, "schedule {name} {script} {pace}"),

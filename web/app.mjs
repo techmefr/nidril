@@ -355,6 +355,16 @@ async function changeLimit({ agent, name, rate }) {
   await send(agent, `limit ${name} ${wanted || 'none'}`)
 }
 
+// Who signs in comes in, or only some groups of them.
+async function requireSignin({ agent, name, isJoined, groups }) {
+  const title = t(isJoined ? 'admitted' : 'join')
+  const values = await ask(`${title} · ${name}`, title, [{ name: 'circles', value: groups.join(', '), optional: true }], t('circlesHelp'))
+  if (!values) return
+  const wanted = facts.circles(values.circles)
+  if (wanted === null) return toast('failed', t('refused'), t('badCircles'))
+  await send(agent, wanted.length ? `join ${name} for ${wanted.join(',')}` : `join ${name}`)
+}
+
 async function closeService({ agent, name, notice }) {
   const values = await ask(`${t('maintain')} · ${name}`, t('maintain'), [{ name: 'notice', value: notice ?? '', optional: true }], t('maintainHelp'))
   if (!values) return
@@ -924,6 +934,7 @@ const drawn = screens({
     route: changeRoute,
     port: changePort,
     limit: changeLimit,
+    join: requireSignin,
     maintain: closeService,
     proxy: changeProxy,
     allowKey,

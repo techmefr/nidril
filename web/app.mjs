@@ -920,11 +920,13 @@ async function dropRelease({ agent, name, release }) {
   if (await ask(`${t('drop')} · ${name}`, t('drop'), [], `${name} · ${agent}\n${t('dropHelp')}`)) await orderRollout(agent, `drop ${name} ${release}`, 'pages')
 }
 
-async function chooseBefore({ agent, name, script, isImage }) {
-  const values = await ask(`${t('before')} · ${name}`, t('before'), [{ name: 'script', value: script ?? 'migrate' }], t(isImage ? 'imageTaskHelp' : 'beforeHelp'))
+const USUAL_TASKS = { before: 'migrate', after: 'warm' }
+
+async function chooseAround({ agent, name, when, script, isImage }) {
+  const values = await ask(`${t(`${when}Title`)} · ${name}`, t('before'), [{ name: 'script', value: script ?? USUAL_TASKS[when] }], t(isImage ? 'imageTaskHelp' : `${when}Help`))
   if (!values) return
   if (!facts.isScript(values.script)) return toast('failed', t('refused'), t('badScript'))
-  await send(agent, `before ${name} ${values.script}`)
+  await send(agent, `${when} ${name} ${values.script}`)
 }
 
 async function scheduleTask({ agent, name, isImage }) {
@@ -1618,7 +1620,7 @@ const drawn = screens({
     copies: changeCopies,
     refresh: refreshPage,
     schedule: scheduleTask,
-    before: chooseBefore,
+    around: chooseAround,
     redirect: redirectAddress,
     refuse: refuseVisitor,
     decide: decideFlaw,

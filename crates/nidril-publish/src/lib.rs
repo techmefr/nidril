@@ -4,7 +4,6 @@
 
 mod access;
 mod artifact;
-mod before;
 mod build;
 mod builds;
 mod check;
@@ -22,9 +21,10 @@ mod server;
 mod signals;
 mod stages;
 mod statuses;
+mod tasks;
 
 pub use access::{Access, LINK_HOURS, TOKEN_DAYS};
-pub use config::{Before, Config, Copies, Pages, Previews, Probe, Secrets, Stages};
+pub use config::{After, Before, Config, Copies, Pages, Previews, Probe, Secrets, Stages};
 pub use events::{Event, Rejected};
 pub use freeze::Freeze;
 pub use pipeline::{Publisher, RELEASE_FILE};

@@ -119,6 +119,7 @@ confirmed, then everything is, in one go, or nothing.
 | `cache` | `node` | `true` for a cache of its own |
 | `build` | `site`, `node` | `folder`, `script`, `result`, `start`, `node`, `watch` |
 | `before` | `node`, `dockerfile` | The task run before each release |
+| `after` | `node`, `dockerfile` | The task run once a release is served |
 | `tasks` | `node`, `dockerfile` | Tasks, and how often each runs |
 | `sleep` | `node` | Minutes without visitors before it is stopped |
 | `variables` | all | Names to fill in, and what each is for. Never a value |

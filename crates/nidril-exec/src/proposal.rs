@@ -45,6 +45,7 @@ struct Recipe {
     #[serde(default)]
     build: BTreeMap<String, String>,
     before: Option<String>,
+    after: Option<String>,
     #[serde(default)]
     tasks: BTreeMap<String, String>,
     sleep: Option<u16>,
@@ -131,6 +132,12 @@ fn changes(recipe: &Recipe, name: &str, source: &str, branch: &str) -> Result<Ve
             .before
             .iter()
             .map(|script| format!("before {name} {script}")),
+    );
+    asked.extend(
+        recipe
+            .after
+            .iter()
+            .map(|script| format!("after {name} {script}")),
     );
     let tasks = recipe.tasks.iter();
     asked.extend(tasks.map(|(script, pace)| format!("schedule {name} {script} {pace}")));

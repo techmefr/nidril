@@ -365,7 +365,7 @@ impl Publisher {
         if let Err(e) = self.call_off(stages) {
             eprintln!("the copy beside was not removed: {e}");
         }
-        Ok(format!("{}\nshare={WHOLE}", rollout.report))
+        Ok(self.follow(job.id, format!("{}\nshare={WHOLE}", rollout.report)))
     }
 
     pub(crate) fn abandon(&self, release: &Revision) -> Outcome<String> {

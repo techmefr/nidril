@@ -252,6 +252,14 @@ journal of the publication shows what it said. It runs again with the next try, 
 to bear that. Going back to an older release does not undo it, and a preview never runs
 it.
 
+#### After a release
+
+    after.run = "npm run warm";
+
+It runs from the release once everyone is served by it, with the same variables. A failure,
+or more than `after.timeoutSeconds` (600), undoes nothing: the publication says
+`after=failed`, and its journal shows why. If the host stops meanwhile, it is not run again.
+
 Public variables go in `environment`, secret ones in `environmentFile`, a file
 kept on the host. The output must be self-contained and hold no symbolic link.
 The forge posts to `/hooks/git`, signed with the `webhook` secret.

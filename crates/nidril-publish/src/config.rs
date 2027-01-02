@@ -81,6 +81,9 @@ pub struct Config {
     /// What to do before a release is served. A preview does none of it.
     #[serde(default)]
     pub before: Option<Before>,
+    /// What to do once a release is served to everyone. A preview does none of it.
+    #[serde(default)]
+    pub after: Option<After>,
     /// Publish every other branch of the repository beside the live site.
     #[serde(default)]
     pub previews: Option<Previews>,
@@ -186,6 +189,17 @@ pub struct Stages {
 pub struct Before {
     /// Where the release to come is put meanwhile.
     pub root: PathBuf,
+    /// Run without a shell.
+    pub run: Vec<String>,
+    /// What it said, for the journal of the publication.
+    pub log: PathBuf,
+    pub seconds: u64,
+}
+
+/// Run from a release once it is served. A failure changes nothing of it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct After {
     /// Run without a shell.
     pub run: Vec<String>,
     /// What it said, for the journal of the publication.
@@ -359,6 +373,7 @@ impl Config {
             hooks: BTreeMap::new(),
             desk: None,
             before: None,
+            after: None,
             restart: previews.command("start", name),
             readiness: match previews.run.is_empty() {
                 true => Vec::new(),

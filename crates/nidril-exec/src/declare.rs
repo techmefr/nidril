@@ -484,6 +484,11 @@ pub enum Change {
         name: String,
         script: Option<String>,
     },
+    /// Run a script of each release once it is served, or none.
+    After {
+        name: String,
+        script: Option<String>,
+    },
     /// Let the holder of this public key push to it, or no longer.
     Key {
         name: String,
@@ -1417,6 +1422,14 @@ impl Change {
                 name: (*name).into(),
                 script: Some((*script).into()),
             }),
+            ["after", name, "none"] if is_name(name) => Some(Self::After {
+                name: (*name).into(),
+                script: None,
+            }),
+            ["after", name, script] if is_name(name) && is_script(script) => Some(Self::After {
+                name: (*name).into(),
+                script: Some((*script).into()),
+            }),
             ["previews", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Previews {
                 name: (*name).into(),
                 is_on: *word == "on",
@@ -1700,6 +1713,7 @@ impl Change {
             | Self::Indicate { name, .. }
             | Self::Forward { name, .. }
             | Self::Before { name, .. }
+            | Self::After { name, .. }
             | Self::Proxy { name, .. }
             | Self::Key { name, .. }
             | Self::Sleep { name, .. }
@@ -1760,6 +1774,7 @@ impl Change {
                     | Self::Compose { .. }
                     | Self::Recipe { .. }
                     | Self::Before { .. }
+                    | Self::After { .. }
                     | Self::Schedule { .. }
                     | Self::Sleep { .. }
                     | Self::Attach {
@@ -2422,6 +2437,18 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["before"] = json!(script);
+            }
+            Self::After { name, script } => {
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| TASKED.iter().any(|kind| app["kind"] == *kind))
+                    .ok_or(
+                        "only a Node application or a Dockerfile has a task after its releases",
+                    )?;
+                if app["after"].as_str() == script.as_deref() {
+                    return Err("this is already so".into());
+                }
+                app["after"] = json!(script);
             }
             Self::Previews { name, is_on } => {
                 let port = free_port(apps);
@@ -3411,10 +3438,12 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
                 })
             }),
     );
-    lines.extend(apps.iter().filter_map(|(name, app)| {
-        let script = app["before"].as_str()?;
-        Some(format!("before={name} {script}"))
-    }));
+    for when in ["before", "after"] {
+        lines.extend(apps.iter().filter_map(|(name, app)| {
+            let script = app[when].as_str()?;
+            Some(format!("{when}={name} {script}"))
+        }));
+    }
     lines.extend(apps.iter().filter_map(|(name, app)| {
         let notice = app["maintenance"].as_str()?;
         Some(format!("maintenance={name} {notice}").trim_end().into())
@@ -3663,6 +3692,9 @@ impl fmt::Display for Change {
             },
             Self::Before { name, script } => {
                 write!(f, "before {name} {}", script.as_deref().unwrap_or("none"))
+            }
+            Self::After { name, script } => {
+                write!(f, "after {name} {}", script.as_deref().unwrap_or("none"))
             }
             Self::Maintain { name, notice } => match notice.as_deref() {
                 None => write!(f, "maintain {name} off"),

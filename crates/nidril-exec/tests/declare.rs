@@ -497,7 +497,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,after,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach,public\n"
         ),
         "{told}"
     );
@@ -634,7 +634,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,after,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,reach\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1152,7 +1152,7 @@ fn an_application_is_closed_for_a_while_with_a_few_words() {
 }
 
 #[test]
-fn a_node_application_has_one_task_before_its_releases() {
+fn a_node_application_has_one_task_before_its_releases_and_one_after() {
     let (file, host) = lab("before");
     run(&host, "create site blog https://forge.test/me/blog main").unwrap();
     run(&host, "create node shop https://forge.test/me/shop main").unwrap();
@@ -1165,6 +1165,15 @@ fn a_node_application_has_one_task_before_its_releases() {
         .contains("\nbefore=shop migrate"));
     run(&host, "before shop none").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("before="));
+    assert!(run(&host, "after blog warm").is_err());
+    assert!(run(&host, "after shop none").is_err());
+    assert!("after shop warm; id".parse::<Action>().is_err());
+    run(&host, "after shop warm").unwrap();
+    assert!(run(&host, "after shop warm").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("\nafter=shop warm") && !told.contains("before="));
+    run(&host, "after shop none").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("after="));
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
 

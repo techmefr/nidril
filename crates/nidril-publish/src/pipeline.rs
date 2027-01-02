@@ -377,7 +377,7 @@ impl Publisher {
         // Kept before activating: a restart needs to know what was being done.
         store.set_output(job.id, &provenance)?;
         self.activate(&output, release)?;
-        Ok(provenance)
+        Ok(self.follow(job.id, provenance))
     }
 
     /// Publish a release of another environment as it is: nothing is built.
@@ -400,7 +400,7 @@ impl Publisher {
         }
         store.set_output(job.id, &provenance)?;
         self.activate(&artifact, release)?;
-        Ok(provenance)
+        Ok(self.follow(job.id, provenance))
     }
 
     /// The digest of an artifact, refused if it holds a secret.

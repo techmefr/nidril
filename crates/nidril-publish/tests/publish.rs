@@ -1,8 +1,8 @@
 use aws_lc_rs::hmac;
 use nidril_core::job::JobState;
 use nidril_publish::{
-    serve, Access, Before, Config, Copies, Event, Previews, Probe, Publisher, Rejected, Secrets,
-    RELEASE_FILE,
+    serve, Access, After, Before, Config, Copies, Event, Previews, Probe, Publisher, Rejected,
+    Secrets, RELEASE_FILE,
 };
 use std::os::unix::fs::PermissionsExt;
 use std::{
@@ -2411,6 +2411,46 @@ fn a_release_is_served_only_once_its_task_before_succeeded() {
         assert!(told.contains(&format!("from {page}, live ")), "{told}");
         assert!(!root.exists());
     }
+}
+
+#[test]
+fn a_task_after_a_release_finds_it_served_and_its_failure_undoes_nothing() {
+    let lab = Lab::new();
+    let mut config = lab.config();
+    let (log, task) = (lab.dir.join("after.log"), lab.dir.join("task.sh"));
+    let script = format!(
+        "{{ echo \"served $(cat {}/current/index.html)\"; ! grep two {}/current/index.html; }} > {} 2>&1\n",
+        config.root.display(),
+        config.root.display(),
+        log.display()
+    );
+    fs::write(&task, script).unwrap();
+    config.after = Some(After {
+        run: vec!["sh".into(), task.to_str().unwrap().into()],
+        log: log.clone(),
+        seconds: 5,
+    });
+    let publisher = Publisher::new(config, lab.secrets()).unwrap();
+    let publish = |commit: &str| {
+        let event = Event::Git(commit.parse().unwrap());
+        let (id, _) = publisher.accept(&event).unwrap();
+        publisher.run_next().unwrap();
+        publisher.job(id).unwrap()
+    };
+    let build = "mkdir dist && cp page dist/index.html";
+    for (page, word) in [("one", "done"), ("two", "failed"), ("three", "done")] {
+        let (ended, report) = publish(&lab.commit(build, page));
+        assert_eq!(ended, JobState::Succeeded, "{report}");
+        assert!(report.ends_with(&format!("\nafter={word}")), "{report}");
+        assert_eq!(lab.live(), page);
+        let told = fs::read_to_string(&log).unwrap();
+        assert!(told.starts_with(&format!("served {page}")), "{told}");
+    }
+    fs::remove_file(&log).unwrap();
+    let (ended, report) = publish(&lab.commit("exit 1", "four"));
+    assert_eq!(ended, JobState::Failed);
+    assert!(!report.contains("after="), "{report}");
+    assert!(!log.exists());
 }
 
 #[test]

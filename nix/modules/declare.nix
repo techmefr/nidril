@@ -337,6 +337,10 @@ in
         || (lib.elem app.kind tasked && lib.isString app.before && builtins.match "[a-z][a-z0-9-]{0,39}" app.before != null);
       message = "services.nidril.declare: the task before the releases of ${name} is not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = app.after or null == null
+        || (lib.elem app.kind tasked && lib.isString app.after && builtins.match "[a-z][a-z0-9-]{0,39}" app.after != null);
+      message = "services.nidril.declare: the task after the releases of ${name} is not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.schedules or { } == { } || (lib.elem app.kind tasked
         && lib.all (script: builtins.match "[a-z][a-z0-9-]{0,39}" script != null) (builtins.attrNames app.schedules)
         && lib.all (every: lib.elem every [ "5min" "15min" "30min" "hourly" "daily" "weekly" "monthly" "never" "always" ]) (lib.attrValues app.schedules)
@@ -479,6 +483,7 @@ in
       start = (recipeOf app).start or "start";
       node = (recipeOf app).node or null;
       before.run = if app.before or null == null then null else "npm run ${app.before}";
+      after.run = if app.after or null == null then null else "npm run ${app.after}";
     } // branched name app // lib.optionalAttrs (app.stages or null != null) {
       stages = { enable = true; inherit (app.stages) port steps minutes; };
     } // lib.optionalAttrs (app.attached or null != null) {
@@ -500,6 +505,7 @@ in
       environmentFile = variablesOf name app;
       schedules = lib.mapAttrs (task: every: { inherit every; run = task; suspended = lib.elem task (app.suspended or [ ]); }) (app.schedules or { });
       before.run = app.before or null;
+      after.run = app.after or null;
     } // { directory = (recipeOf app).folder or ""; } // built app // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
       source = sourceOf name app;
@@ -680,7 +686,8 @@ in
     services.nidril.executor.managed = units;
     services.nidril.alerts = {
       enable = lib.mkDefault true;
-      applications = units;
+      # A task after a release undoes nothing when it fails: this is where it is told.
+      applications = units ++ map (name: "nidril-after-${name}") (builtins.attrNames (lib.filterAttrs (_: app: app.after or null != null) served));
       units = lib.mapAttrsToList (_: app: app.unit) (of "unit");
       off = lib.concatMap (app: app.off) (builtins.attrValues (of "alerts"));
     };

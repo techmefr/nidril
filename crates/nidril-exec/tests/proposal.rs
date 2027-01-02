@@ -9,9 +9,9 @@ fn told(recipe: &str) -> Result<String, String> {
 #[test]
 fn a_recipe_becomes_one_action_that_does_it_all() {
     let node = r#"{ "version": 1, "about": "A shop\nfor  all", "kind": "node", "database": "postgresql", "cache": true,
-        "build": { "folder": "apps/web", "script": "build" }, "before": "migrate", "tasks": { "clean": "daily" },
+        "build": { "folder": "apps/web", "script": "build" }, "before": "migrate", "after": "warm", "tasks": { "clean": "daily" },
         "sleep": 30, "variables": { "API_KEY": "of the mailer" } }"#;
-    let expected = format!("about=A shop for all\nneeds=API_KEY of the mailer\naction=together shop + create node shop {SOURCE} main database cache + recipe shop folder=apps/web script=build + before shop migrate + schedule shop clean daily + sleep shop 30");
+    let expected = format!("about=A shop for all\nneeds=API_KEY of the mailer\naction=together shop + create node shop {SOURCE} main database cache + recipe shop folder=apps/web script=build + before shop migrate + after shop warm + schedule shop clean daily + sleep shop 30");
     assert_eq!(told(node).unwrap(), expected);
     let action = told(node)
         .unwrap()

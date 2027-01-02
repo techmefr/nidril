@@ -483,12 +483,16 @@ export function screens({ t, element, button, when, soon, act }) {
       })
       const isImage = row.made?.kind === 'dockerfile'
       const add = changes.includes('schedule') ? button(t('schedule'), () => act.schedule({ agent: row.agent, name: row.name, isImage })) : null
-      const script = facts.declared(read('declared')).before.get(row.name) ?? null
-      const canPrepare = facts.hasTasks(row.made?.kind) && changes.includes('before')
-      const choose = canPrepare ? button(t(script ? 'configure' : 'before'), () => act.before({ agent: row.agent, name: row.name, script, isImage })) : ''
-      const forget = canPrepare && script ? button(t('unschedule'), () => act.change(row, `before ${row.name} none`, 'unschedule'), 'danger') : ''
-      const first = canPrepare || script ? [panel(t('beforeTitle'), script ? box('p', 'panel-body', element('code', isImage ? `nidril.task.${script}` : `npm run ${script}`)) : nothing('noBefore'), box('div', 'actions', choose, forget), t('beforeNote'))] : []
-      return [...first, panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t(isImage ? 'imageTasksNote' : 'tasksNote'))]
+      const around = (when, none) => {
+        const script = facts.declared(read('declared'))[when].get(row.name) ?? null
+        const canChoose = facts.hasTasks(row.made?.kind) && changes.includes(when)
+        if (!canChoose && !script) return []
+        const choose = canChoose ? button(t(script ? 'configure' : 'before'), () => act.around({ agent: row.agent, name: row.name, when, script, isImage })) : ''
+        const forget = canChoose && script ? button(t('unschedule'), () => act.change(row, `${when} ${row.name} none`, 'unschedule'), 'danger') : ''
+        const shown = script ? box('p', 'panel-body', element('code', isImage ? `nidril.task.${script}` : `npm run ${script}`)) : nothing(none)
+        return [panel(t(`${when}Title`), shown, box('div', 'actions', choose, forget), t(`${when}Note`))]
+      }
+      return [...around('before', 'noBefore'), ...around('after', 'noAfter'), panel(t('tasks'), table(t('tasks'), ['script', 'pace', 'lastRun', ''], rows, 'noTask'), add, t(isImage ? 'imageTasksNote' : 'tasksNote'))]
     },
     network: (row, data) => [...broughtPanel(data, row), ...vouchedPanel(data, row), panel(t('network'), pairs([[t('address'), row.url ? outside(row.url, row.url) : '—'], [t('agent'), link(row.agent, '#network')]]))],
     data: (row, data) => [

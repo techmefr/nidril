@@ -158,6 +158,12 @@ let
       log = "${base name}/told/before";
       seconds = app.before.timeoutSeconds;
     };
+  } // lib.optionalAttrs (following ? ${name}) {
+    after = {
+      run = [ "${config.systemd.package}/bin/systemctl" "start" "${after name}.service" ];
+      log = "${base name}/told/after";
+      seconds = app.after.timeoutSeconds;
+    };
   } // lib.optionalAttrs app.statuses.enable {
     statuses = "${base name}/statuses/board";
   } // lib.optionalAttrs app.previews.enable {
@@ -475,16 +481,26 @@ let
     root = "${base name}/before";
     inherit (app.before) run timeoutSeconds;
     isComing = true;
-  }) {
+  }) (telling name "before"))) preparing;
+
+  following = lib.filterAttrs (_: app: app.after.run != null) apps;
+  after = name: "nidril-after-${name}";
+  afterServices = lib.mapAttrs' (name: app: lib.nameValuePair (after name) (lib.recursiveUpdate (task (after name) app name {
+    title = "Task after the releases of ${name}";
+    root = "${base name}/root";
+    inherit (app.after) run timeoutSeconds;
+  }) (telling name "after"))) following;
+
+  # Read by the publisher, which adds it to the journal of the publication. Emptied once:
+  # "truncate:" would do it again for each command, the last one included.
+  telling = name: file: {
     startLimitIntervalSec = 0;
-    # Read by the publisher, which adds it to the journal of the publication. Emptied once:
-    # "truncate:" would do it again for each command, the last one included.
     serviceConfig = {
-      ExecStartPre = "+${pkgs.coreutils}/bin/truncate --size=0 ${base name}/told/before";
-      StandardOutput = "append:${base name}/told/before";
+      ExecStartPre = "+${pkgs.coreutils}/bin/truncate --size=0 ${base name}/told/${file}";
+      StandardOutput = "append:${base name}/told/${file}";
       StandardError = "inherit";
     };
-  })) preparing;
+  };
 
   # "15min" is an interval; anything else is a systemd calendar, "daily" for one.
   timers = lib.listToAttrs (map (j: lib.nameValuePair j.unit {
@@ -618,6 +634,10 @@ in
           run = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; example = "npm run migrate"; description = "Run from each release before it is served, with the variables and the database of the application. A failure leaves the live release."; };
           timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 600; };
         };
+        after = {
+          run = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; example = "npm run warm"; description = "Run from each release once it is served to everyone, with the variables and the database of the application. A failure is told, and the release stays."; };
+          timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 600; };
+        };
         schedules = lib.mkOption {
           default = { };
           description = "Tasks run in the live release.";
@@ -683,12 +703,12 @@ in
       message = "services.nidril.servers.${name}: containers have no database or cache of their own yet.";
     }) building
     ++ lib.mapAttrsToList (name: app: {
-      assertion = app.schedules == { } && app.before.run == null;
+      assertion = app.schedules == { } && app.before.run == null && app.after.run == null;
       message = "services.nidril.servers.${name}: a Compose file has no task of its own yet.";
     }) composed
     ++ lib.mapAttrsToList (name: app: {
       assertion = lib.all (run: builtins.match "[a-z][a-z0-9-]*" run != null)
-        (lib.mapAttrsToList (_: one: one.run) app.schedules ++ lib.optional (app.before.run != null) app.before.run);
+        (lib.mapAttrsToList (_: one: one.run) app.schedules ++ lib.filter (run: run != null) [ app.before.run app.after.run ]);
       message = "services.nidril.servers.${name}: a task of an image is the name of one of its nidril.task labels.";
     }) boxed
     ++ lib.mapAttrsToList (name: app: {
@@ -739,11 +759,11 @@ in
       ] ++ desk (base name) (ship name)) apps)
       ++ lib.concatLists (lib.mapAttrsToList (name: _: [
         "d ${base name}/told 0750 ${ship name} ${ship name} -"
-      ]) preparing)
+      ]) (preparing // following))
       ++ lib.mapAttrsToList (name: _: "d ${base name}/app 0700 ${service name} ${service name} -") composed
       ++ lib.optional (lib.any (app: app.data != null) (lib.attrValues boxed)) "d /var/lib/nidril-containers 0700 root root -"
       ++ lib.mapAttrsToList (name: _: "d ${containerData name} 0755 - - -") (lib.filterAttrs (_: app: app.data != null) boxed);
-    systemd.services = ships // services // jobServices // beforeServices // wakeServices;
+    systemd.services = ships // services // jobServices // beforeServices // afterServices // wakeServices;
     systemd.sockets = wakeSockets;
     systemd.timers = timers;
 
@@ -756,7 +776,8 @@ in
           return polkit.Result.YES;
         }
         if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "${ship name}"
-            && action.lookup("unit") == "${before name}.service" && action.lookup("verb") == "start") {
+            && (action.lookup("unit") == "${before name}.service" || action.lookup("unit") == "${after name}.service")
+            && action.lookup("verb") == "start") {
           return polkit.Result.YES;
         }
       });

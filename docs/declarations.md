@@ -53,7 +53,8 @@ declare is refused.
 
 `before shop migrate` runs `npm run migrate` from each release of a Node application
 before it is served, see [publishing](publishing.md#before-a-release). `before shop none`
-stops.
+stops. `after shop warm` runs `npm run warm` once the release is served to everyone: when
+it fails the release stays, and the [alerts](alerts.md) tell it.
 
 An application is reached at `<name>.<services.nidril.domain>`, privately. Its
 webhook secret is made on the host, in `/var/lib/nidril-secrets/<name>/webhook`. The console

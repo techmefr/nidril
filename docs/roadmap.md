@@ -70,6 +70,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Publish in one go what bears the same label, on every host, with the outcome of each
 - [x] Size of the requests, delay of the answers and HTTP headers of each application
 - [x] A task run before each release of a Node application, which a failure stops
+- [x] Another after it, whose failure is told and undoes nothing
 - [x] Applications put under maintenance, with a page of a few words
 - [x] Publications frozen for a while, with the reason told to whoever asks
 - [x] A preview shown to someone by a link that expires, or to a machine by a token

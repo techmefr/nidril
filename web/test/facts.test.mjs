@@ -574,6 +574,7 @@ test('an application under maintenance is told, with its words or none', () => {
 test('the task before the releases of an application is told', () => {
   assert.equal(facts.declared('shop node\nbefore=shop migrate').before.get('shop'), 'migrate')
   assert.equal(facts.declared('shop node').before.size, 0)
+  assert.equal(facts.declared('shop node\nafter=shop warm').after.get('shop'), 'warm')
 })
 
 test('the bounds and headers of an application are told, and only what the host takes is sent', () => {

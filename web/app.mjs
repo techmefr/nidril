@@ -574,11 +574,11 @@ async function reopenFlaw({ agent, name, id }) {
   if (await ask(`${t('reopenFlaw')} · ${id}`, t('reopenFlaw'), [], `${name} · ${agent}\n${t('reopenHelp')}`)) await changeDecision(agent, `reopen ${name} ${id}`)
 }
 
-async function changeVariable(host, action, done) {
+async function changeVariable(host, action, done, after = 'variableRestart') {
   toast('running', t('sent'), action.split(' ').slice(0, 3).join(' '))
   try {
     const job = await settle(host, action)
-    if (job?.state === 'succeeded') toast('succeeded', t(done), t('variableRestart'))
+    if (job?.state === 'succeeded') toast('succeeded', t(done), t(after))
     else if (job?.state === AWAITING) toast('running', t(AWAITING), t('variableWaits'))
     else toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
     await load()
@@ -599,6 +599,20 @@ async function setVariable({ agent, key, application, name }) {
   try {
     const sealed = await seal(key, application, wanted, values.variableValue)
     await changeVariable(agent, `set ${application} ${wanted} ${sealed}`, 'variableSet')
+  } catch {
+    toast('failed', t('refused'), t('notSealed'))
+  }
+}
+
+const WEBHOOK = /^https?:\/\/[^\s"'\\`<>{}|^]+$/
+
+async function setChannel({ agent, key, application, name }) {
+  const values = await ask(`${t('alertChannel')} · ${agent}`, t('saveVariable'), [{ name: 'channelAddress', type: 'password' }], t('channelHelp'))
+  if (!values) return
+  const address = values.channelAddress.trim()
+  if (!WEBHOOK.test(address)) return toast('failed', t('refused'), t('badChannel'))
+  try {
+    await changeVariable(agent, `set ${application} ${name} ${await seal(key, application, name, address)}`, 'channelSaved', 'channelHello')
   } catch {
     toast('failed', t('refused'), t('notSealed'))
   }
@@ -782,6 +796,7 @@ const drawn = screens({
     decide: decideFlaw,
     reopen: reopenFlaw,
     setVariable,
+    setChannel,
     importVariables,
     unsetVariable,
     newGroup,

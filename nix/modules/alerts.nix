@@ -4,12 +4,52 @@
 let
   cfg = config.services.nidril.alerts;
   work = "/var/lib/nidril-alerts";
+  channel = "${work}/channel";
+  published = lib.mapAttrs (name: _: "/var/lib/nidril-servers/${name}") config.services.nidril.servers
+    // lib.mapAttrs (name: _: "/var/lib/nidril-sites/${name}") config.services.nidril.sites;
   host = config.networking.hostName;
   backup = config.services.nidril.backup.enable;
   isCounted = config.services.nidril.requests.applications != { };
 
+  path = lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.gnused pkgs.curl pkgs.jq pkgs.openssl config.systemd.package ];
+
+  # Where it is told. The address of a webhook is a secret: it goes by the
+  # standard input, never as an argument others could read.
+  telling = ''
+    address=${lib.escapeShellArg (if cfg.url == null then "" else cfg.url)}
+    given=
+    [ ! -f ${channel} ] || given=$(sed -n 's/^URL=//p' ${channel} | tail -n 1)
+    [ -z "$given" ] || address=$given
+    if [ -n "$address" ] && ! [[ "$address" =~ ^https?://[][A-Za-z0-9._~:/?#@!\$\&*+,\;=%-]+$ ]]; then
+      echo "the address alerts are sent to is not one" >&2
+      exit 1
+    fi
+    tell() {
+      local type='text/plain; charset=utf-8' body
+      case "$address" in
+        https://hooks.slack.com/*) type=application/json body=$(jq -cn --arg said "${host}: $1" '{text: $said}') ;;
+        https://discord.com/api/webhooks/* | https://discordapp.com/api/webhooks/*)
+          type=application/json body=$(jq -cn --arg said "${host}: $1" '{content: $said, allowed_mentions: {parse: []}}') ;;
+        *) body=$1 ;;
+      esac
+      {
+        printf 'url = "%s"\n' "$address"
+        ${lib.optionalString (cfg.tokenFile != null) ''[ "$address" != ${lib.escapeShellArg (toString cfg.url)} ] || printf 'header = "Authorization: Bearer %s"\n' "$(cat ${toString cfg.tokenFile})"''}
+      } | curl -fsS --proto '=http,https' -m 20 -K - -o /dev/null -H "Title: Nidril, ${host}" -H "Content-Type: $type" --data-binary "$body"
+    }
+  '';
+
+  hello = pkgs.writeShellScript "nidril-alerts-hello" ''
+    export PATH=${path}
+    ${telling}
+    [ -z "$address" ] || tell "alerts are sent here from now on"
+  '';
+
   check = pkgs.writeShellScript "nidril-alerts-check" ''
-    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.curl pkgs.openssl config.systemd.package ]}:$PATH
+    export PATH=${path}:$PATH
+    ${telling}
+    # Nobody to tell: what is wrong will be told once there is somebody.
+    [ -n "$address" ] || exit 0
     mkdir -p ${work}/open
     now=$(mktemp -d)
     trap 'rm -rf "$now"' EXIT
@@ -23,6 +63,17 @@ let
       [ "$(systemctl show -P ActiveState "$unit.service")" = inactive ] && systemctl is-active --quiet "$door" && continue
       systemctl is-active --quiet "$unit.service" || problem "unit $unit" "$unit is not running"
     done
+    # These may never have been published: only a failure counts.
+    for unit in ${lib.escapeShellArgs cfg.applications}; do
+      case "$(systemctl show -P ActiveState "$unit.service")/$(systemctl show -P SubState "$unit.service")" in
+        failed/* | */auto-restart*) problem "unit $unit" "$unit does not stay up" ;;
+      esac
+    done
+    ${lib.concatStrings (lib.mapAttrsToList (name: folder: ''
+      case "$(awk '$3 == "live" && ($2 == "succeeded" || $2 == "failed") { print $2; exit }' ${folder}/builds/board 2>/dev/null)" in
+        failed) problem ${lib.escapeShellArg "publication ${name}"} ${lib.escapeShellArg "the last publication of ${name} failed, the one before stays online"} ;;
+      esac
+    '') published)}
     for path in ${lib.escapeShellArgs cfg.disks}; do
       used=$(df --output=pcent "$path" | tail -1 | tr -dc 0-9)
       [ "''${used:-100}" -lt ${toString cfg.diskPercent} ] || problem "disk $path" "disk $path is ''${used:-unreadable} % full"
@@ -41,13 +92,6 @@ let
     ${lib.optionalString backup ''
       /run/current-system/sw/bin/nidril-backup-status >/dev/null 2>&1 || problem backup "the backup failed or is overdue"
     ''}
-
-    tell() {
-      ${lib.optionalString (cfg.tokenFile != null)
-        ''printf 'header = "Authorization: Bearer %s"\n' "$(cat ${toString cfg.tokenFile})" |''}
-        curl -fsS -m 20 ${lib.optionalString (cfg.tokenFile != null) "-K -"} \
-          -H "Title: Nidril, ${host}" --data-binary "$1" ${lib.escapeShellArg cfg.url}
-    }
 
     failed=0
     for new in "$now"/*; do
@@ -81,7 +125,13 @@ in
 {
   options.services.nidril.alerts = {
     enable = lib.mkEnableOption "alerts about this host";
-    url = lib.mkOption { type = lib.types.str; example = "https://ntfy.example.org/servers"; description = "ntfy topic, or anything taking a POST."; };
+    url = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "https://ntfy.example.org/servers";
+      description = "ntfy topic, Slack or Discord webhook, or anything taking a POST. The one given from the console comes first.";
+    };
+    applications = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Units told about when they fail, and not when they are merely stopped."; };
     tokenFile = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
     schedule = lib.mkOption { type = lib.types.str; default = "*:0/5"; };
     units = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; example = [ "nginx" ]; };
@@ -99,6 +149,16 @@ in
     systemd.services.nidril-alerts = {
       unitConfig.StartLimitIntervalSec = 0;
       serviceConfig = { Type = "oneshot"; ExecStart = check; };
+    };
+    # The address may come from the console, sealed like a variable.
+    services.nidril.variables.applications."host@alerts" = lib.mkIf config.services.nidril.variables.enable { file = channel; style = "raw"; };
+    systemd.paths.nidril-alerts-hello = {
+      wantedBy = [ "paths.target" ];
+      pathConfig.PathChanged = channel;
+    };
+    systemd.services.nidril-alerts-hello = {
+      description = "Say where alerts are sent";
+      serviceConfig = { Type = "oneshot"; ExecStart = hello; };
     };
     systemd.timers.nidril-alerts = {
       wantedBy = [ "timers.target" ];

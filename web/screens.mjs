@@ -1012,10 +1012,13 @@ export function screens({ t, element, button, when, soon, act }) {
 
   const OF_PREVIEWS = '@previews'
   const OF_FORGE = '@forge'
+  const OF_ALERTS = '@alerts'
   const FORGE_TOKEN = 'TOKEN'
+  const ALERT_ADDRESS = 'URL'
+  const isOfAlerts = ({ application }) => application.endsWith(OF_ALERTS)
   const isOfForge = ({ application }) => application.endsWith(OF_FORGE)
   const isOfPreviews = ({ application }) => application.endsWith(OF_PREVIEWS)
-  const isConfigured = (one) => !one.isGroup && !isOfForge(one) && !isOfPreviews(one)
+  const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfForge(one) && !isOfPreviews(one)
   const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
 
   const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application, more = []) => {
@@ -1069,7 +1072,7 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const secretsPage = (data) => {
-    const every = variablesOf(data)
+    const every = variablesOf(data).filter((one) => !isOfAlerts(one))
     const forges = every.filter((one) => isOfForge(one) && act.matches([one.application, one.agent]))
     const all = every.filter((one) => !isOfForge(one))
     if (!every.length) return [nothing('neverMeasured')]
@@ -1122,11 +1125,25 @@ export function screens({ t, element, button, when, soon, act }) {
     ]
   }
 
+  // Where each host tells what is wrong. The address is a secret: only whether
+  // one was given is known here.
+  const channelPanel = (data) => {
+    const rows = variablesOf(data).filter(isOfAlerts).map(({ agent, key, application, variables }) => {
+      const isGiven = variables.includes(ALERT_ADDRESS)
+      const give = button(t(isGiven ? 'replaceVariable' : 'giveChannel'), () => act.setChannel({ agent, key, application, name: ALERT_ADDRESS }))
+      const forget = button(t('removeVariable'), () => act.unsetVariable({ agent, application, name: ALERT_ADDRESS }), 'danger')
+      const commands = [...(key ? [give] : []), ...(key && isGiven ? [forget] : [])]
+      return [element('b', agent), element('span', t(isGiven ? 'channelGiven' : 'channelMissing'), `badge ${isGiven ? 'succeeded' : ''}`), box('div', 'actions', ...commands)]
+    })
+    return rows.length ? [panel(t('alertChannel'), table(t('alertChannel'), ['agent', 'state', 'commands'], rows, 'noMatch'), null, t('alertChannelNote'))] : []
+  }
+
   const observabilityPage = (data) => {
     const last = data.samples.at(-1) ?? { load: null, memory: null }
     const down = boardOf(data).filter((item) => item.level === 'bad')
     return [
       stats(stat('chart', t('load'), percent(last.load), t('allMachines')), stat('data', t('memory'), percent(last.memory), t('allMachines')), stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length), stat('warning', t('levelBad'), String(down.length), t('board'))),
+      ...channelPanel(data),
       probesPanel(data),
       trafficPanel(data),
       speedPanel(data),

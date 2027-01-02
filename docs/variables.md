@@ -44,6 +44,9 @@ value on its standard input and prints it sealed.
 [tells the forge](publishing.md#status-in-the-forge) what became of each commit. The
 application never receives it.
 
+`host@alerts` holds one variable, `URL`: where the host sends its [alerts](alerts.md). It
+takes the right to deploy `host`.
+
 ## Groups
 
 A value used by several applications is given once, in a group:

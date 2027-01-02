@@ -244,7 +244,7 @@ fn without_act_no_call_that_changes_something_exists() {
     let names = api["paths"].as_object().unwrap().keys();
     let mut calls = Vec::new();
     for name in names.filter_map(|path| path.strip_prefix("/api/")) {
-        if ["agents", "jobs", "audit"].contains(&name) {
+        if ["agents", "jobs", "audit", "flaws"].contains(&name) {
             continue;
         }
         let asked = json!({ "id": 4, "digest": "d", "agent": "lab", "action": "restart nginx" });

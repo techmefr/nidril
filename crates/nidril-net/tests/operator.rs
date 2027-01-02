@@ -893,6 +893,8 @@ fn an_assistant_that_obeys_what_it_reads_cannot_approve_its_own_request() {
         .any(|one| one.verb == "approve" && !one.allowed));
     let (_, job) = call(&ana, "job", json!({ "id": id }));
     assert_eq!(job["state"], "awaiting_approval");
+}
+
 const REPORT: &str = "scanned=100\ndatabase=d\nexposure=public\ntotal=2\nfixable=1\n\
     CVE-2021-1 high 8.1 exploited minimist 1.2.0 1.2.6\nCVE-2021-2 low - - lodash 4.1 -";
 

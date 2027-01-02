@@ -343,7 +343,7 @@ test('what another store gives is told with its name, and whether it was read', 
 })
 
 test('names of variables are those of the host, then what changed since', () => {
-  const alone = { isGroup: false, isApart: false, isKept: false, built: null, groups: [], inherited: [], outside: null }
+  const alone = { isGroup: false, isApart: false, isKept: false, built: null, groups: [], inherited: [], lent: [], outside: null }
   const reading = { id: 5, output: 'key=abc-_\napp shop\nset shop A\nset shop B\napp wiki' }
   const job = (id, action, state = 'succeeded', agent = 'web') => ({ id, agent, action, state })
   const jobs = [job(9, 'unset shop C'), job(8, 'set shop C …'), job(7, 'unset shop A'), job(6, 'set wiki D …'), job(4, 'set shop OLD …'), job(10, 'set shop E …', 'failed'), job(11, 'set shop F …', 'succeeded', 'other')]
@@ -994,4 +994,12 @@ test('what a build is given is told for each application', () => {
   const reading = { id: 1, output: 'key=abc\napp blog\nbuild blog every\napp shop\nbuild shop public\napp wiki\nbuild wiki other' }
   const built = facts.variables(reading, 'lab', []).applications.map(({ name, built }) => [name, built])
   assert.deepEqual(built, [['blog', 'every'], ['shop', 'public'], ['wiki', null]])
+})
+
+test('what a front takes of its backend is asked for under public names, without secret keys', () => {
+  assert.equal(facts.borrowing('ANON_KEY, PROJECT', 'VITE_', 'URL'), 'address=VITE_URL,ANON_KEY=VITE_ANON_KEY,PROJECT=VITE_PROJECT')
+  assert.equal(facts.borrowing('', 'VITE_', 'URL'), 'address=VITE_URL')
+  for (const names of ['SERVICE_ROLE_KEY', 'JWT_SECRET', 'A-B', 'URL', Array(13).fill(0).map((_, i) => `A${i}`).join(' ')]) assert.equal(facts.borrowing(names, 'VITE_', 'URL'), null, names)
+  assert.equal(facts.borrowing('', 'VITE_', ''), null)
+  assert.deepEqual(facts.declared('front site\nbase compose\nborrowed=front base address=VITE_URL,ANON_KEY=VITE_KEY').borrowed, [{ name: 'front', owner: 'base', names: [{ from: 'address', to: 'VITE_URL' }, { from: 'ANON_KEY', to: 'VITE_KEY' }] }])
 })

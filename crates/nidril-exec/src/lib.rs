@@ -426,8 +426,8 @@ impl FromStr for Action {
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit" | "maintain" | "before" | "proxy" | "header"
             | "unheader" | "key" | "unkey" | "sleep" | "attach" | "detach" | "hook"
-            | "unhook" | "recipe" | "label" | "protect" | "unprotect" | "forward"
-            | "unforward", ..]
+            | "unhook" | "recipe" | "label" | "protect" | "unprotect" | "borrow"
+            | "unborrow" | "forward" | "unforward", ..]
             | ["measure" | "audience", _, _]
             | ["remove" | "together", ..]) => {
                 Change::parse(words).map(Self::Declare).ok_or(Refused)
@@ -1244,7 +1244,7 @@ impl Executor {
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
                 "before", "proxy", "sleep", "attach", "hook", "recipe", "suspend", "audience",
                 "announce", "forward", "label", "warn", "mount", "cache", "scrape", "rule",
-                "indicate", "protect",
+                "indicate", "protect", "borrow",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));

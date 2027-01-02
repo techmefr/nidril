@@ -3,7 +3,7 @@ use crate::{
     seal::HostKey,
     text,
 };
-use nidril_core::environment_file::is_public;
+use nidril_core::environment_file::{is_public, is_secret_key};
 use rustix::fs::OFlags;
 use serde::Deserialize;
 use std::{
@@ -18,6 +18,8 @@ use std::{
 
 const MAX_REQUEST: u64 = 8 * 1024;
 const MAX_FILE: u64 = 256 * 1024;
+/// The role of a visitor nobody knows.
+const ANYONE: &str = "anon";
 const NOT_SET: &str = "this variable is not set";
 const PRIVATE: u32 = 0o600;
 const SHARED: u32 = 0o640;
@@ -33,6 +35,13 @@ struct Build {
     /// All of them, for what has no other moment to read them. Otherwise only
     /// those whose name says that they are for everyone.
     every: bool,
+}
+
+/// A variable of another application, under a name of its own.
+#[derive(Debug, Deserialize)]
+struct Borrowed {
+    owner: String,
+    from: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -53,6 +62,12 @@ pub struct App {
     /// Reads the variables too, and is left alone while it publishes.
     #[serde(default)]
     publisher: Option<String>,
+    /// Given over those of its groups, by name.
+    #[serde(default)]
+    borrowed: BTreeMap<String, Borrowed>,
+    /// What the host itself knows, such as where another application answers.
+    #[serde(default)]
+    known: BTreeMap<String, String>,
     #[serde(default)]
     build: Option<Build>,
     /// The command that keeps its variables, instead of the file. Those already
@@ -114,6 +129,14 @@ fn request(path: &Path) -> io::Result<String> {
     let mut content = String::new();
     file.take(MAX_REQUEST).read_to_string(&mut content)?;
     Ok(content)
+}
+
+/// A signed token says in clear which role it gives.
+fn opens_everything(value: &str) -> bool {
+    let claims = value.split('.').nth(1).and_then(text::decode);
+    let claims =
+        claims.and_then(|claims| serde_json::from_slice::<serde_json::Value>(&claims).ok());
+    claims.is_some_and(|claims| claims["role"].as_str().is_some_and(|role| role != ANYONE))
 }
 
 impl Host {
@@ -281,6 +304,20 @@ impl Host {
         })
     }
 
+    /// Left where it is when everyone would read a key with every right.
+    fn lent(&self, name: &str, one: &Borrowed) -> Result<String, String> {
+        let Borrowed { owner, from } = one;
+        let app = self.apps.get(owner).ok_or("an application is missing")?;
+        let value = file::read(&Self::current(app)?, app.style)
+            .into_iter()
+            .find_map(|(name, value)| (name == *from).then_some(value))
+            .ok_or(format!("{owner} has no {from} to give"))?;
+        if is_public(name) && (is_secret_key(&value) || opens_everything(&value)) {
+            return Err(format!("{from} of {owner} is a secret key"));
+        }
+        Ok(value)
+    }
+
     /// Everything an application is given, in the way it reads it.
     fn joined(&self, app: &App) -> Result<String, String> {
         let own = Self::current(app)?;
@@ -289,6 +326,10 @@ impl Host {
         for group in &app.groups {
             let group = self.apps.get(group).ok_or("a group is missing")?;
             given.extend(file::values(&Self::current(group)?));
+        }
+        given.extend(app.known.clone());
+        for (name, one) in &app.borrowed {
+            given.insert(name.clone(), self.lent(name, one)?);
         }
         given.retain(|name, _| !names.contains(name) && !file::is_reserved(name));
         given
@@ -451,6 +492,12 @@ impl Host {
                 let which = if build.every { "every" } else { "public" };
                 lines.push(format!("build {name} {which}"));
             }
+            lines.extend(app.known.keys().map(|known| format!("lent {name} {known}")));
+            lines.extend(
+                app.borrowed
+                    .keys()
+                    .map(|lent| format!("lent {name} {lent}")),
+            );
             if app.together.is_some() && self.joined(app).is_err() {
                 lines.push(format!("apart {name}"));
             }

@@ -7,6 +7,7 @@ use crate::{
     stages::is_reason,
     variables::is_variable,
 };
+use nidril_core::environment_file::{is_public, says_secret};
 use serde_json::{json, Map, Value};
 use std::{
     collections::BTreeSet,
@@ -16,8 +17,11 @@ use std::{
     path::Path,
 };
 
-/// Where ports of declared applications start: two for each.
+/// Stands for where the application answers, in place of one of its variables.
+const ADDRESS: &str = "address";
+const MOST_BORROWED: usize = 12;
 const PROTECTED: &str = "this is protected: lift the protection first";
+/// Where ports of declared applications start: two for each.
 const FIRST_PORT: u64 = 8600;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -484,6 +488,14 @@ pub enum Change {
     Protect {
         name: String,
         is_protected: bool,
+    },
+    /// Give an application, under names of its own, some variables of another
+    /// one: nothing is copied by hand, and a new value follows. None at all
+    /// takes them back.
+    Borrow {
+        name: String,
+        owner: String,
+        names: Vec<(String, String)>,
     },
     /// What bears the same label is published together.
     Label {
@@ -1218,6 +1230,18 @@ impl Change {
                 label: (*label).into(),
                 digest: None,
             }),
+            ["borrow", name, owner, names] if is_name(name) && is_name(owner) && name != owner => {
+                Some(Self::Borrow {
+                    name: (*name).into(),
+                    owner: (*owner).into(),
+                    names: borrowed(names)?,
+                })
+            }
+            ["unborrow", name, owner] if is_name(name) && is_name(owner) => Some(Self::Borrow {
+                name: (*name).into(),
+                owner: (*owner).into(),
+                names: Vec::new(),
+            }),
             [verb @ ("protect" | "unprotect"), name] if is_name(name) => Some(Self::Protect {
                 name: (*name).into(),
                 is_protected: *verb == "protect",
@@ -1585,6 +1609,7 @@ impl Change {
             | Self::Hook { name, .. }
             | Self::Label { name, .. }
             | Self::Protect { name, .. }
+            | Self::Borrow { name, .. }
             | Self::Recipe { name, .. }
             | Self::Header { name, .. }
             | Self::Maintain { name, .. }
@@ -1658,6 +1683,7 @@ impl Change {
         match self {
             Self::Together { changes, .. } => changes.iter().find_map(Self::lender),
             Self::Share { group, .. } => Some(group),
+            Self::Borrow { owner, names, .. } if !names.is_empty() => Some(owner),
             Self::Announce { page, .. } => Some(page),
             Self::Attach { database, .. } => database.as_deref(),
             Self::Connect {
@@ -1708,6 +1734,42 @@ impl Change {
                     change.apply(apps, allowed)?;
                 }
             }
+            Self::Borrow { name, owner, names } => {
+                let takes = |app: &Value| {
+                    let kind = app["kind"].as_str();
+                    kind.is_some_and(|kind| CONFIGURED.contains(&kind))
+                };
+                if !names.is_empty() && !apps.get(owner).is_some_and(takes) {
+                    return Err("no application under this name has variables to give".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| takes(app))
+                    .ok_or("no application under this name takes variables")?;
+                if app["kind"] == "site" && names.iter().any(|(_, to)| !is_public(to)) {
+                    return Err("a static site is only given names that say they are public".into());
+                }
+                let mut owners = app["borrowed"].as_object().cloned().unwrap_or_default();
+                let before = owners.remove(owner);
+                if !names.is_empty() {
+                    let others = owners.values().filter_map(Value::as_object);
+                    if others
+                        .flatten()
+                        .any(|(to, _)| names.iter().any(|(_, one)| one == to))
+                    {
+                        return Err("another application already gives this name".into());
+                    }
+                    let given: Map<String, Value> = names
+                        .iter()
+                        .map(|(from, to)| (to.clone(), json!(from)))
+                        .collect();
+                    owners.insert(owner.clone(), given.into());
+                }
+                if before.as_ref() == owners.get(owner) {
+                    return Err("this is already so".into());
+                }
+                app["borrowed"] = owners.into();
+            }
             Self::Protect { name, is_protected } => {
                 let app = apps
                     .get_mut(name)
@@ -1732,6 +1794,9 @@ impl Change {
                 }
                 if apps.values().any(|app| groups_of(app).contains(name)) {
                     return Err("applications still take the variables of this group".into());
+                }
+                if apps.values().any(|app| app["borrowed"][name].is_object()) {
+                    return Err("applications still take variables of this one".into());
                 }
                 if apps.values().any(|app| app["attached"] == name.as_str()) {
                     return Err("applications still use this database".into());
@@ -2698,6 +2763,23 @@ fn free_port(apps: &Map<String, Value>) -> u64 {
         .map_or(FIRST_PORT, |port| port + 2)
 }
 
+/// `ANON_KEY=VITE_KEY,address=VITE_URL`. What says it is secret never goes under
+/// a name for everyone.
+fn borrowed(text: &str) -> Option<Vec<(String, String)>> {
+    let names: Option<Vec<(String, String)>> = text
+        .split(',')
+        .map(|one| {
+            let (from, to) = one.split_once('=')?;
+            let is_known = from == ADDRESS || is_variable(from);
+            let is_safe = !(is_public(to) && says_secret(from));
+            (is_known && is_variable(to) && is_safe).then(|| (from.into(), to.into()))
+        })
+        .collect();
+    let names = names.filter(|names| names.len() <= MOST_BORROWED)?;
+    let once: BTreeSet<&String> = names.iter().map(|(_, to)| to).collect();
+    (once.len() == names.len()).then_some(names)
+}
+
 /// Refused when nothing may overwrite what this application keeps.
 pub(crate) fn overwritable(file: &Path, name: &str) -> Result<(), String> {
     let apps = read(file)?;
@@ -2991,6 +3073,18 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
     );
     lines.extend(
         apps.iter()
+            .filter_map(|(name, app)| Some((name, app["borrowed"].as_object()?)))
+            .flat_map(|(name, owners)| owners.iter().map(move |one| (name, one)))
+            .filter_map(|(name, (owner, names))| {
+                let names = names.as_object()?.iter();
+                let names: Vec<String> = names
+                    .filter_map(|(to, from)| Some(format!("{}={to}", from.as_str()?)))
+                    .collect();
+                Some(format!("borrowed={name} {owner} {}", names.join(",")))
+            }),
+    );
+    lines.extend(
+        apps.iter()
             .filter(|(_, app)| app["protected"] == true)
             .map(|(name, _)| format!("protected={name}")),
     );
@@ -3231,6 +3325,16 @@ impl fmt::Display for Change {
                 Some(digest) => write!(f, "hook {name} {label} {digest}"),
                 None => write!(f, "unhook {name} {label}"),
             },
+            Self::Borrow { name, owner, names } if names.is_empty() => {
+                write!(f, "unborrow {name} {owner}")
+            }
+            Self::Borrow { name, owner, names } => {
+                let names: Vec<String> = names
+                    .iter()
+                    .map(|(from, to)| format!("{from}={to}"))
+                    .collect();
+                write!(f, "borrow {name} {owner} {}", names.join(","))
+            }
             Self::Protect { name, is_protected } => {
                 let verb = if *is_protected {
                     "protect"

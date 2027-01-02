@@ -496,7 +496,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow,public\n"
         ),
         "{told}"
     );
@@ -633,7 +633,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,borrow\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -2089,4 +2089,53 @@ fn what_is_protected_is_neither_removed_nor_written_over() {
     ] {
         assert!(bad.parse::<Action>().is_err(), "{bad}");
     }
+}
+
+#[test]
+fn a_front_is_given_the_public_keys_of_a_backend_and_no_other() {
+    let (_, host) = lab("borrow");
+    for line in [
+        "create compose base https://github.com/me/base main kong 8000",
+        "create site front https://github.com/me/front main",
+        "create node shop https://github.com/me/shop main",
+        "create database data",
+    ] {
+        run(&host, line).unwrap();
+    }
+    let asked = "borrow front base address=VITE_URL,ANON_KEY=VITE_KEY";
+    assert_eq!(asked.parse::<Action>().unwrap().to_string(), asked);
+    run(&host, asked).unwrap();
+    assert!(run(&host, asked).is_err(), "already so");
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("borrowed=front base ANON_KEY=VITE_KEY,address=VITE_URL")
+            || told.contains("borrowed=front base address=VITE_URL,ANON_KEY=VITE_KEY"),
+        "{told}"
+    );
+    assert!(run(&host, "remove base").is_err(), "still given");
+    assert!(
+        run(&host, "borrow front base ANON_KEY=KEY").is_err(),
+        "a site only shows"
+    );
+    assert!(run(&host, "borrow front data address=VITE_DATA").is_err());
+    assert!(
+        run(&host, "borrow front shop address=VITE_URL").is_err(),
+        "given twice"
+    );
+    run(&host, "borrow shop base SERVICE_ROLE_KEY=BASE_KEY").unwrap();
+    for bad in [
+        "borrow front base",
+        "borrow front front address=VITE_URL",
+        "borrow front base SERVICE_ROLE_KEY=VITE_KEY",
+        "borrow front base JWT_SECRET=NEXT_PUBLIC_KEY",
+        "borrow front base ANON_KEY=VITE_KEY,address=VITE_KEY",
+        "borrow front base ANON_KEY",
+        "borrow front base ANON_KEY=VITE-KEY",
+    ] {
+        assert!(bad.parse::<Action>().is_err(), "{bad}");
+    }
+    run(&host, "unborrow front base").unwrap();
+    assert!(run(&host, "unborrow front base").is_err());
+    run(&host, "unborrow shop base").unwrap();
+    run(&host, "remove base").unwrap();
 }

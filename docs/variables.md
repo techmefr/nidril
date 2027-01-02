@@ -92,6 +92,26 @@ of the application over them all. The console shows where each name comes from.
 the right to deploy both the application and the group: who can change the code of `shop`
 can read what it is given. Previews and the token of the forge never receive a group.
 
+### The keys of a backend
+
+A front often needs the address and the public key of a backend that the same host runs:
+Supabase, Appwrite, PocketBase, Nhost or one of your own.
+
+    borrow shop base address=VITE_SUPABASE_URL,ANON_KEY=VITE_SUPABASE_ANON_KEY
+    unborrow shop base
+
+`shop` receives them under the names its framework expects, up to twelve for each backend. `address`
+stands for where the backend answers. A new value follows by itself, and a front built with it shows it
+from its next publication. Borrowing again replaces the whole list. Nothing else of the backend is given,
+and it cannot be removed while another application takes from it.
+
+Under a public name, what looks secret is refused: a name such as `SERVICE_ROLE_KEY` or `JWT_SECRET` is refused when it
+is asked for, and a value that shows itself as a secret key, or a token whose role is not `anon`, when it
+is read. The application then keeps what it had, and the console says so. This knows the usual forms of
+these keys, not all of them: look at what you lend. A static site is only given public names.
+
+Lending takes the right to deploy both applications. The two are on the same host.
+
 ### A mail relay
 
 A group can hold what it takes to send mail: `SMTP_HOST`, `SMTP_PORT` (587 without it), `SMTP_SECURE`

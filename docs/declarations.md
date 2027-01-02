@@ -64,6 +64,9 @@ and run on the host, under an account of its own. Give that right accordingly.
 `create group company` makes a group of variables, and `share company shop` gives it to an
 application: see [groups](variables.md#groups).
 
+`borrow shop base address=VITE_URL,ANON_KEY=VITE_KEY` gives the address and public keys of a backend to
+its front: see [the keys of a backend](variables.md#the-keys-of-a-backend).
+
 `create status open` makes a page that tells whether the applications given to it by
 `announce open shop` answer: see [status pages](bricks.md#status-pages).
 

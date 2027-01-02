@@ -447,6 +447,20 @@ async function attachDatabase({ agent, name, databases }) {
   if (values) await send(agent, `attach ${name} ${values.database}`)
 }
 
+async function borrowVariables({ agent, name, owners }) {
+  const fields = [
+    { name: 'borrowOwner', options: owners, value: owners[0], isRaw: true },
+    { name: 'borrowStart', options: facts.PUBLIC_STARTS, value: facts.PUBLIC_STARTS[0], isRaw: true },
+    { name: 'borrowAddress', value: 'API_URL', optional: true },
+    { name: 'borrowNames', value: 'ANON_KEY', optional: true },
+  ]
+  const values = await ask(`${t('borrowed')} · ${name}`, t('borrow'), fields, t('borrowHelp'))
+  if (!values) return
+  const names = facts.borrowing(values.borrowNames, values.borrowStart, values.borrowAddress.trim())
+  if (names === null) return toast('failed', t('refused'), t('badBorrow'))
+  await send(agent, `borrow ${name} ${values.borrowOwner} ${names}`)
+}
+
 async function mountFiles({ agent, name, owners }) {
   const values = await ask(`${t('mounted')} · ${name}`, t('mount'), [{ name: 'mountOwner', options: owners, value: owners[0], isRaw: true }, { name: 'mountFolder', value: `/${owners[0]}` }], t('mountHelp'))
   if (!values) return
@@ -1443,6 +1457,7 @@ const drawn = screens({
     allowKey,
     sleep: changeSleep,
     attach: attachDatabase,
+    borrow: borrowVariables,
     mount: mountFiles,
     addHook,
     linkForge,

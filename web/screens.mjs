@@ -434,6 +434,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ...copiesPanel(data, row),
       ...imagesPanel(data, row),
       ...variablesOf(data).filter((one) => !isOfForge(one) && one.agent === row.agent && ownerOf(one) === row.name).map((one) => variablesPanel(one, t(isOfPreviews(one) ? 'previewVariables' : 'secrets'))),
+      ...borrowedPanel(data, row),
     ],
     tasks: (row, data) => {
       const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
@@ -996,6 +997,27 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('brought'), body, canChange ? change : null, t('broughtNote'))]
   }
 
+  // What a front is given of a backend, without anyone copying a key.
+  const borrowedPanel = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const { items, borrowed } = facts.declared(read('declared'))
+    const canChange = facts.capabilities(read('capabilities')).changes.includes('borrow')
+    const own = borrowed.filter((one) => one.name === row.name)
+    const takers = borrowed.filter((one) => one.owner === row.name)
+    const takes = (item) => !['database', 'group'].includes(item.kind)
+    const owners = items.filter((item) => takes(item) && item.kind !== 'site' && item.name !== row.name).map((item) => item.name)
+    const canTake = canChange && row.made && takes(row.made) && owners.length
+    if (!own.length && !takers.length && !canTake) return []
+    const shown = (names) => box('div', null, ...names.map(({ from, to }) => element('code', `${to} = ${from === 'address' ? t('address') : from}`, 'block-text')))
+    const end = (one) => (canChange ? button(t('unborrow'), () => act.change({ name: one.name, agent: row.agent }, `unborrow ${one.name} ${one.owner}`, 'unborrow'), 'quiet') : '')
+    const rows = [
+      ...own.map((one) => [element('b', one.owner), shown(one.names), t('borrowTakes'), end(one)]),
+      ...takers.map((one) => [element('b', one.name), shown(one.names), t('borrowGives'), end(one)]),
+    ]
+    const add = canTake ? button(t('borrow'), () => act.borrow({ agent: row.agent, name: row.name, owners })) : null
+    return [panel(t('borrowed'), table(t('borrowed'), ['service', 'name', 'mountSense', 'commands'], rows, 'noBorrow'), add, t('borrowedNote'))]
+  }
+
   // What a container reads of another one, or who reads what it keeps.
   const mountedPanel = (data, row) => {
     if (!facts.isBoxed(row.made?.kind)) return []
@@ -1478,8 +1500,9 @@ export function screens({ t, element, button, when, soon, act }) {
       return [element('code', name), element('span', t('hiddenValue'), 'muted'), box('div', 'actions', ...commands)]
     })
     const inherited = one.inherited.map(({ name, group }) => [element('code', name), element('span', t('fromGroup').replace('{group}', group), 'muted'), ''])
+    const lent = (one.lent ?? []).filter((name) => !variables.includes(name)).map((name) => [element('code', name), element('span', t('fromApplication'), 'muted'), ''])
     const outside = (one.outside?.names ?? []).map((name) => [element('code', name), element('span', t('fromStore').replace('{store}', one.outside.store), 'muted'), ''])
-    return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], [...rows, ...inherited, ...outside], 'noVariable'), add, note)
+    return panel(title, table(`${t('secrets')} ${application}`, ['name', 'variableValue', 'commands'], [...rows, ...inherited, ...lent, ...outside], 'noVariable'), add, note)
   }
 
   const canShare = (data, agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('share')

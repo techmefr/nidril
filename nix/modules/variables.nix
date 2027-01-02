@@ -26,6 +26,17 @@ in
           unit = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Service restarted after a change, unless it was stopped. Without one, this is a group of variables that others take."; };
           groups = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Groups whose variables it takes. For a same name, the last group prevails, and its own variable over them all."; };
           together = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Where the variables of its groups and its own are written together, for the service to read."; };
+          known = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; internal = true; description = "What the host itself gives, such as where another application answers."; };
+          borrowed = lib.mkOption {
+            default = { };
+            description = "Variables of other applications, by the name they are given here. A key recognised as secret is refused under a public name.";
+            type = lib.types.attrsOf (lib.types.submodule {
+              options = {
+                owner = lib.mkOption { type = lib.types.str; description = "The application that has it."; };
+                from = lib.mkOption { type = lib.types.str; description = "Its name there."; };
+              };
+            });
+          };
           build = lib.mkOption {
             default = null;
             description = "What its builds are given, written in a file of its own. Without every, only the names that say they are for everyone: NEXT_PUBLIC_, VITE_ and the like.";
@@ -48,8 +59,9 @@ in
       message = "services.nidril.variables needs services.nidril.executor.";
     }] ++ lib.mapAttrsToList (name: app: {
       assertion = lib.all (group: own.applications ? ${group} && own.applications.${group}.unit == null && own.applications.${group}.groups == [ ]) app.groups
-        && (app.groups != [ ]) == (app.together != null);
-      message = "services.nidril.variables: ${name} takes groups that are not groups of variables.";
+        && lib.all (one: own.applications ? ${one.owner} && own.applications.${one.owner}.unit != null) (lib.attrValues app.borrowed)
+        && (app.groups != [ ] || app.borrowed != { } || app.known != { }) == (app.together != null);
+      message = "services.nidril.variables: ${name} takes variables that nobody can give it.";
     }) own.applications;
     systemd.tmpfiles.rules = [
       "d ${base} 0750 root nidril-exec -"

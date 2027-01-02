@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['draw', 'nas', 'uplink', 'domains', 'devices', 'capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -85,6 +85,22 @@ export function answered(output, last) {
 export function tally(results) {
   const done = results.filter((one) => one.state === 'succeeded').length
   return { done, rest: results.length - done }
+}
+
+// What names of variables say of themselves, as the host reads them.
+export const PUBLIC_STARTS = ['VITE_', 'NEXT_PUBLIC_', 'NUXT_PUBLIC_', 'PUBLIC_', 'REACT_APP_', 'VUE_APP_', 'GATSBY_', 'EXPO_PUBLIC_']
+const SECRET_WORDS = ['SECRET', 'SERVICE', 'PRIVATE', 'PASSWORD', 'ADMIN', 'MASTER', 'ROOT']
+const MOST_BORROWED = 12
+
+// `ANON_KEY, PROJECT_ID` with what the framework wants in front: the words of
+// the action, or null when one of them would not be given.
+export function borrowing(names, start, address) {
+  const asked = names.split(/[\s,]+/).filter(Boolean)
+  const isSafe = (name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !SECRET_WORDS.some((word) => name.toUpperCase().includes(word))
+  const isNamed = (name) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name)
+  const given = [...(address ? [['address', `${start}${address}`]] : []), ...asked.map((name) => [name, `${start}${name}`])]
+  const isFit = given.length > 0 && given.length <= MOST_BORROWED && asked.every(isSafe) && given.every(([, to]) => isNamed(to)) && new Set(given.map(([, to]) => to)).size === given.length
+  return isFit ? given.map(([from, to]) => `${from}=${to}`).join(',') : null
 }
 
 // Every label, with what bears it on all hosts.
@@ -194,6 +210,7 @@ export function declared(output) {
   const labels = new Map(lines.filter((line) => line.startsWith('labels=')).map((line) => line.slice('labels='.length).split(' ')).filter(([name, all]) => name && all).map(([name, all]) => [name, all.split(',')]))
   const guarded = new Set(lines.filter((line) => line.startsWith('protected=')).map((line) => line.slice('protected='.length)))
   const hooks = lines.filter((line) => line.startsWith('hook=')).map((line) => line.slice('hook='.length).split(' ')).map(([name, label]) => ({ name, label }))
+  const borrowed = lines.map((line) => /^borrowed=(\S+) (\S+) (\S+)$/.exec(line)).filter(Boolean).map(([, name, owner, names]) => ({ name, owner, names: names.split(',').map((one) => one.split('=')).map(([from, to]) => ({ from, to })) }))
   const mounted = lines.filter((line) => line.startsWith('mounted=')).map((line) => line.slice('mounted='.length).split(' ')).map(([name, owner, folder]) => ({ name, owner, folder }))
   const attached = new Map(lines.filter((line) => line.startsWith('attached=')).map((line) => line.slice('attached='.length).split(' ')))
   const sleeping = new Map(lines.filter((line) => line.startsWith('sleep=')).map((line) => line.slice('sleep='.length).split(' ')))
@@ -222,7 +239,7 @@ export function declared(output) {
   const portals = items.filter(isPortal).map(({ name }) => name)
   const shown = lines.filter((line) => line.startsWith('shown=')).map((line) => line.slice('shown='.length).split(' '))
   const statusPages = items.filter(isPage).map(({ name }) => ({ name, applications: shown.filter(([page]) => page === name).map(([, application]) => application) }))
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isDevice(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), labels, guarded, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, mounted, vouched, cached, connected, scraped, ruled, indicated, relayed, uplink, numbered, admitted, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isDevice(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), labels, guarded, borrowed, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, mounted, vouched, cached, connected, scraped, ruled, indicated, relayed, uplink, numbered, admitted, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {
@@ -887,6 +904,7 @@ export function variables(reading, agent, jobs) {
   const built = new Map(words.filter(([kind, , which]) => kind === 'build' && ['every', 'public'].includes(which)).map(([, name, which]) => [name, which]))
   const isKept = new Set(words.filter(([kind]) => kind === 'vault').map(([, name]) => name))
   for (const [kind, name, variable] of words) if (kind === 'set') applications.get(name)?.add(variable)
+  const lentTo = (name) => words.filter(([kind, taker]) => kind === 'lent' && taker === name).map(([, , variable]) => variable)
   const outsideOf = (name) => {
     const [, , store, tool, state] = words.find(([kind, taker]) => kind === 'outside' && taker === name) ?? []
     return store ? { store, tool, isRead: state === 'read', names: words.filter(([kind, taker]) => kind === 'given' && taker === name).map(([, , variable]) => variable) } : null
@@ -904,7 +922,7 @@ export function variables(reading, agent, jobs) {
     const given = new Map(groupsOf(name).flatMap((group) => [...(applications.get(group) ?? [])].map((variable) => [variable, group])))
     return [...given].filter(([variable]) => !own.has(variable)).map(([variable, group]) => ({ name: variable, group })).sort((a, b) => a.name.localeCompare(b.name))
   }
-  const listed = [...applications].map(([name, names]) => ({ name, variables: [...names].sort(), isGroup: isGroup.has(name), isApart: isApart.has(name), isKept: isKept.has(name), built: built.get(name) ?? null, groups: groupsOf(name), inherited: inheritedBy(name, names), outside: outsideOf(name) }))
+  const listed = [...applications].map(([name, names]) => ({ name, variables: [...names].sort(), isGroup: isGroup.has(name), isApart: isApart.has(name), isKept: isKept.has(name), built: built.get(name) ?? null, groups: groupsOf(name), inherited: inheritedBy(name, names), lent: lentTo(name), outside: outsideOf(name) }))
   return { key, applications: listed }
 }
 

@@ -33,7 +33,10 @@ let
   uplinks = of "uplink";
   pages = statuses // portals // relays;
   # What it reads: its own variables, or those of its groups with them.
-  variablesOf = name: app: "${secrets name}/${if app.groups or [ ] == [ ] then "env" else "together.env"}";
+  isGiven = app: app.groups or [ ] != [ ] || app.borrowed or { } != { };
+  variablesOf = name: app: "${secrets name}/${if isGiven app then "together.env" else "env"}";
+  lent = app: lib.concatLists (lib.mapAttrsToList (owner: names: lib.mapAttrsToList (to: from: { inherit owner to from; }) names) (app.borrowed or { }));
+  isVariable = text: lib.isString text && builtins.match "[A-Za-z_][A-Za-z0-9_]{0,63}" text != null;
   # What was said of its build, and what every kind takes of it.
   recipeOf = app: if app.recipe or null == null then { } else app.recipe;
   built = app: {
@@ -63,6 +66,7 @@ let
   };
   reached = published // images;
   isSecure = name: app: isCovered (domainOf name app) || asksOne name app;
+  originOf = name: "${if isSecure name configured.${name} then "https" else "http"}://${domainOf name configured.${name}}";
   # Other addresses, each with the certificate of its own name.
   sent = lib.concatLists (lib.mapAttrsToList (name: app: map (from: { inherit name app from; }) (app.redirects or [ ])) reached);
   # Under the domain of the host, whatever the address of the application: one
@@ -303,6 +307,9 @@ in
       assertion = app.groups or [ ] == [ ] || (configured ? ${name} && lib.all (group: groups ? ${group}) app.groups);
       message = "services.nidril.declare: the variables ${name} takes from others are not acceptable.";
     }) declared ++ lib.mapAttrsToList (name: app: {
+      assertion = lent app == [ ] || (configured ? ${name} && lib.all (one: one.owner != name && configured ? ${one.owner} && isVariable one.to && isVariable one.from) (lent app));
+      message = "services.nidril.declare: what ${name} borrows is not acceptable.";
+    }) declared ++ lib.mapAttrsToList (name: app: {
       assertion = lib.isBool (app.signin or false);
       message = "services.nidril.declare: whether ${name} asks for the sign-in is not said plainly.";
     }) reached ++ lib.mapAttrsToList (name: app: {
@@ -535,7 +542,9 @@ in
       applications = lib.mapAttrs (name: _: { file = "${secrets name}/env"; style = "raw"; }) groups // lib.mapAttrs (name: app: {
         file = "${secrets name}/env";
         groups = app.groups or [ ];
-        together = if app.groups or [ ] == [ ] then null else variablesOf name app;
+        borrowed = lib.listToAttrs (map (one: lib.nameValuePair one.to { inherit (one) owner from; }) (lib.filter (one: one.from != "address") (lent app)));
+        known = lib.listToAttrs (map (one: lib.nameValuePair one.to (originOf one.owner)) (lib.filter (one: one.from == "address") (lent app)));
+        together = if isGiven app then variablesOf name app else null;
         style = if boxed ? ${name} || images ? ${name} then "raw" else "quoted";
         unit = if images ? ${name} then "${container name}.service" else if app.kind == "site" then "nidril-site-${name}.service" else "nidril-app-${name}.service";
         publisher = if composed ? ${name} || app.kind == "node" then "nidril-ship-${name}.service" else if app.kind == "site" then "nidril-site-${name}.service" else null;
@@ -683,7 +692,7 @@ in
         [ -e ${secrets name}/env ] || install -m 0600 /dev/null ${secrets name}/env
       '') (builtins.attrNames (configured // groups))
       # Until those of its groups are added, a moment later.
-      ++ lib.mapAttrsToList (name: app: lib.optionalString (app.groups or [ ] != [ ]) ''
+      ++ lib.mapAttrsToList (name: app: lib.optionalString (isGiven app) ''
         [ -e ${variablesOf name app} ] || install -m 0600 ${secrets name}/env ${variablesOf name app}
       '') configured);
     };

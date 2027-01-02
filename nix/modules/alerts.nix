@@ -8,6 +8,8 @@ let
   published = lib.mapAttrs (name: _: "/var/lib/nidril-servers/${name}") config.services.nidril.servers
     // lib.mapAttrs (name: _: "/var/lib/nidril-sites/${name}") config.services.nidril.sites;
   host = config.networking.hostName;
+  groups = lib.filterAttrs (name: one: one.unit == null && !(lib.hasInfix "@" name)) config.services.nidril.variables.applications;
+  files = pkgs.writeText "nidril-alerts-groups.json" (builtins.toJSON (lib.mapAttrs (_: one: one.file) groups));
   backup = config.services.nidril.backup.enable;
   isCounted = config.services.nidril.requests.applications != { };
 
@@ -20,20 +22,31 @@ let
     given=
     [ ! -f ${channel} ] || given=$(sed -n 's/^URL=//p' ${channel} | tail -n 1)
     [ -z "$given" ] || address=$given
-    if [ -n "$address" ] && ! [[ "$address" =~ ^https?://[][A-Za-z0-9._~:/?#@!\$\&*+,\;=%-]+$ ]]; then
+    mailed='^mailto:([A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,190})\?relay=([a-z][a-z0-9-]*)$'
+    if [ -n "$address" ] && ! [[ "$address" =~ $mailed ]] && ! [[ "$address" =~ ^https?://[][A-Za-z0-9._~:/?#@!\$\&*+,\;=%-]+$ ]]; then
       echo "the address alerts are sent to is not one" >&2
       exit 1
     fi
+    ${import ../relay.nix { inherit lib files host; }}
     tell() {
-      local type='text/plain; charset=utf-8' body
+      local type='text/plain; charset=utf-8' body to=$address said
+      if [[ "$address" =~ $mailed ]]; then
+        said=$(send_mail "''${BASH_REMATCH[2]}" "''${BASH_REMATCH[1]}" "Nidril, ${host}" "${host}: $1") || { echo "$said" >&2; return 1; }
+        return 0
+      fi
       case "$address" in
         https://hooks.slack.com/*) type=application/json body=$(jq -cn --arg said "${host}: $1" '{text: $said}') ;;
         https://discord.com/api/webhooks/* | https://discordapp.com/api/webhooks/*)
           type=application/json body=$(jq -cn --arg said "${host}: $1" '{content: $said, allowed_mentions: {parse: []}}') ;;
+        https://api.telegram.org/bot*/sendMessage\?chat_id=*)
+          to=''${address%%\?*}
+          type=application/json body=$(jq -cn --arg said "${host}: $1" --arg chat "''${address#*\?chat_id=}" '{chat_id: $chat, text: $said}') ;;
+        https://*/message\?token=*)
+          type=application/json body=$(jq -cn --arg said "$1" '{title: "Nidril, ${host}", message: $said}') ;;
         *) body=$1 ;;
       esac
       {
-        printf 'url = "%s"\n' "$address"
+        printf 'url = "%s"\n' "$to"
         ${lib.optionalString (cfg.tokenFile != null) ''[ "$address" != ${lib.escapeShellArg (toString cfg.url)} ] || printf 'header = "Authorization: Bearer %s"\n' "$(cat ${toString cfg.tokenFile})"''}
       } | curl -fsS --proto '=http,https' -m 20 -K - -o /dev/null -H "Title: Nidril, ${host}" -H "Content-Type: $type" --data-binary "$body"
     }
@@ -161,7 +174,7 @@ in
       type = lib.types.nullOr lib.types.str;
       default = null;
       example = "https://ntfy.example.org/servers";
-      description = "ntfy topic, Slack or Discord webhook, or anything taking a POST. The one given from the console comes first.";
+      description = "ntfy topic, Slack or Discord webhook, https://api.telegram.org/bot<token>/sendMessage?chat_id=<chat>, https://<gotify>/message?token=<token>, mailto:<person>?relay=<group of variables>, or anything taking a POST. The one given from the console comes first.";
     };
     applications = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Units told about when they fail, and not when they are merely stopped."; };
     tokenFile = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };

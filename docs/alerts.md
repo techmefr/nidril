@@ -31,8 +31,19 @@ disk that sleeps is not woken. Observability shows it, and an alert names the di
 
 ## Where it is told
 
-A ntfy topic, a Slack or Discord webhook, recognised by its address, or anything that
-takes a POST. It is given in the configuration, or from the console under Observability:
+Recognised by its address:
+
+| To | Address |
+| --- | --- |
+| ntfy | its topic |
+| Slack, Discord | the webhook |
+| Telegram | `https://api.telegram.org/bot<token>/sendMessage?chat_id=<chat>` |
+| Gotify | `https://<server>/message?token=<token>` |
+| Mail | `mailto:<person>?relay=<group>`, through the [relay](variables.md#a-mail-relay) this group describes |
+| Anything else | takes the text in a POST |
+
+From the console, Telegram asks for the token and the conversation, and mail for the person
+and the group. It is given in the configuration, or from the console under Observability:
 the address is then [sealed for the host](variables.md), replaces the one of the
 configuration, and receives a first message at once. Without any, nothing is told, and what
 is still wrong is told once there is one.

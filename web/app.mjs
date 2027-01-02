@@ -772,11 +772,37 @@ async function setVariable({ agent, key, application, name }) {
 const WEBHOOK = /^https?:\/\/[^\s"'\\`<>{}|^]+$/
 const COLLECTOR_TOKEN = /^[\w.~+/=:-]*$/
 
-async function setChannel({ agent, key, application, name }) {
-  const values = await ask(`${t('alertChannel')} · ${agent}`, t('saveVariable'), [{ name: 'channelAddress', type: 'password' }], t('channelHelp'))
+const CHANNELS = ['channelWebhook', 'channelTelegram', 'channelMail']
+const BOT_TOKEN = /^\d+:[\w-]{20,}$/
+const CHAT = /^(-?\d{1,20}|@\w{5,32})$/
+
+// What each destination asks for, and the address the host recognises it by.
+const CHANNEL_FORMS = {
+  channelWebhook: {
+    fields: () => [{ name: 'channelAddress', type: 'password' }],
+    address: ({ channelAddress }) => (WEBHOOK.test(channelAddress.trim()) ? channelAddress.trim() : null),
+  },
+  channelTelegram: {
+    fields: () => [{ name: 'botToken', type: 'password' }, { name: 'chatId' }],
+    address: ({ botToken, chatId }) => (BOT_TOKEN.test(botToken.trim()) && CHAT.test(chatId.trim()) ? `https://api.telegram.org/bot${botToken.trim()}/sendMessage?chat_id=${chatId.trim()}` : null),
+  },
+  channelMail: {
+    fields: (relays) => [{ name: 'mailTo' }, { name: 'relayGroup', options: relays, isRaw: true }],
+    address: ({ mailTo, relayGroup }) => (ADDRESS.test(mailTo.trim()) ? `mailto:${mailTo.trim()}?relay=${relayGroup}` : null),
+  },
+}
+
+async function setChannel({ agent, key, application, name, relays = [] }) {
+  const title = `${t('alertChannel')} · ${agent}`
+  const chosen = await ask(title, t('next'), [{ name: 'channelKind', options: CHANNELS }])
+  if (!chosen) return
+  const kind = chosen.channelKind
+  if (kind === 'channelMail' && !relays.length) return toast('failed', t('refused'), t('noRelay'))
+  const form = CHANNEL_FORMS[kind]
+  const values = await ask(`${title} · ${t(kind)}`, t('saveVariable'), form.fields(relays), t(`${kind}Help`))
   if (!values) return
-  const address = values.channelAddress.trim()
-  if (!WEBHOOK.test(address)) return toast('failed', t('refused'), t('badChannel'))
+  const address = form.address(values)
+  if (!address) return toast('failed', t('refused'), t(kind === 'channelWebhook' ? 'badChannel' : `${kind}Bad`))
   try {
     await changeVariable(agent, `set ${application} ${name} ${await seal(key, application, name, address)}`, 'channelSaved', 'channelHello')
   } catch {

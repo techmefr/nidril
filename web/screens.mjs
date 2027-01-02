@@ -1222,6 +1222,7 @@ export function screens({ t, element, button, when, soon, act }) {
   const isOfPreviews = ({ application }) => application.endsWith(OF_PREVIEWS)
   // What the host holds for itself is no group to take.
   const isShared = (one) => one.isGroup && !one.application.includes('@')
+  const isRelay = (one) => RELAY_NAMES.every((name) => one.variables.includes(name))
   const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfEvents(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
   const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
 
@@ -1262,11 +1263,10 @@ export function screens({ t, element, button, when, soon, act }) {
     const isRemovable = !isTaken && canShare(data, one.agent)
     const remove = button(t('removeGroup'), () => act.change({ name: one.application, agent: one.agent }, `remove ${one.application}`, 'removeGroup'), 'danger')
     const { changes } = facts.capabilities(data.readings.get(facts.readingKey(one.agent, 'capabilities'))?.output)
-    const isRelay = RELAY_NAMES.every((name) => one.variables.includes(name))
     const relay = button(t('mailRelay'), () => act.setRelay(one))
     const attempt = button(t('mailTry'), () => act.tryRelay(one))
     const space = button(t('filesGive'), () => act.giveFiles(one))
-    return variablesPanel(one, `${t('group')} · ${one.application}`, [...(changes.includes('files') ? [space] : []), relay, ...(isRelay && changes.includes('mail') ? [attempt] : []), ...(isRemovable ? [remove] : [])])
+    return variablesPanel(one, `${t('group')} · ${one.application}`, [...(changes.includes('files') ? [space] : []), relay, ...(isRelay(one) && changes.includes('mail') ? [attempt] : []), ...(isRemovable ? [remove] : [])])
   }
 
   // The token is the only thing given here: its name is not asked.
@@ -1369,8 +1369,9 @@ export function screens({ t, element, button, when, soon, act }) {
     })
     return rows.length ? [panel(t(title), table(t(title), ['agent', 'state', 'commands'], rows, 'noMatch'), null, t(note))] : []
   }
+  const relaysOf = (data, agent) => variablesOf(data).filter((one) => one.agent === agent && isShared(one) && isRelay(one)).map(({ application }) => application)
   const channelPanel = (data) => [
-    ...channelTable(data, isOfAlerts, act.setChannel, 'alertChannelNote', 'alertChannel'),
+    ...channelTable(data, isOfAlerts, (one) => act.setChannel({ ...one, relays: relaysOf(data, one.agent) }), 'alertChannelNote', 'alertChannel'),
     ...channelTable(data, isOfJournals, (one) => act.setDrain(one, 'logDrain'), 'logDrainNote', 'logDrain'),
     ...channelTable(data, isOfTraces, (one) => act.setDrain(one, 'traceDrain'), 'traceDrainNote', 'traceDrain'),
   ]

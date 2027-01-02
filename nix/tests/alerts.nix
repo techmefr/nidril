@@ -3,7 +3,7 @@ let
   certificate = pkgs.runCommand "certificate" { nativeBuildInputs = [ pkgs.openssl ]; } ''
     mkdir $out
     openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=hooks.slack.com -keyout $out/key.pem -out $out/cert.pem \
-      -days 3650 -addext "subjectAltName=DNS:hooks.slack.com,DNS:discord.com"
+      -days 3650 -addext "subjectAltName=DNS:hooks.slack.com,DNS:discord.com,DNS:api.telegram.org,DNS:push.test"
   '';
 in
 pkgs.testers.runNixOSTest {
@@ -44,7 +44,7 @@ pkgs.testers.runNixOSTest {
       ''}";
     };
     security.pki.certificateFiles = [ "${certificate}/cert.pem" ];
-    networking.hosts."127.0.0.1" = [ "hooks.slack.com" "discord.com" ];
+    networking.hosts."127.0.0.1" = [ "hooks.slack.com" "discord.com" "api.telegram.org" "push.test" ];
     systemd.services.fragile.serviceConfig = { ExecStart = "${pkgs.coreutils}/bin/false"; };
     services.nidril.sites.blog = {
       repository = "me/blog";
@@ -54,6 +54,23 @@ pkgs.testers.runNixOSTest {
       hookPort = 8320;
       checkPort = 8321;
     };
+    systemd.services.relay = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig.ExecStart = "${pkgs.python3.withPackages (python: [ python.aiosmtpd ])}/bin/python3 ${pkgs.writeText "relay.py" ''
+        import time
+        from aiosmtpd.controller import Controller
+        class Box:
+            async def handle_DATA(self, server, session, envelope):
+                with open("/var/tmp/mailed", "ab") as mailed:
+                    mailed.write(f"{envelope.rcpt_tos}\n".encode() + envelope.content)
+                return "250 taken"
+        Controller(Box(), hostname="127.0.0.1", port=2525).start()
+        while True:
+            time.sleep(60)
+      ''}";
+    };
+    environment.etc."relay.env" = { mode = "0600"; text = "SMTP_HOST=127.0.0.1\nSMTP_PORT=2525\nSMTP_SECURE=none\nSMTP_FROM=host@example.org\n"; };
+    services.nidril.variables.applications.relay = { file = "/etc/relay.env"; style = "raw"; };
     services.nidril.alerts = {
       applications = [ "fragile" ];
       enable = true;
@@ -139,6 +156,29 @@ pkgs.testers.runNixOSTest {
     host.succeed("systemctl stop victim; " + check)
     assert count("victim is not running") == 1
     host.fail("journalctl --no-pager | grep -F hidden-7d2")
+
+    # Two that want the conversation or the title apart from the text.
+    for address, wanted in [("https://api.telegram.org/bot12:hidden-7d2/sendMessage?chat_id=-100", {"chat_id": "-100", "text": "host: alerts are sent here from now on"}),
+                            ("https://push.test/message?token=hidden-7d2", {"title": "Nidril, host", "message": "alerts are sent here from now on"})]:
+        host.succeed("rm -f /var/tmp/told /var/tmp/asked")
+        host.succeed(f"printf 'URL={address}\\n' > /var/lib/nidril-alerts/draft && mv /var/lib/nidril-alerts/draft /var/lib/nidril-alerts/channel")
+        host.wait_until_succeeds("test -s /var/tmp/asked", timeout=30)
+        assert json.loads(host.succeed("cat /var/tmp/told")) == wanted
+        assert host.succeed("cat /var/tmp/asked").split(" ")[0] == address.removeprefix("https://").split("?chat_id")[0]
+    host.fail("journalctl --no-pager | grep -F hidden-7d2")
+
+    # By mail, through a relay described in a group of variables.
+    host.succeed("systemctl start victim; " + check)
+    host.succeed("printf 'URL=mailto:me@example.org?relay=relay\\n' > /var/lib/nidril-alerts/draft && mv /var/lib/nidril-alerts/draft /var/lib/nidril-alerts/channel")
+    host.wait_until_succeeds("grep -q 'alerts are sent here' /var/tmp/mailed", timeout=30)
+    host.succeed("systemctl stop victim; " + check)
+    mailed = host.succeed("cat /var/tmp/mailed")
+    assert "['me@example.org']" in mailed and "Subject: Nidril, host" in mailed and "host: victim is not running" in mailed, mailed
+    # A relay that is down keeps the news for later.
+    host.succeed("systemctl stop relay; systemctl start victim; rm /var/tmp/mailed")
+    host.fail(check)
+    host.succeed("systemctl start relay; sleep 2; systemctl reset-failed; " + check)
+    assert "over: victim is not running" in host.succeed("cat /var/tmp/mailed")
 
     # Something that is not an address is refused, and nobody is told elsewhere.
     host.succeed("rm -f /var/tmp/told; printf 'URL=file:///etc/shadow\\n' > /var/lib/nidril-alerts/channel; systemctl start victim")

@@ -167,6 +167,8 @@ async function change(name, body) {
 }
 
 function explain(error) {
+  const full = facts.overQuota(error.reason)
+  if (full) return t('overQuota').replace('{place}', full.place).replace('{most}', full.most)
   return t(`error${error.status}`) === `error${error.status}` ? t('error') : t(`error${error.status}`)
 }
 
@@ -184,6 +186,39 @@ async function place(agent, current) {
   const fields = [{ name: 'agent', value: agent }, ...PLACE.map((name) => ({ name, value: current?.[name] }))]
   const values = await ask(t('place'), t('place'), fields, t('placeHelp'))
   if (values) await change('place', values)
+}
+
+const titleFields = ({ name, tags }) => [
+  { name: 'calledName', value: name ?? '', optional: true },
+  { name: 'itsTags', value: tags.join(', '), optional: true },
+]
+
+// A project and its environments are named one at a time.
+async function namePlace(places) {
+  const labels = places.map((one) => [one.organisation, one.project, one.environment].filter(Boolean).join(' / '))
+  const chosen = await ask(t('placeEdit'), t('next'), [{ name: 'placeWhich', options: places.map((_, index) => String(index)), labels, value: '0' }], t('placeEditHelp'))
+  if (!chosen) return
+  const index = Number(chosen.placeWhich)
+  const one = places[index]
+  const fields = [...titleFields(one), { name: 'quotaLimit', type: 'number', value: one.quota ?? '', optional: true }]
+  const values = await ask(`${t('placeEdit')} · ${labels[index]}`, t('configure'), fields, `${t('renameHelp')}\n${t('quotaHelp')}`)
+  if (!values) return
+  const tags = facts.tagsOf(values.itsTags)
+  if (!tags) return toast('failed', t('refused'), t('badTags'))
+  const spot = { organisation: one.organisation, project: one.project, ...(one.environment ? { environment: one.environment } : {}) }
+  const quota = values.quotaLimit === '' ? null : Number(values.quotaLimit)
+  const isRenamed = values.calledName !== (one.name ?? '') || tags.join() !== one.tags.join()
+  if (isRenamed && !(await change('rename', { ...spot, name: values.calledName, tags }))) return
+  if (quota !== one.quota) await change('quota', { ...spot, applications: quota })
+}
+
+async function nameService({ agent, name, title, tags: former }) {
+  const fields = titleFields({ name: title === name ? '' : title, tags: former })
+  const values = await ask(`${t('serviceRename')} · ${name}`, t('configure'), fields, `${name} · ${agent}\n${t('renameHelp')}`)
+  if (!values) return
+  const tags = facts.tagsOf(values.itsTags)
+  if (!tags) return toast('failed', t('refused'), t('badTags'))
+  await change('rename', { agent, service: name, name: values.calledName, tags })
 }
 
 async function enrol() {
@@ -1737,6 +1772,8 @@ const drawn = screens({
     createFromRecipe,
     detail,
     place,
+    namePlace,
+    nameService,
     revoke,
   },
 })
@@ -1750,8 +1787,8 @@ function compose() {
   const names = new Set(agents.map((agent) => agent.agent))
   const jobs = environment ? data.jobs.filter((job) => names.has(job.agent)) : data.jobs
   const tiles = environment ? [] : data.services
-  const rows = facts.services({ agents, jobs, readings: data.readings, tiles })
-  return { ...data, agents, jobs, tiles, rows, projects: facts.projects({ agents, rows, tiles }), changes: facts.changes(jobs, data.audit), samples, principal }
+  const rows = facts.titled(facts.services({ agents, jobs, readings: data.readings, tiles }), data.named)
+  return { ...data, agents, jobs, tiles, rows, projects: facts.projects({ agents, rows, tiles, named: data.named }), changes: facts.changes(jobs, data.audit), samples, principal }
 }
 
 function renderScreen() {
@@ -2039,12 +2076,13 @@ async function gather(wanted) {
   const rules = wanted === 'service' ? await call('rules') : []
   const boards = wanted === 'boards' ? await call('boards') : []
   const flaws = ['service', 'security'].includes(wanted) ? await call('flaws') : []
+  const named = ['home', 'projects', 'services', 'service'].includes(wanted) ? await call('projects') : []
   // Only the sample has a release history: the controller does not collect it yet.
   const releases = sample ? deployments(await (await fetch('sample.json')).json()) : null
   const now = Date.now()
   if (now - (samples.at(-1)?.at ?? 0) >= REFRESH / 2) samples.push(facts.sample(agents, now))
   if (samples.length > SAMPLES_KEPT) samples.shift()
-  return { agents, jobs, services, audit, health, readings, rules, boards, flaws, releases }
+  return { agents, jobs, services, audit, health, readings, rules, boards, flaws, named, releases }
 }
 
 async function read(wanted) {

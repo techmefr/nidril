@@ -61,7 +61,7 @@ mod upgrade;
 mod variables;
 pub use databases::Database;
 pub use decisions::Decision;
-pub use declare::{Change, Kind, Plan};
+pub use declare::{Change, Kind, Plan, APPLICATIONS};
 pub use dns::Dns;
 pub use script::Script;
 pub use silence::Silence;

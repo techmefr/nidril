@@ -37,7 +37,7 @@ fn tool(name: &str, arguments: Value) -> Value {
 fn logs_are_read_through_the_operator_api_and_nothing_else_is_done() {
     let mut calls = Vec::new();
     let list = send(json!({ "id": 1, "method": "tools/list" }), &mut calls).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 13);
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 14);
     assert!(send(json!({ "method": "notifications/initialized" }), &mut calls).is_none());
 
     let read = send(
@@ -244,7 +244,7 @@ fn without_act_no_call_that_changes_something_exists() {
     let names = api["paths"].as_object().unwrap().keys();
     let mut calls = Vec::new();
     for name in names.filter_map(|path| path.strip_prefix("/api/")) {
-        if ["agents", "jobs", "audit", "flaws"].contains(&name) {
+        if ["agents", "jobs", "flaws", "projects", "audit"].contains(&name) {
             continue;
         }
         let asked = json!({ "id": 4, "digest": "d", "agent": "lab", "action": "restart nginx" });

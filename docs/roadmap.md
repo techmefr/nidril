@@ -117,6 +117,8 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Flaws explained by a local model or a provider
 - [x] A flaw put off or accepted, and told again when what was known changes
 - [x] The correction of each flaw followed on a board, with a person in charge
+- [x] Names and tags for projects, environments and services, whose identifiers never change
+- [x] How many applications a project or an environment may have
 - [x] Security settings of each host, read and scored
 - [x] Health of the disks, arrays and volumes of each host, with an alert
 - [x] What takes the disk of each host, and what each clean-up gives back

@@ -37,11 +37,13 @@ const MOST_BOARDS: usize = 20;
 /// How long the same refusal is not written again.
 const QUIET: u64 = 60;
 
-enum Failure {
+pub(super) enum Failure {
     Bad,
     Missing,
     Refused,
     Conflict,
+    /// A quota leaves no room: which one.
+    Full(String),
     Unavailable,
 }
 
@@ -52,6 +54,7 @@ impl Failure {
             Self::Missing => ("404 Not Found", "not found"),
             Self::Refused => ("403 Forbidden", "not allowed"),
             Self::Conflict => ("409 Conflict", "not possible in this state"),
+            Self::Full(reason) => ("409 Conflict", reason.as_str()),
             Self::Unavailable => ("500 Internal Server Error", "the controller failed"),
         };
         (status, json!({ "error": error }))
@@ -66,6 +69,7 @@ impl From<StoreError> for Failure {
                 Self::Conflict
             }
             StoreError::EmptyField => Self::Bad,
+            e @ StoreError::OverQuota(_) => Self::Full(e.to_string()),
             e => {
                 eprintln!("api: {e}");
                 Self::Unavailable
@@ -326,7 +330,7 @@ fn parse<'a, T: Deserialize<'a>>(body: &'a str) -> Result<T, Failure> {
     serde_json::from_str(body).map_err(|_| Failure::Bad)
 }
 
-fn object(place: &Place, agent: &str, resource: &str) -> Object {
+pub(super) fn object(place: &Place, agent: &str, resource: &str) -> Object {
     Object {
         organisation: place.organisation.clone(),
         project: place.project.clone(),
@@ -500,6 +504,9 @@ impl Controller {
             }
             "flaws" => self.api_flaws(caller, parse(body)?),
             "flaw" => self.api_flaw(caller, parse(body)?),
+            "projects" => self.api_projects(caller, parse(body)?),
+            "rename" => self.api_rename(caller, parse(body)?),
+            "quota" => self.api_quota(caller, parse(body)?),
             "audit" => self.api_audit(caller, parse(body)?),
             _ => Err(Failure::Missing),
         }

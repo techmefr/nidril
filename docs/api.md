@@ -8,6 +8,9 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 | `schema`, `me`, `health`, `agents`, `rules`, `members`, `boards` | `{}` |
 | `jobs` | `{}` or `before`, `limit` (at most 100), `state`, `agent`, `abandoned` |
 | `audit` | `{}` or `skip`, `limit` (at most 200), `actor`, `allowed` |
+| `projects` | `{}` or `search`, `tag`, `kind`, `organisation`, `project`, `environment` |
+| `rename` | `{"organisation","project","name"}` and optional `environment`, or `{"agent","service","name"}`; `tags` in both |
+| `quota` | `{"organisation","project","applications"}` and optional `environment`; `null` for no limit |
 | `job`, `cancel` | `{"id"}` |
 | `submit` | `{"agent","key","action"}` |
 | `approve` | `{"id","digest"}` |
@@ -25,7 +28,7 @@ operator certificate. Bodies are JSON. Unknown fields are refused.
 `schema` answers the OpenAPI description of every call.
 
 Answers: 200, 400 unreadable, 403 not allowed, 404 not found or not visible,
-409 not possible in this state, 500.
+409 not possible in this state or over a quota, 500.
 
 ## Teams
 
@@ -54,6 +57,35 @@ their correction and the person in charge. `flaw` changes either, with the right
 `not_applicable` takes a `reason`: `protected`, `unused` or `mistaken`. The host keeps it, so the
 answer then names a `job`, and `state` is still the former one until that job succeeds. It is the
 same when a flaw leaves that state. Otherwise `job` is `null`.
+
+## Projects, names and quotas
+
+A project, an environment or a service has an identifier, which never changes, and may have a
+name and up to twelve tags. Rules, jobs, variables and secrets only know the identifier: a new
+name touches none of them. An empty `name` shows the identifier again, and `tags` left out stay.
+
+`projects` lists them, with both. `search` looks in names, identifiers and tags. Only what one
+may read comes out: a service with the right to read it, a place with the right to read a host
+or a service there, and how many applications it has with the right to read all its hosts.
+
+    nidril-fleet api <operator-dir> <controller-address> rename \
+      '{"organisation":"home","project":"site","name":"Online shop","tags":["client"]}'
+    nidril-fleet api <operator-dir> <controller-address> quota \
+      '{"organisation":"home","project":"site","environment":"test","applications":3}'
+
+`rename` and `quota` take the right to grant on the whole place, like `place`: a denial on one of
+its hosts is enough to refuse. For a service, it is the right to grant on that service.
+
+A quota counts the applications, those being created included: sites, Node applications,
+Dockerfiles, Compose files and images, adopted ones too. Databases, groups and bricks do not
+count, nor does what the configuration of a host declares. Both the quota of the project and the
+one of the environment apply. Beyond either, `submit` answers 409, queues nothing and the refusal
+is in the audit, whoever asks, the command line of the controller included. A creation that waited
+while the quota was lowered fails at its turn.
+
+What exists is never removed, and a host moved into a full project keeps its applications. The
+count comes from what each host answers to `declared`, which setting a quota asks again: a host
+that has not answered yet counts only for what was created from this controller.
 
 ## Jobs
 

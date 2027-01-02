@@ -24,7 +24,7 @@ const NEEDS_ATTENTION = ['failed', 'offline']
 
 export const SERVICE_TABS = ['summary', 'deployments', 'logs', 'configuration', 'tasks', 'network', 'data', 'permissions']
 export const COPY_DELAYS = { copy_60: '60', copy_600: '600', copy_3600: '3600', copy_86400: '86400' }
-export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'flaws', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions', 'stages', 'pages', 'copies']
+export const MCP_TOOLS = ['agents', 'jobs', 'audit', 'flaws', 'projects', 'inspect', 'ports', 'capabilities', 'logs', 'vulnerabilities', 'decisions', 'stages', 'pages', 'copies']
 const MODELS = [
   { kind: 'site', letter: 'S', help: 'siteHelp' },
   { kind: 'node', letter: 'N', help: 'nodeHelp' },
@@ -224,9 +224,14 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('resources'), data.agents.length ? graphs : nothing(), graphChoice(), t('sinceOpen'))
   }
 
+  const limitOf = ({ environment, name, used, quota }) => {
+    const words = used === null ? t('quotaMost') : t('quotaUsed').replace('{used}', String(used))
+    const text = words.replace('{most}', String(quota))
+    return element('span', environment ? `${name ?? environment} : ${text}` : text, used !== null && used >= quota ? 'full' : undefined)
+  }
   const projectCard = (project) => {
     const lines = [
-      ...project.services.map((row) => [link(row.name, serviceHref(row)), t(row.kind), row.state]),
+      ...project.services.map((row) => [link(row.title, serviceHref(row)), t(row.kind), row.state]),
       ...project.links.map((tile) => [outside(tile.name, tile.url), t('tool'), 'unmeasured']),
     ]
     const online = project.services.filter((row) => row.state === 'online').length
@@ -241,16 +246,22 @@ export function screens({ t, element, button, when, soon, act }) {
     const watched = project.services.length
     if (total) foot = element('span', t('levelUnknown'), 'badge')
     if (watched) foot = element('span', `${online}/${watched} ${t('online').toLowerCase()}`, `badge ${online === watched ? 'online' : broken ? 'failed' : 'unknown'}`)
-    const title = box('h3', null, link(project.name, `#services/${encodeURIComponent(project.name)}`))
-    const names = box('div', null, title, element('p', project.environments.join(' · ') || t('links'), 'muted'))
+    const title = box('h3', null, link(project.title, `#services/${encodeURIComponent(project.name)}`))
+    const called = (name) => project.places.find((one) => one.kind === 'environment' && one.environment === name)?.name ?? name
+    const about = [project.title === project.name ? null : project.name, ...project.environments.map(called)].filter(Boolean)
+    const names = box('div', null, title, element('p', about.join(' · ') || t('links'), 'muted'))
+    const limits = project.places.filter((one) => one.quota !== null).map((one) => limitOf(one))
+    const marks = [...project.tags.map((tag) => element('span', tag)), ...limits]
+    const edit = project.places.length ? button(t('placeEdit'), () => act.namePlace(project.places), 'quiet') : null
     const body = total ? list : element('p', t('readyForService'), 'project-empty')
-    return box('article', 'project-card', box('div', 'project-top', initial(project.name), names, icon('arrow')), body, box('div', 'project-foot', element('span', count('serviceCount', total), 'muted'), foot))
+    return box('article', 'project-card', box('div', 'project-top', initial(project.name), names, icon('arrow')), marks.length ? box('p', 'tags', ...marks) : null, body, box('div', 'project-foot', element('span', count('serviceCount', total), 'muted'), edit, foot))
   }
 
   const serviceCard = (row) => {
-    const title = box('h3', null, link(row.name, serviceHref(row)))
-    const head = box('div', 'project-top', initial(row.name), box('div', null, title, element('p', shown(row.project), 'muted')), stateBadge(row.state))
-    const tags = box('p', 'tags', element('span', t(row.kind)), row.environment ? element('span', row.environment) : null)
+    const title = box('h3', null, link(row.title, serviceHref(row)))
+    const about = [row.title === row.name ? null : row.name, shown(row.project)].filter(Boolean).join(' · ')
+    const head = box('div', 'project-top', initial(row.title), box('div', null, title, element('p', about, 'muted')), stateBadge(row.state))
+    const tags = box('p', 'tags', element('span', t(row.kind)), row.environment ? element('span', row.environment) : null, ...row.tags.map((tag) => element('span', tag)))
     const use = box('dl', 'usage', box('div', null, element('dt', t('memory')), element('dd', size(row.memory))), box('div', null, element('dt', t('restarts')), element('dd', String(shown(row.restarts)))))
     const revision = row.release.current ? element('code', row.release.current.slice(0, SHORT_REVISION)) : element('span', '—')
     return box('article', 'project-card service-card', head, tags, use, box('div', 'project-foot', element('span', row.agent, 'muted'), revision))
@@ -316,7 +327,6 @@ export function screens({ t, element, button, when, soon, act }) {
     ]
   }
 
-  const projectsPage = (data) => [data.projects.length ? box('div', 'card-grid', ...data.projects.map(projectCard)) : nothing('noProject')]
 
   const searchBar = (label, total, ...extra) => {
     const input = element('input')
@@ -341,6 +351,16 @@ export function screens({ t, element, button, when, soon, act }) {
     select.value = value
     select.addEventListener('change', () => onChange(select.value))
     return select
+  }
+
+  const projectsPage = (data, [wanted = '']) => {
+    if (!data.projects.length) return [nothing('noProject')]
+    const fits = (one) => !wanted || one.tags.includes(wanted) || one.services.some((row) => row.tags.includes(wanted))
+    const texts = (one) => [one.name, one.title, ...one.tags, ...one.places.flatMap(({ environment, name }) => [environment, name]), ...one.environments, ...one.services.flatMap((row) => [row.name, row.title, ...row.tags]), ...one.links.map((tile) => tile.name)]
+    const cards = data.projects.filter((one) => fits(one) && act.matches(texts(one))).map(projectCard)
+    const tags = [...new Set(data.projects.flatMap((one) => [...one.tags, ...one.services.flatMap((row) => row.tags)]))].sort()
+    const filter = choice(t('itsTags'), [['', t('allTags')], ...tags.map((tag) => [tag, tag])], wanted, (tag) => act.go(tag ? `projects/${encodeURIComponent(tag)}` : 'projects'))
+    return [searchBar(t('search'), cards.length, ...(tags.length ? [filter] : [])), cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch')]
   }
 
   const versionsPanel = (data) => {
@@ -388,9 +408,9 @@ export function screens({ t, element, button, when, soon, act }) {
   const servicesPage = (data, [wanted = '']) => {
     const fits = (texts, owner) => act.matches(texts) && (!wanted || owner === wanted)
     const known = new Set(data.rows.map((row) => row.name.toLowerCase()))
-    const rows = data.rows.filter((row) => fits([row.name, row.project, row.agent, row.kind, t(row.kind)], row.project))
+    const rows = data.rows.filter((row) => fits([row.name, row.title, ...row.tags, row.project, row.agent, row.kind, t(row.kind)], row.project))
     const tiles = serviceTiles(data.tiles).filter((tile) => !known.has(tile.name.toLowerCase()) && fits([tile.name, tile.project, tile.address], tile.project))
-    const options = [['', t('allProjects')], ...data.projects.map((one) => [one.name, one.name])]
+    const options = [['', t('allProjects')], ...data.projects.map((one) => [one.name, one.title])]
     const filter = choice(t('project'), options, wanted, (name) => act.go(name ? `services/${encodeURIComponent(name)}` : 'services'))
     const cards = [...rows.map(serviceCard), ...tiles.map(linkCard)]
     return [
@@ -572,7 +592,7 @@ export function screens({ t, element, button, when, soon, act }) {
     if (!row) return missing()
     const tabs = SERVICE_TABS.filter((one) => one !== 'tasks' || row.kind === 'node')
     const active = tabs.includes(tab) ? tab : 'summary'
-    const about = [row.project, row.environment, t(row.kind)].filter(Boolean).join(' · ')
+    const about = [row.title === row.name ? null : row.name, row.project, row.environment, t(row.kind), ...row.tags].filter(Boolean).join(' · ')
     const commands = row.managed ? ['restart', ['stopped', 'asleep'].includes(row.state) ? 'start' : 'stop'].map((verb) => button(t(verb), () => act.change(row, `${verb} ${row.unit}`, verb), verb === 'stop' ? 'danger' : '')) : []
     if (row.declared && row.kind === 'image') commands.push(button(t('update'), () => act.change(row, `update ${row.name}`, 'update')))
     const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
@@ -580,7 +600,8 @@ export function screens({ t, element, button, when, soon, act }) {
     const guard = isGuarded ? 'unprotect' : 'protect'
     if (row.declared && facts.capabilities(read('capabilities')).changes.includes('protect')) commands.push(button(t(guard), () => act.change(row, `${guard} ${row.name}`, guard)))
     if (row.declared && !isGuarded) commands.push(button(t('remove'), () => act.change(row, `remove ${row.name}`, 'remove'), 'danger'))
-    const head = box('div', 'service-head', initial(row.name), box('div', 'grow-text', box('p', 'service-title', element('strong', row.name), stateBadge(row.state), isGuarded ? element('span', t('guarded'), 'badge succeeded') : ''), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
+    if (row.isNamed) commands.unshift(button(t('serviceRename'), () => act.nameService(row)))
+    const head = box('div', 'service-head', initial(row.title), box('div', 'grow-text', box('p', 'service-title', element('strong', row.title), stateBadge(row.state), isGuarded ? element('span', t('guarded'), 'badge succeeded') : ''), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
     const bar = box('nav', 'tabs shown', ...tabs.map((one) => {
       const node = link(t(one), serviceHref(row, one))
       if (one === active) node.setAttribute('aria-current', 'page')

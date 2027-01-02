@@ -1113,3 +1113,30 @@ test('a private repository is read with a key, from a forge someone accepted', a
   for (const source of ['git@github.com:me/shop.git', 'ssh://git@git.test:2222/me/shop']) assert.equal(facts.wizardProblem(0, { ...values, source }), null, source)
   for (const source of ['ssh://root@git.test/me/shop', 'ssh://git.test/me/shop', 'ssh://git@-x/me/shop', 'git@git.test:shop']) assert.equal(facts.wizardProblem(0, { ...values, source }), 'badSource', source)
 })
+
+test('a name given to a project or a service hides no identifier', () => {
+  const entry = (more) => ({ kind: 'project', organisation: 'home', project: 'site', environment: null, agent: null, service: null, name: null, tags: [], quota: null, used: null, ...more })
+  const named = [
+    entry({ name: 'Boutique', tags: ['client'], quota: 2, used: 2 }),
+    entry({ kind: 'environment', environment: 'production', tags: ['client', 'public'] }),
+    entry({ kind: 'service', agent: 'web-1', service: 'shop', name: 'Vitrine', tags: ['public'] }),
+  ]
+  const [shop, blog] = facts.titled([{ agent: 'web-1', name: 'shop', project: 'site' }, { agent: 'web-2', name: 'shop', project: 'site' }], named)
+  assert.deepEqual([shop.name, shop.title, shop.tags, shop.isNamed], ['shop', 'Vitrine', ['public'], true])
+  assert.deepEqual([blog.title, blog.tags, blog.isNamed], ['shop', [], false])
+  const [site] = facts.projects({ agents: [], rows: [shop, blog], tiles: [], named })
+  assert.deepEqual([site.name, site.title, site.tags], ['site', 'Boutique', ['client', 'public']])
+  assert.equal(site.places.length, 2)
+  const [plain] = facts.projects({ agents: [], rows: [shop], tiles: [] })
+  assert.deepEqual([plain.title, plain.places], ['site', []])
+})
+
+test('tags are plain words, and a full quota says which one', () => {
+  assert.deepEqual(facts.tagsOf(' Client, public client '), ['client', 'public'])
+  assert.deepEqual(facts.tagsOf(''), [])
+  assert.equal(facts.tagsOf('à-part'), null)
+  assert.equal(facts.tagsOf([...Array(13).keys()].map((n) => `t${n}`).join(' ')), null)
+  assert.deepEqual(facts.overQuota('over the quota of home/site/test, limited to 3'), { place: 'home/site/test', most: '3' })
+  assert.equal(facts.overQuota('not possible in this state'), null)
+  assert.equal(facts.overQuota(undefined), null)
+})

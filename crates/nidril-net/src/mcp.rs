@@ -13,9 +13,9 @@ const PATIENCE: u32 = 60;
 const SCHEMA: &str = include_str!("../openapi.json");
 
 /// What changes nothing, among the calls of the API.
-const READS: [&str; 11] = [
+const READS: [&str; 12] = [
     "schema", "me", "health", "agents", "jobs", "job", "rules", "members", "boards", "flaws",
-    "audit",
+    "projects", "audit",
 ];
 
 /// A tool for each call of the API, read from its own description: none is forgotten.
@@ -75,6 +75,9 @@ fn tools() -> Value {
         { "name": "audit", "description": "Recent decisions", "inputSchema": none },
         { "name": "flaws",
           "description": "Where the correction of each known flaw stands, and who is in charge",
+          "inputSchema": none },
+        { "name": "projects",
+          "description": "Projects, environments and services, with their names, tags, quotas and identifiers",
           "inputSchema": none },
         { "name": "inspect",
           "description": "State and resource use of a declared service on a host",
@@ -223,7 +226,7 @@ pub fn mcp_message(
                     let body = params.get("arguments").cloned().unwrap_or(json!({}));
                     ask(call, name, &body).map(|answer| answer.to_string())
                 }
-                Some(name @ ("agents" | "jobs" | "flaws" | "audit")) => {
+                Some(name @ ("agents" | "jobs" | "flaws" | "projects" | "audit")) => {
                     ask(call, name, &json!({})).map(|answer| answer.to_string())
                 }
                 _ => Err("unknown tool".into()),

@@ -6,10 +6,12 @@ mod trail;
 pub use trail::{Entry, Trail};
 mod flaws;
 mod fleet;
+mod places;
 
 pub use error::StoreError;
 pub use flaws::{Accepted, Flaw, Scan};
 pub use fleet::{Place, Seen};
+pub use places::Title;
 
 use nidril_core::job::{JobState, Observation};
 use rusqlite::{
@@ -17,7 +19,7 @@ use rusqlite::{
 };
 use std::{path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: i64 = 16;
+pub const SCHEMA_VERSION: i64 = 17;
 
 const ADD_AUDIT: &str = "
 CREATE TABLE audit (
@@ -195,6 +197,19 @@ impl Store {
         action: &str,
         author: &str,
     ) -> Result<Submission, StoreError> {
+        self.submit_creating(target, key, action, author, None)
+    }
+
+    /// With the application the action creates: the quotas of its place are
+    /// checked in the same write, so that two requests never share the last room.
+    pub fn submit_creating(
+        &mut self,
+        target: &str,
+        key: &str,
+        action: &str,
+        author: &str,
+        application: Option<&str>,
+    ) -> Result<Submission, StoreError> {
         if target.is_empty() || key.is_empty() || action.is_empty() {
             return Err(StoreError::EmptyField);
         }
@@ -217,6 +232,12 @@ impl Store {
                 )?;
                 let id = tx.last_insert_rowid();
                 record(&tx, id, state)?;
+                if let Some(application) = application {
+                    if let Some(place) = places::excess(&tx, target, application, id)? {
+                        return Err(StoreError::OverQuota(place));
+                    }
+                    places::claim(&tx, target, application, id)?;
+                }
                 (id, true)
             }
         };
@@ -587,6 +608,9 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     }
     if from < 16 {
         tx.execute_batch(flaws::ADD_FLAWS)?;
+    }
+    if from < 17 {
+        tx.execute_batch(places::ADD_PLACES)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

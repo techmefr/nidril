@@ -418,10 +418,34 @@ export function services({ agents, jobs, readings, tiles }) {
   return rows
 }
 
-export function projects({ agents, rows, tiles }) {
+// The identifier is what everything else names; the title is only for reading.
+export const titled = (rows, named) =>
+  rows.map((row) => {
+    const one = named.find(({ kind, agent, service }) => kind === 'service' && agent === row.agent && service === row.name)
+    return { ...row, title: one?.name ?? row.name, tags: one?.tags ?? [], isNamed: one !== undefined }
+  })
+
+const MOST_TAGS = 12
+const TAG = /^[a-z0-9-]{1,40}$/
+export function tagsOf(text) {
+  const tags = [...new Set(text.toLowerCase().split(/[\s,]+/).filter(Boolean))]
+  return tags.length <= MOST_TAGS && tags.every((tag) => TAG.test(tag)) ? tags : null
+}
+
+// What the controller answers when nothing was created for want of room.
+export function overQuota(reason) {
+  const match = /^over the quota of (.+), limited to (\d+)$/.exec(reason ?? '')
+  return match ? { place: match[1], most: match[2] } : null
+}
+
+export function projects({ agents, rows, tiles, named = [] }) {
   const groups = new Map()
   const at = (name) => {
-    if (!groups.has(name)) groups.set(name, { name, environments: [], services: [], links: [] })
+    if (!groups.has(name)) {
+      const places = named.filter((one) => one.project === name && one.kind !== 'service')
+      const whole = places.find((one) => one.kind === 'project')
+      groups.set(name, { name, title: whole?.name ?? name, tags: [...new Set(places.flatMap((one) => one.tags))], places, environments: [], services: [], links: [] })
+    }
     return groups.get(name)
   }
   for (const agent of agents) {

@@ -558,6 +558,10 @@ tbody tr:hover {
   color: var(--muted);
   font-size: 0.78rem;
 }
+.tags .full {
+  border-color: var(--bad);
+  color: var(--text);
+}
 .usage {
   display: grid;
   grid-template-columns: 1fr 1fr;

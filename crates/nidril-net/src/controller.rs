@@ -1,6 +1,7 @@
 mod api;
 mod boards;
 mod flaws;
+mod places;
 
 use crate::{inventory, wire};
 use aws_lc_rs::digest::{digest, SHA256};
@@ -485,7 +486,7 @@ impl Controller {
     ) -> Result<i64, ControllerError> {
         let (verb, _) = need(action)?;
         let mut state = self.state();
-        let mut job = state.store.submit_by(agent, key, action, author)?.job;
+        let mut job = Self::submit_counted(&mut state.store, agent, key, action, author)?;
         if job.state == JobState::Requested {
             job = state.store.advance(job.id, JobState::Planned)?;
         }
@@ -790,7 +791,9 @@ impl Controller {
 
     /// Settle a job in doubt after an operator looked at the target.
     pub fn reconcile(&self, id: i64, observed: Observation) -> Result<(), ControllerError> {
-        self.state().store.reconcile(id, observed)?;
+        let mut state = self.state();
+        let job = state.store.reconcile(id, observed)?;
+        places::settle(&mut state.store, &job, observed)?;
         Ok(())
     }
 
@@ -835,7 +838,11 @@ impl Controller {
                 return Ok(None);
             };
             if !stale(&state.store, &job)? {
-                break job;
+                let Some(refused) = places::excess(&state.store, &job)? else {
+                    break job;
+                };
+                Self::give_up(&mut state.store, &job, &refused)?;
+                continue;
             }
             state.store.set_output(job.id, STALE)?;
             state.store.advance(job.id, JobState::Failed)?;
@@ -887,6 +894,9 @@ impl Controller {
             // The job is done either way: the next reading tells the same again.
             if let Err(e) = flaws::learn(&mut state.store, &job, output, now()) {
                 eprintln!("the follow-up of the flaws was not written: {e}");
+            }
+            if let Err(e) = places::learn(&mut state.store, &job, output) {
+                eprintln!("the applications of {agent} were not counted: {e}");
             }
         }
         Ok(())

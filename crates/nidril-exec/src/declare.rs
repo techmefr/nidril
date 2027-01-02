@@ -131,6 +131,8 @@ const OWN_HEADERS: [&str; 12] = [
 ];
 const MOST_REFUSED: usize = 200;
 const TASKED: [&str; 2] = ["node", "dockerfile"];
+/// What runs code or an image, as `declared` calls it.
+pub const APPLICATIONS: [&str; 5] = ["site", "node", "dockerfile", "compose", "image"];
 const PREVIEWED: [&str; 4] = ["site", "node", "dockerfile", "compose"];
 const MOST_SCHEDULES: usize = 20;
 const MOST_STEPS: usize = 10;
@@ -1971,6 +1973,18 @@ impl Change {
             name: name.into(),
             changes,
         })
+    }
+
+    /// Whether there is one more application once it is applied.
+    pub fn is_creation(&self) -> bool {
+        match self {
+            Self::Application { .. }
+            | Self::Dockerfile { .. }
+            | Self::Compose { .. }
+            | Self::Image { .. } => true,
+            Self::Together { changes, .. } => changes.iter().any(Self::is_creation),
+            _ => false,
+        }
     }
 
     /// What else is given away by this change: it takes the same right.

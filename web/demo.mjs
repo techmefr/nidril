@@ -9,6 +9,8 @@ const flaw = (application, id, state, words, more = {}) => {
   return { agent: 'web-1', application, flaw: id, state, person: null, reason: null, until: null, severity, score, exploited: false, package: name, version, fixed_version: fixed, exposure: 'public', scanned_at: 1767225600, changed_at: 1767225600, changed_by: null, ...more }
 }
 
+const named = (kind, more) => ({ kind, organisation: 'exemple', project: 'site', environment: null, agent: null, service: null, name: null, tags: [], quota: null, used: null, ...more })
+
 const DATA = {
   services: [
     { name: 'Blog', url: 'https://blog.example', project: 'Publication' },
@@ -130,6 +132,13 @@ const DATA = {
     flaw('shop', 'CVE-2022-46175', 'fixed', 'high 8.8 json5 1.0.1 1.0.2', { person: 'Ana' }),
     flaw('wiki', 'CVE-2023-44487', 'partial', 'high 7.5 nghttp2 1.52.0 1.57.0', { exploited: true, exposure: 'private', person: 'Karim', changed_by: 'demo', changed_at: NOW - 200000 }),
     flaw('wiki', 'CVE-2021-44906', 'new', 'critical 9.8 minimist 1.2.0 -', { exposure: 'private', fixed_version: null }),
+  ],
+  projects: [
+    named('project', { name: 'Boutique en ligne', tags: ['client'], quota: 8, used: 5 }),
+    named('environment', { environment: 'preview', name: 'Essais', quota: 1, used: 1 }),
+    named('environment', { environment: 'production', used: 4 }),
+    ...['shop', 'wiki', 'blog'].map((service) => named('service', { environment: 'production', agent: 'web-1', service, ...(service === 'shop' ? { name: 'Vitrine', tags: ['public'] } : {}) })),
+    named('service', { environment: 'preview', agent: 'web-2', service: 'stock' }),
   ],
   members: [
     { organisation: 'exemple', team: 'web', principal: 'ana' },

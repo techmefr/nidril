@@ -53,6 +53,8 @@ test('the token leaves the address bar and travels in a header only', async () =
   await assert.rejects(client('ab12', fetch)('jobs'), { status: 403 })
   assert.equal(sent.url, '/api/jobs')
   assert.equal(sent.options.headers['X-Nidril-Token'], 'ab12')
+  const full = async () => ({ ok: false, status: 409, json: async () => ({ error: 'over the quota of home/site, limited to 1' }) })
+  await assert.rejects(client('ab12', full)('submit'), { status: 409, reason: 'over the quota of home/site, limited to 1' })
 })
 
 test('the sample shows every screen and changes nothing', async () => {
@@ -96,14 +98,16 @@ test('every drawn screen has a name and a sentence in every language', () => {
   for (const name of Object.keys(drawn)) for (const words of Object.values(messages)) assert.ok(words[name] && words[`${name}Help`], name)
 })
 
-test('the sample tells its flaws as the controller does', async () => {
+test('the sample tells its flaws and its projects as the controller does', async () => {
   const api = JSON.parse(readFileSync(new URL('../../crates/nidril-net/openapi.json', import.meta.url), 'utf8'))
   const { required } = api.components.schemas.Flaw
   for (const one of await demo('flaws')) assert.deepEqual(Object.keys(one).sort(), [...required].sort(), one.flaw)
+  const { required: told } = api.components.schemas.Project
+  for (const one of await demo('projects')) assert.deepEqual(Object.keys(one).sort(), [...told].sort(), one.service)
 })
 
 test('the sample answers what the drawn screens ask', async () => {
-  for (const name of ['agents', 'jobs', 'services', 'audit', 'health', 'rules', 'boards', 'flaws']) assert.ok(await demo(name), name)
+  for (const name of ['agents', 'jobs', 'services', 'audit', 'health', 'rules', 'boards', 'flaws', 'projects']) assert.ok(await demo(name), name)
   const read = async (id) => (await demo('job', { id })).output
   assert.match(await read(8), /changes=.*create/)
   assert.match(await read(12), /ActiveState=active/)

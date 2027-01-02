@@ -388,7 +388,7 @@ test('a task that never ran is not said to have succeeded', () => {
   assert.deepEqual(facts.lastRun('ActiveState=failed\nResult=exit-code\nExecMainExitTimestamp=@1700'), { state: 'failed', at: 1700 })
   assert.equal(facts.lastRun('ActiveState=activating\nResult=success').state, 'running')
   assert.equal(facts.lastRun(undefined).state, 'unmeasured')
-  assert.deepEqual(facts.declared('shop node\nschedule=shop clean daily\nschedule=shop odd often').schedules, [{ name: 'shop', script: 'clean', pace: 'daily' }])
+  assert.deepEqual(facts.declared('shop node\nschedule=shop clean daily\nschedule=shop odd often').schedules, [{ name: 'shop', script: 'clean', pace: 'daily', isSuspended: false }])
   assert.equal(facts.isScript('clean-up') && !facts.isScript('Clean') && !facts.isScript('a b') && !facts.isScript('--x'), true)
 })
 
@@ -607,4 +607,9 @@ test('each forge has its own page for webhooks', () => {
   assert.equal(facts.webhookSettings('https://github.com/me/shop.git'), 'https://github.com/me/shop/settings/hooks/new')
   assert.equal(facts.webhookSettings('https://gitlab.example.org/me/shop'), 'https://gitlab.example.org/me/shop/-/hooks')
   assert.equal(facts.webhookSettings('https://git.example.org/me/shop/'), 'https://git.example.org/me/shop/settings/hooks')
+})
+
+test('a suspended task keeps its pace, and another may only run on demand', () => {
+  const told = facts.declared('shop node\nschedule=shop clean daily\nschedule=shop import never\nsuspended=shop clean').schedules
+  assert.deepEqual(told.map(({ script, pace, isSuspended }) => [script, pace, isSuspended]), [['clean', 'daily', true], ['import', 'never', false]])
 })

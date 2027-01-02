@@ -277,7 +277,8 @@ in
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.schedules or { } == { } || (app.kind == "node"
         && lib.all (script: builtins.match "[a-z][a-z0-9-]{0,39}" script != null) (builtins.attrNames app.schedules)
-        && lib.all (every: lib.elem every [ "5min" "15min" "30min" "hourly" "daily" "weekly" "monthly" ]) (lib.attrValues app.schedules));
+        && lib.all (every: lib.elem every [ "5min" "15min" "30min" "hourly" "daily" "weekly" "monthly" "never" ]) (lib.attrValues app.schedules)
+        && lib.all (script: app.schedules ? ${script}) (app.suspended or [ ]));
       message = "services.nidril.declare: the scheduled tasks of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.previews or null == null || (
@@ -385,7 +386,7 @@ in
       statuses.enable = true;
       hooks = app.hooks or { };
       environmentFile = variablesOf name app;
-      schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; }) (app.schedules or { });
+      schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; suspended = lib.elem script (app.suspended or [ ]); }) (app.schedules or { });
       folder = (recipeOf app).folder or "";
       start = (recipeOf app).start or "start";
       node = (recipeOf app).node or null;

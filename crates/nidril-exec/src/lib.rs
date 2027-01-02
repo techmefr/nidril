@@ -240,7 +240,7 @@ impl FromStr for Action {
             | ["pages", _, _]
             | ["images", ..]
             | ["copies", _, _, ..]
-            | ["schedule" | "unschedule", ..]
+            | ["schedule" | "unschedule" | "suspend" | "resume", ..]
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit" | "maintain" | "before" | "proxy" | "header"
             | "unheader" | "key" | "unkey" | "sleep" | "attach" | "detach" | "hook"
@@ -800,7 +800,7 @@ impl Executor {
             changes.extend([
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
-                "before", "proxy", "sleep", "attach", "hook", "recipe",
+                "before", "proxy", "sleep", "attach", "hook", "recipe", "suspend",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));

@@ -406,7 +406,7 @@ let
       if builtins.match "[0-9]+(s|min|h)" j.schedule.every != null
       then { OnActiveSec = j.schedule.every; OnUnitActiveSec = j.schedule.every; AccuracySec = "1s"; }
       else { OnCalendar = j.schedule.every; Persistent = true; };
-  }) jobs);
+  }) (lib.filter (j: j.schedule.every != "never" && !j.schedule.suspended) jobs));
 
   # Its own certificate from the authority, or one the host already has.
   tls = app:
@@ -535,7 +535,8 @@ in
           description = "Tasks run in the live release.";
           type = lib.types.attrsOf (lib.types.submodule {
             options = {
-              every = lib.mkOption { type = lib.types.str; example = "daily"; description = "hourly, daily, weekly, 15min, or a systemd calendar."; };
+              every = lib.mkOption { type = lib.types.str; example = "daily"; description = "hourly, daily, weekly, 15min, a systemd calendar, or never: it then only runs when asked."; };
+              suspended = lib.mkOption { type = lib.types.bool; default = false; description = "Lets its times pass. It can still be asked for."; };
               run = lib.mkOption { type = lib.types.str; example = "npm run clean"; };
               timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 3600; };
             };

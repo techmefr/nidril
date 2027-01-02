@@ -51,6 +51,9 @@ fn only_a_plain_declaration_is_an_action() {
         "copies shop off",
         "schedule shop clean-up daily",
         "unschedule shop clean-up",
+        "schedule shop clean-up never",
+        "suspend shop clean-up",
+        "resume shop clean-up",
         "previews shop off",
         "hold wiki",
         "maintain blog on",
@@ -212,6 +215,9 @@ fn only_a_plain_declaration_is_an_action() {
         "schedule shop ;reboot daily",
         "schedule shop --help daily",
         "unschedule shop",
+        "suspend shop",
+        "suspend shop ;reboot",
+        "resume shop clean now",
         "previews ../shop on",
         "maintain blog",
         "before shop",
@@ -435,7 +441,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,public\n"
         ),
         "{told}"
     );
@@ -568,7 +574,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -641,12 +647,14 @@ fn only_previews_that_hold_a_release_are_told() {
 
 #[test]
 fn a_script_of_a_node_application_is_run_at_a_known_pace_until_it_is_not() {
-    let (_, host) = lab("schedule");
+    let (file, host) = lab("schedule");
     run(&host, "create node shop https://github.com/me/shop main").unwrap();
     run(&host, "create site blog https://github.com/me/blog main").unwrap();
     assert!(run(&host, "schedule blog clean daily").is_err());
     assert!(run(&host, "unschedule shop clean").is_err());
     run(&host, "schedule shop clean daily").unwrap();
+    // Nothing reads a list that is not one.
+    assert!(!fs::read_to_string(&file).unwrap().contains("null"));
     assert!(run(&host, "schedule shop clean daily").is_err());
     run(&host, "schedule shop clean hourly").unwrap();
     let told = run(&host, "declared").unwrap();
@@ -1196,5 +1204,30 @@ fn each_kind_of_application_takes_the_build_settings_that_mean_something_for_it(
     );
     run(&host, "recipe shop usual").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("recipe=shop"));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_task_is_suspended_without_losing_its_times() {
+    let (file, host) = lab("suspend");
+    run(&host, "create node shop https://forge.test/me/all main").unwrap();
+    assert!(run(&host, "suspend shop clean").is_err());
+    run(&host, "schedule shop clean daily").unwrap();
+    run(&host, "schedule shop import never").unwrap();
+    assert!(run(&host, "suspend shop import").is_err());
+    assert!(run(&host, "resume shop clean").is_err());
+    run(&host, "suspend shop clean").unwrap();
+    assert!(run(&host, "suspend shop clean").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("\nschedule=shop clean daily"), "{told}");
+    assert!(told.contains("\nsuspended=shop clean"), "{told}");
+    run(&host, "schedule shop clean weekly").unwrap();
+    assert!(run(&host, "declared")
+        .unwrap()
+        .contains("\nsuspended=shop clean"));
+    run(&host, "resume shop clean").unwrap();
+    run(&host, "suspend shop clean").unwrap();
+    run(&host, "unschedule shop clean").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("suspended="));
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

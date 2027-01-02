@@ -19,7 +19,9 @@ in
         options = {
           file = lib.mkOption { type = lib.types.str; description = "The variables file, on the host and readable by root only."; };
           style = lib.mkOption { type = lib.types.enum [ "raw" "quoted" ]; description = "raw when what follows = is taken as it is, quoted when quotes have a meaning."; };
-          unit = lib.mkOption { type = lib.types.str; description = "Service restarted after a change, unless it was stopped."; };
+          unit = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Service restarted after a change, unless it was stopped. Without one, this is a group of variables that others take."; };
+          groups = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Groups whose variables it takes. For a same name, the last group prevails, and its own variable over them all."; };
+          together = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Where the variables of its groups and its own are written together, for the service to read."; };
           publisher = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; description = "Service that publishes it and reads the variables too."; };
         };
       });
@@ -30,7 +32,11 @@ in
     assertions = [{
       assertion = cfg.executor.enable;
       message = "services.nidril.variables needs services.nidril.executor.";
-    }];
+    }] ++ lib.mapAttrsToList (name: app: {
+      assertion = lib.all (group: own.applications ? ${group} && own.applications.${group}.unit == null && own.applications.${group}.groups == [ ]) app.groups
+        && (app.groups != [ ]) == (app.together != null);
+      message = "services.nidril.variables: ${name} takes groups that are not groups of variables.";
+    }) own.applications;
     systemd.tmpfiles.rules = [
       "d ${base} 0750 root nidril-exec -"
       "d ${base}/drafts 0700 nidril nidril -"

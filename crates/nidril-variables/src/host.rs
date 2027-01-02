@@ -27,7 +27,16 @@ pub struct App {
     file: PathBuf,
     style: Style,
     /// Restarted to take the new value. With a `*`, all those that run.
-    unit: String,
+    /// Without one, it is a group that others take their variables from.
+    #[serde(default)]
+    unit: Option<String>,
+    /// Groups given before its own variables. For a same name, the last one
+    /// prevails, and its own over them all.
+    #[serde(default)]
+    groups: Vec<String>,
+    /// Where all of them are written together, when it takes groups.
+    #[serde(default)]
+    together: Option<PathBuf>,
     /// Reads the variables too, and is left alone while it publishes.
     #[serde(default)]
     publisher: Option<String>,
@@ -147,6 +156,9 @@ impl Host {
             }
         };
         let content = Self::current(app)?;
+        if app.unit.is_none() {
+            self.suits_all(name, variable, value.as_deref())?;
+        }
         let next = match (words[0], &value) {
             ("import", Some(values)) => Self::imported(content, app.style, variable, values)?,
             _ => file::with(&content, app.style, variable, value.as_deref())?,
@@ -154,6 +166,69 @@ impl Host {
         write(&app.file, next.as_bytes(), PRIVATE)
             .map_err(|e| format!("variables not written: {}", e.kind()))?;
         Ok(name.into())
+    }
+
+    /// Everything an application is given, in the way it reads it.
+    fn joined(&self, app: &App) -> Result<String, String> {
+        let own = Self::current(app)?;
+        let names = file::names(&own, app.style);
+        let mut given = BTreeMap::new();
+        for group in &app.groups {
+            let group = self.apps.get(group).ok_or("a group is missing")?;
+            given.extend(file::values(&Self::current(group)?));
+        }
+        given.retain(|name, _| !names.contains(name) && !file::is_reserved(name));
+        given
+            .iter()
+            .try_fold(String::new(), |text, (name, value)| {
+                file::with(&text, app.style, name, Some(value))
+                    .map_err(|reason| format!("{name}: {reason}"))
+            })
+            .map(|text| text + &own)
+    }
+
+    /// Returns the applications that are now given something else.
+    fn join(&self) -> BTreeSet<String> {
+        let mut changed = BTreeSet::new();
+        for (name, app) in &self.apps {
+            let Some(path) = &app.together else {
+                continue;
+            };
+            let next = match self.joined(app) {
+                Ok(next) => next,
+                Err(reason) => {
+                    eprintln!("{name} keeps the variables it had: {reason}");
+                    continue;
+                }
+            };
+            let now = fs::read_to_string(path).ok();
+            if now.as_ref() == Some(&next) {
+                continue;
+            }
+            let is_new = now.unwrap_or_default() != next;
+            match write(path, next.as_bytes(), PRIVATE) {
+                Ok(()) => {
+                    changed.extend(is_new.then(|| name.clone()));
+                }
+                Err(e) => eprintln!("the variables of {name} were not written: {}", e.kind()),
+            }
+        }
+        changed
+    }
+
+    /// A value of a group is refused when one of those who take it cannot read it.
+    fn suits_all(&self, group: &str, names: &str, values: Option<&str>) -> Result<(), String> {
+        let Some(values) = values else {
+            return Ok(());
+        };
+        self.apps
+            .iter()
+            .filter(|(_, app)| app.groups.iter().any(|one| one == group))
+            .try_for_each(|(name, app)| {
+                Self::imported(String::new(), app.style, names, values)
+                    .map(|_| ())
+                    .map_err(|reason| format!("{name}: {reason}"))
+            })
     }
 
     fn systemctl(&self, words: &[&str]) -> Option<String> {
@@ -177,20 +252,21 @@ impl Host {
         let Some(app) = self.apps.get(name) else {
             return;
         };
-        if app.unit.contains('*') {
-            let words = ["try-restart", "--no-block", &app.unit];
+        let Some(unit) = &app.unit else {
+            return;
+        };
+        if unit.contains('*') {
+            let words = ["try-restart", "--no-block", unit];
             if self.systemctl(&words).is_none() {
-                eprintln!("{} were not restarted", app.unit);
+                eprintln!("{unit} were not restarted");
             }
             return self.tell_publisher(app);
         }
-        let state = self.systemctl(&["show", "-p", "ActiveState", "--value", &app.unit]);
+        let state = self.systemctl(&["show", "-p", "ActiveState", "--value", unit]);
         if state.is_some_and(|state| state != "inactive")
-            && self
-                .systemctl(&["restart", "--no-block", &app.unit])
-                .is_none()
+            && self.systemctl(&["restart", "--no-block", unit]).is_none()
         {
-            eprintln!("{} was not restarted", app.unit);
+            eprintln!("{unit} was not restarted");
         }
         self.tell_publisher(app);
     }
@@ -211,7 +287,16 @@ impl Host {
     pub fn report(&self) -> io::Result<()> {
         let mut lines = vec![format!("key={}", text::encode(self.key.public()))];
         for (name, app) in &self.apps {
-            lines.push(format!("app {name}"));
+            let kind = if app.unit.is_some() { "app" } else { "group" };
+            lines.push(format!("{kind} {name}"));
+            lines.extend(
+                app.groups
+                    .iter()
+                    .map(|group| format!("from {name} {group}")),
+            );
+            if app.together.is_some() && self.joined(app).is_err() {
+                lines.push(format!("apart {name}"));
+            }
             let Ok(content) = Self::current(app) else {
                 lines.push(format!("unreadable {name}"));
                 continue;
@@ -277,11 +362,12 @@ impl Host {
                 answers.push((id.to_string(), outcome));
             }
         }
+        changed.extend(self.join());
         self.report()?;
         for (id, outcome) in &answers {
             let outcome = outcome
                 .as_ref()
-                .map(|_| "written, the application restarts if it was running");
+                .map(|_| "written, what reads it restarts if it was running");
             self.answer(id, outcome.map_err(String::as_str))?;
         }
         for name in &changed {

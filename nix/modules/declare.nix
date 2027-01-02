@@ -22,6 +22,9 @@ let
   container = name: "${backend}-${name}";
   data = name: "/var/lib/nidril-containers/${name}";
   secrets = name: "/var/lib/nidril-secrets/${name}";
+  groups = of "group";
+  # What it reads: its own variables, or those of its groups with them.
+  variablesOf = name: app: "${secrets name}/${if app.groups or [ ] == [ ] then "env" else "together.env"}";
   units = map (name: "nidril-app-${name}") (builtins.attrNames served)
     ++ map container (builtins.attrNames images)
     ++ lib.concatLists (lib.mapAttrsToList (name: app: map (script: "nidril-job-${name}-${script}") (builtins.attrNames (app.schedules or { }))) (of "node"));
@@ -245,6 +248,9 @@ in
       assertion = lib.isBool (app.follow or false);
       message = "services.nidril.declare: whether ${name} follows its image is not said plainly.";
     }) images ++ lib.mapAttrsToList (name: app: {
+      assertion = app.groups or [ ] == [ ] || (configured ? ${name} && lib.all (group: groups ? ${group}) app.groups);
+      message = "services.nidril.declare: the variables ${name} takes from others are not acceptable.";
+    }) declared ++ lib.mapAttrsToList (name: app: {
       assertion = lib.isBool (app.signin or false);
       message = "services.nidril.declare: whether ${name} asks for the sign-in is not said plainly.";
     }) reached ++ lib.mapAttrsToList (name: app: {
@@ -289,7 +295,7 @@ in
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" ]
+        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "group" ]
         && (app.kind != "firewall" || name == "firewall")
         && (app.kind != "brick" || lib.elem app.tool (roles.${name} or [ ]))
         && (app.kind != "image" || (
@@ -302,7 +308,7 @@ in
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
-        && (lib.elem app.kind [ "database" "image" "brick" "firewall" ] || (
+        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "group" ] || (
           builtins.match "https://[A-Za-z0-9._/-]+" app.source != null
           && builtins.match "[A-Za-z0-9._/-]+" app.repository != null
           && builtins.match "[A-Za-z0-9._][A-Za-z0-9._/-]*" app.branch != null));
@@ -325,7 +331,7 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       statuses.enable = true;
-      environmentFile = "${secrets name}/env";
+      environmentFile = variablesOf name app;
       schedules = lib.mapAttrs (script: every: { inherit every; run = "npm run ${script}"; }) (app.schedules or { });
     } // branched name app // lib.optionalAttrs (app.stages or null != null) {
       stages = { enable = true; inherit (app.stages) port steps minutes; };
@@ -338,7 +344,7 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       statuses.enable = true;
-      environmentFile = "${secrets name}/env";
+      environmentFile = variablesOf name app;
     } // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
       inherit (app) repository source branch entry inner;
@@ -346,14 +352,14 @@ in
       hookPort = app.port + 1;
       secretsDirectory = secrets name;
       statuses.enable = true;
-      environmentFile = "${secrets name}/env";
+      environmentFile = variablesOf name app;
     } // branched name app // resized app // copied app // route name app) composed;
 
     # The image is pinned: a restart never brings another version.
     services.nidril.containers = lib.mapAttrs (name: app: {
       image = "${builtins.head (builtins.match "(.*):[^:]*" app.image)}@${app.digest}";
       ports = [ "127.0.0.1:${toString app.port}:${toString app.inner}" ];
-      environmentFiles = [ "${secrets name}/env" ] ++ lib.optional cfg.vault.enable cfg.vault.applications.${name}.file;
+      environmentFiles = [ (variablesOf name app) ] ++ lib.optional cfg.vault.enable cfg.vault.applications.${name}.file;
       volumes = lib.optional (app.data != null)
         "${data name}:${app.data}${lib.optionalString (backend == "podman") ":U"}";
     }) images;
@@ -382,8 +388,10 @@ in
     # A container takes what follows "=" as it is; the others read quotes.
     services.nidril.variables = {
       enable = lib.mkDefault true;
-      applications = lib.mapAttrs (name: _: {
+      applications = lib.mapAttrs (name: _: { file = "${secrets name}/env"; style = "raw"; }) groups // lib.mapAttrs (name: app: {
         file = "${secrets name}/env";
+        groups = app.groups or [ ];
+        together = if app.groups or [ ] == [ ] then null else variablesOf name app;
         style = if boxed ? ${name} || images ? ${name} then "raw" else "quoted";
         unit = if images ? ${name} then "${container name}.service" else "nidril-app-${name}.service";
         publisher = if composed ? ${name} then "nidril-ship-${name}.service" else null;
@@ -468,7 +476,7 @@ in
       ++ lib.mapAttrsToList (name: _: "d ${data name} 0755 - - -") (lib.filterAttrs (_: app: app.data != null) images);
 
     # The secret a forge signs with, made once, and the variables of a container.
-    systemd.services.nidril-declared-secrets = lib.mkIf (published // images != { }) {
+    systemd.services.nidril-declared-secrets = lib.mkIf (published // images // groups != { }) {
       wantedBy = [ "multi-user.target" ];
       before = map (name: "nidril-site-${name}.service") (builtins.attrNames (of "site"))
         ++ map (name: "nidril-ship-${name}.service") (builtins.attrNames served)
@@ -482,7 +490,11 @@ in
       ++ map (name: ''
         mkdir -p ${secrets name}
         [ -e ${secrets name}/env ] || install -m 0600 /dev/null ${secrets name}/env
-      '') (builtins.attrNames configured));
+      '') (builtins.attrNames (configured // groups))
+      # Until those of its groups are added, a moment later.
+      ++ lib.mapAttrsToList (name: app: lib.optionalString (app.groups or [ ] != [ ]) ''
+        [ -e ${variablesOf name app} ] || install -m 0600 ${secrets name}/env ${variablesOf name app}
+      '') configured);
     };
 
     systemd.paths.nidril-apply = {

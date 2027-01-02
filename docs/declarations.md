@@ -50,6 +50,9 @@ webhook secret is made on the host, in `/var/lib/nidril-secrets/<name>/webhook`.
 Whoever may deploy from the console can have the code of any repository built
 and run on the host, under an account of its own. Give that right accordingly.
 
+`create group company` makes a group of variables, and `share company shop` gives it to an
+application: see [groups](variables.md#groups).
+
 ## An address
 
     route shop www.example.org private

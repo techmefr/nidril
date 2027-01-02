@@ -551,6 +551,18 @@ async function importVariables({ agent, key, application, variables }) {
   }
 }
 
+async function newGroup(agents) {
+  const values = await ask(t('newGroup'), t('newGroup'), [{ name: 'name' }, { name: 'agent', options: agents, value: agents[0] }], t('groupsNote'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  await send(values.agent, `create group ${values.name}`)
+}
+
+async function takeGroup({ agent, application, groups }) {
+  const values = await ask(`${t('takeGroup')} · ${application}`, t('takeGroup'), [{ name: 'group', options: groups, value: groups[0] }], t('takeGroupHelp'))
+  if (values) await send(agent, `share ${values.group} ${application}`)
+}
+
 async function unsetVariable({ agent, application, name }) {
   if (await ask(`${t('removeVariable')} · ${name}`, t('removeVariable'), [], `${application} · ${agent}\n${t('removeVariableHelp')}`)) await changeVariable(agent, `unset ${application} ${name}`, 'variableGone')
 }
@@ -677,6 +689,8 @@ const drawn = screens({
     setVariable,
     importVariables,
     unsetVariable,
+    newGroup,
+    takeGroup,
     create: createApp,
     detail,
     place,

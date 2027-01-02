@@ -38,6 +38,10 @@ const MOST_QUALITIES: usize = 5;
 const MOST_ORIGINS: usize = 8;
 /// A week.
 const MOST_MINUTES: u32 = 10_080;
+/// Variables given to several applications, which each say they take them.
+const GROUP: &str = "group";
+const MOST_GROUPS: usize = 8;
+const CONFIGURED: [&str; 4] = ["node", "dockerfile", "compose", "image"];
 const BY_HAND: &str = "by-hand";
 /// How often a task can be run.
 const PACES: [&str; 7] = [
@@ -193,6 +197,7 @@ pub enum Change {
         cache: bool,
     },
     Database(String),
+    Group(String),
     /// A repository whose Dockerfile is built on the host.
     Dockerfile {
         name: String,
@@ -231,6 +236,12 @@ pub enum Change {
     Join {
         name: String,
         is_joined: bool,
+    },
+    /// Give the variables of a group to an application, or stop doing so.
+    Share {
+        group: String,
+        name: String,
+        is_shared: bool,
     },
     /// Run a script of its package.json from time to time, or stop doing so.
     Schedule {
@@ -458,6 +469,14 @@ impl Change {
         match words {
             ["remove", name] if is_name(name) => Some(Self::Remove((*name).into())),
             ["create", "database", name] if is_name(name) => Some(Self::Database((*name).into())),
+            ["create", "group", name] if is_name(name) => Some(Self::Group((*name).into())),
+            [word @ ("share" | "unshare"), group, name] if is_name(group) && is_name(name) => {
+                Some(Self::Share {
+                    group: (*group).into(),
+                    name: (*name).into(),
+                    is_shared: *word == "share",
+                })
+            }
             ["update", name] if is_name(name) => Some(Self::Update((*name).into())),
             ["route", name, domain, reach @ ("private" | "public")]
                 if is_name(name) && is_domain(domain) =>
@@ -623,6 +642,7 @@ impl Change {
             | Self::Use { role: name, .. }
             | Self::Route { name, .. }
             | Self::Join { name, .. }
+            | Self::Share { name, .. }
             | Self::Limit { name, .. }
             | Self::Follow { name, .. }
             | Self::Previews { name, .. }
@@ -633,9 +653,18 @@ impl Change {
             | Self::Schedule { name, .. }
             | Self::Visitor { name, .. }
             | Self::Database(name)
+            | Self::Group(name)
             | Self::Update(name)
             | Self::Remove(name) => name,
             Self::Port { .. } => FIREWALL,
+        }
+    }
+
+    /// What else is given away by this change: it takes the same right.
+    pub fn lender(&self) -> Option<&str> {
+        match self {
+            Self::Share { group, .. } => Some(group),
+            _ => None,
         }
     }
 
@@ -646,6 +675,9 @@ impl Change {
             Self::Remove(name) => {
                 if name == SIGNIN && apps.values().any(|app| app["signin"] == true) {
                     return Err("applications still ask for this sign-in".into());
+                }
+                if apps.values().any(|app| groups_of(app).contains(name)) {
+                    return Err("applications still take the variables of this group".into());
                 }
                 apps.remove(name)
                     .ok_or("nothing declared under this name")?;
@@ -684,6 +716,35 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["signin"] = json!(is_joined);
+            }
+            Self::Share {
+                group,
+                name,
+                is_shared,
+            } => {
+                if apps.get(group).is_none_or(|app| app["kind"] != GROUP) {
+                    return Err("no group of variables under this name".into());
+                }
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| {
+                        app["kind"]
+                            .as_str()
+                            .is_some_and(|kind| CONFIGURED.contains(&kind))
+                    })
+                    .ok_or("no application under this name takes variables")?;
+                let mut groups = groups_of(app);
+                if groups.contains(group) == *is_shared {
+                    return Err("this is already so".into());
+                }
+                if *is_shared && groups.len() == MOST_GROUPS {
+                    return Err("this application takes too many groups".into());
+                }
+                groups.retain(|one| one != group);
+                if *is_shared {
+                    groups.push(group.clone());
+                }
+                app["groups"] = json!(groups);
             }
             Self::Schedule { name, script, pace } => {
                 let app = apps
@@ -877,6 +938,9 @@ impl Change {
             Self::Database(name) => {
                 apps.insert(name.clone(), json!({ "kind": "database" }));
             }
+            Self::Group(name) => {
+                apps.insert(name.clone(), json!({ "kind": GROUP }));
+            }
             Self::Compose {
                 name,
                 source,
@@ -987,6 +1051,16 @@ fn read(file: &Path) -> Result<Map<String, Value>, String> {
     Ok(value["apps"].as_object().cloned().unwrap_or_default())
 }
 
+/// In the order they were given: for a same name, the last one prevails.
+fn groups_of(app: &Value) -> Vec<String> {
+    app["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|group| group.as_str().map(String::from))
+        .collect()
+}
+
 /// An application that has an address.
 fn reached<'a>(apps: &'a mut Map<String, Value>, name: &str) -> Result<&'a mut Value, String> {
     apps.get_mut(name)
@@ -1022,6 +1096,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["signin"] == true)
             .map(|(name, _)| format!("join={name}")),
     );
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        groups_of(app)
+            .into_iter()
+            .map(move |group| format!("share={name} {group}"))
+    }));
     lines.extend(
         apps.iter()
             .filter_map(|(name, app)| Some((name, app["schedules"].as_object()?)))
@@ -1107,6 +1186,15 @@ impl fmt::Display for Change {
             } => {
                 let reach = if *is_public { "public" } else { "private" };
                 write!(f, "route {name} {domain} {reach}")
+            }
+            Self::Group(name) => write!(f, "create group {name}"),
+            Self::Share {
+                group,
+                name,
+                is_shared,
+            } => {
+                let word = if *is_shared { "share" } else { "unshare" };
+                write!(f, "{word} {group} {name}")
             }
             Self::Join { name, is_joined } => {
                 write!(f, "{} {name}", if *is_joined { "join" } else { "leave" })

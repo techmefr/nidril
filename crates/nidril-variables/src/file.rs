@@ -88,6 +88,17 @@ pub fn names(text: &str, style: Style) -> Vec<String> {
     names
 }
 
+/// What a file says, where a value is taken as it is.
+pub fn values(text: &str) -> Vec<(String, String)> {
+    entries(text, Style::Raw)
+        .iter()
+        .filter_map(|entry| {
+            let (_, value) = entry.lines[0].split_once('=')?;
+            Some((entry.name?.into(), value.into()))
+        })
+        .collect()
+}
+
 fn is_plain(value: &str) -> bool {
     value
         .bytes()

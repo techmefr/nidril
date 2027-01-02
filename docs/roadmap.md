@@ -50,7 +50,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Builds without the files, the processes or the loopback of the host
 - [x] Time and memory limits of a build, which gives way to what is served
 - [x] A build stopped from the console, or asked again
-- [ ] A build made on another host
+- [x] Sites and Node applications built on another host
 
 ## Fleet and control
 

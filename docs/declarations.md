@@ -12,7 +12,8 @@ of a fixed shape in `/var/lib/nidril-declare`; a root service copies it next to
 the configuration, rebuilds, and returns to the previous system if the build or
 the services fail. A declared Node application can also be read, started, stopped
 and restarted from there. The result is in `/var/lib/nidril-declare/status` and in the
-job `declared`.
+job `declared`. A service that
+was already down before a change does not undo it: only one that falls with it does.
 
 `previews shop on` runs the other branches of a site, a Node application, a Dockerfile or a Compose file
 [beside it](publishing.md#previews-of-its-branches), `previews shop off` removes

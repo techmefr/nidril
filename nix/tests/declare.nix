@@ -32,6 +32,11 @@ let
   rebuild = pkgs.writeShellScript "rebuild" ''
     echo "$1" >> /var/lib/rebuild.log
     while [ -e /var/lib/hold ]; do sleep 0.2; done
+    if [ "$1" != build ] && [ -e /var/lib/unsteady ]; then
+      [ ! -s /var/lib/unsteady ] || systemctl start "$(cat /var/lib/unsteady)"
+      exit 4
+    fi
+    [ "$1" = build ] || [ ! -e /var/lib/broken ] || exit 1
     [ ! -e /var/lib/refuse ] && ! grep -q '"refused"' /var/lib/applied.json
   '';
   # The browser's own code, which Node.js runs as well.
@@ -72,6 +77,7 @@ pkgs.testers.runNixOSTest {
       };
     };
     services.nidril.backup.enable = true;
+    systemd.services.newly-broken.serviceConfig = { Type = "oneshot"; ExecStart = "${pkgs.coreutils}/bin/false"; };
     services.nidril.metrics = { enable = true; every = "5s"; };
     # Asked for by the test alone.
     systemd.timers = { nidril-updates.wantedBy = lib.mkForce [ ]; nidril-follow.wantedBy = lib.mkForce [ ]; };
@@ -141,6 +147,26 @@ pkgs.testers.runNixOSTest {
     def put(*names):
         apps = {name: {"kind": "database"} for name in names}
         machine.succeed(f"echo '{json.dumps({'apps': apps})}' > /tmp/new && runuser -u nidril -- cp /tmp/new /var/lib/nidril-declare/declared.json")
+
+    def outcome(name):
+        machine.succeed("rm -f /var/lib/nidril-declare/status")
+        put(name)
+        machine.wait_until_succeeds("grep -qE '^(applied|failed)' /var/lib/nidril-declare/status", timeout=90)
+        machine.wait_until_succeeds("test \"$(systemctl show -p ActiveState --value nidril-apply)\" != activating", timeout=60)
+        return machine.succeed("cat /var/lib/nidril-declare/status").strip()
+
+    with subtest("what was broken before a change does not undo it, what breaks with it does"):
+        machine.succeed("systemd-run --unit=sick -p Restart=on-failure -p RestartSec=2 false")
+        machine.succeed("touch /var/lib/unsteady")
+        assert outcome("steady") == "applied"
+        assert "steady" in machine.succeed("cat /var/lib/applied.json")
+        machine.succeed("echo newly-broken > /var/lib/unsteady")
+        assert outcome("undone").startswith("failed")
+        assert "steady" in machine.succeed("cat /var/lib/applied.json")
+        machine.succeed("rm /var/lib/unsteady; touch /var/lib/broken")
+        assert outcome("undone").startswith("failed")
+        assert "undone" not in machine.succeed("cat /var/lib/applied.json")
+        machine.succeed("rm /var/lib/broken; systemctl stop sick; systemctl reset-failed")
 
     def during(first, second):
         machine.succeed("touch /var/lib/hold; rm -f /var/lib/nidril-declare/status /var/lib/rebuild.log")

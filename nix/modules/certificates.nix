@@ -34,7 +34,9 @@ let
           *"Verify return code: 10 "*) judged=expired ;;
           *) judged=untrusted ;;
         esac
-        echo "$name $judged $(date -d "''${end#*=}" +%s)"
+        taken=
+        if grep -qxF "$(openssl x509 -noout -fingerprint -sha256 <<<"$told" | cut -d = -f2)" /var/lib/nidril-takeover/fingerprints 2>/dev/null; then taken=" taken"; fi
+        echo "$name $judged $(date -d "''${end#*=}" +%s)$taken"
       done
     } >${state}/next
     mv ${state}/next ${state}/status
@@ -55,7 +57,7 @@ in
     systemd.services.nidril-certificates = {
       description = "Note which certificates are served";
       after = [ "nginx.service" ];
-      path = [ pkgs.coreutils pkgs.openssl ];
+      path = [ pkgs.coreutils pkgs.gnugrep pkgs.openssl ];
       serviceConfig = {
         Type = "oneshot";
         User = "nidril-certificates";

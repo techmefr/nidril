@@ -170,7 +170,7 @@ See [publishing](publishing.md#audience).
 
 `certificates`, with the same right as `requests`, tells which certificate the host serves for
 each HTTPS address: `valid`, `expired`, `untrusted` (a browser warns) or `absent`,
-and its end.
+and its end, then `taken` for one taken over from a former installation.
 
 `audit`, with the same right, tells how hard the host is to break into, one setting a
 line: `good`, `bad` or `unknown`, and what was seen. See

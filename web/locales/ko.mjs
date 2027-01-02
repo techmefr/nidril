@@ -604,6 +604,7 @@ export default {
   unread: "응답 없음",
   notStarted: "시작되지 않음",
   frozenNow: "동결됨",
+  certificateTaken: "이전 설치에서 가져옴",
   protect: "보호",
   protectHelp: "보호를 해제할 때까지 삭제, 덮어쓰기 복원, 가져오기를 할 수 없습니다.",
   unprotect: "보호 해제",

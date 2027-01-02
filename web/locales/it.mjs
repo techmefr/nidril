@@ -604,6 +604,7 @@ export default {
   unread: "Nessuna risposta",
   notStarted: "Non iniziata",
   frozenNow: "Congelata",
+  certificateTaken: "Ripreso dall’installazione precedente",
   protect: "Proteggi",
   protectHelp: "Nessuna rimozione, nessun ripristino sopra e nessuna importazione, finché non togliete la protezione.",
   unprotect: "Togli la protezione",

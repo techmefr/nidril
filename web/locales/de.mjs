@@ -604,6 +604,7 @@ export default {
   unread: "Keine Antwort",
   notStarted: "Nicht begonnen",
   frozenNow: "Eingefroren",
+  certificateTaken: "Von der früheren Installation übernommen",
   protect: "Schützen",
   protectHelp: "Kein Löschen, kein Überschreiben durch Wiederherstellung und kein Import, bis Sie den Schutz aufheben.",
   unprotect: "Schutz aufheben",

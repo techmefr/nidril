@@ -1287,7 +1287,8 @@ export function screens({ t, element, button, when, soon, act }) {
     const rows = list.map((one) => {
       const isEnding = one.state === 'valid' && one.days < facts.RENEWAL_DAYS
       const state = isEnding ? element('span', t('certificate_ending'), 'badge unknown') : element('span', t(`certificate_${one.state}`), `badge ${CERTIFICATE_BADGES[one.state]}`)
-      return [element('b', one.name), state, one.until === null ? '—' : when(one.until), one.agent]
+      const name = box('div', null, element('b', one.name), one.isTaken ? element('small', t('certificateTaken'), 'muted block-text') : '')
+      return [name, state, one.until === null ? '—' : when(one.until), one.agent]
     })
     const owned = data.agents.map(({ agent }) => ({ agent, given: facts.authority(data.readings.get(facts.readingKey(agent, 'certificates'))?.output) })).filter(({ given }) => given)
     const take = ({ agent, given }) => [element('b', agent), button(t('authorityTake'), () => act.save(`nidril-${agent}.crt`, Uint8Array.from(atob(given), (one) => one.charCodeAt(0))))]

@@ -983,3 +983,9 @@ test('a protected service is told as such, and only it', () => {
   assert.equal(facts.declared('shop node').guarded.size, 0)
   assert.ok(facts.capabilities('changes=remove,protect').changes.includes('protect'))
 })
+
+test('a certificate taken over is told apart', () => {
+  const [one, other] = facts.certificates('a.example.org valid 2000000000 taken\nb.example.org valid 2000000000', 1900000000)
+  assert.equal(one.isTaken, true)
+  assert.equal(other.isTaken, false)
+})

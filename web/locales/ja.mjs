@@ -604,6 +604,7 @@ export default {
   unread: "応答なし",
   notStarted: "未開始",
   frozenNow: "凍結中",
+  certificateTaken: "以前の環境から引き継ぎ",
   protect: "保護する",
   protectHelp: "保護を解除するまで、削除、上書きの復元、取り込みはできません。",
   unprotect: "保護を解除",

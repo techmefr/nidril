@@ -604,6 +604,7 @@ export default {
   unread: "无响应",
   notStarted: "未开始",
   frozenNow: "已冻结",
+  certificateTaken: "沿用自之前的安装",
   protect: "保护",
   protectHelp: "在解除保护之前，不能删除、覆盖恢复或导入。",
   unprotect: "解除保护",

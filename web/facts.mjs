@@ -999,10 +999,10 @@ export function certificates(output, now) {
     .split('\n')
     .map((line) => line.split(' '))
     .filter(([name, state, end]) => isDomain(name) && CERTIFICATE_STATES.includes(state) && end)
-    .map(([name, state, end]) => {
+    .map(([name, state, end, origin]) => {
       const until = quantity(end)
       const days = until === null ? null : Math.floor((until - now) / DAY)
-      return { name, state: state === 'valid' && days < 0 ? 'expired' : state, until, days }
+      return { name, state: state === 'valid' && days < 0 ? 'expired' : state, until, days, isTaken: origin === 'taken' }
     })
 }
 

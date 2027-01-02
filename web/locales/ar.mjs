@@ -604,6 +604,7 @@ export default {
   unread: "لا رد",
   notStarted: "لم يبدأ",
   frozenNow: "مجمّد",
+  certificateTaken: "مأخوذة من التثبيت السابق",
   protect: "حماية",
   protectHelp: "لا حذف ولا استعادة فوقها ولا استيراد حتى ترفع الحماية.",
   unprotect: "رفع الحماية",

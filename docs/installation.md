@@ -30,6 +30,27 @@ A machine test measures them again with each change, at rest and after some use,
 beyond the last column. Each tool that takes a role (measures, logs, probes) adds its own.
 These figures are those of x86-64: on ARM64 Nidril is built, not measured.
 
+## Coming from another tool
+
+The certificates used so far can go on serving, so that visitors see no difference on the day
+the addresses change host:
+
+    services.nidril.takeover.sources = [
+      "/etc/dokploy/traefik/dynamic/acme.json"   # Dokploy, Coolify: the file of Traefik
+      "/etc/letsencrypt/live"                    # certbot
+      "/var/lib/caddy/.local/share/caddy"        # Caddy
+    ];
+
+Copy them from the former host as root, then apply. For each address served with a certificate
+of `security.acme`, the one that covers it, is valid, is trusted by browsers and comes with its
+key is taken; the longest lived when there are several. The sources are only read, and no key
+reaches the Nix store or the console.
+
+No new certificate is asked while the one taken over is more than 30 days from its end
+(`security.acme.certs.<name>.validMinDays` when it is set). Then the usual order takes its
+place. The Domains screen tells the end of each, and which ones were taken over. One that this
+host obtained itself is never replaced. Remove the copies once everything is served.
+
 ## Checking
 
     nidril-fleet doctor /var/lib/nidril-controller 127.0.0.1:7443

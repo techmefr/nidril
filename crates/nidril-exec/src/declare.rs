@@ -19,6 +19,32 @@ use std::{
 
 /// Stands for where the application answers, in place of one of its variables.
 const ADDRESS: &str = "address";
+const USUAL_ADDRESS: &str = "usual";
+/// What is asked of visitors, or given to them: without an address, none of it holds.
+const ADDRESSED: [(&str, &str); 22] = [
+    ("redirects", "other addresses"),
+    ("signin", "the sign-in"),
+    ("vouched", "a certificate asked of visitors"),
+    ("admitted", "the domains of customers"),
+    ("limit", "a limit of requests"),
+    ("refused", "refused visitors"),
+    ("maintenance", "maintenance"),
+    ("proxy", "bounds of requests"),
+    ("headers", "headers"),
+    ("cached", "answers kept"),
+    ("moved", "paths sent elsewhere"),
+    ("paths", "paths answered by another application"),
+    ("copies", "copies of pages"),
+    ("images", "resized images"),
+    ("previews", "previews"),
+    ("stages", "releases by steps"),
+    ("pages", "pages already open"),
+    ("sleep", "sleep without visitors"),
+    ("measured", "the speed seen by visitors"),
+    ("audience", "the audience"),
+    ("hooks", "addresses that publish"),
+    ("indicators", "figures of the portal"),
+];
 const MOST_BORROWED: usize = 12;
 const PROTECTED: &str = "this is protected: lift the protection first";
 /// Where ports of declared applications start: two for each.
@@ -80,7 +106,7 @@ const MOST_KEYS: usize = 20;
 /// Versions of Node an application may ask for.
 const NODES: [&str; 3] = ["22", "24", "26"];
 /// Written in place of an address: the code is pushed to the host itself.
-const PUSHED: &str = "push";
+pub(crate) const PUSHED: &str = "push";
 /// Each kind of public key taken, how it starts and how long it is.
 const KEYS: [(&str, &str, usize); 3] = [
     ("ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5AAAAI", 68),
@@ -97,7 +123,7 @@ const KEYS: [(&str, &str, usize); 3] = [
 ];
 const LONGEST_KEY: usize = 200;
 /// How a repository read with a key of its own is written.
-const SSH: &str = "ssh://git@";
+pub(crate) const SSH: &str = "ssh://git@";
 /// Forges whose keys come with Nidril, in `nix/forges.nix`.
 const KNOWN_FORGES: [&str; 3] = ["github.com", "gitlab.com", "codeberg.org"];
 /// The same as `KEYS`, for a forge.
@@ -169,9 +195,9 @@ const MOST_SHOWN: usize = 50;
 const MOST_ADDRESS: usize = 200;
 const MOST_GROUPS: usize = 8;
 const CONFIGURED: [&str; 5] = ["site", "node", "dockerfile", "compose", "image"];
-const BY_HAND: &str = "by-hand";
+pub(crate) const BY_HAND: &str = "by-hand";
 /// How often a task can be run.
-const MOST_TOGETHER: usize = 20;
+pub(crate) const CREATED_TOGETHER: usize = 20;
 const PACES: [&str; 9] = [
     "5min",
     "15min",
@@ -396,6 +422,11 @@ pub enum Change {
         name: String,
         domain: String,
         is_public: bool,
+    },
+    /// Answer nobody from outside any more, or take the usual address back.
+    Unroute {
+        name: String,
+        is_unrouted: bool,
     },
     /// Send another address to the one of the application, or stop doing so.
     Redirect {
@@ -1353,6 +1384,14 @@ impl Change {
                     is_public: *reach == "public",
                 })
             }
+            ["unroute", name] if is_name(name) => Some(Self::Unroute {
+                name: (*name).into(),
+                is_unrouted: true,
+            }),
+            ["route", name, USUAL_ADDRESS] if is_name(name) => Some(Self::Unroute {
+                name: (*name).into(),
+                is_unrouted: false,
+            }),
             [word @ ("redirect" | "unredirect"), name, domain]
                 if is_name(name) && is_domain(domain) =>
             {
@@ -1873,6 +1912,7 @@ impl Change {
             | Self::Image { name, .. }
             | Self::Use { role: name, .. }
             | Self::Route { name, .. }
+            | Self::Unroute { name, .. }
             | Self::Redirect { name, .. }
             | Self::Join { name, .. }
             | Self::Share { name, .. }
@@ -1943,7 +1983,7 @@ impl Change {
     fn together(name: &str, words: &[&str]) -> Option<Self> {
         let changes: Option<Vec<Self>> =
             words.split(|word| *word == "+").map(Self::parse).collect();
-        let changes = changes.filter(|all| (1..=MOST_TOGETHER).contains(&all.len()))?;
+        let changes = changes.filter(|all| (1..=CREATED_TOGETHER).contains(&all.len()))?;
         let (own, beside): (Vec<&Self>, Vec<&Self>) =
             changes.iter().partition(|change| change.name() == name);
         let is_setting = own.iter().all(|change| {
@@ -1952,11 +1992,38 @@ impl Change {
                 Self::Application { .. }
                     | Self::Dockerfile { .. }
                     | Self::Compose { .. }
+                    | Self::Image { .. }
+                    | Self::Unroute {
+                        is_unrouted: true,
+                        ..
+                    }
                     | Self::Recipe { .. }
                     | Self::Before { .. }
                     | Self::After { .. }
                     | Self::Schedule { .. }
                     | Self::Sleep { .. }
+                    | Self::Join {
+                        is_joined: true,
+                        ..
+                    }
+                    | Self::Vouch { is_asked: true, .. }
+                    | Self::Visitor {
+                        is_refused: true,
+                        ..
+                    }
+                    | Self::Limit { .. }
+                    | Self::Proxy { .. }
+                    | Self::Header { .. }
+                    | Self::Forward { .. }
+                    | Self::Cache { .. }
+                    | Self::Suspend { .. }
+                    | Self::Previews { .. }
+                    | Self::Stages { .. }
+                    | Self::Pages { .. }
+                    | Self::Copies { .. }
+                    | Self::Images { .. }
+                    | Self::Scrape { .. }
+                    | Self::Rule { .. }
                     | Self::Attach {
                         database: Some(_),
                         ..
@@ -2030,6 +2097,9 @@ impl Change {
         self.apply(&mut apps, allowed)?;
         if let Some(reason) = unfit(&apps).or_else(|| astray(&apps)) {
             return Err(reason.into());
+        }
+        if let Some(reason) = out_of_sight(&apps) {
+            return Err(reason);
         }
         let text = format!("{}\n", json!({ "apps": apps }));
         let next = file.with_extension("next");
@@ -2269,8 +2339,29 @@ impl Change {
                     Some(page) if page["kind"] == STATUS_PAGE || page["kind"] == PORTAL => page,
                     _ => reached(apps, name)?,
                 };
+                if *is_public && app["unrouted"] == true {
+                    return Err(
+                        "this application has no address: give it a private one first".into(),
+                    );
+                }
+                app["unrouted"] = json!(false);
                 app["domain"] = json!(domain);
                 app["public"] = json!(is_public);
+            }
+            Self::Unroute { name, is_unrouted } => {
+                let app = reached(apps, name)?;
+                if app["kind"] == "site" {
+                    return Err("a static site is only its address".into());
+                }
+                let is_usual = app["domain"].is_null() && app["unrouted"] != true;
+                if (app["unrouted"] == true) == *is_unrouted && (*is_unrouted || is_usual) {
+                    return Err("this is already so".into());
+                }
+                app["unrouted"] = json!(is_unrouted);
+                if let Some(app) = app.as_object_mut() {
+                    app.remove("domain");
+                    app.remove("public");
+                }
             }
             Self::Redirect {
                 name,
@@ -3290,7 +3381,7 @@ pub(crate) fn overwritable(file: &Path, name: &str) -> Result<(), String> {
     }
 }
 
-fn read(file: &Path) -> Result<Map<String, Value>, String> {
+pub(crate) fn read(file: &Path) -> Result<Map<String, Value>, String> {
     let text = match fs::read_to_string(file) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
@@ -3343,6 +3434,38 @@ fn unfit(apps: &Map<String, Value>) -> Option<&'static str> {
     app["sleep"]
         .is_object()
         .then_some("an application that sleeps cannot say which domains it knows")
+}
+
+/// Why something would be asked of an address that an application does not have. What
+/// is said of the visitors of an application goes before its address does.
+fn out_of_sight(apps: &Map<String, Value>) -> Option<String> {
+    let is_hidden = |app: &Value| app["unrouted"] == true;
+    let wanted = apps.values().filter(|app| is_hidden(app)).find_map(|app| {
+        let held = ADDRESSED.iter().find(|(key, _)| is_held(&app[*key]));
+        held.map(|(_, what)| format!("this goes only with an address: {what}"))
+    });
+    wanted.or_else(|| {
+        // A browser and a container have a loopback of their own.
+        let is_lost = |app: &Value| {
+            let lent = app["borrowed"].as_object().into_iter().flatten();
+            let hidden = lent.filter(|(owner, _)| apps.get(*owner).is_some_and(is_hidden));
+            let mut given = hidden.filter_map(|(_, names)| names.as_object()).flatten();
+            given.any(|(to, from)| from == ADDRESS && (app["kind"] != "node" || is_public(to)))
+        };
+        apps.values().any(is_lost).then(|| {
+            "without an address, an application is only seen by the Node applications of the host"
+                .into()
+        })
+    })
+}
+
+pub(crate) fn is_held(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Bool(false) => false,
+        Value::Array(list) => !list.is_empty(),
+        Value::Object(all) => !all.is_empty(),
+        _ => true,
+    }
 }
 
 /// The paths of an address that others answer, each with who does.
@@ -3446,6 +3569,11 @@ pub(crate) fn list(file: &Path, readers: Option<&Path>) -> Result<String, String
         };
         Some(format!("route={name} {domain} {reach}"))
     }));
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["unrouted"] == true)
+            .map(|(name, _)| format!("unrouted={name}")),
+    );
     lines.extend(
         apps.iter()
             .filter(|(_, app)| app["kind"] == WATCH || app["kind"] == LINK)
@@ -3801,6 +3929,11 @@ impl fmt::Display for Change {
                 let reach = if *is_public { "public" } else { "private" };
                 write!(f, "route {name} {domain} {reach}")
             }
+            Self::Unroute {
+                name,
+                is_unrouted: true,
+            } => write!(f, "unroute {name}"),
+            Self::Unroute { name, .. } => write!(f, "route {name} {USUAL_ADDRESS}"),
             Self::Redirect {
                 name,
                 domain,

@@ -44,6 +44,7 @@ const SENSITIVE: [&str; 6] = [
     "apikey",
 ];
 
+mod clone;
 mod components;
 mod databases;
 mod decisions;
@@ -159,6 +160,11 @@ pub enum Action {
     Resend(String),
     /// Start, stop or put aside one of them.
     Script(Script),
+    /// Say the orders that would make another application like this one. Nothing is changed.
+    Clone {
+        name: String,
+        to: String,
+    },
     /// Give a group of variables a space for files, and what opens it.
     Files(String),
     /// Send a short message through the relay a group of variables describes.
@@ -386,6 +392,12 @@ impl FromStr for Action {
                     branch: (*branch).into(),
                 })
             }
+            ["clone", name, to] if declare::is_name(name) && declare::is_name(to) => {
+                Ok(Self::Clone {
+                    name: (*name).into(),
+                    to: (*to).into(),
+                })
+            }
             ["mail", group, to] if is_name(group) && is_address(to) => Ok(Self::Mail {
                 group: (*group).into(),
                 to: (*to).into(),
@@ -460,6 +472,7 @@ impl FromStr for Action {
             | ["update", ..]
             | ["use", ..]
             | ["route", ..]
+            | ["unroute", _]
             | ["redirect" | "unredirect", _, _]
             | ["open" | "close" | "warn" | "mount" | "unmount" | "vouch" | "cache"
             | "uncache" | "purge" | "connect" | "disconnect" | "scrape" | "unscrape"
@@ -532,6 +545,7 @@ impl fmt::Display for Action {
             Self::Events => f.write_str("events"),
             Self::Resend(id) => write!(f, "resend {id}"),
             Self::Files(group) => write!(f, "files {group}"),
+            Self::Clone { name, to } => write!(f, "clone {name} {to}"),
             Self::Propose {
                 name,
                 source,
@@ -1363,7 +1377,7 @@ impl Executor {
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
                 "before", "after", "proxy", "sleep", "attach", "hook", "recipe", "suspend",
                 "audience", "announce", "forward", "label", "warn", "mount", "cache", "scrape",
-                "rule", "indicate", "protect", "borrow", "reach", "path",
+                "rule", "indicate", "protect", "borrow", "reach", "path", "unroute", "clone",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
@@ -1636,6 +1650,7 @@ impl Executor {
             Action::Declared => {
                 return declare::list(self.declarations()?, self.allowed.readers.as_deref())
             }
+            Action::Clone { name, to } => return clone::plan(self.declarations()?, name, to),
             Action::Units => return self.units(),
             Action::Service { verb, name } => return self.manage(*verb, name),
             Action::Status(name) => name,
@@ -1693,6 +1708,7 @@ impl Executor {
             | Action::Files(_)
             | Action::Mail { .. }
             | Action::Propose { .. }
+            | Action::Clone { .. }
             | Action::Databases
             | Action::Database(_)
             | Action::Blocked

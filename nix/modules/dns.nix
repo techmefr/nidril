@@ -20,7 +20,7 @@ let
   }) cfg.addresses);
   table = pkgs.writeText "nidril-dns.json" (builtins.toJSON wanted);
   served = apps: lib.mapAttrs' (_: app: lib.nameValuePair app.domain { public = lib.mkDefault app.public; })
-    (lib.filterAttrs (_: app: app.enable or true && isNamed app.domain) apps);
+    (lib.filterAttrs (_: app: app.enable or true && app.routed or true && isNamed app.domain) apps);
 
   plan = pkgs.writeText "nidril-dns.jq" ''
     def places: map(select(.type == "A" or .type == "AAAA" or .type == "CNAME"));

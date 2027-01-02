@@ -3,7 +3,7 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
 const READINGS = ['found', 'mesh', 'draw', 'nas', 'uplink', 'domains', 'devices', 'capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'support', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['reader', 'trust', 'distrust', 'after', 'adopt', 'peer', 'part', 'serve', 'unserve', 'reach', 'unreach', 'borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'path', 'unpath', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'promote', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const CHANGES = ['reader', 'trust', 'distrust', 'after', 'adopt', 'peer', 'part', 'serve', 'unserve', 'reach', 'unreach', 'borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'path', 'unpath', 'unroute', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'promote', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -144,11 +144,12 @@ const MOST_BORROWED = 12
 
 // `ANON_KEY, PROJECT_ID` with what the framework wants in front: the words of
 // the action, or null when one of them would not be given.
-export function borrowing(names, start, address) {
+// The address of what has none outside is for the application, not for its visitors.
+export function borrowing(names, start, address, isHidden = false) {
   const asked = names.split(/[\s,]+/).filter(Boolean)
   const isSafe = (name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !SECRET_WORDS.some((word) => name.toUpperCase().includes(word))
   const isNamed = (name) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name)
-  const given = [...(address ? [['address', `${start}${address}`]] : []), ...asked.map((name) => [name, `${start}${name}`])]
+  const given = [...(address ? [['address', `${isHidden ? '' : start}${address}`]] : []), ...asked.map((name) => [name, `${start}${name}`])]
   const isFit = given.length > 0 && given.length <= MOST_BORROWED && asked.every(isSafe) && given.every(([, to]) => isNamed(to)) && new Set(given.map(([, to]) => to)).size === given.length
   return isFit ? given.map(([from, to]) => `${from}=${to}`).join(',') : null
 }
@@ -232,6 +233,7 @@ export function declared(output) {
       .map((line) => line.slice('route='.length).split(' '))
       .map(([name, domain, reach]) => [name, { domain, isPublic: reach === 'public' }]),
   )
+  const unrouted = new Set(lines.filter((line) => line.startsWith('unrouted=')).map((line) => line.slice('unrouted='.length)))
   const joined = new Set(lines.filter((line) => line.startsWith('join=')).map((line) => line.slice('join='.length)))
   const among = new Map(lines.filter((line) => line.startsWith('among=')).map((line) => line.slice('among='.length).split(' ')).filter(([name, groups]) => name && groups).map(([name, groups]) => [name, groups.split(',')]))
   const followed = new Set(lines.filter((line) => line.startsWith('follow=')).map((line) => line.slice('follow='.length)))
@@ -299,7 +301,7 @@ export function declared(output) {
   const portals = items.filter(isPortal).map(({ name }) => name)
   const shown = lines.filter((line) => line.startsWith('shown=')).map((line) => line.slice('shown='.length).split(' '))
   const statusPages = items.filter(isPage).map(({ name }) => ({ name, applications: shown.filter(([page]) => page === name).map(([, application]) => application) }))
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isDevice(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), mesh, labels, guarded, borrowed, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, after, proxied, headers, pushed, keys, readers, recipes, hooks, attached, mounted, vouched, cached, answered, connected, scraped, ruled, indicated, relayed, uplink, numbered, admitted, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isDevice(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), mesh, labels, guarded, borrowed, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, unrouted, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, after, proxied, headers, pushed, keys, readers, recipes, hooks, attached, mounted, vouched, cached, answered, connected, scraped, ruled, indicated, relayed, uplink, numbered, admitted, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {
@@ -365,13 +367,16 @@ function stateOf(agent, unit, reading, jobs) {
 
 const quantity = (text) => (/^\d+$/.test(text ?? '') ? Number(text) : null)
 
+// Alone, or first of what was asked together.
+const creating = (action, name) => action.split(' + ').find((one) => {
+  const [verb, , named] = one.split(' ')
+  return verb === 'create' && named === name
+})
+
 export function creation(jobs, agent, name) {
-  const job = newestFirst(jobs).find((one) => {
-    const [verb, , named] = one.action.split(' ')
-    return one.agent === agent && one.state === 'succeeded' && verb === 'create' && named === name
-  })
+  const job = newestFirst(jobs).find((one) => one.agent === agent && one.state === 'succeeded' && creating(one.action, name))
   if (!job) return null
-  const [, kind, , source = null, branch = null, ...options] = job.action.split(' ')
+  const [, kind, , source = null, branch = null, ...options] = creating(job.action, name).split(' ')
   if (kind === 'image') return { kind, image: source, source: null, branch: null, database: false, cache: false }
   if (kind === 'database') return { kind, engine: source ?? 'postgresql', source: null, branch: null, database: true, cache: false }
   return { kind, source: source && sourceOf(source), branch, database: options.includes('database'), cache: options.includes('cache') }
@@ -1676,6 +1681,17 @@ export function nas(output, now) {
   const isOld = now - Number(at) > NAS_SILENCE
   const worst = HEALTHS.find((state) => [...parts, ...alerts].some((one) => one.state === state)) ?? 'unknown'
   return { product, answer, at: quantity(at), counts, parts, alerts, unread, canWrite: words.some(([kind, word]) => kind === 'key' && word === 'writes'), state: answer !== 'here' ? 'bad' : isOld ? 'unknown' : worst }
+}
+
+// What would make another application like one that is there: orders, shown before
+// they are sent, and what none of them takes along.
+const LEFT_BEHIND = ['address', 'hooks', 'groups', 'lent', 'keys', 'rest', 'data']
+export function cloning(output) {
+  const lines = (output ?? '').split('\n')
+  const of = (key) => lines.filter((line) => line.startsWith(key)).map((line) => line.slice(key.length))
+  const actions = of('action=').filter((action) => action.startsWith('together '))
+  if (!actions.length) return null
+  return { actions, steps: actions.flatMap((action) => action.split(' + ').slice(1)), without: of('without=').filter((one) => LEFT_BEHIND.includes(one)) }
 }
 
 // What a repository asks for itself: shown, then asked as it is.

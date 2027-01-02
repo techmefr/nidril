@@ -130,7 +130,8 @@ Supabase, Appwrite, PocketBase, Nhost or one of your own.
     unborrow shop base
 
 `shop` receives them under the names its framework expects, up to twelve for each backend. `address`
-stands for where the backend answers. A new value follows by itself, and a front built with it shows it
+stands for where the backend answers; one [without an address](declarations.md#without-an-address) gives
+that of the loopback, to a Node application only. A new value follows by itself, and a front built with it shows it
 from its next publication. Borrowing again replaces the whole list. Nothing else of the backend is given,
 and it cannot be removed while another application takes from it.
 

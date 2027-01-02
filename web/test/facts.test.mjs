@@ -1192,3 +1192,29 @@ test('the slices of a watched build take the place of no reading', () => {
   const jobs = [{ id: 1, agent: 'web', action: 'build shop 4', state: 'succeeded' }, { id: 2, agent: 'web', action: 'build shop 4 12', state: 'succeeded' }]
   assert.deepEqual([...facts.latestReadings(jobs)], [['web build shop 4', 1]])
 })
+
+test('an application without an address says so, and lends the one of the loopback under its bare name', () => {
+  const { unrouted, routes } = facts.declared('api node\nshop node\nunrouted=api\nroute=shop shop.example.org private')
+  assert.deepEqual([...unrouted], ['api'])
+  assert.ok(!routes.has('api'))
+  assert.equal(facts.declared('api node').unrouted.size, 0)
+  assert.equal(facts.borrowing('NAME', 'VITE_', 'API_URL', true), 'address=API_URL,NAME=VITE_NAME')
+})
+
+test('what was created with others at once is known like the rest', () => {
+  const job = (action, state = 'succeeded') => ({ id: 1, agent: 'web-1', action, state })
+  const made = facts.creation([job('together api + create node api https://forge.example/me/api main cache + unroute api')], 'web-1', 'api')
+  assert.equal(made.kind, 'node')
+  assert.equal(made.branch, 'main')
+  assert.ok(made.cache)
+  assert.equal(facts.creation([job('together api + create node api https://forge.example/me/api main')], 'web-1', 'main'), null)
+  assert.equal(facts.creation([job('create node api https://forge.example/me/api main', 'failed')], 'web-1', 'api'), null)
+})
+
+test('a clone is shown by its orders and by what it does not take', () => {
+  const told = facts.cloning('without=address\nwithout=data\nwithout=odd\naction=together b + create node b https://forge.example/me/a main + limit b 60\naction=together b + header b X-A b')
+  assert.equal(told.actions.length, 2)
+  assert.deepEqual(told.steps, ['create node b https://forge.example/me/a main', 'limit b 60', 'header b X-A b'])
+  assert.deepEqual(told.without, ['address', 'data'])
+  for (const output of [null, '', 'without=data', 'action=remove shop']) assert.equal(facts.cloning(output), null)
+})

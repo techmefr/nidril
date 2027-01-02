@@ -283,6 +283,36 @@ async function createFromRecipe(hosts) {
   }
 }
 
+// Each order waits for the one before: none of them may reach an application that
+// was there already under this name.
+async function cloneApp({ agent, name, hosts, secrets }) {
+  const title = `${t('clone')} · ${name}`
+  const values = await ask(title, t('preview'), [{ name: 'name' }, { name: 'agent', options: hosts, isRaw: true, value: hosts.includes(agent) ? agent : hosts[0] }], t('cloneHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  try {
+    const job = await settle(agent, `clone ${name} ${values.name}`)
+    const plan = job?.state === 'succeeded' ? facts.cloning(job.output) : null
+    if (!plan) return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    const needs = ['', t('cloneNeeds'), ...(secrets === null ? [t('cloneUnknown')] : secrets.length ? secrets.map((one) => `· ${one}`) : ['—'])]
+    const without = plan.without.length ? ['', t('cloneWithout'), ...plan.without.map((one) => `· ${t(`without_${one}`)}`)] : []
+    const text = [`${values.name} · ${values.agent}`, '', t('cloneDoes'), ...plan.steps.map((step) => `· ${step}`), ...needs, ...without].join('\n')
+    if (!(await ask(title, t('recipeDo'), [], text))) return
+    for (const [at, action] of plan.actions.entries()) {
+      const made = await settle(values.agent, action)
+      if (made?.state === 'succeeded') continue
+      const rest = plan.actions.slice(at + 1)
+      toast(made?.state === AWAITING ? 'running' : 'failed', t(made?.state ?? 'unconfirmed'), made?.output ?? title)
+      if (rest.length) await ask(title, '', [], [t('cloneRest'), '', ...rest].join('\n'))
+      return await load()
+    }
+    toast('succeeded', t('sent'), t('sentHelp'))
+    await load()
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
 function toast(tone, title, text) {
   const pictures = { succeeded: 'check', failed: 'warning', running: 'activity' }
   const note = element('div', null, `toast ${tone}`)
@@ -462,7 +492,7 @@ async function changeRecipe({ agent, name, settings, given }) {
   await send(agent, `recipe ${name} ${recipe}`)
 }
 
-async function changeReader({ agent, name }, verb, action) {
+async function changeExplained({ agent, name }, verb, action) {
   if (await ask(`${t(verb)} · ${name}`, t(verb), [], t(`${verb}Help`))) await send(agent, action)
 }
 
@@ -507,16 +537,16 @@ async function attachDatabase({ agent, name, databases }) {
   if (values) await send(agent, `attach ${name} ${values.database}`)
 }
 
-async function borrowVariables({ agent, name, owners }) {
+async function borrowVariables({ agent, name, owners, hidden }) {
   const fields = [
     { name: 'borrowOwner', options: owners, value: owners[0], isRaw: true },
     { name: 'borrowStart', options: facts.PUBLIC_STARTS, value: facts.PUBLIC_STARTS[0], isRaw: true },
     { name: 'borrowAddress', value: 'API_URL', optional: true },
     { name: 'borrowNames', value: 'ANON_KEY', optional: true },
   ]
-  const values = await ask(`${t('borrowed')} · ${name}`, t('borrow'), fields, t('borrowHelp'))
+  const values = await ask(`${t('borrowed')} · ${name}`, t('borrow'), fields, [t('borrowHelp'), ...(hidden.length ? [t('borrowHidden').replace('{names}', hidden.join(', '))] : [])].join('\n'))
   if (!values) return
-  const names = facts.borrowing(values.borrowNames, values.borrowStart, values.borrowAddress.trim())
+  const names = facts.borrowing(values.borrowNames, values.borrowStart, values.borrowAddress.trim(), hidden.includes(values.borrowOwner))
   if (names === null) return toast('failed', t('refused'), t('badBorrow'))
   await send(agent, `borrow ${name} ${values.borrowOwner} ${names}`)
 }
@@ -1757,10 +1787,11 @@ const drawn = screens({
     sleep: changeSleep,
     attach: attachDatabase,
     borrow: borrowVariables,
+    clone: cloneApp,
     mount: mountFiles,
     addHook,
     linkForge,
-    changeReader,
+    changeExplained,
     trustForge,
     recipe: changeRecipe,
     header: addHeader,

@@ -527,7 +527,9 @@ let
     ++ lib.optional (app.sleep.enable && app.sleep.port != null) app.sleep.port
     ++ lib.optional (app.copies.enable && app.copies.port != null) app.copies.port
     ++ lib.optional (app.images.enable && app.images.port != null) app.images.port) (lib.attrValues apps);
-  domains = lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues apps);
+  # Without an address, only the loopback has it: no route leads there.
+  routed = lib.filterAttrs (_: app: app.routed) apps;
+  domains = lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues routed);
 
   command = pkgs.writeShellScriptBin "nidril-server" ''
     set -eu
@@ -657,6 +659,7 @@ in
           });
         };
         domain = lib.mkOption { type = lib.types.str; default = "${name}.${cfg.domain}"; defaultText = "<name>.<services.nidril.domain>"; };
+        routed = lib.mkOption { type = lib.types.bool; default = true; description = "Give it its address. Without one it answers on the loopback only, and a forge cannot call it."; };
         certificate = lib.mkOption { type = lib.types.nullOr lib.types.str; default = cfg.certificate; defaultText = "services.nidril.certificate"; };
         acme = lib.mkOption { type = lib.types.bool; default = false; description = "Its own certificate, asked to Let's Encrypt. Needs a public domain pointing here, and security.acme."; };
         redirectFrom = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; description = "Other names sent to the domain, \"www.\" for one."; };
@@ -728,6 +731,10 @@ in
     ++ lib.mapAttrsToList (name: app: {
       assertion = !app.acme || app.public;
       message = "services.nidril.servers.${name}: acme needs public = true, the authority has to reach the domain.";
+    }) apps
+    ++ lib.mapAttrsToList (name: app: {
+      assertion = app.routed || !(app.public || app.redirectFrom != [ ] || app.previews.enable || app.stages.enable || app.pages.enable || app.copies.enable || app.images.enable || app.sleep.enable);
+      message = "services.nidril.servers.${name}: without an address, it has nothing that is shown to visitors.";
     }) apps
     ++ [
       { assertion = lib.length (lib.unique ports) == lib.length ports;
@@ -802,9 +809,9 @@ in
       };
       # The forge is not on a private network: it signs what it sends.
       locations."= /hooks/git".proxyPass = "http://127.0.0.1:${toString app.hookPort}";
-    } // tls app)) apps
+    } // tls app)) routed
       // lib.listToAttrs (lib.concatLists (lib.mapAttrsToList (_: app: map (from: lib.nameValuePair from ({
         globalRedirect = app.domain;
-      } // tls app)) app.redirectFrom) apps));
+      } // tls app)) app.redirectFrom) routed));
   };
 }

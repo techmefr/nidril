@@ -17,7 +17,7 @@ let
 
   rules = pkgs.linkFarm "nidril-push-rules" (lib.mapAttrsToList (name: one: {
     inherit name;
-    path = pkgs.writeText "nidril-push-${name}" "${one.app.branch} ${lib.boolToString one.app.previews.enable} ${one.desk} ${one.app.domain} ${toString one.app.timeoutSeconds}\n";
+    path = pkgs.writeText "nidril-push-${name}" "${one.app.branch} ${lib.boolToString one.app.previews.enable} ${one.desk} ${if one.app.routed or true then one.app.domain else name} ${toString one.app.timeoutSeconds}\n";
   }) targets);
 
   hooks = pkgs.linkFarm "nidril-push-hooks" {

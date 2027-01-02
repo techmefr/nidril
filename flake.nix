@@ -177,6 +177,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      unrouted = import ./nix/tests/unrouted.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       traffic = import ./nix/tests/traffic.nix {
         inherit pkgs;
         module = self.nixosModules.default;

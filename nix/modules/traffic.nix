@@ -106,6 +106,7 @@ in
             };
           });
         };
+        routed = lib.mkOption { type = lib.types.bool; default = true; description = "Serve its address. Without one, what it hides only holds on the paths it answers for others."; };
         turn = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9: -]*"; default = ""; description = "Another word here, and nothing kept before is given."; };
         private = lib.mkOption { type = lib.types.bool; default = true; description = "Who is not in a private network is not told where a path is sent."; };
         moved = lib.mkOption {
@@ -235,6 +236,6 @@ in
           add_header Retry-After 600 always;
         '';
       }; };
-    }) applications;
+    }) (lib.filterAttrs (_: one: one.routed) applications);
   };
 }

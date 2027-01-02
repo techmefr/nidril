@@ -1,8 +1,8 @@
 import { PUSHED, wizardProblem } from './facts.mjs'
-import { CREATIONS, ENGINES, MEMORIES, creationText, fullImage } from './views.mjs'
+import { ADDRESSLESS, CREATIONS, ENGINES, MEMORIES, creationText, fullImage } from './views.mjs'
 
 const LAST = 3
-const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', entry: 'web', innerPort: '80', dataPath: '', agent: '', engine: 'postgresql', memory: MEMORIES[0], access: '', address: '' }
+const START = { kind: 'site', source: '', branch: 'main', name: '', database: 'no', cache: 'no', imageName: '', entry: 'web', innerPort: '80', dataPath: '', agent: '', engine: 'postgresql', memory: MEMORIES[0], access: '', address: '', unrouted: 'no' }
 
 export function wizard({ t, element, button, dialog, agents, kind, template = null, opened = [] }) {
   const online = agents.filter((agent) => agent.online && agent.place)
@@ -86,12 +86,13 @@ export function wizard({ t, element, button, dialog, agents, kind, template = nu
     }))
     return [kinds, ...sourceFields(draw)]
   }
-  const runtimeStep = () => [text('name', 'badName'), ...(values.kind === 'node' ? [select('database', either), select('cache', either)] : [])]
-  const isAsked = () => !isDatabase() && opened.includes(values.agent)
+  const runtimeStep = () => [text('name', 'badName'), ...(values.kind === 'node' ? [select('database', either), select('cache', either)] : []), ...(!template && ADDRESSLESS.includes(values.kind) ? [select('unrouted', [['no', t('defaultAddress')], ['yes', t('unroutedNow')]])] : [])]
+  const isUnrouted = () => values.unrouted === 'yes' && ADDRESSLESS.includes(values.kind)
+  const isAsked = () => !isDatabase() && !isUnrouted() && opened.includes(values.agent)
   const isPublic = () => isAsked() && values.access === 'reach_public'
   // Nothing is chosen beforehand: who may open it is said each time.
   const accessFields = (draw) => {
-    if (isDatabase() || !values.agent) return []
+    if (isDatabase() || isUnrouted() || !values.agent) return []
     if (!isAsked()) return [element('p', t('publicOff'), 'notice calm')]
     const ways = element('div', null, 'segmented')
     ways.append(...['reach_private', 'reach_public'].map((one) => {
@@ -120,7 +121,7 @@ export function wizard({ t, element, button, dialog, agents, kind, template = nu
       ...(values.kind === 'node' ? [['database', t(values.database)], ['cache', t(values.cache)]] : []),
       ['agent', values.agent],
       ['environment', place?.environment ?? '—'],
-      ['reach', isPublic() ? `${t('reach_public')} · ${values.address}` : t('private')],
+      ['reach', isPublic() ? `${t('reach_public')} · ${values.address}` : t(isUnrouted() ? 'unroutedNow' : 'private')],
     ]
     const list = element('dl', null, 'pairs')
     list.append(...lines.map(([label, value]) => {

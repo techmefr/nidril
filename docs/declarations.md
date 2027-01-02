@@ -78,6 +78,30 @@ accepts the key of a forge that Nidril does not know, once it was compared, and 
 takes that back. `declared` tells the public key of each application, with the state of its
 forge. No verb answers with the private key. Removing the application erases it.
 
+### Cloning a configuration
+
+    clone shop shop-test
+
+changes nothing: it answers with the orders that would make `shop-test` like `shop`, as
+`action=` lines, and with what they leave out, as `without=` lines. "Clone the configuration",
+on the page of an application, shows them before it sends them, to this host or to another one
+where you may deploy. Those of a long configuration are sent one after the other, and stop at
+the first that fails.
+
+The clone has the kind, the repository, the branch, the build settings, the tasks, the limits,
+the sign-in and the alerts on its measures. Its ports, its webhook secret and the key that
+reads its repository are made for it where it is created. It is never more open than the
+first: it has the default address, private, and a host that lacks the sign-in asked for
+refuses the whole of it.
+
+What stays with the first: the values of its variables, whose names the console lists for you
+to fill in, its data, its addresses, the secret addresses that publish it, its groups, what it
+borrows and lends, and its labels. A database it was given is replaced by an empty one,
+`shop-test-db`.
+
+Reading the configuration takes the right to read the host, and creating the clone the right
+to deploy it.
+
 Whoever may deploy from the console can have the code of any repository built
 and run on the host, under an account of its own. Give that right accordingly.
 
@@ -120,6 +144,37 @@ on the host.
 
 Two applications never share an address, and an address already served by a host
 written by hand in the configuration is refused.
+
+### Without an address
+
+    unroute stock
+    route stock usual
+
+A service that only other applications ask needs no address. `unroute` takes it away: no
+route leads to it, no name is written for it in the DNS, and its port stays on the loopback.
+It goes on running, with its releases, its tasks and its workers. A Node application, a
+Dockerfile, a Compose file or an image can be so, from its creation in the console or
+`together stock + create node stock <source> main + unroute stock`; a static site cannot.
+
+What it is lent to still reaches it:
+
+- a Node application of the host, with `borrow shop stock address=STOCK_URL`, which then
+  gives `http://127.0.0.1:<port>`. A container or a browser has a loopback of its own, so
+  this is refused to the others, and under a name that says it is public;
+- the visitors of [a path](#paths-answered-by-another-application) of another address, which
+  has to be opened knowingly when that address is public;
+- another host it is [served to](bricks.md#direct-lines-between-hosts).
+
+Any account of the host can also ask the loopback, as it can for every application.
+
+`route stock usual` gives back the default address, private. `route stock stock.example.org
+private` gives another one. `public` is refused until it has a private one.
+
+What is said of visitors goes only with an address: other addresses, sign-in, limits,
+refusals, maintenance, headers, kept answers, previews, steps, sleep, addresses that publish.
+Each is refused without one, and `unroute` is refused while one of them is left, which it
+names. The forge cannot call it either: publish it from the console, or by
+[`git push`](publishing.md#pushing-to-the-host-itself).
 
 ### Other addresses
 

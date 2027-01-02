@@ -220,6 +220,10 @@ It is started and restarted with the application, by itself when it stops, and t
 tell when it does not stay up. It gets 30 seconds to finish what it does when it is asked to
 stop (`SIGTERM`). It has no address and no port.
 
+`routed = false;` leaves the application without an address: no host of nginx is made for it,
+and only the loopback reaches its port. The forge cannot call it, so publish it with
+`nidril-server <name> publish <commit>` or from the console.
+
 With a Dockerfile, a task is a command that the image itself declares:
 
     LABEL nidril.task.clean="/app/tool clean --old"

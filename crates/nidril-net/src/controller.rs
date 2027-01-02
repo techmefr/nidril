@@ -163,6 +163,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Variables) => Ok((Verb::Read, "variables".into())),
         Ok(
             Action::Declared
+            | Action::Clone { .. }
             | Action::Probes
             | Action::Signin
             | Action::Metrics
@@ -1240,6 +1241,10 @@ mod tests {
         assert_eq!(
             need(&format!("propose shop {asked}")).unwrap(),
             (Verb::Deploy, "shop".to_string())
+        );
+        assert_eq!(
+            need("clone shop trial").unwrap(),
+            (Verb::Read, "host".to_string())
         );
         let all = format!("together shop + create node shop {asked} + create database shop-db mariadb + attach shop shop-db");
         assert_eq!(need(&all).unwrap(), (Verb::Deploy, "shop".to_string()));

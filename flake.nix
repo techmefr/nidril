@@ -110,6 +110,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      found = import ./nix/tests/found.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       beside = import ./nix/tests/beside.nix {
         inherit pkgs;
         module = self.nixosModules.default;

@@ -56,6 +56,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Publish the branch from the console, without a push
 - [x] An operator limited to addresses or networks, and told before their access ends
 - [x] The former proxy of a host kept beside Nidril, and its domains moved one at a time
+- [x] What already runs on a host listed, and a container taken over with its data
 - [x] Certificates of a former installation served until they near their end
 - [x] The address and public keys of a backend given to its front, without a copy
 - [x] Variables given to the build: the public ones, and all those of a static site

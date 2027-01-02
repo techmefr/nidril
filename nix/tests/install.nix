@@ -59,6 +59,8 @@ pkgs.testers.runNixOSTest {
         "nidril-disks.service",
         "nidril-disks.timer",
         "nidril-executor.service",
+        "nidril-found.service",
+        "nidril-found.timer",
         "nidril-space.service",
         "nidril-space.timer",
     ], units(all)

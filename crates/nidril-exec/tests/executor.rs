@@ -679,3 +679,38 @@ fn a_build_is_stopped_and_tried_again_by_its_own_publisher() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn what_runs_already_is_listed_and_taken_over_only_where_a_service_does_it() {
+    let dir = std::env::temp_dir().join(format!("nidril-found-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("status"),
+        "at=1\ncontainer old docker up - - - - ready\n",
+    )
+    .unwrap();
+    let ask = |executor: &Executor, text: &str| executor.execute(&text.parse().unwrap());
+    let listed = Executor::new([]).unwrap().with_found(dir.clone(), false);
+    assert!(ask(&listed, "found").unwrap().contains("container old"));
+    let can = ask(&listed, "capabilities").unwrap();
+    assert!(can.contains("\nfound=on") && !can.contains("adopt"));
+    assert!(ask(&listed, "adopt docker old wiki").is_err());
+    assert!(ask(&Executor::new([]).unwrap(), "found").is_err());
+    let taking = Executor::new([]).unwrap().with_found(dir, true);
+    assert!(ask(&taking, "capabilities").unwrap().contains("adopt"));
+
+    let asked = "adopt podman Old_wiki.1 wiki";
+    assert_eq!(asked.parse::<Action>().unwrap().to_string(), asked);
+    for refused in [
+        "adopt docker old",
+        "adopt lxc old wiki",
+        "adopt docker -old wiki",
+        "adopt docker old Wiki",
+        "adopt docker old$(id) wiki",
+        "adopt docker ../old wiki",
+        "adopt docker old wiki more",
+        "found old",
+    ] {
+        assert!(refused.parse::<Action>().is_err(), "{refused}");
+    }
+}

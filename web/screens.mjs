@@ -359,6 +359,31 @@ export function screens({ t, element, button, when, soon, act }) {
     return rows.length ? [panel(t('imageVersions'), table(t('imageVersions'), ['service', 'state', 'since', 'updatePolicy', 'agent', ''], rows), null, t('versionsNote'))] : []
   }
 
+  // What runs on the hosts without Nidril: looking changes nothing.
+  const foundPanels = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
+      const one = facts.found(read('found'))
+      return one ? [{ agent, one, changes: facts.capabilities(read('capabilities')).changes, images: facts.declared(read('declared')).items.filter(({ kind }) => kind === 'image').map(({ name }) => name) }] : []
+    })
+    if (!hosts.length) return []
+    const taking = ({ changes }, item) => item.why === 'ready' && changes.includes('adopt') && changes.includes('create')
+    const containers = hosts.flatMap((host) => host.one.containers.map((item) => [
+      box('div', null, element('b', item.name), element('small', [host.agent, item.engine, item.project].filter(Boolean).join(' · '), 'muted block-text')),
+      element('span', t(item.isUp ? 'online' : 'unitStopped'), `badge ${item.isUp ? 'succeeded' : 'unknown'}`),
+      box('div', null, item.image ? element('code', item.image) : '—', item.folder ? element('small', item.folder, 'muted block-text') : ''),
+      taking(host, item) ? button(t('foundAdopt'), () => act.adopt({ agent: host.agent, item, images: host.images })) : t(`found_${item.why}`),
+    ]))
+    const units = hosts.flatMap(({ agent, one, changes }) => one.units.map(({ name, ports }) => [element('code', name), ports.join(', '), agent, changes.includes('mount') ? button(t('unitNew'), () => act.followUnit([agent], name), 'quiet') : '']))
+    const taken = hosts.flatMap(({ agent, one }) => one.taken.map((run) => [element('b', run.name), element('span', t(run.isDone ? 'succeeded' : 'failed'), `badge ${run.isDone ? 'succeeded' : 'failed'}`), run.isDone ? t('foundKept').replace('{container}', run.container) : t(`took_${run.why ?? 'answer'}`), when(run.at), agent]))
+    const missed = hosts.filter(({ one }) => one.missed.length).map(({ agent, one }) => element('p', `${agent} : ${t('foundMissed').replace('{engines}', one.missed.join(', '))}`, 'notice'))
+    return [
+      panel(t('found'), box('div', null, ...missed, table(t('found'), ['name', 'state', 'imageName', 'foundWhy'], containers, 'foundNone')), null, t('foundNote')),
+      ...(taken.length ? [panel(t('foundTaken'), table(t('foundTaken'), ['name', 'state', 'foundWhy', 'seen', 'agent'], taken, 'noMatch'))] : []),
+      ...(units.length ? [panel(t('foundUnits'), table(t('foundUnits'), ['unitName', 'ports', 'agent', 'commands'], units, 'noMatch'), null, t('foundUnitsNote'))] : []),
+    ]
+  }
+
   const servicesPage = (data, [wanted = '']) => {
     const fits = (texts, owner) => act.matches(texts) && (!wanted || owner === wanted)
     const known = new Set(data.rows.map((row) => row.name.toLowerCase()))
@@ -372,6 +397,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ...(data.rows.length ? [] : [element('p', t('neverMeasured'), 'notice calm')]),
       cards.length ? box('div', 'card-grid', ...cards) : nothing('noMatch'),
       ...versionsPanel(data),
+      ...(wanted ? [] : foundPanels(data)),
     ]
   }
 

@@ -1166,8 +1166,8 @@ async function watchAddress(agents) {
   await send(values.agent, `create watch ${values.name} ${values.watchAddress}`)
 }
 
-async function followUnit(agents) {
-  const values = await ask(t('unitNew'), t('unitNew'), [{ name: 'name' }, { name: 'unitName' }, { name: 'agent', options: agents, value: agents[0] }], t('unitHelp'))
+async function followUnit(agents, known = '') {
+  const values = await ask(t('unitNew'), t('unitNew'), [{ name: 'name', value: facts.nameFrom(known) }, { name: 'unitName', value: known }, { name: 'agent', options: agents, value: agents[0] }], t('unitHelp'))
   if (!values) return
   if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
   const unit = values.unitName.trim().replace(/\.service$/, '')
@@ -1245,6 +1245,27 @@ async function newDevice(hosts) {
   const address = host.range.replace(/\d+\/24$/, String(number))
   const text = facts.tunnelText({ ...host, address, secret: drawn.secret })
   if (await ask(`${t('deviceNew')} · ${values.name}`, t('download'), [], `${t(drawn.secret ? 'deviceOnce' : 'deviceOwn')}\n\n${text}`)) download(`${values.name}.conf`, text)
+}
+
+// Created first as any other image, then the host copies what the former one held.
+async function adopt({ agent, item, images }) {
+  const values = await ask(`${t('foundAdopt')} · ${item.name}`, t('foundAdopt'), [{ name: 'name', value: facts.freeName(item.name) }], `${item.image} · ${agent}\n${t('foundAdoptHelp')}`)
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  if (values.name === item.name) return toast('failed', t('refused'), t('foundSameName'))
+  const actions = [`adopt ${item.engine} ${item.name} ${values.name}`]
+  if (!images.includes(values.name)) actions.unshift(['create image', values.name, item.image, item.port, item.folder].filter(Boolean).join(' '))
+  try {
+    for (const action of actions) {
+      const job = await settle(agent, action)
+      if (job?.state === AWAITING) return toast('running', t(AWAITING), t('foundAwaiting'))
+      if (job?.state !== 'succeeded') return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    }
+    toast('succeeded', t('sent'), t('foundStarted'))
+    await load()
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
 }
 
 const CALLS_EVERY = { every_1h: '1h', every_24h: '24h', every_7d: '7d', every_31d: '31d' }
@@ -1519,6 +1540,7 @@ const drawn = screens({
     watchAddress,
     expectSignal,
     followUnit,
+    adopt,
     newDevice,
     linkHost,
     publishThrough,

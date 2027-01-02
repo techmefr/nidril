@@ -1011,3 +1011,16 @@ test('a proxy that was there before is told, and is not taken for a port', () =>
   assert.equal(facts.otherProxy('80 all addresses\nheld 80 nginx'), null)
   assert.equal(facts.otherProxy(undefined), null)
 })
+
+test('what runs without Nidril is told with what can be taken over', () => {
+  const read = facts.found('at=5\nmissed=podman\ncontainer Old_notes docker up - docker.io/me/notes:3 8080 /data ready\ncontainer db docker stopped media - - - odd\nunit vsftpd 21,990\ntook wiki docker old 4 ok -\ntook photos docker photos 5 failed room\nbroken line')
+  assert.deepEqual(read.containers.map(({ name, isUp, project, image, port, folder, why }) => [name, isUp, project, image, port, folder, why]), [['Old_notes', true, null, 'docker.io/me/notes:3', 8080, '/data', 'ready'], ['db', false, 'media', null, null, null, 'settings']])
+  assert.deepEqual(read.units, [{ name: 'vsftpd', ports: ['21', '990'] }])
+  assert.deepEqual(read.taken.map(({ name, isDone, why }) => [name, isDone, why]), [['photos', false, 'room'], ['wiki', true, null]])
+  assert.deepEqual(read.missed, ['podman'])
+  assert.equal(facts.found(undefined), null)
+  assert.equal(facts.found('nothing'), null)
+  for (const [given, name] of [['Old_notes.1', 'old-notes-1'], ['9--Wiki_', 'wiki'], ['a-very-long-name-of-container', 'a-very-long-name-of'], ['___', '']]) assert.equal(facts.nameFrom(given), name)
+  assert.deepEqual(['Wiki', 'wiki', 'nineteen-letters-xy'].map(facts.freeName), ['wiki', 'wiki-2', 'nineteen-letters-2'])
+  assert.ok(facts.capabilities('found=on').hasFound && !facts.capabilities('').hasFound)
+})

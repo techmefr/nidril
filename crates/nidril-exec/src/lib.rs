@@ -181,6 +181,14 @@ pub enum Action {
     Nas(String),
     /// The domains brought by the customers of an application.
     Domains,
+    /// What runs on this host without Nidril.
+    Found,
+    /// Take over a container started without Nidril, as a declared application.
+    Adopt {
+        engine: String,
+        container: String,
+        name: String,
+    },
     /// Keep quiet about something, or tell it again.
     Silence(Silence),
     /// Move the whole system to other packages.
@@ -287,6 +295,15 @@ fn is_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// The name a person gave to a container, which is not one of ours.
+fn is_container(name: &str) -> bool {
+    (1..=MOST_CONTAINER).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
 /// The copy is always named: by the time it is approved, the last one may be another.
 fn is_restorable(what: &str) -> bool {
     matches!(what, "undo" | "keep")
@@ -369,6 +386,16 @@ impl FromStr for Action {
             ["uplink"] => Ok(Self::Uplink),
             ["nas", name] if is_name(name) => Ok(Self::Nas((*name).into())),
             ["domains"] => Ok(Self::Domains),
+            ["found"] => Ok(Self::Found),
+            ["adopt", engine @ ("docker" | "podman"), container, name]
+                if is_container(container) && declare::is_name(name) =>
+            {
+                Ok(Self::Adopt {
+                    engine: (*engine).into(),
+                    container: (*container).into(),
+                    name: (*name).into(),
+                })
+            }
             ["units"] => Ok(Self::Units),
             words @ ["silence" | "unsilence", ..] => {
                 Silence::parse(words).map(Self::Silence).ok_or(Refused)
@@ -495,6 +522,12 @@ impl fmt::Display for Action {
             Self::Uplink => f.write_str("uplink"),
             Self::Nas(name) => write!(f, "nas {name}"),
             Self::Domains => f.write_str("domains"),
+            Self::Found => f.write_str("found"),
+            Self::Adopt {
+                engine,
+                container,
+                name,
+            } => write!(f, "adopt {engine} {container} {name}"),
             Self::Units => f.write_str("units"),
             Self::Silence(asked) => asked.fmt(f),
             Self::Script(asked) => asked.fmt(f),
@@ -577,6 +610,8 @@ pub struct Executor {
     uplink: Option<PathBuf>,
     nas: Option<PathBuf>,
     domains: Option<PathBuf>,
+    found: Option<PathBuf>,
+    takes: bool,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
@@ -640,6 +675,8 @@ impl Executor {
             uplink: None,
             nas: None,
             domains: None,
+            found: None,
+            takes: false,
             variables: None,
             guard: None,
             updates: None,
@@ -863,6 +900,15 @@ impl Executor {
     #[must_use]
     pub fn with_uplink(mut self, directory: PathBuf) -> Self {
         self.uplink = Some(directory);
+        self
+    }
+
+    /// Show what runs without Nidril, listed in this directory, and pass on there
+    /// what is asked to be taken over when a service does it.
+    #[must_use]
+    pub fn with_found(mut self, directory: PathBuf, takes: bool) -> Self {
+        self.found = Some(directory);
+        self.takes = takes;
         self
     }
 
@@ -1292,6 +1338,9 @@ impl Executor {
         if self.proposals.is_some() {
             changes.push("propose");
         }
+        if self.takes {
+            changes.push("adopt");
+        }
         if self.silences.is_some() {
             changes.push("silence");
         }
@@ -1340,6 +1389,7 @@ impl Executor {
                 format!("\nnas={}", Self::reported(Some(directory)).join(","))
             })
             + self.domains.as_ref().map_or("", |_| "\ndomains=on")
+            + self.found.as_ref().map_or("", |_| "\nfound=on")
             + self.rules.as_ref().map_or("", |_| "\nrules=on\ndraws=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
@@ -1407,6 +1457,12 @@ impl Executor {
             Action::Uplink => return Self::report(self.uplink.as_deref(), STATUS),
             Action::Nas(name) => return Self::report(self.nas.as_deref(), name),
             Action::Domains => return Self::report(self.domains.as_deref(), STATUS),
+            Action::Found => return Self::report(self.found.as_deref(), STATUS),
+            Action::Adopt { .. } => {
+                let directory = self.found.as_deref().filter(|_| self.takes);
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&action.to_string(), directory);
+            }
             Action::Silence(asked) => {
                 let directory = self.silences.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
@@ -1549,6 +1605,8 @@ impl Executor {
             | Action::Uplink
             | Action::Nas(_)
             | Action::Domains
+            | Action::Found
+            | Action::Adopt { .. }
             | Action::Silence(_)
             | Action::Accounts
             | Action::Firewall
@@ -1650,6 +1708,7 @@ const LONG: [&str; 3] = [
     "nidril-backup-trial",
 ];
 const STATUS: &str = "status";
+const MOST_CONTAINER: usize = 63;
 const SPEED: &str = "speed";
 
 const PROPERTIES: [&str; 10] = [

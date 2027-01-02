@@ -361,6 +361,32 @@ Its [variables](variables.md) also replace those named in the file.
 Outside the console: `runtime = "compose"` in `services.nidril.servers.<name>`,
 with `entry`, `inner` and `memory`.
 
+## What already runs on the host
+
+Containers started without Nidril, by hand or by Compose, and services of the system that
+open a port are listed at the bottom of the Services screen, and by the reading `found`.
+Looking changes nothing. It is done every fifteen minutes (`services.nidril.found.every`).
+
+A container that stands alone can be taken over, from that screen or with:
+
+    create image notes docker.io/me/notes:3 8080 /data
+    adopt docker old_notes notes
+
+The application is created first, as any other. Once it runs, the former container is
+stopped, its folder is copied, its variables are added to those of the application, which
+then starts with them. The values never leave the host. If the application does not answer
+with this data, the former container starts again. It is stopped, never removed, and its
+own data is not changed: remove it yourself once you are satisfied.
+
+The image is taken at what its tag points to now, which may be newer than what ran. Its
+former port is not kept, and there is a short interruption. `adopt` asks for the right to
+deploy on the whole host, since the container may hold the data of anyone.
+
+Not taken over, and the list says why: a container of a stack, which is created from its
+[Compose file](#a-compose-file); one with rights over the host, a command or an account of
+its own, several folders, a file of the host, several ports, or an image built there. A
+container and an application cannot have the same name.
+
 ## Container images
 
     create image wiki docker.io/me/wiki:2 3000 /data

@@ -130,6 +130,8 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Events) => Ok((Verb::Read, "host".into())),
         // Who may choose where it goes may have it sent there again.
         Ok(Action::Resend(_)) => Ok((Verb::Deploy, "host".into())),
+        // It may hold the data of anyone: a right on one application is not enough.
+        Ok(Action::Adopt { .. }) => Ok((Verb::Deploy, "host".into())),
         // Whoever may make this application may read what it asks for.
         Ok(Action::Propose { name, .. }) => Ok((Verb::Deploy, name)),
         // Who may change how a relay is reached may try it.
@@ -173,6 +175,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Uplink
             | Action::Nas(_)
             | Action::Domains
+            | Action::Found
             | Action::Units
             | Action::Accounts
             | Action::System
@@ -1125,6 +1128,11 @@ mod tests {
             (Verb::Deploy, "shop".to_string())
         );
         assert_eq!(need("domains").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("found").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(
+            need("adopt docker old_wiki wiki").unwrap(),
+            (Verb::Deploy, "host".to_string())
+        );
         assert_eq!(need("uplink").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("nas attic").unwrap(), (Verb::Read, "host".to_string()));
         let asked = "https://forge.example/me/shop main";

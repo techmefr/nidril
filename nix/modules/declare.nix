@@ -150,6 +150,12 @@ let
         then .digest = $was.digest else . end))' "$asked" >"$wanted"
     [ "$(jq -S . "$wanted")" = "$(jq -S . "$before")" ] && exit 0
     say applying
+    # Starting a container removes the one of the same name: that of someone else stays.
+    while read -r name; do
+      ! systemctl cat "${container "$name"}.service" >/dev/null 2>&1 || continue
+      ! ${config.virtualisation.${backend}.package}/bin/${backend} container inspect "$name" >/dev/null 2>&1 \
+        || back "failed: a container named $name already runs on this host, choose another name, nothing changed"
+    done < <(jq -r --slurpfile old "$before" '.apps | to_entries[] | select($old[0].apps[.key] == null) | if .value.kind == "image" then .key elif .value.kind == "brick" then .value.tool // empty else empty end' "$wanted")
     for name in $(jq -r '.apps | to_entries[] | select(.value.kind == "image" and .value.digest == null) | .key' "$wanted"); do
       image=$(jq -r --arg name "$name" '.apps[$name].image' "$wanted")
       [[ "$image" =~ ^${imageShape}$ ]] || back "failed: the image of $name is not acceptable, nothing changed"

@@ -804,7 +804,7 @@ pub(crate) fn is_domain(text: &str) -> bool {
 }
 
 /// Short enough to be part of a user name.
-fn is_name(name: &str) -> bool {
+pub(crate) fn is_name(name: &str) -> bool {
     name.len() <= 19
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name

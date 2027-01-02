@@ -89,7 +89,33 @@ are asked for in an hour, and fifty domains are served:
 `security.acme.acceptTerms` and `services.nidril.declare.allowPublic` are needed. The screen
 of the application lists the domains, and the action `domains` gives the same.
 
-## What a repository says it takes
+## What a repository is, and what it says it takes
+
+On the Catalogue screen, "Recipe of a repository" has the host read the files at its root.
+Nothing of the repository is run, and nothing is made before it is confirmed.
+
+### Without a file of its own
+
+| At the root | It is | Needs |
+|---|---|---|
+| `index.html`, without `package.json` | A site, published as it is, hidden files apart | |
+| `package.json` with a `start` script | A Node application | A lock file |
+| `package.json` with a `build` script and a tool that makes pages | A site | One lock file |
+| `Dockerfile` | An application of its image | The port of `EXPOSE`, 8080 otherwise, which is told |
+| `compose.yaml` or its other names | Its services | One that publishes a port in `ports` |
+| `Procfile` beside `package.json` | [A Node application with its processes](#a-procfile) | |
+
+The tools that make pages are Astro, Create React App, Docusaurus, Eleventy, Gatsby, Parcel,
+SvelteKit with its static adapter, Vite and Vue CLI. A `start` script that only launches the
+server they are written with does not make an application of a site.
+
+When one fits, its plan is shown. When several do, as a `Dockerfile` beside a `package.json`
+or an image with two ports, they are all shown, and nothing is sent before one is chosen.
+When none does, the answer says what was met. `flake.nix`, Railpack, Nixpacks, buildpacks,
+Python, Go, Rust, Ruby, PHP and Java are named, and not handled yet. Links are not followed,
+and only the root is looked at.
+
+### `nidril.json`
 
 A repository can carry a `nidril.json` at its root, so that whoever installs it has nothing to
 look up:
@@ -105,7 +131,7 @@ look up:
       "variables": { "API_KEY": "key of the mailer" }
     }
 
-On the Catalogue screen, "Recipe of a repository" has the host read it. The console shows each
+The console shows each
 thing that will be done, and the variables left to fill in. Nothing is made before it is
 confirmed, then everything is, in one go, or nothing.
 
@@ -130,8 +156,10 @@ by whoever installs it.
 
     propose <name> <repository> <branch>
 
-reads the recipe, with the right to deploy `<name>`, and answers with the one action to send,
-which starts with `together`. Only public repositories over HTTPS are read.
+reads all this, with the right to deploy `<name>`, and answers with `action=` and the one
+action to send, which starts with `together`. When there is a choice, there is no `action=`:
+each way is a line `choice=<kind> <detail>` followed by its `plan=`, which is the action to
+send. `unhandled=` and `note=` tell the rest. Only public repositories over HTTPS are read.
 
 ### A Procfile
 

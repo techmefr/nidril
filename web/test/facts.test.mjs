@@ -342,8 +342,29 @@ test('what another store gives is told with its name, and whether it was read', 
   assert.deepEqual(wiki.outside, { store: 'other', tool: 'infisical', isRead: true, names: [] })
 })
 
+test('the end of a variable is told, and another value clears it', () => {
+  const now = Date.parse('2027-01-10T12:00:00Z') / 1000
+  const line = (name, rest) => `set shop ${name}\nends shop ${name} ${rest}\n`
+  const output = `key=k\ndates=on\napp shop\napp shop@previews\n${line('OLD', '2027-01-09 never 2026-01-01 ended')}${line('SOON', '2027-01-10 90 2026-12-01 good')}${line('FAR', '2027-01-18 never 2026-12-01 good')}${line('DUE', 'never 30 2026-12-11 good')}${line('GONE', 'never never 2026-12-01 revoked')}set shop PLAIN`
+  const read = (...actions) => facts.variables({ id: 1, output }, 'web', actions.map((action, at) => ({ id: at + 2, agent: 'web', action, state: 'succeeded' })), now).applications
+  const states = (shop) => Object.fromEntries(Object.entries(shop.ends).map(([name, end]) => [name, end.state]))
+  const [shop, previews] = read()
+  assert.deepEqual(states(shop), { DUE: 'due', FAR: 'good', GONE: 'revoked', OLD: 'ended', SOON: 'ending' })
+  assert.deepEqual([shop.isDated, previews.isDated], [true, false])
+  const [after] = read('set shop OLD …', 'import shop GONE,SOON …', 'revoke shop PLAIN', 'until shop PLAIN 2027-03-01 never', 'until shop FAR never never')
+  assert.deepEqual(states(after), { DUE: 'due', PLAIN: 'revoked', SOON: 'good' })
+  assert.deepEqual([after.ends.SOON.until, after.ends.SOON.since], [null, '2027-01-10'])
+})
+
+test('an end is asked with a day to come and a right number of days', () => {
+  const now = Date.parse('2027-01-10T12:00:00Z') / 1000
+  const said = (until, every) => facts.endText({ until, every }, now)
+  assert.deepEqual([said('', ''), said('2027-01-10', ''), said('', '90'), said('2027-02-01', '3650')], ['never never', '2027-01-10 never', 'never 90', '2027-02-01 3650'])
+  for (const wrong of [['2027-01-09', ''], ['soon', ''], ['', '0'], ['', '1.5'], ['', '3651'], ['', 'x']]) assert.equal(said(...wrong), null)
+})
+
 test('names of variables are those of the host, then what changed since', () => {
-  const alone = { isGroup: false, isApart: false, isKept: false, built: null, groups: [], inherited: [], lent: [], outside: null }
+  const alone = { ends: {}, isDated: false, isGroup: false, isApart: false, isKept: false, built: null, groups: [], inherited: [], lent: [], outside: null }
   const reading = { id: 5, output: 'key=abc-_\napp shop\nset shop A\nset shop B\napp wiki' }
   const job = (id, action, state = 'succeeded', agent = 'web') => ({ id, agent, action, state })
   const jobs = [job(9, 'unset shop C'), job(8, 'set shop C …'), job(7, 'unset shop A'), job(6, 'set wiki D …'), job(4, 'set shop OLD …'), job(10, 'set shop E …', 'failed'), job(11, 'set shop F …', 'succeeded', 'other')]
@@ -723,6 +744,19 @@ test('a prepared system is told with what changes, and how the last attempt ende
   assert.ok(facts.measures('web-1', 'system=on').some((one) => one.action === 'system'))
 })
 
+test('the systems of a host are told with what they are for, and what was changed without Nidril', () => {
+  const output = 'at=9\ndrift running 4\ndrift invented 4\ngeneration 42 7 26.11.1 boots -\ngeneration 41 6 26.11.0 runs,started -\ngeneration 7 1 - apart before-move\ngeneration odd'
+  const { at, drifts, items: [next, running, kept], items } = facts.generations(output)
+  assert.deepEqual([at, drifts, items.length], [9, [{ what: 'running', since: 4 }], 3])
+  assert.deepEqual([next.number, next.isNext, next.isRunning, next.name], [42, true, false, null])
+  assert.deepEqual([running.isRunning, running.isStarted, running.isApart], [true, true, false])
+  assert.deepEqual([kept.version, kept.name, kept.isApart, kept.isRunning], [null, 'before-move', true, false])
+  assert.equal(facts.generations(undefined), null)
+  assert.deepEqual(facts.generations('at=9'), { at: 9, drifts: [], items: [] })
+  assert.ok(facts.measures('web-1', 'generations=on').some((one) => one.action === 'generations'))
+  assert.ok(!facts.measures('web-1', 'system=on').some((one) => one.action === 'generations'))
+})
+
 test('a component is looked for by its name only, and told with who holds it', () => {
   assert.equal(facts.usesAction(' openssl '), 'uses openssl')
   assert.equal(facts.usesAction('@scope/name'), 'uses @scope/name')
@@ -1001,6 +1035,19 @@ test('what a repository asks for is shown step by step, and asked as it is', () 
   assert.deepEqual(facts.proposal(`about=Procfile\nleft=5 pace\nleft=6 other\naction=${action}`).left, [{ at: 5, why: 'pace' }])
 })
 
+test('what a repository is gives its plan, or the ways to choose from', () => {
+  const plan = (kind) => `together shop + create ${kind} shop https://forge.example/me/shop main`
+  const one = facts.recognised(`note=port\nkind=dockerfile 8080\naction=${plan('dockerfile')} 8080`)
+  assert.deepEqual(one, { kind: { kind: 'dockerfile', detail: '8080' }, choices: [], unhandled: [], notes: ['port'] })
+  const output = `unhandled=flake.nix\nnote=other\nchoice=procfile -\nabout=Procfile\nleft=3 type\nplan=${plan('node')}\nchoice=dockerfile 3000\nplan=${plan('dockerfile')} 3000`
+  const several = facts.recognised(output)
+  assert.equal(facts.proposal(output), null)
+  assert.deepEqual([several.kind, several.unhandled, several.notes], [null, ['flake.nix'], []])
+  assert.deepEqual(several.choices.map(({ kind, detail, plan }) => [kind, detail, plan.action]), [['procfile', '', plan('node')], ['dockerfile', '3000', `${plan('dockerfile')} 3000`]])
+  assert.deepEqual(several.choices.map((choice) => choice.plan.left), [[{ at: 3, why: 'type' }], []])
+  for (const wrong of ['choice=node -\nplan=remove shop', `choice=flake -\nplan=${plan('node')}`, '', null]) assert.deepEqual(facts.recognised(wrong).choices, [])
+})
+
 test('a protected service is told as such, and only it', () => {
   const made = facts.declared('shop node\nnotes database\nprotected=notes')
   assert.deepEqual([...made.guarded], ['notes'])
@@ -1170,4 +1217,30 @@ test('a watched build gathers its lines, its steps and where it stopped', () => 
 test('the slices of a watched build take the place of no reading', () => {
   const jobs = [{ id: 1, agent: 'web', action: 'build shop 4', state: 'succeeded' }, { id: 2, agent: 'web', action: 'build shop 4 12', state: 'succeeded' }]
   assert.deepEqual([...facts.latestReadings(jobs)], [['web build shop 4', 1]])
+})
+
+test('an application without an address says so, and lends the one of the loopback under its bare name', () => {
+  const { unrouted, routes } = facts.declared('api node\nshop node\nunrouted=api\nroute=shop shop.example.org private')
+  assert.deepEqual([...unrouted], ['api'])
+  assert.ok(!routes.has('api'))
+  assert.equal(facts.declared('api node').unrouted.size, 0)
+  assert.equal(facts.borrowing('NAME', 'VITE_', 'API_URL', true), 'address=API_URL,NAME=VITE_NAME')
+})
+
+test('what was created with others at once is known like the rest', () => {
+  const job = (action, state = 'succeeded') => ({ id: 1, agent: 'web-1', action, state })
+  const made = facts.creation([job('together api + create node api https://forge.example/me/api main cache + unroute api')], 'web-1', 'api')
+  assert.equal(made.kind, 'node')
+  assert.equal(made.branch, 'main')
+  assert.ok(made.cache)
+  assert.equal(facts.creation([job('together api + create node api https://forge.example/me/api main')], 'web-1', 'main'), null)
+  assert.equal(facts.creation([job('create node api https://forge.example/me/api main', 'failed')], 'web-1', 'api'), null)
+})
+
+test('a clone is shown by its orders and by what it does not take', () => {
+  const told = facts.cloning('without=address\nwithout=data\nwithout=odd\naction=together b + create node b https://forge.example/me/a main + limit b 60\naction=together b + header b X-A b')
+  assert.equal(told.actions.length, 2)
+  assert.deepEqual(told.steps, ['create node b https://forge.example/me/a main', 'limit b 60', 'header b X-A b'])
+  assert.deepEqual(told.without, ['address', 'data'])
+  for (const output of [null, '', 'without=data', 'action=remove shop']) assert.equal(facts.cloning(output), null)
 })

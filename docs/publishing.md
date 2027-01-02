@@ -36,8 +36,9 @@ branch is never built.
 
 `build` can be left out when the built directory holds `package.json` and
 exactly one of `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`: the matching
-frozen install and `run build` are used. Otherwise nothing runs and the job says
-why. `output` defaults to `dist`.
+frozen install and `run build` are used. A directory with an `index.html`
+and no `package.json` is published as it is, without its hidden files: whatever else it holds
+is public too. Otherwise nothing runs and the job says why. `output` defaults to `dist`.
 
 `directory` is where the site lives in the repository (the build runs there and
 `output` is relative to it). With `paths`, a push that changes none of them is
@@ -219,6 +220,10 @@ A worker, which takes jobs from a queue for one, never ends:
 It is started and restarted with the application, by itself when it stops, and the alerts
 tell when it does not stay up. It gets 30 seconds to finish what it does when it is asked to
 stop (`SIGTERM`). It has no address and no port.
+
+`routed = false;` leaves the application without an address: no host of nginx is made for it,
+and only the loopback reaches its port. The forge cannot call it, so publish it with
+`nidril-server <name> publish <commit>` or from the console.
 
 With a Dockerfile, a task is a command that the image itself declares:
 

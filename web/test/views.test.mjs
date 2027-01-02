@@ -201,6 +201,9 @@ test('a creation is said in the words of the executor', async () => {
   const values = { name: 'blog', source: 'https://forge.example/me/blog', branch: '', database: 'yes', cache: 'no' }
   assert.equal(creationText({ ...values, kind: 'site' }), 'create site blog https://forge.example/me/blog main')
   assert.equal(creationText({ ...values, kind: 'node' }), 'create node blog https://forge.example/me/blog main database')
+  assert.equal(creationText({ ...values, kind: 'node', unrouted: 'yes' }), 'together blog + create node blog https://forge.example/me/blog main database + unroute blog')
+  assert.equal(creationText({ ...values, kind: 'site', unrouted: 'yes' }), 'create site blog https://forge.example/me/blog main')
+  assert.equal(creationText({ ...values, kind: 'node', unrouted: 'no' }), creationText({ ...values, kind: 'node' }))
   assert.equal(creationText({ ...values, kind: 'database' }), 'create database blog')
   assert.equal(creationText({ ...values, kind: 'database', engine: 'postgresql' }), 'create database blog')
   assert.equal(creationText({ ...values, kind: 'database', engine: 'mariadb' }), 'create database blog mariadb')

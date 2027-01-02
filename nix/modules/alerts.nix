@@ -18,6 +18,7 @@ let
 
   # Told early enough to ask for the next certificate without hurry.
   accessDays = 7;
+  driftSeconds = 300;
 
   # Where it is told. The address of a webhook is a secret: it goes by the
   # standard input, never as an argument others could read.
@@ -133,6 +134,17 @@ let
         problem "access $name" "the access of $name to the controller ends on $(date -u -d "@$end" +%F): renew or revoke it"
       done < <(${pkgs.util-linux}/bin/runuser -u nidril-controller -- ${config.services.nidril.package}/bin/nidril-fleet operators-ending /var/lib/nidril-controller ${toString accessDays})
     ''}
+    ${lib.optionalString config.services.nidril.variables.enable ''
+      # One name from the first word to the last: told once, and over once replaced.
+      while read -r _ app name until every since state; do
+        case "$state" in
+          revoked) problem "variable $name $app" "the variable $name of $app was revoked: new publications are refused until its value is replaced" ;;
+          ended) problem "variable $name $app" "the variable $name of $app ended on $until: new publications are refused until its value is replaced" ;;
+          ending) problem "variable $name $app" "the variable $name of $app ends on $until: replace its value before then" ;;
+          due) problem "variable $name $app" "the variable $name of $app is to be replaced every $every days, and was on $since" ;;
+        esac
+      done < <(grep '^ends ' /var/lib/nidril-variables/status 2>/dev/null)
+    ''}
     ${lib.optionalString (isOn "memory") ''
       left=$(awk '$1 == "MemTotal:" { all = $2 } $1 == "MemAvailable:" { free = $2 } END { if (all) print int(100 * free / all) }' /proc/meminfo)
       [ "''${left:-100}" -ge ${toString cfg.memoryPercent} ] || problem memory "only $left % of the memory is left"
@@ -158,6 +170,17 @@ let
           worn) problem "health $kind $name" "$kind $name shows signs of wear ($why): check its backups" ;;
         esac
       done < <(grep -E '^(disk|array|volume) ' /var/lib/nidril-disks/status 2>/dev/null)
+    ''}
+    ${lib.optionalString config.services.nidril.generations.enable ''
+      # A change under way is over at the next reading: only what stays is told.
+      seen=$(sed -n 's/^at=//p' /var/lib/nidril-generations/status 2>/dev/null)
+      while read -r _ what since; do
+        [ "$((''${seen:-0} - since))" -ge ${toString driftSeconds} ] || continue
+        case "$what" in
+          running) problem "drift running" "the system that runs is not the one this host starts with: a restart would change it, and nothing was put back" ;;
+          declared) problem "drift declared" "the file of the declarations is not the one the running system was made from: nothing was overwritten, apply it or undo the change" ;;
+        esac
+      done < <(grep '^drift ' /var/lib/nidril-generations/status 2>/dev/null)
     ''}
     ${lib.optionalString config.services.nidril.support.enable ''
       while read -r _ state what version until who; do

@@ -177,7 +177,15 @@ export function fullImage(text) {
 export const MEMORIES = ['512', '1024', '2048', '4096']
 
 // The action of a creation, in the words the executor reads.
-export function creationText({ kind, name, source, branch, database, cache, imageName, entry, innerPort, dataPath, engine, memory }) {
+export function creationText(values) {
+  const made = creationOf(values)
+  return values.unrouted === 'yes' && ADDRESSLESS.includes(values.kind) ? `together ${values.name} + ${made} + unroute ${values.name}` : made
+}
+
+// Those that run by themselves, and may answer the applications of the host alone.
+export const ADDRESSLESS = ['node', 'dockerfile', 'compose', 'image']
+
+function creationOf({ kind, name, source, branch, database, cache, imageName, entry, innerPort, dataPath, engine, memory }) {
   if (kind === 'image') return ['create', kind, name, fullImage(imageName), innerPort, dataPath, memory && memory !== MEMORIES[0] ? `memory=${memory}` : null].filter(Boolean).join(' ')
   if (kind === 'dockerfile') return ['create', kind, name, source, branch || 'main', innerPort, dataPath].filter(Boolean).join(' ')
   if (kind === 'compose') return ['create', kind, name, source, branch || 'main', entry, innerPort].join(' ')

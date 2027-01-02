@@ -55,7 +55,7 @@ let
     '';
   };
 in {
-  imports = [ ./mesh.nix ./found.nix ./beside.nix ./takeover.nix ./proposals.nix ./nas.nix ./uplink.nix ./ondemand.nix ./network.nix ./indicators.nix ./authority.nix ./shares.nix ./signals.nix ./portal.nix ./silences.nix ./alerts.nix ./signatures.nix ./events.nix ./files.nix ./mail.nix ./scripts.nix ./upgrade.nix ./disks.nix ./space.nix ./accounts.nix ./support.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./readers.nix ./updates.nix ];
+  imports = [ ./mesh.nix ./found.nix ./beside.nix ./takeover.nix ./proposals.nix ./nas.nix ./uplink.nix ./ondemand.nix ./network.nix ./indicators.nix ./authority.nix ./shares.nix ./signals.nix ./portal.nix ./silences.nix ./alerts.nix ./signatures.nix ./events.nix ./files.nix ./mail.nix ./scripts.nix ./upgrade.nix ./generations.nix ./disks.nix ./space.nix ./accounts.nix ./support.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./readers.nix ./updates.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -161,6 +161,8 @@ in {
       after = [ "network.target" "nidril-agent-keys.service" ];
       requires = [ "nidril-agent-keys.service" ];
       unitConfig.ConditionPathExists = "/var/lib/nidril-agent/agent.crt";
+      # The controller, or its name, may take longer to answer than this host to start.
+      startLimitIntervalSec = 0;
       serviceConfig = hardening // {
         User = "nidril-agent";
         StateDirectory = "nidril-agent";
@@ -168,6 +170,7 @@ in {
         ExecStart = "${cfg.package}/bin/nidril-fleet agent-run /var/lib/nidril-agent ${lib.escapeShellArg cfg.agent.controller}"
           + lib.optionalString cfg.executor.enable " /run/nidril-executor/socket";
         Restart = "on-failure";
+        RestartSec = 5;
       };
     };
   })
@@ -225,6 +228,7 @@ in {
               ++ lib.optional cfg.accounts.enable ":accounts=/var/lib/nidril-accounts"
               ++ lib.optional cfg.support.enable ":support=/var/lib/nidril-support"
               ++ lib.optional cfg.upgrade.enable ":system=/var/lib/nidril-upgrade"
+              ++ lib.optional cfg.generations.enable ":generations=/var/lib/nidril-generations"
               ++ lib.optional cfg.events.enable ":events=/var/lib/nidril-events"
               ++ lib.optional cfg.files.enable ":files=/var/lib/nidril-files"
               ++ lib.optional cfg.mail.enable ":mail=/var/lib/nidril-mail"
@@ -272,6 +276,7 @@ in {
           ++ lib.optional (cfg.dns.zones != { }) "/var/lib/nidril-dns"
           ++ lib.optional cfg.vulnerabilities.enable "/var/lib/nidril-decisions"
           ++ lib.optional cfg.upgrade.enable "/var/lib/nidril-upgrade"
+          ++ lib.optional cfg.generations.enable "/var/lib/nidril-generations"
           ++ lib.optional cfg.files.enable "/var/lib/nidril-files"
           ++ lib.optional cfg.mail.enable "/var/lib/nidril-mail"
           ++ lib.optional cfg.proposals.enable "/var/lib/nidril-proposals"

@@ -272,12 +272,54 @@ async function createFromRecipe(hosts) {
   toast('running', t('recipeReading'), values.source)
   try {
     const job = await settle(values.agent, `propose ${values.name} ${values.source} ${values.branch}`)
-    const read = job?.state === 'succeeded' ? facts.proposal(job.output) : null
+    const met = facts.recognised(job?.state === 'succeeded' ? job.output : '')
+    const named = ({ kind, detail }) => [kind === 'procfile' ? 'Procfile' : t(kind), detail].filter(Boolean).join(' · ')
+    const besides = [...(met.unhandled.length ? ['', t('recipeUnhandled'), ...met.unhandled.map((one) => `· ${one}`)] : []), ...(met.notes.length ? ['', t('recipeBesides'), ...met.notes.map((one) => `· ${t(`recognised_${one}`)}`)] : [])]
+    let read = job?.state === 'succeeded' ? facts.proposal(job.output) : null
+    let kind = met.kind
+    if (met.choices.length) {
+      const options = met.choices.map((_, at) => String(at))
+      const labels = Object.fromEntries(met.choices.map((choice, at) => [at, named(choice)]))
+      const chosen = await ask(t('recipeOf'), t('next'), [{ name: 'recipeWhich', options, labels, value: options[0] }], [t('recipeSeveral'), ...besides].join('\n'))
+      if (!chosen) return
+      kind = met.choices[Number(chosen.recipeWhich)]
+      read = kind.plan
+    }
     if (!read) return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
     const needs = read.needs.length ? ['', t('recipeNeeds'), ...read.needs.map(({ name, text }) => `· ${name} ${text && `(${text})`}`)] : []
     const left = read.left.length ? ['', t('recipeLeft'), ...read.left.map(({ at, why }) => `· ${at}: ${t(`left_${why}`)}`)] : []
-    const text = [`${values.name} · ${values.agent}`, read.about, '', t('recipeDoes'), ...read.steps.map((step) => `· ${step}`), ...needs, ...left].join('\n')
+    const text = [`${values.name} · ${values.agent}`, kind ? `${t('recipeIs')} ${named(kind)}` : read.about, '', t('recipeDoes'), ...read.steps.map((step) => `· ${step}`), ...needs, ...left, ...(met.choices.length ? [] : besides)].join('\n')
     if (await ask(t('recipeOf'), t('recipeDo'), [], text)) await send(values.agent, read.action)
+  } catch (error) {
+    toast('failed', t('refused'), explain(error))
+  }
+}
+
+// Each order waits for the one before: none of them may reach an application that
+// was there already under this name.
+async function cloneApp({ agent, name, hosts, secrets }) {
+  const title = `${t('clone')} · ${name}`
+  const values = await ask(title, t('preview'), [{ name: 'name' }, { name: 'agent', options: hosts, isRaw: true, value: hosts.includes(agent) ? agent : hosts[0] }], t('cloneHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  try {
+    const job = await settle(agent, `clone ${name} ${values.name}`)
+    const plan = job?.state === 'succeeded' ? facts.cloning(job.output) : null
+    if (!plan) return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
+    const needs = ['', t('cloneNeeds'), ...(secrets === null ? [t('cloneUnknown')] : secrets.length ? secrets.map((one) => `· ${one}`) : ['—'])]
+    const without = plan.without.length ? ['', t('cloneWithout'), ...plan.without.map((one) => `· ${t(`without_${one}`)}`)] : []
+    const text = [`${values.name} · ${values.agent}`, '', t('cloneDoes'), ...plan.steps.map((step) => `· ${step}`), ...needs, ...without].join('\n')
+    if (!(await ask(title, t('recipeDo'), [], text))) return
+    for (const [at, action] of plan.actions.entries()) {
+      const made = await settle(values.agent, action)
+      if (made?.state === 'succeeded') continue
+      const rest = plan.actions.slice(at + 1)
+      toast(made?.state === AWAITING ? 'running' : 'failed', t(made?.state ?? 'unconfirmed'), made?.output ?? title)
+      if (rest.length) await ask(title, '', [], [t('cloneRest'), '', ...rest].join('\n'))
+      return await load()
+    }
+    toast('succeeded', t('sent'), t('sentHelp'))
+    await load()
   } catch (error) {
     toast('failed', t('refused'), explain(error))
   }
@@ -462,7 +504,7 @@ async function changeRecipe({ agent, name, settings, given }) {
   await send(agent, `recipe ${name} ${recipe}`)
 }
 
-async function changeReader({ agent, name }, verb, action) {
+async function changeExplained({ agent, name }, verb, action) {
   if (await ask(`${t(verb)} · ${name}`, t(verb), [], t(`${verb}Help`))) await send(agent, action)
 }
 
@@ -507,16 +549,16 @@ async function attachDatabase({ agent, name, databases }) {
   if (values) await send(agent, `attach ${name} ${values.database}`)
 }
 
-async function borrowVariables({ agent, name, owners }) {
+async function borrowVariables({ agent, name, owners, hidden }) {
   const fields = [
     { name: 'borrowOwner', options: owners, value: owners[0], isRaw: true },
     { name: 'borrowStart', options: facts.PUBLIC_STARTS, value: facts.PUBLIC_STARTS[0], isRaw: true },
     { name: 'borrowAddress', value: 'API_URL', optional: true },
     { name: 'borrowNames', value: 'ANON_KEY', optional: true },
   ]
-  const values = await ask(`${t('borrowed')} · ${name}`, t('borrow'), fields, t('borrowHelp'))
+  const values = await ask(`${t('borrowed')} · ${name}`, t('borrow'), fields, [t('borrowHelp'), ...(hidden.length ? [t('borrowHidden').replace('{names}', hidden.join(', '))] : [])].join('\n'))
   if (!values) return
-  const names = facts.borrowing(values.borrowNames, values.borrowStart, values.borrowAddress.trim())
+  const names = facts.borrowing(values.borrowNames, values.borrowStart, values.borrowAddress.trim(), hidden.includes(values.borrowOwner))
   if (names === null) return toast('failed', t('refused'), t('badBorrow'))
   await send(agent, `borrow ${name} ${values.borrowOwner} ${names}`)
 }
@@ -948,6 +990,21 @@ async function restartHost({ agent }) {
   if (await ask(`${t('sysRestart')} · ${agent}`, t('sysRestart'), [], t('sysRestartHelp'))) await orderRollout(agent, 'upgrade restart', SYSTEM)
 }
 
+const GENERATIONS = 'generations'
+
+async function keepGeneration({ agent, item }) {
+  const title = `${t('genKeep')} · ${item.number}`
+  const values = await ask(title, t('genKeep'), [{ name: 'name' }], `${agent}\n${t('genKeepHelp')}`)
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  await orderRollout(agent, `generation keep ${item.number} ${values.name}`, GENERATIONS)
+}
+
+async function releaseGeneration({ agent, item }) {
+  const lines = [`${item.name} · ${agent}`, t('genReleaseHelp'), ...(item.isApart ? [t('genReleaseApart')] : [])]
+  if (await ask(`${t('genRelease')} · ${item.number}`, t('genRelease'), [], lines.join('\n'))) await orderRollout(agent, `generation release ${item.number}`, GENERATIONS)
+}
+
 const SCRIPTS = 'scripts'
 
 async function runScript({ agent, item }) {
@@ -1146,17 +1203,30 @@ async function changeVariable(host, action, done, after = 'variableRestart') {
 }
 
 // The value leaves this page sealed for the host, and is not kept here.
-async function setVariable({ agent, key, application, name }) {
-  const fields = [...(name ? [] : [{ name: 'variableName' }]), { name: 'variableValue', type: 'password', optional: true }]
+const endFields = (end) => [
+  { name: 'variableUntil', type: 'date', optional: true, value: end?.until ?? '' },
+  { name: 'variableEvery', type: 'number', optional: true, value: end?.every ?? '' },
+]
+const endOf = (values) => facts.endText({ until: values.variableUntil, every: values.variableEvery }, Date.now() / 1000)
+const NO_END = 'never never'
+
+// The end of the value before does not hold for the next one: it is asked again.
+async function setVariable({ agent, key, application, name, isDated, end }) {
+  const fields = [...(name ? [] : [{ name: 'variableName' }]), { name: 'variableValue', type: 'password', optional: true }, ...(isDated ? endFields({ every: end?.every }) : [])]
   const title = `${t(name ? 'replaceVariable' : 'addVariable')} · ${name ?? application}`
   const values = await ask(title, t('saveVariable'), fields, `${application} · ${agent}\n${t('variableHelp')}`)
   if (!values) return
   const wanted = name ?? values.variableName
   if (!isVariable(wanted)) return toast('failed', t('refused'), t('badVariable'))
   if (!isValue(values.variableValue)) return toast('failed', t('refused'), t('badValue'))
+  const bound = isDated ? endOf(values) : NO_END
+  if (!bound) return toast('failed', t('refused'), t('badEnd'))
   try {
     const sealed = await seal(key, application, wanted, values.variableValue)
-    await changeVariable(agent, `set ${application} ${wanted} ${sealed}`, 'variableSet')
+    const isSet = await changeVariable(agent, `set ${application} ${wanted} ${sealed}`, 'variableSet')
+    if (bound === NO_END && !end?.every) return
+    if (isSet) await changeVariable(agent, `until ${application} ${wanted} ${bound}`, 'endNoted', 'endNotedHelp')
+    else toast('running', t('variableEnd'), t('endLater'))
   } catch {
     toast('failed', t('refused'), t('notSealed'))
   }
@@ -1600,6 +1670,18 @@ async function takeGroup({ agent, application, groups }) {
   if (values) await send(agent, `share ${values.group} ${application}`)
 }
 
+async function limitVariable({ agent, application, name, end }) {
+  const values = await ask(`${t('variableEnd')} · ${name}`, t('saveVariable'), endFields(end), `${application} · ${agent}\n${t('variableEndHelp')}`)
+  if (!values) return
+  const bound = endOf(values)
+  if (!bound) return toast('failed', t('refused'), t('badEnd'))
+  await changeVariable(agent, `until ${application} ${name} ${bound}`, 'endNoted', 'endNotedHelp')
+}
+
+async function revokeVariable({ agent, application, name }) {
+  if (await ask(`${t('revokeVariable')} · ${name}`, t('revokeVariable'), [], `${application} · ${agent}\n${t('revokeVariableHelp')}`)) await changeVariable(agent, `revoke ${application} ${name}`, 'variableRevoked', 'endNotedHelp')
+}
+
 async function unsetVariable({ agent, application, name }) {
   if (await ask(`${t('removeVariable')} · ${name}`, t('removeVariable'), [], `${application} · ${agent}\n${t('removeVariableHelp')}`)) await changeVariable(agent, `unset ${application} ${name}`, 'variableGone')
 }
@@ -1732,10 +1814,11 @@ const drawn = screens({
     sleep: changeSleep,
     attach: attachDatabase,
     borrow: borrowVariables,
+    clone: cloneApp,
     mount: mountFiles,
     addHook,
     linkForge,
-    changeReader,
+    changeExplained,
     trustForge,
     recipe: changeRecipe,
     header: addHeader,
@@ -1757,6 +1840,8 @@ const drawn = screens({
     applySystem,
     returnSystem,
     restartHost,
+    keepGeneration,
+    releaseGeneration,
     runScript,
     stopScript,
     turnScript,
@@ -1786,6 +1871,8 @@ const drawn = screens({
     resend,
     importVariables,
     unsetVariable,
+    limitVariable,
+    revokeVariable,
     setAssistant,
     newGroup,
     setRelay,

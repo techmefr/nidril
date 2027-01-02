@@ -117,6 +117,15 @@ pkgs.testers.runNixOSTest {
         assert "vault web\nset web ONE\nset web TOKEN\nset web TWO\n" in status, status
         assert asked("unset web ONE").startswith("ok")
         machine.wait_until_fails("podman exec web /bin/printenv ONE", 60)
+        for request in ["revoke web TOKEN", "revoke api NAME"]:
+            said = asked(request)
+            assert said.startswith("ok"), said
+        machine.succeed("grep -q '^ends web TOKEN never never .* revoked$' /var/lib/nidril-variables/status")
+        machine.succeed("grep -qx 'NAME - revoked' /var/lib/nidril-ends/api/ends")
+        machine.wait_until_succeeds("podman exec web /bin/printenv TOKEN | grep -qx canary-far", 60)
+        said = asked(f"set api NAME {sealed('api', 'NAME', 'canary-api with a space')}")
+        assert said.startswith("ok"), said
+        machine.succeed("test ! -s /var/lib/nidril-ends/api/ends")
         machine.succeed("systemctl stop openbao.service")
         said = asked(f"set web TOKEN {sealed('web', 'TOKEN', 'canary-lost')}")
         assert said == "failed\nthe vault does not answer", said

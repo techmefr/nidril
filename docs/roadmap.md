@@ -22,12 +22,15 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Alerts sent to Slack, Discord, ntfy, Telegram, Gotify, by mail or to a webhook chosen from the console
 - [x] Paths of an application sent elsewhere, for good or for now
 - [x] Paths of an address answered by another application of the host
+- [x] The configuration of an application cloned, without its secrets, data nor addresses
+- [x] Applications without an address, reached only by what they are lent to
 - [x] Pages that tell anyone whether chosen applications answer, with their last thirty days
 - [x] Pages seen and sites visitors came from, without cookie nor address
 - [x] Journals sent as they are written to a collector chosen from the console
 - [x] Traces of the Node applications and load of the host sent to an OpenTelemetry collector
 - [x] Scheduled tasks suspended and resumed, and tasks that only run on demand
 - [x] Workers, which run all the time beside an application
+- [x] What a repository is recognised from its files, with a choice when several ways fit
 - [x] The Procfile of a Node project, with what is left aside told line by line
 - [x] Tasks of a Dockerfile application, declared by its image
 - [x] Tasks that run elsewhere waited for, and told when they go silent
@@ -107,6 +110,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A place for the files of applications, reached as S3 is, by a tool that can be changed
 - [x] Variables and secrets set from the console, sealed for their host
 - [x] External secret stores
+- [x] An end date for each variable, told before, and refused to new publications once it is over
 - [x] Container, Dockerfile and Compose workloads
 - [x] Address of an application, private or public, from the console
 - [x] Other addresses sent to it, each with its certificate
@@ -127,6 +131,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] What each application is made of, searched on every host (SBOM)
 - [x] Images refused unless signed by who they should be
 - [x] Newer packages for NixOS prepared, shown, applied and taken back from the console
+- [x] The systems each host keeps, one set apart from the clean-ups, and what was changed without Nidril
 - [x] Accounts and SSH keys that open a session on each host, and an alert on a new one
 - [x] Vulnerabilities of the packages of the system
 - [x] End of security fixes of each system, language and framework, told before it comes

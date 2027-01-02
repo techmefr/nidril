@@ -1,4 +1,5 @@
 use crate::{
+    ends::{self, Ends},
     file::{self, Style},
     seal::HostKey,
     text,
@@ -23,6 +24,8 @@ const ANYONE: &str = "anon";
 const NOT_SET: &str = "this variable is not set";
 const PRIVATE: u32 = 0o600;
 const SHARED: u32 = 0o640;
+/// In a folder that only who publishes may enter.
+const TOLD: u32 = 0o644;
 /// Half seconds left to a vault that does not answer: someone waits behind a screen.
 const VAULT_TRIES: &str = "6";
 /// How long an answer waits for the one who asked.
@@ -77,6 +80,9 @@ pub struct App {
     /// Where the names it is given by a store of another place are told.
     #[serde(default)]
     outside: Option<PathBuf>,
+    /// Where who publishes it reads until when what it is given is good.
+    #[serde(default)]
+    ends: Option<PathBuf>,
 }
 
 pub type Apps = BTreeMap<String, App>;
@@ -86,7 +92,17 @@ pub struct Host {
     pub base: PathBuf,
     pub key: HostKey,
     pub systemctl: PathBuf,
+    /// Counted from 1970.
+    pub today: u64,
 }
+
+/// By the name it is given under: whose variable it is, and its name there.
+type Origins<'a> = BTreeMap<&'a str, (&'a str, &'a str)>;
+/// What an application has under names of its own. Nothing when it was not read.
+type Known = BTreeMap<String, Option<Vec<String>>>;
+
+const WRITTEN: &str = "written, what reads it restarts if it was running";
+const NOTED: &str = "noted, what runs goes on and only new publications are refused";
 
 fn write(path: &Path, content: &[u8], mode: u32) -> io::Result<()> {
     let next = path.with_extension("next");
@@ -177,6 +193,62 @@ impl Host {
                 file::with(&content, style, name, Some(value))
                     .map_err(|reason| format!("{name}: {reason}; nothing was changed"))
             })
+    }
+
+    fn ends_file(&self) -> PathBuf {
+        self.base.join("ends.json")
+    }
+
+    /// One that cannot be read stops everything: nothing would be refused any more.
+    fn ends(&self) -> io::Result<Ends> {
+        match fs::read(self.ends_file()) {
+            Ok(text) => Ok(serde_json::from_slice(&text)?),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Ends::new()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Says until when a variable is good. Nothing restarts, and no value is read.
+    fn bound(&self, ends: &mut Ends, words: &[&str]) -> Option<Result<(), String>> {
+        let (["until", name, variable, ..] | ["revoke", name, variable]) = words else {
+            return None;
+        };
+        let Some(app) = self.apps.get(*name).filter(|_| !name.contains('@')) else {
+            return Some(Err("no application of this name takes variables".into()));
+        };
+        let known = match Self::own_names(app, name) {
+            Ok(known) => known,
+            Err(reason) => return Some(Err(reason)),
+        };
+        if !known.iter().any(|one| one == variable) {
+            return Some(Err(NOT_SET.into()));
+        }
+        Some(match words {
+            ["until", _, _, last, days] => {
+                ends::limit(ends, (name, variable), (last, days), self.today).map_err(String::from)
+            }
+            ["revoke", ..] => {
+                ends::revoke(ends, name, variable, self.today);
+                Ok(())
+            }
+            _ => Err("not a request".into()),
+        })
+    }
+
+    /// A value that was replaced or removed takes its end with it.
+    fn renew(&self, ends: &mut Ends, request: &str) {
+        let words: Vec<&str> = request.trim_end().split(' ').collect();
+        match words.as_slice() {
+            ["set" | "import", name, variables, _] => variables
+                .split(',')
+                .for_each(|one| ends::replaced(ends, name, one, self.today)),
+            ["unset", name, variable] => {
+                if let Some(names) = ends.get_mut(*name) {
+                    names.remove(*variable);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Returns the application whose variables changed.
@@ -475,9 +547,81 @@ impl Host {
         }
     }
 
+    /// In the file and in the vault.
+    fn own_names(app: &App, name: &str) -> Result<Vec<String>, String> {
+        let mut names = file::names(&Self::current(app)?, app.style);
+        if let Some(vault) = &app.vault {
+            let kept = Self::pass(vault, &["list", name], "")?;
+            names.extend(kept.lines().map(String::from));
+            names.sort();
+            names.dedup();
+        }
+        Ok(names)
+    }
+
+    /// Where each variable an application reads comes from, with its name there.
+    fn origins<'a>(&'a self, name: &'a str, known: &'a Known) -> Option<Origins<'a>> {
+        let app = self.apps.get(name)?;
+        let mut origins = Origins::new();
+        for group in &app.groups {
+            let names = known.get(group)?.as_ref()?;
+            origins.extend(
+                names
+                    .iter()
+                    .map(|one| (one.as_str(), (group.as_str(), one.as_str()))),
+            );
+        }
+        origins.retain(|one, _| !app.known.contains_key(*one));
+        for (one, Borrowed { owner, from }) in &app.borrowed {
+            origins.insert(one, (owner, from));
+        }
+        let own = known.get(name)?.as_ref()?;
+        origins.extend(own.iter().map(|one| (one.as_str(), (name, one.as_str()))));
+        Some(origins)
+    }
+
+    /// For who publishes: the names that have an end, whose they are, and the end.
+    fn tell_ends(&self, ends: &Ends, known: &Known) -> io::Result<()> {
+        for (name, app) in &self.apps {
+            let Some(path) = &app.ends else {
+                continue;
+            };
+            // What the vault has is not known while it is away: the last word holds.
+            let Some(origins) = self.origins(name, known) else {
+                continue;
+            };
+            let next: String = origins
+                .iter()
+                .filter_map(|(variable, (owner, from))| {
+                    let end = ends.get(*owner)?.get(*from)?.bound()?;
+                    let owner = if owner == name { "-" } else { owner };
+                    Some(format!("{variable} {owner} {end}\n"))
+                })
+                .collect();
+            if fs::read_to_string(path).ok().as_ref() != Some(&next) {
+                write(path, next.as_bytes(), TOLD)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Those of a variable or an application that is no longer there mean nothing.
+    fn forget_ends(&self, ends: &mut Ends, known: &Known) {
+        ends.retain(|name, names| {
+            if let Some(Some(known)) = known.get(name) {
+                names.retain(|one, _| known.contains(one));
+            }
+            self.apps.contains_key(name) && !names.is_empty()
+        });
+    }
+
     /// The public key and the names, never a value.
-    pub fn report(&self) -> io::Result<()> {
-        let mut lines = vec![format!("key={}", text::encode(self.key.public()))];
+    pub fn report(&self, ends: &mut Ends) -> io::Result<Known> {
+        let mut lines = vec![
+            format!("key={}", text::encode(self.key.public())),
+            "dates=on".into(),
+        ];
+        let mut known = Known::new();
         // One that does not answer is not asked again for each application.
         let mut is_lost = false;
         for (name, app) in &self.apps {
@@ -506,8 +650,10 @@ impl Host {
             }
             let Ok(content) = Self::current(app) else {
                 lines.push(format!("unreadable {name}"));
+                known.insert(name.clone(), None);
                 continue;
             };
+            let mut is_whole = true;
             let mut names = file::names(&content, app.style);
             if let Some(vault) = &app.vault {
                 lines.push(format!("vault {name}"));
@@ -516,6 +662,7 @@ impl Host {
                     names.extend(kept.lines().map(String::from));
                 } else {
                     is_lost = true;
+                    is_whole = false;
                     lines.push(format!("unreadable {name}"));
                 }
                 names.sort();
@@ -526,12 +673,22 @@ impl Host {
                     .iter()
                     .map(|variable| format!("set {name} {variable}")),
             );
+            known.insert(name.clone(), is_whole.then_some(names));
+        }
+        self.forget_ends(ends, &known);
+        for (name, names) in &*ends {
+            lines.extend(
+                names.iter().map(|(variable, end)| {
+                    format!("ends {name} {variable} {}", end.line(self.today))
+                }),
+            );
         }
         write(
             &self.base.join("status"),
             (lines.join("\n") + "\n").as_bytes(),
             SHARED,
-        )
+        )?;
+        Ok(known)
     }
 
     /// Which store, whether it was read the last time, and the names it gave.
@@ -574,6 +731,7 @@ impl Host {
     /// Everything that waits, in order. A request is read once, good or bad.
     pub fn run(&self) -> io::Result<()> {
         self.forget()?;
+        let mut ends = self.ends()?;
         let mut waiting: Vec<PathBuf> = fs::read_dir(self.base.join("inbox"))?
             .map(|entry| Ok(entry?.path()))
             .collect::<io::Result<_>>()?;
@@ -591,23 +749,28 @@ impl Host {
             }
             let outcome = content
                 .map_err(|_| "not a request".to_string())
-                .and_then(|content| self.apply(&content));
-            if let Ok((name, is_here)) = &outcome {
-                // The vault already restarted what it gave something new.
-                changed.extend(is_here.then(|| name.clone()));
-            }
+                .and_then(|content| {
+                    let words: Vec<&str> = content.trim_end().split(' ').collect();
+                    if let Some(noted) = self.bound(&mut ends, &words) {
+                        return noted.map(|()| NOTED);
+                    }
+                    let (name, is_here) = self.apply(&content)?;
+                    self.renew(&mut ends, &content);
+                    // The vault already restarted what it gave something new.
+                    changed.extend(is_here.then_some(name));
+                    Ok(WRITTEN)
+                });
             if let Some(id) = id {
                 answers.push((id.to_string(), outcome));
             }
         }
         changed.extend(self.join());
         let built = self.hand_to_builds();
-        self.report()?;
+        let known = self.report(&mut ends)?;
+        write(&self.ends_file(), &serde_json::to_vec(&ends)?, PRIVATE)?;
+        self.tell_ends(&ends, &known)?;
         for (id, outcome) in &answers {
-            let outcome = outcome
-                .as_ref()
-                .map(|_| "written, what reads it restarts if it was running");
-            self.answer(id, outcome.map_err(String::as_str))?;
+            self.answer(id, outcome.as_ref().copied().map_err(String::as_str))?;
         }
         for name in &changed {
             self.restart(name);

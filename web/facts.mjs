@@ -2,8 +2,8 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['found', 'mesh', 'draw', 'nas', 'uplink', 'domains', 'devices', 'capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'support', 'system', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['reader', 'trust', 'distrust', 'after', 'adopt', 'peer', 'part', 'serve', 'unserve', 'reach', 'unreach', 'borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'path', 'unpath', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'promote', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const READINGS = ['found', 'mesh', 'draw', 'nas', 'uplink', 'domains', 'devices', 'capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'uses', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'disks', 'space', 'silences', 'signals', 'units', 'accounts', 'support', 'system', 'generations', 'scripts', 'events', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
+const CHANGES = ['reader', 'trust', 'distrust', 'after', 'adopt', 'peer', 'part', 'serve', 'unserve', 'reach', 'unreach', 'borrow', 'unborrow', 'protect', 'unprotect', 'propose', 'indicate', 'rule', 'scrape', 'connect', 'cache', 'path', 'unpath', 'unroute', 'vouch', 'warn', 'mount', 'unmount', 'label', 'files', 'silence', 'unsilence', 'mail', 'resend', 'script', 'upgrade', 'generation', 'create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'promote', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -43,7 +43,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { shares: names(values.shares), applications: names(values.applications), services: names(values.services).filter((unit) => !unit.startsWith(SCRIPT_UNIT)), hasScripts: values.scripts === 'on', canDraw: values.draws === 'on', hasDevices: values.devices === 'on', hasUplink: values.uplink === 'on', hasMesh: values.mesh === 'on', nas: names(values.nas), hasDomains: values.domains === 'on', hasFound: values.found === 'on', hasEvents: values.events === 'on', hasSilences: values.silences === 'on', hasSignals: values.signals === 'on', canForesee: values.rules === 'on', managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasSpace: values.space === 'on', hasAccounts: values.accounts === 'on', hasSupport: values.support === 'on', hasSystem: values.system === 'on', hasComponents: values.components === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
+  return { shares: names(values.shares), applications: names(values.applications), services: names(values.services).filter((unit) => !unit.startsWith(SCRIPT_UNIT)), hasScripts: values.scripts === 'on', canDraw: values.draws === 'on', hasDevices: values.devices === 'on', hasUplink: values.uplink === 'on', hasMesh: values.mesh === 'on', nas: names(values.nas), hasDomains: values.domains === 'on', hasFound: values.found === 'on', hasEvents: values.events === 'on', hasSilences: values.silences === 'on', hasSignals: values.signals === 'on', canForesee: values.rules === 'on', managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasDisks: values.disks === 'on', hasSpace: values.space === 'on', hasAccounts: values.accounts === 'on', hasSupport: values.support === 'on', hasSystem: values.system === 'on', hasGenerations: values.generations === 'on', hasComponents: values.components === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
 }
 
 export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly', 'never', 'always']
@@ -144,11 +144,12 @@ const MOST_BORROWED = 12
 
 // `ANON_KEY, PROJECT_ID` with what the framework wants in front: the words of
 // the action, or null when one of them would not be given.
-export function borrowing(names, start, address) {
+// The address of what has none outside is for the application, not for its visitors.
+export function borrowing(names, start, address, isHidden = false) {
   const asked = names.split(/[\s,]+/).filter(Boolean)
   const isSafe = (name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !SECRET_WORDS.some((word) => name.toUpperCase().includes(word))
   const isNamed = (name) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name)
-  const given = [...(address ? [['address', `${start}${address}`]] : []), ...asked.map((name) => [name, `${start}${name}`])]
+  const given = [...(address ? [['address', `${isHidden ? '' : start}${address}`]] : []), ...asked.map((name) => [name, `${start}${name}`])]
   const isFit = given.length > 0 && given.length <= MOST_BORROWED && asked.every(isSafe) && given.every(([, to]) => isNamed(to)) && new Set(given.map(([, to]) => to)).size === given.length
   return isFit ? given.map(([from, to]) => `${from}=${to}`).join(',') : null
 }
@@ -232,6 +233,7 @@ export function declared(output) {
       .map((line) => line.slice('route='.length).split(' '))
       .map(([name, domain, reach]) => [name, { domain, isPublic: reach === 'public' }]),
   )
+  const unrouted = new Set(lines.filter((line) => line.startsWith('unrouted=')).map((line) => line.slice('unrouted='.length)))
   const joined = new Set(lines.filter((line) => line.startsWith('join=')).map((line) => line.slice('join='.length)))
   const among = new Map(lines.filter((line) => line.startsWith('among=')).map((line) => line.slice('among='.length).split(' ')).filter(([name, groups]) => name && groups).map(([name, groups]) => [name, groups.split(',')]))
   const followed = new Set(lines.filter((line) => line.startsWith('follow=')).map((line) => line.slice('follow='.length)))
@@ -299,7 +301,7 @@ export function declared(output) {
   const portals = items.filter(isPortal).map(({ name }) => name)
   const shown = lines.filter((line) => line.startsWith('shown=')).map((line) => line.slice('shown='.length).split(' '))
   const statusPages = items.filter(isPage).map(({ name }) => ({ name, applications: shown.filter(([page]) => page === name).map(([, application]) => application) }))
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isDevice(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), mesh, labels, guarded, borrowed, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, after, proxied, headers, pushed, keys, readers, recipes, hooks, attached, mounted, vouched, cached, answered, connected, scraped, ruled, indicated, relayed, uplink, numbered, admitted, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isUnit(item) && !isDevice(item) && !isSignal(item) && !isPortal(item) && !isLink(item)), mesh, labels, guarded, borrowed, watched, signals, quiet, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, unrouted, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, after, proxied, headers, pushed, keys, readers, recipes, hooks, attached, mounted, vouched, cached, answered, connected, scraped, ruled, indicated, relayed, uplink, numbered, admitted, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {
@@ -365,13 +367,16 @@ function stateOf(agent, unit, reading, jobs) {
 
 const quantity = (text) => (/^\d+$/.test(text ?? '') ? Number(text) : null)
 
+// Alone, or first of what was asked together.
+const creating = (action, name) => action.split(' + ').find((one) => {
+  const [verb, , named] = one.split(' ')
+  return verb === 'create' && named === name
+})
+
 export function creation(jobs, agent, name) {
-  const job = newestFirst(jobs).find((one) => {
-    const [verb, , named] = one.action.split(' ')
-    return one.agent === agent && one.state === 'succeeded' && verb === 'create' && named === name
-  })
+  const job = newestFirst(jobs).find((one) => one.agent === agent && one.state === 'succeeded' && creating(one.action, name))
   if (!job) return null
-  const [, kind, , source = null, branch = null, ...options] = job.action.split(' ')
+  const [, kind, , source = null, branch = null, ...options] = creating(job.action, name).split(' ')
   if (kind === 'image') return { kind, image: source, source: null, branch: null, database: false, cache: false }
   if (kind === 'database') return { kind, engine: source ?? 'postgresql', source: null, branch: null, database: true, cache: false }
   return { kind, source: source && sourceOf(source), branch, database: options.includes('database'), cache: options.includes('cache') }
@@ -574,7 +579,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...can.built.map((name) => `builds ${name}`), ...can.followed.map((name) => `visits ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCounted ? ['requests'] : []), ...(can.isTimed ? ['speed'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.isAudited ? ['audit'] : []), ...(can.hasDisks ? ['disks'] : []), ...(can.hasSpace ? ['space'] : []), ...(can.hasSilences ? ['silences'] : []), ...(can.hasDevices ? ['devices'] : []), ...(can.hasUplink ? ['uplink'] : []), ...(can.hasMesh ? ['mesh'] : []), ...can.nas.map((name) => `nas ${name}`), ...(can.hasDomains ? ['domains'] : []), ...(can.hasFound ? ['found'] : []), ...(can.hasSignals ? ['signals'] : []), ...(can.changes.includes('mount') ? ['units'] : []), ...(can.hasAccounts ? ['accounts'] : []), ...(can.hasSupport ? ['support'] : []), ...(can.hasSystem ? ['system'] : []), ...(can.hasScripts ? ['scripts'] : []), ...(can.hasEvents ? ['events'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.isLending ? ['databases'] : []), ...(can.isPointing ? ['dns'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : []), ...(can.hasCopies ? ['copies'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...can.built.map((name) => `builds ${name}`), ...can.followed.map((name) => `visits ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCounted ? ['requests'] : []), ...(can.isTimed ? ['speed'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.isAudited ? ['audit'] : []), ...(can.hasDisks ? ['disks'] : []), ...(can.hasSpace ? ['space'] : []), ...(can.hasSilences ? ['silences'] : []), ...(can.hasDevices ? ['devices'] : []), ...(can.hasUplink ? ['uplink'] : []), ...(can.hasMesh ? ['mesh'] : []), ...can.nas.map((name) => `nas ${name}`), ...(can.hasDomains ? ['domains'] : []), ...(can.hasFound ? ['found'] : []), ...(can.hasSignals ? ['signals'] : []), ...(can.changes.includes('mount') ? ['units'] : []), ...(can.hasAccounts ? ['accounts'] : []), ...(can.hasSupport ? ['support'] : []), ...(can.hasSystem ? ['system'] : []), ...(can.hasGenerations ? ['generations'] : []), ...(can.hasScripts ? ['scripts'] : []), ...(can.hasEvents ? ['events'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.isLending ? ['databases'] : []), ...(can.isPointing ? ['dns'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : []), ...(can.hasCopies ? ['copies'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -1017,8 +1022,33 @@ export function firewall(output) {
   return { isEnabled, rules, trusted, closed: names(values.openable).filter((port) => !isOpen(port)) }
 }
 
+const NEVER = 'never'
+const END_SOON = 7
+const MOST_END_DAYS = 3650
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+const dayOf = (date) => Date.parse(`${date}T00:00:00Z`) / 1000 / DAY
+
+// As the host reads it: good until the end of its last day, in UTC.
+function endState({ until, every, since, isRevoked }, now) {
+  const today = Math.floor(now / DAY)
+  if (isRevoked) return 'revoked'
+  if (until && dayOf(until) < today) return 'ended'
+  if (until && dayOf(until) - today <= END_SOON) return 'ending'
+  return every && dayOf(since) + every <= today ? 'due' : 'good'
+}
+
+const dateOf = (now) => new Date(now * 1000).toISOString().slice(0, 10)
+
+// What is asked of the host for a last day and a number of days, or nothing.
+export function endText({ until, every }, now) {
+  const days = every === '' ? null : Number(every)
+  const isDay = until === '' || (DATE.test(until) && Number.isFinite(dayOf(until)) && dayOf(until) >= Math.floor(now / DAY))
+  const isCount = days === null || (Number.isInteger(days) && days >= 1 && days <= MOST_END_DAYS)
+  return isDay && isCount ? `${until || NEVER} ${days ?? NEVER}` : null
+}
+
 // The names read on the host, then what was changed from here since.
-export function variables(reading, agent, jobs) {
+export function variables(reading, agent, jobs, now = Date.now() / 1000) {
   if (!reading) return null
   const lines = reading.output.split('\n').filter(Boolean)
   const key = lines.find((line) => line.startsWith('key='))?.slice('key='.length) ?? null
@@ -1029,6 +1059,15 @@ export function variables(reading, agent, jobs) {
   const built = new Map(words.filter(([kind, , which]) => kind === 'build' && ['every', 'public'].includes(which)).map(([, name, which]) => [name, which]))
   const isKept = new Set(words.filter(([kind]) => kind === 'vault').map(([, name]) => name))
   for (const [kind, name, variable] of words) if (kind === 'set') applications.get(name)?.add(variable)
+  const ends = new Map()
+  const bound = (until, every) => ({ until: until === NEVER ? null : until, every: every === NEVER ? null : Number(every) })
+  for (const [kind, name, variable, until, every, since, state] of words) if (kind === 'ends') ends.set(`${name} ${variable}`, { ...bound(until, every), since, isRevoked: state === 'revoked' })
+  const isDated = lines.includes('dates=on')
+  const replace = (at) => {
+    const every = ends.get(at)?.every
+    if (every) ends.set(at, { until: null, every, since: dateOf(now), isRevoked: false })
+    else ends.delete(at)
+  }
   const lentTo = (name) => words.filter(([kind, taker]) => kind === 'lent' && taker === name).map(([, , variable]) => variable)
   const outsideOf = (name) => {
     const [, , store, tool, state] = words.find(([kind, taker]) => kind === 'outside' && taker === name) ?? []
@@ -1036,7 +1075,13 @@ export function variables(reading, agent, jobs) {
   }
   const since = newestFirst(jobs.filter((job) => job.agent === agent && job.id > reading.id && job.state === 'succeeded')).reverse()
   for (const job of since) {
-    const [verb, name, variable] = job.action.split(' ')
+    const [verb, name, variable, until, every] = job.action.split(' ')
+    const at = `${name} ${variable}`
+    const before = ends.get(at) ?? { until: null, every: null, since: dateOf(now), isRevoked: false }
+    if (verb === 'until') ends.set(at, { ...before, ...bound(until, every) })
+    if (verb === 'revoke') ends.set(at, { ...before, isRevoked: true })
+    if (verb === 'unset') ends.delete(at)
+    if (verb === 'set' || verb === 'import') for (const one of (variable ?? '').split(',')) replace(`${name} ${one}`)
     if (verb === 'set') applications.get(name)?.add(variable)
     if (verb === 'import') for (const one of (variable ?? '').split(',')) applications.get(name)?.add(one)
     if (verb === 'unset') applications.get(name)?.delete(variable)
@@ -1047,7 +1092,8 @@ export function variables(reading, agent, jobs) {
     const given = new Map(groupsOf(name).flatMap((group) => [...(applications.get(group) ?? [])].map((variable) => [variable, group])))
     return [...given].filter(([variable]) => !own.has(variable)).map(([variable, group]) => ({ name: variable, group })).sort((a, b) => a.name.localeCompare(b.name))
   }
-  const listed = [...applications].map(([name, names]) => ({ name, variables: [...names].sort(), isGroup: isGroup.has(name), isApart: isApart.has(name), isKept: isKept.has(name), built: built.get(name) ?? null, groups: groupsOf(name), inherited: inheritedBy(name, names), lent: lentTo(name), outside: outsideOf(name) }))
+  const endsOf = (name, names) => Object.fromEntries([...names].map((one) => [one, ends.get(`${name} ${one}`)]).filter(([, end]) => end && (end.until || end.every || end.isRevoked)).map(([one, end]) => [one, { ...end, state: endState(end, now) }]))
+  const listed = [...applications].map(([name, names]) => ({ name, ends: endsOf(name, names), isDated: isDated && !name.includes('@'), variables: [...names].sort(), isGroup: isGroup.has(name), isApart: isApart.has(name), isKept: isKept.has(name), built: built.get(name) ?? null, groups: groupsOf(name), inherited: inheritedBy(name, names), lent: lentTo(name), outside: outsideOf(name) }))
   return { key, applications: listed }
 }
 
@@ -1269,6 +1315,23 @@ export function system(output) {
     ready: id ? { id, mustRestart: kernel === 'restart', dated: quantity(dated) } : null,
     changes: words.filter((line) => line[0] === 'change' && line.length === 4).map(([, name, from, to]) => ({ name, from: orNull(from), to: orNull(to) })),
     generations: words.filter((line) => line[0] === 'generation' && line.length === 5).map(([, number, at, version, place]) => ({ number: quantity(number), at: quantity(at), version: orNull(version), isCurrent: place === 'current', isBooted: place === 'booted' })),
+  }
+}
+
+const DRIFTS = ['running', 'declared']
+
+// The systems a host keeps, and what was changed on it without Nidril.
+export function generations(output) {
+  const values = pairs((output ?? '').split('\n').filter((line) => /^[a-z]+=/.test(line)).join('\n'))
+  if (quantity(values.at) === null) return null
+  const words = output.split('\n').map((line) => line.split(' '))
+  return {
+    at: quantity(values.at),
+    drifts: words.filter(([kind, what]) => kind === 'drift' && DRIFTS.includes(what)).map(([, what, since]) => ({ what, since: quantity(since) })),
+    items: words.filter((line) => line[0] === 'generation' && line.length === 6).map(([, number, at, version, roles, name]) => {
+      const all = roles.split(',')
+      return { number: quantity(number), at: quantity(at), version: orNull(version), name: orNull(name), isRunning: all.includes('runs'), isNext: all.includes('boots'), isStarted: all.includes('started'), isApart: all.includes('apart') }
+    }),
   }
 }
 
@@ -1635,6 +1698,35 @@ export function nas(output, now) {
   const isOld = now - Number(at) > NAS_SILENCE
   const worst = HEALTHS.find((state) => [...parts, ...alerts].some((one) => one.state === state)) ?? 'unknown'
   return { product, answer, at: quantity(at), counts, parts, alerts, unread, canWrite: words.some(([kind, word]) => kind === 'key' && word === 'writes'), state: answer !== 'here' ? 'bad' : isOld ? 'unknown' : worst }
+}
+
+// What would make another application like one that is there: orders, shown before
+// they are sent, and what none of them takes along.
+const LEFT_BEHIND = ['address', 'hooks', 'groups', 'lent', 'keys', 'rest', 'data']
+export function cloning(output) {
+  const lines = (output ?? '').split('\n')
+  const of = (key) => lines.filter((line) => line.startsWith(key)).map((line) => line.slice(key.length))
+  const actions = of('action=').filter((action) => action.startsWith('together '))
+  if (!actions.length) return null
+  return { actions, steps: actions.flatMap((action) => action.split(' + ').slice(1)), without: of('without=').filter((one) => LEFT_BEHIND.includes(one)) }
+}
+
+const SUPPOSED = ['lock', 'package', 'procfile', 'compose', 'port', 'more']
+const RECOGNISED = /^(site|node|dockerfile|compose|procfile) ([A-Za-z0-9._:-]+)$/
+// What the host says a repository is: one kind and its plan, or several to choose from.
+export function recognised(output) {
+  const lines = (output ?? '').split('\n')
+  const of = (key) => lines.filter((line) => line.startsWith(key)).map((line) => line.slice(key.length))
+  const kindOf = (text) => {
+    const [, kind, detail] = RECOGNISED.exec(text ?? '') ?? []
+    return kind ? { kind, detail: detail === '-' ? '' : detail } : null
+  }
+  const choices = (output ?? '').split(/^choice=/m).slice(1).map((part) => {
+    const [first, ...rest] = part.split('\n')
+    const plan = proposal(rest.join('\n').replace(/^plan=/m, 'action='))
+    return plan && kindOf(first) && { ...kindOf(first), plan }
+  }).filter(Boolean)
+  return { kind: kindOf(of('kind=')[0]), choices, unhandled: of('unhandled='), notes: of('note=').filter((one) => SUPPOSED.includes(one)) }
 }
 
 // What a repository asks for itself: shown, then asked as it is.

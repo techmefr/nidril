@@ -23,6 +23,9 @@ On the host of the controller, the access of an operator that ends within seven 
 until `operator-add` gives that operator a new certificate, or `operator-revoke` removes them. Agents
 renew theirs by themselves.
 
+A variable that [ends](variables.md#the-end-of-a-variable) within seven days, has ended, was revoked, or is to be
+replaced again is told once, by its name. It is over once its value is replaced.
+
 ## Usual alerts
 
 Four things are told of any host without having been asked for:

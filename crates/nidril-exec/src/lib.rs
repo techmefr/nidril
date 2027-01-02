@@ -44,16 +44,19 @@ const SENSITIVE: [&str; 6] = [
     "apikey",
 ];
 
+mod clone;
 mod components;
 mod databases;
 mod decisions;
 mod declare;
 mod dns;
 mod figures;
+mod generation;
 mod inbox;
 mod journal;
 pub mod procfile;
 pub mod proposal;
+pub mod recognise;
 mod rules;
 mod script;
 mod silence;
@@ -64,6 +67,7 @@ pub use databases::Database;
 pub use decisions::Decision;
 pub use declare::{Change, Kind, Plan, APPLICATIONS};
 pub use dns::Dns;
+pub use generation::Generation;
 use journal::Journal;
 pub use script::Script;
 pub use silence::Silence;
@@ -151,6 +155,8 @@ pub enum Action {
     Point(Dns),
     /// Which packages the system runs, and which newer ones were prepared.
     System,
+    /// Which systems this host keeps, and whether what runs was declared.
+    Generations,
     /// Which scripts this host offers, and how the last ones ended.
     Scripts,
     /// Who is told what happens here, and what was sent.
@@ -159,6 +165,11 @@ pub enum Action {
     Resend(String),
     /// Start, stop or put aside one of them.
     Script(Script),
+    /// Say the orders that would make another application like this one. Nothing is changed.
+    Clone {
+        name: String,
+        to: String,
+    },
     /// Give a group of variables a space for files, and what opens it.
     Files(String),
     /// Send a short message through the relay a group of variables describes.
@@ -200,6 +211,8 @@ pub enum Action {
     Silence(Silence),
     /// Move the whole system to other packages.
     Upgrade(Upgrade),
+    /// Set one of its systems apart from the clean-ups, or no longer.
+    Generation(Generation),
     /// Which databases may be opened or filled, and what was done of it.
     Databases,
     /// Open one for a while, shut it, or fill it from a file.
@@ -373,6 +386,7 @@ impl FromStr for Action {
             }),
             ["dns"] => Ok(Self::Dns),
             ["system"] => Ok(Self::System),
+            ["generations"] => Ok(Self::Generations),
             ["scripts"] => Ok(Self::Scripts),
             ["events"] => Ok(Self::Events),
             ["resend", id] if is_delivery(id) => Ok(Self::Resend((*id).into())),
@@ -384,6 +398,12 @@ impl FromStr for Action {
                     name: (*name).into(),
                     source: (*source).into(),
                     branch: (*branch).into(),
+                })
+            }
+            ["clone", name, to] if declare::is_name(name) && declare::is_name(to) => {
+                Ok(Self::Clone {
+                    name: (*name).into(),
+                    to: (*to).into(),
                 })
             }
             ["mail", group, to] if is_name(group) && is_address(to) => Ok(Self::Mail {
@@ -413,6 +433,9 @@ impl FromStr for Action {
             }
             ["script", words @ ..] => Script::parse(words).map(Self::Script).ok_or(Refused),
             ["upgrade", words @ ..] => Upgrade::parse(words).map(Self::Upgrade).ok_or(Refused),
+            ["generation", words @ ..] => Generation::parse(words)
+                .map(Self::Generation)
+                .ok_or(Refused),
             words @ ["point" | "unpoint", ..] => Dns::parse(words).map(Self::Point).ok_or(Refused),
             ["databases"] => Ok(Self::Databases),
             words @ ["lend" | "recall" | "load", ..] => {
@@ -442,7 +465,7 @@ impl FromStr for Action {
             }
             ["unblock", address] => address.parse().map(Self::Unblock).map_err(|_| Refused),
             ["variables"] => Ok(Self::Variables),
-            words @ ["set" | "unset" | "import", ..] => {
+            words @ ["set" | "unset" | "import" | "until" | "revoke", ..] => {
                 Variable::parse(words).map(Self::Variable).ok_or(Refused)
             }
             ["ports"] => Ok(Self::Ports),
@@ -460,6 +483,7 @@ impl FromStr for Action {
             | ["update", ..]
             | ["use", ..]
             | ["route", ..]
+            | ["unroute", _]
             | ["redirect" | "unredirect", _, _]
             | ["open" | "close" | "warn" | "mount" | "unmount" | "vouch" | "cache"
             | "uncache" | "purge" | "connect" | "disconnect" | "scrape" | "unscrape"
@@ -528,10 +552,12 @@ impl fmt::Display for Action {
             Self::Restore { name, what } => write!(f, "restore {name} {what}"),
             Self::Dns => f.write_str("dns"),
             Self::System => f.write_str("system"),
+            Self::Generations => f.write_str("generations"),
             Self::Scripts => f.write_str("scripts"),
             Self::Events => f.write_str("events"),
             Self::Resend(id) => write!(f, "resend {id}"),
             Self::Files(group) => write!(f, "files {group}"),
+            Self::Clone { name, to } => write!(f, "clone {name} {to}"),
             Self::Propose {
                 name,
                 source,
@@ -555,6 +581,7 @@ impl fmt::Display for Action {
             Self::Silence(asked) => asked.fmt(f),
             Self::Script(asked) => asked.fmt(f),
             Self::Upgrade(asked) => asked.fmt(f),
+            Self::Generation(asked) => asked.fmt(f),
             Self::Point(asked) => asked.fmt(f),
             Self::Databases => f.write_str("databases"),
             Self::Database(database) => database.fmt(f),
@@ -626,6 +653,7 @@ pub struct Executor {
     databases: Option<PathBuf>,
     dns: Option<PathBuf>,
     system: Option<PathBuf>,
+    generations: Option<PathBuf>,
     scripts: Option<PathBuf>,
     events: Option<PathBuf>,
     files: Option<PathBuf>,
@@ -693,6 +721,7 @@ impl Executor {
             databases: None,
             dns: None,
             system: None,
+            generations: None,
             scripts: None,
             events: None,
             files: None,
@@ -992,6 +1021,13 @@ impl Executor {
     /// Have the scripts of the host started, through this directory.
     pub fn with_scripts(mut self, directory: PathBuf) -> Self {
         self.scripts = Some(directory);
+        self
+    }
+
+    /// Show the systems kept on this host, and have one set apart, through this
+    /// directory.
+    pub fn with_generations(mut self, directory: PathBuf) -> Self {
+        self.generations = Some(directory);
         self
     }
 
@@ -1363,7 +1399,7 @@ impl Executor {
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
                 "before", "after", "proxy", "sleep", "attach", "hook", "recipe", "suspend",
                 "audience", "announce", "forward", "label", "warn", "mount", "cache", "scrape",
-                "rule", "indicate", "protect", "borrow", "reach", "path",
+                "rule", "indicate", "protect", "borrow", "reach", "path", "unroute", "clone",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
@@ -1402,6 +1438,9 @@ impl Executor {
         }
         if self.system.is_some() {
             changes.push("upgrade");
+        }
+        if self.generations.is_some() {
+            changes.push("generation");
         }
         if self.databases.is_some() {
             changes.extend(["lend", "load"]);
@@ -1453,6 +1492,7 @@ impl Executor {
             + self.components.as_ref().map_or("", |_| "\ncomponents=on")
             + self.dns.as_ref().map_or("", |_| "\ndns=on")
             + self.system.as_ref().map_or("", |_| "\nsystem=on")
+            + self.generations.as_ref().map_or("", |_| "\ngenerations=on")
             + self.scripts.as_ref().map_or("", |_| "\nscripts=on")
             + self.events.as_ref().map_or("", |_| "\nevents=on")
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
@@ -1543,6 +1583,7 @@ impl Executor {
                 return inbox::pass(&asked.to_string(), directory);
             }
             Action::System => return Self::report(self.system.as_deref(), STATUS),
+            Action::Generations => return Self::report(self.generations.as_deref(), STATUS),
             Action::Scripts => return Self::report(self.scripts.as_deref(), STATUS),
             Action::Events => return Self::report(self.events.as_deref(), STATUS),
             Action::Resend(_) => {
@@ -1572,6 +1613,11 @@ impl Executor {
             }
             Action::Upgrade(asked) => {
                 let directory = self.system.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&asked.to_string(), directory);
+            }
+            Action::Generation(asked) => {
+                let directory = self.generations.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&asked.to_string(), directory);
             }
@@ -1636,6 +1682,7 @@ impl Executor {
             Action::Declared => {
                 return declare::list(self.declarations()?, self.allowed.readers.as_deref())
             }
+            Action::Clone { name, to } => return clone::plan(self.declarations()?, name, to),
             Action::Units => return self.units(),
             Action::Service { verb, name } => return self.manage(*verb, name),
             Action::Status(name) => name,
@@ -1686,6 +1733,8 @@ impl Executor {
             | Action::Point(_)
             | Action::System
             | Action::Upgrade(_)
+            | Action::Generations
+            | Action::Generation(_)
             | Action::Scripts
             | Action::Script(_)
             | Action::Events
@@ -1693,6 +1742,7 @@ impl Executor {
             | Action::Files(_)
             | Action::Mail { .. }
             | Action::Propose { .. }
+            | Action::Clone { .. }
             | Action::Databases
             | Action::Database(_)
             | Action::Blocked

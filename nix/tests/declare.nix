@@ -253,6 +253,19 @@ pkgs.testers.runNixOSTest {
         kept = ask({"web": {**web, "asked": 3, "port": 8699}}, "failed")
         assert kept["web"]["digest"].endswith("02") and kept["web"]["port"] == 8620, kept
 
+    with subtest("what was changed on the host is told, and never overwritten"):
+        was = json.loads(machine.succeed("cat /var/lib/applied.json"))["apps"]
+        machine.succeed("${pkgs.jq}/bin/jq '.apps.byhand = {kind: \"database\"}' /var/lib/applied.json >/tmp/byhand && cp /tmp/byhand /var/lib/applied.json")
+        machine.succeed("systemctl start nidril-generations.service")
+        assert "drift declared " in asked_of_host("generations"), asked_of_host("generations")
+        machine.succeed("cmp /tmp/byhand /var/lib/applied.json")
+        kept = ask({**was, "later": {"kind": "database"}}, "failed: the declarations were changed on the host")
+        assert sorted(kept) == ["byhand", "web"], kept
+        assert sorted(json.loads(machine.succeed("cat /var/lib/nidril-declare/declared.json"))["apps"]) == ["byhand", "web"]
+        kept = ask({**kept, "later": {"kind": "database"}}, "applied")
+        assert sorted(kept) == ["byhand", "later", "web"], kept
+        assert ask(was, "applied") == was
+
     with subtest("an unknown image changes nothing"):
         machine.succeed("touch /var/lib/no-registry")
         kept = ask({"web": {**web, "asked": 4}}, "failed")
@@ -514,5 +527,35 @@ pkgs.testers.runNixOSTest {
         machine.fail("grep -q TOKEN /var/lib/nidril-secrets/web/env")
         machine.wait_until_succeeds("podman exec web /bin/env > /tmp/env && ! grep -q TOKEN /tmp/env", timeout=60)
         machine.succeed("systemctl is-active nidril-variables.path")
+
+    with subtest("an ended or revoked variable refuses a new publication by its name, and stops nothing"):
+        journals = "/var/lib/nidril-servers/api/builds"
+        ends = "/var/lib/nidril-ends"
+        pid = machine.succeed("systemctl show -P MainPID podman-web")
+        for asked in ["revoke web SECOND", "revoke api TOKEN", "revoke company ZONE"]:
+            said = execute(asked)
+            assert said.startswith("ok"), said
+        assert pid == machine.succeed("systemctl show -P MainPID podman-web")
+        told = execute("variables")
+        assert "ends api TOKEN never never" in told and "dates=on" in told, told
+        machine.succeed(f"grep -qx 'TOKEN - revoked' {ends}/api/ends")
+        # Another group prevails for api, and not for stack.
+        machine.fail(f"grep -q ZONE {ends}/api/ends")
+        machine.succeed(f"runuser -u nidril-ship-stack -- grep -qx 'ZONE company revoked' {ends}/stack/ends")
+        machine.fail(f"runuser -u nidril-site-blog -- cat {ends}/stack/ends")
+        assert execute("publish api").startswith("ok")
+        machine.wait_until_succeeds(f"grep -rqF 'the variable TOKEN was revoked' {journals}", timeout=60)
+
+        assert execute(f"set api TOKEN {seal('api', 'TOKEN', canary)}").startswith("ok")
+        machine.succeed(f"test -e {ends}/api/ends && test ! -s {ends}/api/ends")
+        today = machine.succeed("date -u +%F").strip()
+        assert execute(f"until api TOKEN {today} 90").startswith("ok")
+        assert execute("until api TOKEN 2020-01-01 never").startswith("failed")
+        assert execute("until api ABSENT never 90").startswith("failed")
+        machine.succeed("sed -i -E 's/\"until\":[0-9]+/\"until\":20000/' /var/lib/nidril-variables/ends.json && systemctl start nidril-variables")
+        assert "ends api TOKEN 2024-10-04 90" in execute("variables")
+        assert execute("publish api").startswith("ok")
+        machine.wait_until_succeeds(f"grep -rqF 'the variable TOKEN ended on 2024-10-04' {journals}", timeout=60)
+        machine.fail(f"grep -rF 7f3a-never-told {journals} {ends} /var/lib/nidril-variables")
   '';
 }

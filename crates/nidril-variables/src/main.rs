@@ -1,3 +1,4 @@
+use nidril_core::day;
 use nidril_variables::{host, seal, text};
 use std::{
     env,
@@ -6,6 +7,7 @@ use std::{
     io::{self, Read},
     path::Path,
     process::ExitCode,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 const USAGE: &str = "usage: nidril-variables apply <applications.json> <directory> <key> | nidril-variables seal <public-key> <application> <NAME>, with the value on the standard input";
@@ -18,6 +20,7 @@ fn run(args: &[&str]) -> Result<(), Box<dyn Error>> {
                 base: base.into(),
                 key: host::key(Path::new(key))?,
                 systemctl: "systemctl".into(),
+                today: day::of(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()),
             };
             Ok(host.run()?)
         }

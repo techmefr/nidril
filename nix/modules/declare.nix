@@ -42,6 +42,8 @@ let
   variablesOf = name: app: "${secrets name}/${if isGiven app then "together.env" else "env"}";
   lent = app: lib.concatLists (lib.mapAttrsToList (owner: names: lib.mapAttrsToList (to: from: { inherit owner to from; }) names) (app.borrowed or { }));
   isVariable = text: lib.isString text && builtins.match "[A-Za-z_][A-Za-z0-9_]{0,63}" text != null;
+  # Names that say by themselves that browsers read them.
+  isShown = text: builtins.match "(VITE|NEXT_PUBLIC|NUXT_PUBLIC|PUBLIC|REACT_APP|VUE_APP|GATSBY|EXPO_PUBLIC)_.*" text != null;
   # What was said of its build, and what every kind takes of it.
   recipeOf = app: if app.recipe or null == null then { } else app.recipe;
   built = app: {
@@ -72,8 +74,14 @@ let
     certificate = if isCovered (domainOf name app) then cfg.certificate else null;
   };
   reached = published // images;
+  # Without an address, it answers on the loopback, to what it is lent to.
+  isRouted = app: !(app.unrouted or false);
+  located = name: app: route name app // { routed = isRouted app; };
+  routable = lib.filterAttrs (_: isRouted) reached;
+  originOf = name: let app = configured.${name}; in
+    if isRouted app then "${if isSecure name app then "https" else "http"}://${domainOf name app}"
+    else "http://127.0.0.1:${toString app.port}";
   isSecure = name: app: isCovered (domainOf name app) || asksOne name app;
-  originOf = name: "${if isSecure name configured.${name} then "https" else "http"}://${domainOf name configured.${name}}";
   # Other addresses, each with the certificate of its own name.
   sent = lib.concatLists (lib.mapAttrsToList (name: app: map (from: { inherit name app from; }) (app.redirects or [ ])) reached);
   # Under the domain of the host, whatever the address of the application: one
@@ -101,6 +109,8 @@ let
     copies = { enable = true; inherit (app.copies) port seconds paths; };
   };
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
+  isVisited = app: lib.any (key: !lib.elem (app.${key} or null) [ null false [ ] { } ])
+    [ "redirects" "signin" "vouched" "admitted" "limit" "refused" "maintenance" "proxy" "headers" "cached" "moved" "paths" "copies" "images" "previews" "stages" "pages" "sleep" "measured" "audience" "hooks" "indicators" ];
   # These add to an address that another part of Nidril serves.
   guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null || app.proxy or null != null || app.headers or { } != { } || app.vouched or false || app.cached or { } != { } || app.moved or { } != { } || app.scraped or null != null || app.admitted or null != null || app.paths or { } != { }) reached;
   # Who answers a path of another address gives nothing there that it would refuse at its own.
@@ -119,8 +129,8 @@ let
     && (asked == [ ] || (admits != [ ] && lib.all (group: lib.elem group asked) admits))
     && (!(target.vouched or false) || app.vouched or false)
     && !(lib.any isBelow (builtins.attrNames (app.cached or { }) ++ lib.optionals (isCopied app) app.copies.paths));
-  addresses = lib.mapAttrsToList domainOf (images // pages) ++ map (one: one.from) sent
-    ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
+  addresses = lib.mapAttrsToList domainOf (lib.filterAttrs (_: isRouted) images // pages) ++ map (one: one.from) sent
+    ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.filter (app: app.routed) (lib.attrValues cfg.servers))
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
 
   # Hosts written by hand are not merged with an application. Those of Nidril are:
@@ -131,6 +141,7 @@ let
   routed = map (app: app.domain) (lib.filter (app: app ? domain) (lib.attrValues (reached // pages))) ++ map (one: one.from) sent;
 
   inbox = "/var/lib/nidril-declare";
+  written = "/var/lib/nidril-declare-written";
   madeBy = tool: map (builtins.replaceStrings [ "-" ] [ "_" ]) (builtins.attrNames (lib.filterAttrs (_: app: app.tool or null == tool) (of "database")));
   imageShape = "[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)+:[A-Za-z0-9_][A-Za-z0-9._-]*";
 
@@ -148,9 +159,12 @@ let
     cp ${inbox}/declared.json "$asked"
     jq -e '.apps | type == "object"' "$asked" >/dev/null || { say "refused: not a declaration"; exit 1; }
 
+    # What was written here last, to know when someone else did since.
+    mark() { jq -S . "$1" | sha256sum; }
     # What is refused is taken back, and what was asked since then is kept.
     back() {
       install -m 0644 "$before" "$target"
+      mark "$target" >${written}/mark
       later=$(mktemp)
       jq --slurpfile before "$before" --slurpfile asked "$asked" '.apps as $now | $before[0].apps as $was | $asked[0].apps as $refused
         | .apps = (reduce (($now + $was + $refused) | keys[]) as $name ({};
@@ -172,6 +186,10 @@ let
       | if .kind == "image" and .image == $was.image and .asked == $was.asked and $was.digest != null
         then .digest = $was.digest else . end))' "$asked" >"$wanted"
     [ "$(jq -S . "$wanted")" = "$(jq -S . "$before")" ] && exit 0
+    # Changed on the host: this is not overwritten, and what comes next starts from it.
+    if [ -f "$target" ] && [ -s ${written}/mark ] && [ "$(mark "$before")" != "$(cat ${written}/mark)" ]; then
+      back "failed: the declarations were changed on the host and are kept, ask again, nothing changed"
+    fi
     say applying
     # Starting a container removes the one of the same name: that of someone else stays.
     while read -r name; do
@@ -191,6 +209,7 @@ let
       echo "$next" >"$wanted"
     done
     install -m 0644 "$wanted" "$target"
+    mark "$target" >${written}/mark
     running=$(readlink -f /run/current-system)
     rebuild() { ${own.rebuild} "$1" --flake ${lib.escapeShellArg own.flake}; }
 
@@ -342,6 +361,15 @@ in
     }) declared ++ lib.mapAttrsToList (name: app: {
       assertion = lent app == [ ] || (configured ? ${name} && lib.all (one: one.owner != name && configured ? ${one.owner} && isVariable one.to && isVariable one.from) (lent app));
       message = "services.nidril.declare: what ${name} borrows is not acceptable.";
+    }) declared ++ lib.mapAttrsToList (name: app: {
+      # A browser and a container have a loopback of their own.
+      assertion = lib.all (one: one.from != "address" || isRouted (configured.${one.owner} or { }) || (app.kind == "node" && !isShown one.to)) (lent app);
+      message = "services.nidril.declare: ${name} borrows an address that only the Node applications of this host could reach.";
+    }) declared ++ lib.mapAttrsToList (name: app: {
+      # What is said of visitors would be lost, or make an address come back.
+      assertion = lib.isBool (app.unrouted or false) && (isRouted app || ((served // images) ? ${name}
+        && !(app ? domain) && !isPublic app && !isVisited app));
+      message = "services.nidril.declare: ${name} has no address, and something of it asks for one.";
     }) declared ++ lib.mapAttrsToList (name: app: {
       assertion = (app.serves or [ ] == [ ] && calls app == [ ]) || (meshed != { } && (served // images) ? ${name}
         && lib.all (one: isVariable one.variable && lib.isInt one.port && one.port > 1023 && one.port < 65536 && builtins.match "[a-z][a-z0-9-]{0,18}" one.service != null) (calls app)
@@ -518,7 +546,7 @@ in
       sleep = { enable = true; inherit (app.sleep) port minutes; };
     } // lib.optionalAttrs (app.pages or null != null) {
       pages = { enable = true; inherit (app.pages) port minutes; };
-    } // built app // resized app // copied app // route name app) (of "node") // lib.mapAttrs (name: app: {
+    } // built app // resized app // copied app // located name app) (of "node") // lib.mapAttrs (name: app: {
       runtime = "dockerfile";
       source = sourceOf name app;
       inherit (app) repository branch inner data;
@@ -532,7 +560,7 @@ in
       schedules = lib.mapAttrs (task: every: { inherit every; run = task; suspended = lib.elem task (app.suspended or [ ]); }) (app.schedules or { });
       before.run = app.before or null;
       after.run = app.after or null;
-    } // { directory = (recipeOf app).folder or ""; } // built app // branched name app // resized app // copied app // route name app) boxed // lib.mapAttrs (name: app: {
+    } // { directory = (recipeOf app).folder or ""; } // built app // branched name app // resized app // copied app // located name app) boxed // lib.mapAttrs (name: app: {
       runtime = "compose";
       source = sourceOf name app;
       inherit (app) repository branch entry inner;
@@ -542,7 +570,7 @@ in
       statuses.enable = true;
       hooks = app.hooks or { };
       environmentFile = variablesOf name app;
-    } // { directory = (recipeOf app).folder or ""; } // built app // branched name app // resized app // copied app // route name app) composed;
+    } // { directory = (recipeOf app).folder or ""; } // built app // branched name app // resized app // copied app // located name app) composed;
 
     services.nidril.shares = lib.mkMerge (lib.mapAttrsToList (name: app: lib.mapAttrs (_: folder: { given.${name} = folder; }) (app.shares or { })) (of "dockerfile" // images));
 
@@ -555,7 +583,7 @@ in
         "${data name}:${app.data}${lib.optionalString (backend == "podman") ":U"}" ++ lib.mapAttrsToList (owner: folder: "${data owner}:${folder}:ro") (app.mounted or { });
     } // lib.optionalAttrs (app.memory or null != null) { memory = "${toString app.memory}m"; }) images;
 
-    services.nginx = lib.mkIf (images != { } || sent != [ ]) {
+    services.nginx = lib.mkIf (lib.any isRouted (lib.attrValues images) || sent != [ ]) {
       enable = true;
       recommendedProxySettings = true;
       virtualHosts = lib.mapAttrs' (name: app: lib.nameValuePair (domainOf name app) ({
@@ -570,7 +598,7 @@ in
       } // lib.optionalAttrs (isCovered (domainOf name app)) (overTls cfg.certificate) // lib.optionalAttrs (asksOne name app) {
         forceSSL = true;
         enableACME = true;
-      })) images // lib.listToAttrs (map ({ name, app, from }: lib.nameValuePair from ({
+      })) (lib.filterAttrs (_: isRouted) images) // lib.listToAttrs (map ({ name, app, from }: lib.nameValuePair from ({
         # Who may not see the application does not learn its address either.
         locations."/" = {
           tryFiles = "/nidril/absent @nidril_sent";
@@ -620,7 +648,7 @@ in
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
-    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; authority = if app.vouched or false == true then own.clientAuthority else null; hidden = lib.optional (app.scraped or null != null) app.scraped ++ lib.optional (app.admitted or null != null) app.admitted; cached = app.cached or { }; turn = "${app.digest or "-"} ${toString (app.purged or 0)}"; headers = app.headers or { }; moved = app.moved or { }; paths = lib.mapAttrs (_: one: { application = one.to; inherit (one) strip; port = (served // images).${one.to}.port or 1; }) (app.paths or { }); private = !isPublic app; }) guarded;
+    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; routed = isRouted app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; authority = if app.vouched or false == true then own.clientAuthority else null; hidden = lib.optional (app.scraped or null != null) app.scraped ++ lib.optional (app.admitted or null != null) app.admitted; cached = app.cached or { }; turn = "${app.digest or "-"} ${toString (app.purged or 0)}"; headers = app.headers or { }; moved = app.moved or { }; paths = lib.mapAttrs (_: one: { application = one.to; inherit (one) strip; port = (served // images).${one.to}.port or 1; }) (app.paths or { }); private = !isPublic app; }) guarded;
     services.nidril.statusPages = lib.mapAttrs (name: page: route name page // { applications = page.shown or [ ]; }) statuses;
     services.nidril.portals = lib.mapAttrs route portals;
     services.nidril.relays = lib.mapAttrs (name: one: route name one // { inherit (one) device secure; }) relays;
@@ -646,8 +674,8 @@ in
     services.nidril.links = lib.mapAttrs (_: one: { inherit (one) address; groups = one.among or [ ]; }) links;
     services.nidril.push.applications = lib.mapAttrs (_: app: { keys = app.keys or { }; }) (lib.filterAttrs (_: app: app.source == "push") published);
     services.nidril.readers = lib.mapAttrs (_: app: { number = app.reader or 1; made = !(app.unread or false); trusted = app.trusted or null; }) (lib.filterAttrs (_: isKeyed) published);
-    services.nidril.requests.applications = lib.mapAttrs domainOf reached;
-    services.nidril.dns.addresses = lib.mapAttrs' (name: app: lib.nameValuePair (domainOf name app) { public = isPublic app; }) reached
+    services.nidril.requests.applications = lib.mapAttrs domainOf routable;
+    services.nidril.dns.addresses = lib.mapAttrs' (name: app: lib.nameValuePair (domainOf name app) { public = isPublic app; }) routable
       // lib.listToAttrs (map (one: lib.nameValuePair one.from { public = isPublic one.app; }) sent);
     services.nidril.requests.speed = lib.mapAttrs (_: app: { public = app.public or false; }) (lib.filterAttrs (_: app: app.measured or false == true) reached);
     services.nidril.requests.audience = lib.mapAttrs (_: app: { public = app.public or false; }) (lib.filterAttrs (_: app: app.audience or false == true) reached);
@@ -724,6 +752,7 @@ in
 
     systemd.tmpfiles.rules = [
       "d ${inbox} 0755 nidril nidril -"
+      "d ${written} 0700 root root -"
       "d /var/lib/nidril-secrets 0700 root root -"
     ] ++ lib.mapAttrsToList (name: app:
       # Turned off, nothing is left to come back with the next ones.

@@ -88,6 +88,9 @@ pub struct Config {
     /// What to do once a release is served to everyone. A preview does none of it.
     #[serde(default)]
     pub after: Option<After>,
+    /// Where the host says until when the variables it is given are good.
+    #[serde(default)]
+    pub ends: Option<PathBuf>,
     /// Publish every other branch of the repository beside the live site.
     #[serde(default)]
     pub previews: Option<Previews>,
@@ -376,6 +379,7 @@ impl Config {
             builds: None,
             hooks: BTreeMap::new(),
             desk: None,
+            ends: None,
             before: None,
             after: None,
             restart: previews.command("start", name),

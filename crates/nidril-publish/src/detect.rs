@@ -19,6 +19,11 @@ pub(crate) fn is_locked(files: &[&str]) -> bool {
     LOCKS.iter().any(|(lock, ..)| files.contains(lock))
 }
 
+/// Pages written by hand: there is nothing to build, and the directory is the site.
+pub fn is_plain(files: &[&str]) -> bool {
+    files.contains(&"index.html") && !files.contains(&"package.json")
+}
+
 /// `files` are the names found in the directory that is built.
 pub fn command(files: &[&str]) -> Result<Vec<String>, String> {
     command_from(files, USUAL, None)

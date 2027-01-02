@@ -92,6 +92,58 @@ pkgs.testers.runNixOSTest {
         assert given == announced and freed(last, "clean-images") == 0, (announced, given)
         machine.succeed("podman exec used /bin/busybox test -e /shared -a -e /a")
 
+    def generations():
+        machine.succeed("systemctl start nidril-generations.service")
+        return ask("generations").splitlines()
+
+    with subtest("a generation kept as recovery outlives the clean-ups, the others do not"):
+        paths = {}
+        for number, days in [(1, 90), (2, 80), (3, 70), (4, 60)]:
+            machine.succeed(f"mkdir -p /tmp/made/system-{number}/etc && echo 'BUILD_ID=\"26.05.{number}\"' >/tmp/made/system-{number}/etc/os-release")
+            paths[number] = machine.succeed(f"nix-store --add /tmp/made/system-{number}").strip()
+            machine.succeed(f"ln -s {paths[number]} /nix/var/nix/profiles/system-{number}-link && touch -h -d '{days} days ago' /nix/var/nix/profiles/system-{number}-link")
+        machine.succeed("ln -sfn system-4-link /nix/var/nix/profiles/system")
+        assert "generations=on" in ask("capabilities")
+        told = generations()
+        made = machine.succeed("stat -c %Y /nix/var/nix/profiles/system-1-link").strip()
+        assert f"generation 1 {made} 26.05.1 - -" in told and any(line.startswith("generation 4 ") and line.endswith(" boots -") for line in told), told
+
+        assert ask("generation keep 1 before-move").startswith("ok\n")
+        assert "already kept" in ask("generation keep 1 again")
+        assert "name is already taken" in ask("generation keep 2 before-move")
+        assert "no such generation" in ask("generation keep 9 missing")
+        assert "not kept" in ask("generation release 2")
+        for order in ["generation keep 2 ../../etc", "generation keep 2 $HOME", "generation delete 2"]:
+            assert not ask(order.replace("$", "\\$")).startswith("ok"), order
+        # Whoever writes there without the executor is read again all the same.
+        machine.succeed("echo 'generation keep 2 ../../x' >/var/lib/nidril-generations/inbox/1-1")
+        machine.wait_until_succeeds("grep -q 'not understood' /var/lib/nidril-generations/done/1-1", timeout=30)
+        assert machine.succeed("ls /nix/var/nix/gcroots/nidril-recovery").split() == ["1-before-move"]
+        machine.fail("runuser -u nobody -- cat /var/lib/nidril-generations/status")
+        machine.fail("runuser -u nidril-agent -- touch /var/lib/nidril-generations/inbox/1-2")
+
+        clean("clean-store")
+        machine.succeed("nix-collect-garbage --delete-old >&2")
+        machine.fail("test -e /nix/var/nix/profiles/system-1-link")
+        machine.fail(f"test -e {paths[2]}")
+        machine.succeed(f"test -e {paths[1]}/etc/os-release && test -e {paths[4]}")
+        told = generations()
+        assert f"generation 1 {made} 26.05.1 apart before-move" in told and not any(line.startswith("generation 2 ") for line in told), told
+
+        assert ask("generation release 1").startswith("ok\n")
+        machine.succeed("nix-store --gc >&2")
+        machine.fail(f"test -e {paths[1]}")
+
+    with subtest("a system that is not the declared one is told, and nothing is put back"):
+        told = generations()
+        since = next(line for line in told if line.startswith("drift running "))
+        machine.succeed("sleep 2")
+        assert since in generations() and machine.succeed("readlink -e /nix/var/nix/profiles/system").strip() == paths[4]
+        machine.succeed("ln -s $(readlink -e /run/current-system) /nix/var/nix/profiles/system-5-link && ln -sfn system-5-link /nix/var/nix/profiles/system")
+        told = generations()
+        assert not any(line.startswith("drift ") for line in told), told
+        assert any(line.startswith("generation 5 ") and " runs,boots" in line for line in told), told
+
     with subtest("the data is still there"):
         machine.succeed("test $(stat -c %s /var/lib/containers/storage/volumes/kept/_data/file) = 2000000 && test -e /srv/photos/one")
   '';

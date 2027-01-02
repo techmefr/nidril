@@ -31,9 +31,11 @@ see the [vault](bricks.md#vault).
     variables
     set <application> <NAME> <sealed value>
     unset <application> <NAME>
+    until <application> <NAME> <last day|never> <days|never>
+    revoke <application> <NAME>
 
 `variables` gives the public key of the host and the names, with the right to read
-the resource `variables`. `set` and `unset` need the right to deploy the application,
+the resource `variables`. The others need the right to deploy the application,
 and are approved like any change in a protected environment: who approves sees the
 name, not the value. The answer comes once the file is written.
 
@@ -75,6 +77,33 @@ characters or more, is refused.
 The other variables of a Node application are never given to its build. A new value is in the
 pages from the next publication.
 
+## The end of a variable
+
+    until shop STRIPE_KEY 2027-06-30 90
+    revoke shop STRIPE_KEY
+
+The first says that a value is good until the end of that day, in UTC, and that it is to be replaced every 90
+days. Each can be `never`. The second says that it is no longer good, from now on. The console does both
+from the Secrets screen, which lists what ends within seven days, has ended or is to be replaced. The
+[alerts](alerts.md) tell it once.
+
+After its last day, or once revoked, a new publication of whoever is given the variable is refused, with
+its name, the group or application it comes from and the date, never the value. The refused publication stays in the
+list, to be tried again. This holds for a push, a content change, a promotion and a preview put online, and is
+looked at again when the publication starts. A number of days only reminds: it refuses nothing.
+
+- What runs is not stopped or restarted, its scheduled tasks go on, and going back stays possible. So does
+  a rollout by steps that has begun.
+- Another value, set or imported, clears the end and the revocation: the console asks for a new date with it. The
+  number of days counts again from there. Removing the variable clears them too.
+- It is the same with values in the files of the host and in its [vault](bricks.md#vault). A value replaced there by
+  hand, or with `nidril-vault`, clears nothing: replace it from the console.
+- Revoking here tells nobody else: revoke the key where it was issued as well.
+
+What is not covered: names read from a [store kept somewhere else](#secrets-kept-somewhere-else), which has its own
+ends; the variables of previews, and those of the host. An application made from an image has no publication to
+refuse: its dates are shown and told, and a new version of its image still starts.
+
 ## Groups
 
 A value used by several applications is given once, in a group:
@@ -101,7 +130,8 @@ Supabase, Appwrite, PocketBase, Nhost or one of your own.
     unborrow shop base
 
 `shop` receives them under the names its framework expects, up to twelve for each backend. `address`
-stands for where the backend answers. A new value follows by itself, and a front built with it shows it
+stands for where the backend answers; one [without an address](declarations.md#without-an-address) gives
+that of the loopback, to a Node application only. A new value follows by itself, and a front built with it shows it
 from its next publication. Borrowing again replaces the whole list. Nothing else of the backend is given,
 and it cannot be removed while another application takes from it.
 

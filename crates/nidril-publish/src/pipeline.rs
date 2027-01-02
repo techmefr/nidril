@@ -31,12 +31,6 @@ pub struct Publisher {
     pub(crate) secrets: Secrets,
 }
 
-/// The same as for the event this job comes from.
-fn is_live(job: &Job) -> bool {
-    let kind = job.action.split(' ').next().unwrap_or_default();
-    matches!(kind, "git" | "content" | "promote" | "adopt" | "advance")
-}
-
 impl Publisher {
     pub fn new(config: Config, secrets: Secrets) -> Outcome<Self> {
         fs::create_dir_all(&config.state)?;
@@ -62,9 +56,9 @@ impl Publisher {
         let mut store = self.store()?;
         let submission = store.submit_by(TARGET, &key, &key, initiator)?;
         let mut job = submission.job;
-        if let Some(freeze) = self.freeze_on(event)?.filter(|_| submission.created) {
+        if let Some(refusal) = self.refused(&key)?.filter(|_| submission.created) {
             // Kept in the list, with its reason, to be tried again later.
-            store.set_output(job.id, &freeze.refusal())?;
+            store.set_output(job.id, &refusal)?;
             store.advance(job.id, JobState::Failed)?;
             return Ok((job.id, true));
         }
@@ -102,8 +96,8 @@ impl Publisher {
         if !matches!(job.state, JobState::Failed | JobState::Cancelled) {
             return Err("only a failed or stopped publication can be tried again".into());
         }
-        if let Some(freeze) = self.frozen()?.filter(|_| is_live(&job)) {
-            return Err(freeze.refusal().into());
+        if let Some(refusal) = self.refused(&job.action)? {
+            return Err(refusal.into());
         }
         let key = format!("{} retry {id}", job.action);
         let new = store
@@ -178,9 +172,9 @@ impl Publisher {
 
     fn publish(&self, store: &mut Store, job: &Job) -> Outcome<String> {
         let (kind, value) = job.action.split_once(' ').ok_or("unknown job")?;
-        // It waited its turn while someone froze what goes live.
-        if let Some(freeze) = self.frozen()?.filter(|_| is_live(job)) {
-            return Err(freeze.refusal().into());
+        // It waited its turn while someone froze what goes live, or a variable ended.
+        if let Some(refusal) = self.refused(&job.action)? {
+            return Err(refusal.into());
         }
         if kind == "promote" {
             return self.promotion(store, job, &value.parse()?);

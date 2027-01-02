@@ -275,13 +275,15 @@ with `entry`, `inner` and `memory`.
 ## Container images
 
     create image wiki docker.io/me/wiki:2 3000 /data
+    create image tables docker.io/me/tables:1 8080 /data memory=1024
     update wiki
 
-The image is named in full, with its tag; the last word, optional, is the folder
-whose data is kept, in `/var/lib/nidril-containers/<name>`. The host looks up what
+The image is named in full, with its tag and its port; then, optional, the folder
+whose data is kept, in `/var/lib/nidril-containers/<name>`, and the memory in MiB:
+`1024`, `2048` or `4096`, instead of 512. The host looks up what
 the tag points to and pins that digest: a restart never changes the version, and
-`update` looks it up again. The container must answer on its port within a minute,
-without a server error, or the previous system comes back. Data written meanwhile
+`update` looks it up again. The container must answer on its port within three
+minutes, without a server error, or the previous system comes back. Data written meanwhile
 is not undone.
 
 The Catalogue screen lists applications whose image, version, port and data folder are

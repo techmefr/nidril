@@ -3,11 +3,11 @@
 // `access` tells who may get in once it runs, as the application itself decides it.
 export const TEMPLATES = [
   { name: 'vaultwarden', title: 'Vaultwarden', use: 'usePasswords', access: 'accessSignup', image: 'docker.io/vaultwarden/server:1.38.0', port: '80', data: '/data' },
-  { name: 'gitea', title: 'Gitea', use: 'useCode', access: 'accessSignup', image: 'docker.io/gitea/gitea:29.0.0', port: '3000', data: '/data' },
+  { name: 'gitea', title: 'Gitea', use: 'useCode', access: 'accessFirst', image: 'docker.io/gitea/gitea:29.0.0', port: '3000', data: '/data' },
   { name: 'n8n', title: 'n8n', use: 'useAutomation', access: 'accessFirst', image: 'docker.io/n8nio/n8n:3.8.6', port: '5678', data: '/home/node/.n8n' },
   { name: 'node-red', title: 'Node-RED', use: 'useAutomation', access: 'accessOpen', image: 'docker.io/nodered/node-red:5.0.12', port: '1880', data: '/data' },
   { name: 'grafana', title: 'Grafana', use: 'useCharts', access: 'accessKnown', image: 'docker.io/grafana/grafana:13.4.1', port: '3000', data: '/var/lib/grafana' },
-  { name: 'nocodb', title: 'NocoDB', use: 'useTables', access: 'accessFirst', image: 'docker.io/nocodb/nocodb:2026.12.2', port: '8080', data: '/usr/app/data' },
+  { name: 'nocodb', title: 'NocoDB', use: 'useTables', access: 'accessFirst', image: 'docker.io/nocodb/nocodb:2026.12.2', port: '8080', data: '/usr/app/data', memory: '1024' },
   { name: 'kanboard', title: 'Kanboard', use: 'useBoards', access: 'accessKnown', image: 'docker.io/kanboard/kanboard:v1.2.60', port: '80', data: '/var/www/app/data' },
   { name: 'memos', title: 'Memos', use: 'useNotes', access: 'accessFirst', image: 'docker.io/neosmemo/memos:26.11.3', port: '5230', data: '/var/opt/memos' },
   { name: 'trilium', title: 'Trilium', use: 'useNotes', access: 'accessFirst', image: 'docker.io/triliumnext/trilium:v0.109.1', port: '8080', data: '/home/node/trilium-data' },

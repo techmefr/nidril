@@ -147,13 +147,14 @@ let
     running=$(readlink -f /run/current-system)
     rebuild() { ${own.rebuild} "$1" --flake ${lib.escapeShellArg own.flake}; }
 
-    # A new or updated container has a minute to answer without a server error.
+    # A new or updated container has three minutes to answer without a server
+    # error: some prepare their whole database the first time.
     answers() {
       local port code
       for port in $(jq -r --slurpfile old "$before" '.apps | to_entries[]
           | select(.value.kind == "image" and .value.digest != $old[0].apps[.key].digest) | .value.port' "$target"); do
         code=000
-        for _ in $(seq 60); do
+        for _ in $(seq 180); do
           code=$(curl -s -o /dev/null --max-time 5 -w '%{http_code}' "http://127.0.0.1:$port/")
           [ "$code" != 000 ] && [ "$code" -lt 500 ] && break
           sleep 1
@@ -372,7 +373,8 @@ in
         && (app.kind != "image" || (
           builtins.match imageShape app.image != null
           && builtins.match "sha256:[0-9a-f]{64}" app.digest != null
-          && builtins.isInt app.port))
+          && builtins.isInt app.port
+          && lib.elem (app.memory or null) [ null 1024 2048 4096 ]))
         && (!lib.elem app.kind [ "dockerfile" "image" ] || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && (app.data == null || builtins.match "(/[A-Za-z0-9._-]+)+" app.data != null)))
@@ -453,7 +455,7 @@ in
       environmentFiles = [ (variablesOf name app) ] ++ lib.optional cfg.vault.enable cfg.vault.applications.${name}.file;
       volumes = lib.optional (app.data != null)
         "${data name}:${app.data}${lib.optionalString (backend == "podman") ":U"}";
-    }) images;
+    } // lib.optionalAttrs (app.memory or null != null) { memory = "${toString app.memory}m"; }) images;
 
     services.nginx = lib.mkIf (images != { } || sent != [ ]) {
       enable = true;

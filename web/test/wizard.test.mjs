@@ -43,7 +43,7 @@ test('choosing what to create shows its own fields', () => {
   press('compose')
   assert.deepEqual(names(), ['source', 'branch', 'entry', 'innerPort'])
   press('image')
-  assert.deepEqual(names(), ['imageName', 'innerPort', 'dataPath'])
+  assert.deepEqual(names(), ['imageName', 'innerPort', 'dataPath', 'memory'])
   press('database')
   assert.deepEqual(names(), ['engine'])
 })
@@ -111,7 +111,7 @@ test('a template is installed by its name and its place alone', async () => {
     submit()
     submit()
     const { action } = await answer
-    assert.equal(action, ['create image', template.name, template.image, template.port, template.data].filter(Boolean).join(' '))
+    assert.equal(action, ['create image', template.name, template.image, template.port, template.data, template.memory ? `memory=${template.memory}` : null].filter(Boolean).join(' '))
   }
 })
 
@@ -130,4 +130,16 @@ test('the templates have names of their own and a version said in full', () => {
     assert.match(one.image, /^(docker\.io|ghcr\.io)\/[a-z0-9._-]+\/[a-z0-9._-]+:v?\d+(\.\d+)+$/)
     for (const words of [messages.fr, messages.en]) assert.ok(words[one.use] && words[one.access], one.name)
   }
+})
+
+test('an application that needs more memory asks for it, the others do not', async () => {
+  const { MEMORIES, creationText } = await import('../views.mjs')
+  const image = { kind: 'image', name: 'tables', imageName: 'docker.io/me/tables:1', innerPort: '8080', dataPath: '/data' }
+  assert.equal(creationText({ ...image, memory: '1024' }), 'create image tables docker.io/me/tables:1 8080 /data memory=1024')
+  assert.equal(creationText({ ...image, memory: '512' }), 'create image tables docker.io/me/tables:1 8080 /data')
+  for (const one of TEMPLATES) assert.ok(one.memory === undefined || MEMORIES.slice(1).includes(one.memory), one.name)
+  const { shows, submit } = open('image', TEMPLATES.find((one) => one.memory))
+  submit()
+  submit()
+  assert.ok(shows('1024 MiB'))
 })

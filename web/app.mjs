@@ -976,6 +976,15 @@ async function watchAddress(agents) {
   await send(values.agent, `create watch ${values.name} ${values.watchAddress}`)
 }
 
+async function followUnit(agents) {
+  const values = await ask(t('unitNew'), t('unitNew'), [{ name: 'name' }, { name: 'unitName' }, { name: 'agent', options: agents, value: agents[0] }], t('unitHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  const unit = values.unitName.trim().replace(/\.service$/, '')
+  if (!facts.isUnit(unit)) return toast('failed', t('refused'), t('badUnit'))
+  await send(values.agent, `create unit ${values.name} ${unit}`)
+}
+
 const CALLS_EVERY = { every_1h: '1h', every_24h: '24h', every_7d: '7d', every_31d: '31d' }
 
 // The secret is drawn here and shown once: the host only ever has its digest.
@@ -1246,6 +1255,7 @@ const drawn = screens({
     portalLink,
     watchAddress,
     expectSignal,
+    followUnit,
     announce,
     takeGroup,
     create: createApp,

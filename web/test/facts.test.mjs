@@ -823,3 +823,11 @@ test('the files a container reads of another one are told with their folder, and
   for (const folder of ['/data', '/srv/my-photos']) assert.ok(facts.isMountable(folder), folder)
   for (const folder of ['', '/', 'data', '/a/', '/a/../b', '/a:rw', '/a b', '/-a']) assert.ok(!facts.isMountable(folder), folder)
 })
+
+test('a service that is only looked at is told as it is, and never counted among the applications', () => {
+  const output = 'mail postfix active 1700000000\nold gone@1 absent -\nodd one strange 1\nbroken'
+  assert.deepEqual(facts.units(output).map(({ name, state, since }) => [name, state, since]), [['mail', 'online', 1700000000], ['old', 'unitAbsent', null], ['odd', 'unmeasured', 1]])
+  assert.deepEqual(facts.declared('mail unit\nshop node').items.map(({ name }) => name), ['shop'])
+  for (const unit of ['postfix', 'getty@tty1', 'my_app-2.x']) assert.ok(facts.isUnit(unit), unit)
+  for (const unit of ['', '-a', 'a b', 'a/b', 'a;b', 'postfix.service']) assert.ok(!facts.isUnit(unit), unit)
+})

@@ -1,5 +1,5 @@
 use nidril_exec::{Action, Executor};
-use std::{fs, path::PathBuf};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
 fn lab(name: &str) -> (PathBuf, Executor) {
     let dir = std::env::temp_dir().join(format!("nidril-declare-{name}-{}", std::process::id()));
@@ -1642,4 +1642,58 @@ fn a_container_reads_the_files_of_another_one_which_cannot_go_meanwhile() {
         assert!(wrong.parse::<Action>().is_err(), "{wrong}");
     }
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_service_of_the_host_is_looked_at_and_never_acted_on() {
+    let (file, host) = lab("units");
+    let directory = file.parent().unwrap().to_path_buf();
+    let asked = directory.join("systemctl");
+    fs::write(
+        &asked,
+        "#!/bin/sh\necho \"$@\" >> \"$0.log\"\ncase \"$2\" in gone*) echo LoadState=not-found; echo ActiveState=inactive ;; *) echo LoadState=loaded; echo ActiveState=active; echo StateChangeTimestamp=@1700000000 ;; esac\n",
+    )
+    .unwrap();
+    fs::set_permissions(&asked, fs::Permissions::from_mode(0o755)).unwrap();
+    let host = host.system(asked.clone(), "/proc/net".into());
+    assert_eq!(run(&host, "units").unwrap(), "");
+    run(&host, "create unit mail postfix").unwrap();
+    run(&host, "create unit old gone@1").unwrap();
+    assert!(run(&host, "create unit mail dovecot").is_err());
+    assert_eq!(
+        run(&host, "units").unwrap(),
+        "mail postfix active 1700000000\nold gone@1 absent -"
+    );
+    for refused in [
+        "restart postfix",
+        "stop mail",
+        "logs postfix",
+        "inspect postfix",
+    ] {
+        let action = refused.parse::<Action>();
+        assert!(
+            action.is_err() || host.execute(&action.unwrap()).is_err(),
+            "{refused}"
+        );
+    }
+    let kept = fs::read_to_string(directory.join("systemctl.log")).unwrap();
+    assert!(kept.lines().all(|line| line.starts_with("show ")), "{kept}");
+    for wrong in [
+        "",
+        "-a",
+        "a b",
+        "a;b",
+        "a/b",
+        "postfix.service",
+        "$(id)",
+        "a\\x2d",
+    ] {
+        assert!(
+            format!("create unit one {wrong}")
+                .parse::<Action>()
+                .is_err(),
+            "{wrong}"
+        );
+    }
+    fs::remove_dir_all(directory).unwrap();
 }

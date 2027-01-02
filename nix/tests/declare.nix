@@ -25,6 +25,7 @@ let
       stack = { kind = "compose"; source = "https://forge.invalid/me/stack"; repository = "me/stack"; branch = "main"; port = 8640; entry = "web"; inner = 3000; previews = 8700; groups = [ "company" ]; };
       company = { kind = "group"; };
       staging = { kind = "group"; };
+      mail = { kind = "unit"; unit = "outsider"; };
       web = webApp;
     };
   });
@@ -77,6 +78,7 @@ pkgs.testers.runNixOSTest {
       };
     };
     services.nidril.backup.enable = true;
+    systemd.services.outsider = { wantedBy = [ "multi-user.target" ]; serviceConfig.ExecStart = "${pkgs.coreutils}/bin/sleep infinity"; };
     systemd.services.newly-broken.serviceConfig = { Type = "oneshot"; ExecStart = "${pkgs.coreutils}/bin/false"; };
     services.nidril.metrics = { enable = true; every = "5s"; };
     # Asked for by the test alone.
@@ -118,6 +120,25 @@ pkgs.testers.runNixOSTest {
         run = machine.succeed("systemctl cat nidril-app-box.service")
         assert "127.0.0.1:8630:3000" in run and "/var/lib/nidril-containers/box:/data" in run, run
         assert "@podman-web" in started and "+podman-web" in started, started
+
+    with subtest("a service that is not of Nidril is followed, and nothing acts on it"):
+        def asked_of_host(action):
+            code = f"import socket; s = socket.socket(socket.AF_UNIX); s.connect('/run/nidril-executor/socket'); s.sendall(b'{action}\\n'); print(s.makefile().read())"
+            return machine.succeed(f'runuser -u nidril-agent -- ${pkgs.python3}/bin/python3 -c "{code}"').strip()
+
+        machine.wait_for_unit("nidril-executor.service")
+        # As the console would have left it, without having it applied again.
+        machine.succeed("systemctl stop nidril-apply.path")
+        machine.succeed("install -o nidril -m 0644 ${declarations} /var/lib/nidril-declare/declared.json")
+        assert "mail outsider active" in asked_of_host("units"), asked_of_host("units")
+        for action in ["stop outsider", "restart outsider", "logs outsider"]:
+            assert not asked_of_host(action).startswith("ok"), action
+        machine.succeed("systemctl is-active outsider.service; systemctl stop outsider.service; systemctl start nidril-alerts.service")
+        machine.succeed("grep -q 'outsider is not running' /var/lib/nidril-alerts/now")
+        assert "mail outsider inactive" in asked_of_host("units"), asked_of_host("units")
+        machine.succeed("systemctl start outsider.service nidril-alerts.service")
+        machine.fail("grep -q outsider /var/lib/nidril-alerts/now")
+        machine.succeed("rm /var/lib/nidril-declare/declared.json; systemctl start nidril-apply.path")
 
     with subtest("a declared image answers privately, with its data and variables"):
         machine.wait_for_unit("podman-web.service")

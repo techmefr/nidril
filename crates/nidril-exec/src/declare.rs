@@ -37,6 +37,7 @@ const USUAL: [&str; 4] = ["disk", "memory", "load", "failures"];
 const SIGNIN: &str = "signin";
 const MOST_CIRCLES: usize = 8;
 const MOST_MOUNTED: usize = 8;
+const MOST_UNIT: usize = 120;
 const MOST_REDIRECTS: usize = 20;
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_HEADERS: usize = 30;
@@ -113,6 +114,7 @@ const GROUP: &str = "group";
 const STATUS_PAGE: &str = "status";
 const WATCH: &str = "watch";
 const SIGNAL: &str = "signal";
+const UNIT: &str = "unit";
 const PORTAL: &str = "portal";
 const LINK: &str = "link";
 const MOST_SHOWN: usize = 50;
@@ -345,6 +347,11 @@ pub enum Change {
         address: String,
     },
     /// Wait for a task that runs elsewhere to call, at least this often. Of its
+    /// A service of the host that is not of Nidril: looked at, never acted on.
+    Unit {
+        name: String,
+        unit: String,
+    },
     /// address only a SHA-256 is kept.
     Signal {
         name: String,
@@ -646,6 +653,16 @@ fn is_called(text: &str) -> bool {
     text.len() <= MOST_ADDRESS && is_reached && (path.is_empty() || path == "/" || is_path(path))
 }
 
+/// A service of systemd, without its ending.
+fn is_unit(text: &str) -> bool {
+    text.len() <= MOST_UNIT
+        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && !text.ends_with(".service")
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.@:-".contains(&b))
+}
+
 fn is_linked(text: &str) -> bool {
     is_called(text) && !text.starts_with("tcp://")
 }
@@ -938,6 +955,10 @@ impl Change {
                     digest: (*digest).into(),
                 })
             }
+            ["create", "unit", name, unit] if is_name(name) && is_unit(unit) => Some(Self::Unit {
+                name: (*name).into(),
+                unit: (*unit).into(),
+            }),
             ["create", "portal", name] if is_name(name) => Some(Self::Portal((*name).into())),
             ["create", "link", name, address] if is_name(name) && is_linked(address) => {
                 Some(Self::Link {
@@ -1341,6 +1362,7 @@ impl Change {
             | Self::StatusPage(name)
             | Self::Watch { name, .. }
             | Self::Signal { name, .. }
+            | Self::Unit { name, .. }
             | Self::Portal(name)
             | Self::Link { name, .. }
             | Self::Update(name)
@@ -2047,6 +2069,9 @@ impl Change {
                 let signal = json!({ "kind": SIGNAL, "every": every, "digest": digest });
                 apps.insert(name.clone(), signal);
             }
+            Self::Unit { name, unit } => {
+                apps.insert(name.clone(), json!({ "kind": UNIT, "unit": unit }));
+            }
             Self::Watch { name, address } => {
                 apps.insert(name.clone(), json!({ "kind": WATCH, "address": address }));
             }
@@ -2183,6 +2208,15 @@ fn reached<'a>(apps: &'a mut Map<String, Value>, name: &str) -> Result<&'a mut V
     apps.get_mut(name)
         .filter(|app| app["port"].is_u64())
         .ok_or_else(|| "no application declared under this name".into())
+}
+
+/// The services of the host that are only looked at, by the name they were given.
+pub(crate) fn units(file: &Path) -> Result<Vec<(String, String)>, String> {
+    Ok(read(file)?
+        .iter()
+        .filter(|(_, app)| app["kind"] == UNIT)
+        .filter_map(|(name, app)| Some((name.clone(), app["unit"].as_str()?.to_string())))
+        .collect())
 }
 
 /// The usual alerts that are off.
@@ -2481,6 +2515,7 @@ impl fmt::Display for Change {
                 every,
                 digest,
             } => write!(f, "create signal {name} {every} {digest}"),
+            Self::Unit { name, unit } => write!(f, "create unit {name} {unit}"),
             Self::Watch { name, address } => write!(f, "create watch {name} {address}"),
             Self::Announce {
                 page,

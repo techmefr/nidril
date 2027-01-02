@@ -90,6 +90,14 @@ destination is down the news is kept and sent later; `nidril-alerts-status`
 shows both. Alerts from the host itself cannot say that the host is down: watch
 it from somewhere else as well.
 
+## Services that are not of Nidril
+
+    create unit mail postfix
+
+follows a service of the host that Nidril does not manage, from Observability too. An alert
+is sent when it stops. The reading `units` says whether it runs and since when. Nothing
+starts, stops or changes it, and its journal is not read.
+
 ## Tasks that run elsewhere
 
 A backup on another machine or a nightly task fails silently: nothing here knows that it

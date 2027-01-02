@@ -145,6 +145,8 @@ pub enum Action {
     },
     /// What is not told for now, and until when.
     Silences,
+    /// How the services that are only looked at are.
+    Units,
     /// What tasks that run elsewhere said, and when each is due.
     Signals,
     /// Keep quiet about something, or tell it again.
@@ -308,6 +310,7 @@ impl FromStr for Action {
             }),
             ["silences"] => Ok(Self::Silences),
             ["signals"] => Ok(Self::Signals),
+            ["units"] => Ok(Self::Units),
             words @ ["silence" | "unsilence", ..] => {
                 Silence::parse(words).map(Self::Silence).ok_or(Refused)
             }
@@ -417,6 +420,7 @@ impl fmt::Display for Action {
             Self::Mail { group, to } => write!(f, "mail {group} {to}"),
             Self::Silences => f.write_str("silences"),
             Self::Signals => f.write_str("signals"),
+            Self::Units => f.write_str("units"),
             Self::Silence(asked) => asked.fmt(f),
             Self::Script(asked) => asked.fmt(f),
             Self::Upgrade(asked) => asked.fmt(f),
@@ -895,6 +899,35 @@ impl Executor {
             .ok_or_else(|| format!("{} {name}: failed", verb.word()))
     }
 
+    /// `<name> <unit> <state> <since>`, where a service that does not exist is `absent`.
+    fn units(&self) -> Result<String, String> {
+        let mut lines = Vec::new();
+        for (name, unit) in declare::units(self.declarations()?)? {
+            let shown = Command::new(&self.systemctl)
+                .args(["show", &format!("{unit}.service"), "--no-pager"])
+                .args([
+                    "--timestamp=unix",
+                    "--property=LoadState,ActiveState,StateChangeTimestamp",
+                ])
+                .output()
+                .map_err(|e| format!("service unreadable: {e}"))?;
+            let text = String::from_utf8_lossy(&shown.stdout);
+            let of = |key: &str| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+                    .filter(|value| !value.is_empty())
+            };
+            let state = match (of("LoadState"), of("ActiveState")) {
+                (Some("not-found"), _) => "absent",
+                (_, Some(state)) if shown.status.success() => state,
+                _ => "unknown",
+            };
+            let since = of("StateChangeTimestamp").map_or("-", |at| at.trim_start_matches('@'));
+            lines.push(format!("{name} {unit} {state} {since}"));
+        }
+        Ok(lines.join("\n"))
+    }
+
     /// The program that describes services, and where sockets are listed.
     pub fn system(mut self, systemctl: PathBuf, net: PathBuf) -> Self {
         (self.systemctl, self.net) = (systemctl, net);
@@ -1269,6 +1302,7 @@ impl Executor {
             Action::Capabilities => return Ok(self.capabilities()),
             Action::Declare(change) => return change.write(self.declarations()?, &self.allowed),
             Action::Declared => return declare::list(self.declarations()?),
+            Action::Units => return self.units(),
             Action::Service { verb, name } => return self.manage(*verb, name),
             Action::Status(name) => name,
             Action::Rollback { application, .. } => application,
@@ -1333,6 +1367,7 @@ impl Executor {
             | Action::Capabilities
             | Action::Declare(_)
             | Action::Declared
+            | Action::Units
             | Action::Service { .. } => return Err("not an application action".into()),
         }
         .map_err(|e| e.to_string())?;

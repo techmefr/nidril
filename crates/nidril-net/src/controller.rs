@@ -158,6 +158,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Space
             | Action::Silences
             | Action::Signals
+            | Action::Units
             | Action::Accounts
             | Action::System
             | Action::Firewall
@@ -1087,6 +1088,7 @@ mod tests {
         );
         assert_eq!(need("silences").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("signals").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("units").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("space").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("databases").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(lender("share company shop").as_deref(), Some("company"));

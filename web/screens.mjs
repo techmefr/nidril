@@ -49,6 +49,7 @@ const JOIN_BADGES = { signin: 'succeeded', own: '', none: 'unknown' }
 const VERSION_BADGES = { current: 'succeeded', newer: 'unknown', unknown: 'unmeasured' }
 const RULE_NAMES = { sshd: 'rule_ssh', 'nidril-web': 'rule_web' }
 const MEASURE_NAMES = { cpu: 'load', memory: 'memory', disk: 'diskUsed' }
+const UNIT_BADGES = { online: 'succeeded', failed: 'failed', unitStopped: 'failed', unitAbsent: 'failed', unmeasured: 'unknown' }
 const SIGNAL_BADGES = { signalHeard: 'succeeded', signalWaiting: 'unknown', signalLate: 'failed', failed: 'failed' }
 const PROBE_BADGES = { up: 'online', down: 'failed', unknown: 'unmeasured' }
 const CERTIFICATE_BADGES = { valid: 'succeeded', expired: 'failed', untrusted: 'failed', absent: 'failed' }
@@ -1499,6 +1500,25 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('silences'), table(t('silences'), ['name', 'silenceFor', 'silenceWhy', 'agent', 'commands'], rows, 'noSilence'), tools, t('silencesNote'))]
   }
 
+  // Services of the host that Nidril does not manage: nothing here acts on them.
+  const unitsPanel = (data) => {
+    const canOf = (agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes
+    const agents = data.agents.map(({ agent }) => agent)
+    const rows = agents.flatMap((agent) =>
+      facts.units(data.readings.get(facts.readingKey(agent, 'units'))?.output).map((one) => [
+        box('div', null, element('b', one.name), element('small', one.unit, 'muted block-text')),
+        element('span', t(one.state), `badge ${UNIT_BADGES[one.state]}`),
+        one.since === null ? '—' : when(one.since),
+        agent,
+        canOf(agent).includes('remove') ? button(t('unitRemove'), () => act.change({ name: one.name, agent }, `remove ${one.name}`, 'unitRemove'), 'quiet') : '',
+      ]),
+    )
+    const hosts = agents.filter((agent) => canOf(agent).includes('mount'))
+    if (!rows.length && !hosts.length) return []
+    const add = hosts.length ? button(t('unitNew'), () => act.followUnit(hosts)) : null
+    return [panel(t('unitsSeen'), table(t('unitsSeen'), ['name', 'state', 'unitSince', 'agent', 'commands'], rows, 'noUnit'), add, t('unitsNote'))]
+  }
+
   // What runs elsewhere and calls when it went well: silence is the problem.
   const signalsPanel = (data) => {
     const now = Date.now() / 1000
@@ -1526,6 +1546,7 @@ export function screens({ t, element, button, when, soon, act }) {
       ...usualPanel(data),
       ...silencesPanel(data),
       probesPanel(data),
+      ...unitsPanel(data),
       ...signalsPanel(data),
       ...statusPagesPanel(data),
       trafficPanel(data),

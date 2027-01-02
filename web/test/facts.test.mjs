@@ -973,8 +973,9 @@ test('a NAS is as well as the worst of what it says', () => {
 test('what a repository asks for is shown step by step, and asked as it is', () => {
   const action = 'together shop + create node shop https://forge.example/me/shop main + schedule shop clean daily'
   const read = facts.proposal(`about=A shop\nneeds=API_KEY of the mailer\nneeds=TOKEN\naction=${action}`)
-  assert.deepEqual(read, { action, about: 'A shop', needs: [{ name: 'API_KEY', text: 'of the mailer' }, { name: 'TOKEN', text: '' }], steps: ['create node shop https://forge.example/me/shop main', 'schedule shop clean daily'] })
+  assert.deepEqual(read, { action, about: 'A shop', needs: [{ name: 'API_KEY', text: 'of the mailer' }, { name: 'TOKEN', text: '' }], left: [], steps: ['create node shop https://forge.example/me/shop main', 'schedule shop clean daily'] })
   assert.equal(facts.proposal('about=x\naction=remove shop'), null)
+  assert.deepEqual(facts.proposal(`about=Procfile\nleft=5 pace\nleft=6 other\naction=${action}`).left, [{ at: 5, why: 'pace' }])
 })
 
 test('a protected service is told as such, and only it', () => {

@@ -13,9 +13,20 @@ let
     git init --quiet --bare it
     timeout 12 git -C it fetch --quiet --depth 1 --no-tags --filter=blob:limit=64k -- "$2" "+refs/heads/$3:refs/heads/it" 2>/dev/null \
       || { echo "this branch of the repository cannot be read" >&2; exit 1; }
-    size=$(git -C it cat-file -s it:nidril.json 2>/dev/null) || { echo "no nidril.json at the root of this branch" >&2; exit 1; }
-    [ "$size" -le 16384 ] || { echo "nidril.json is too long" >&2; exit 1; }
-    git -C it cat-file blob it:nidril.json | nidril-executor recipe "$1" "$2" "$3"
+    # The most it may hold, then the file: it fails when there is none.
+    within() {
+      size=$(git -C it cat-file -s "it:$2" 2>/dev/null) || return 1
+      [ "$size" -le "$1" ] || { echo "$2 is too long" >&2; exit 1; }
+    }
+    if within 16384 nidril.json; then
+      git -C it cat-file blob it:nidril.json | nidril-executor recipe "$1" "$2" "$3"
+    elif within 16384 Procfile; then
+      within 60000 package.json || { echo "a Procfile is only read beside a package.json" >&2; exit 1; }
+      { git -C it cat-file blob it:Procfile; printf '\0'; git -C it cat-file blob it:package.json; } | nidril-executor procfile "$1" "$2" "$3"
+    else
+      echo "no nidril.json nor Procfile at the root of this branch" >&2
+      exit 1
+    fi
   '';
 
   receive = pkgs.writeShellScript "nidril-proposals" ''
@@ -48,7 +59,7 @@ in
       type = lib.types.bool;
       default = cfg.declare.enable;
       defaultText = "when applications are created from the console";
-      description = "Let the console read the nidril.json of a repository before creating an application from it.";
+      description = "Let the console read the nidril.json, or the Procfile, of a repository before creating an application from it.";
     };
     protocols = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ "https" ]; internal = true; };
   };

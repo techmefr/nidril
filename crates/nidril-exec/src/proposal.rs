@@ -143,6 +143,21 @@ fn changes(recipe: &Recipe, name: &str, source: &str, branch: &str) -> Result<Ve
     Ok(asked)
 }
 
+/// The one action that does all of it, if each change is one this host accepts.
+pub(crate) fn together(file: &str, name: &str, asked: &[String]) -> Result<String, String> {
+    for one in asked {
+        let words: Vec<&str> = one.split(' ').collect();
+        if Change::parse(&words).is_none() {
+            return Err(format!("{file} is refused: `{}`", sentence(one)));
+        }
+    }
+    let action = format!("together {name} + {}", asked.join(" + "));
+    if action.parse::<Action>().is_err() {
+        return Err(format!("{file} asks for more than one application takes"));
+    }
+    Ok(action)
+}
+
 /// What to show, and the one action that does it all.
 ///
 /// # Errors
@@ -164,19 +179,10 @@ pub fn read(text: &str, name: &str, source: &str, branch: &str) -> Result<String
     }
     let asked =
         changes(&recipe, name, source, branch).map_err(|e| format!("{FILE} is refused: {e}"))?;
-    for one in &asked {
-        let words: Vec<&str> = one.split(' ').collect();
-        if Change::parse(&words).is_none() {
-            return Err(format!("{FILE} is refused: `{}`", sentence(one)));
-        }
-    }
-    let together = format!("together {name} + {}", asked.join(" + "));
-    if together.parse::<Action>().is_err() {
-        return Err(format!("{FILE} asks for more than one application takes"));
-    }
+    let action = together(FILE, name, &asked)?;
     let mut lines = vec![format!("about={}", sentence(&recipe.about))];
     let needs = recipe.variables.iter();
     lines.extend(needs.map(|(name, text)| format!("needs={name} {}", sentence(text))));
-    lines.push(format!("action={together}"));
+    lines.push(format!("action={action}"));
     Ok(lines.join("\n"))
 }

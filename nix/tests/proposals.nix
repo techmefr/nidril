@@ -63,8 +63,24 @@ pkgs.testers.runNixOSTest {
         told = ask("propose greedy https://forge.test/me/greedy main")
         assert "refused" in told and "root" not in told, told
         machine.succeed("cd /srv/forge/me/sly && git rm -q nidril.json && git -c user.name=me -c user.email=me@example.org commit -qm none --allow-empty")
-        assert "no nidril.json" in ask("propose sly https://forge.test/me/sly main")
+        assert "no nidril.json nor Procfile" in ask("propose sly https://forge.test/me/sly main")
         assert "cannot be read" in ask("propose shop https://forge.test/me/shop other")
+
+    with subtest("a Procfile becomes what the host knows, and the rest is told by its line"):
+        package = json.dumps({"scripts": {"start": "node server.js", "serve": "node web.js", "queue": "node queue.js", "migrate": "node migrate.js", "clean": "node clean.js"}})
+        machine.succeed(f"""
+          mkdir -p /srv/forge/me/old && cd /srv/forge/me/old && git init -q -b main
+          printf '%s\n' 'web: npm run serve' 'worker: node queue.js' 'release: npm run migrate' 'cron: 0 0 * * * npm run clean' 'cron: 7 * * * * npm run clean' 'clock: node clock.js' > Procfile
+          cat > package.json <<'EOF'
+    {package}
+    EOF
+          git add -A && git -c user.name=me -c user.email=me@example.org commit -qm old
+        """)
+        told = ask("propose old https://forge.test/me/old main")
+        assert "action=together old + create node old https://forge.test/me/old main + recipe old start=serve + before old migrate + schedule old clean daily + schedule old queue always" in told, told
+        assert "left=5 pace" in told and "left=6 type" in told and "old" not in ask("declared"), told
+        machine.succeed("cd /srv/forge/me/old && git rm -q package.json && git -c user.name=me -c user.email=me@example.org commit -qm none")
+        assert "beside a package.json" in ask("propose old https://forge.test/me/old main")
 
     with subtest("all of it is recorded in one go, or nothing is"):
         assert "recorded" in ask(plan)

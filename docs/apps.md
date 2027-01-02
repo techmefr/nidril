@@ -131,3 +131,17 @@ by whoever installs it.
 
 reads the recipe, with the right to deploy `<name>`, and answers with the one action to send,
 which starts with `together`. Only public repositories over HTTPS are read.
+
+### A Procfile
+
+Without a `nidril.json`, the `Procfile` of a Node project is read the same way:
+
+    web: npm run serve
+    worker: node queue.js
+    release: npm run migrate
+    cron: 0 0 * * * npm run clean
+
+`web` starts the application, `release` is run before each release, `worker` runs all the time
+beside it and `cron` at one of the paces of [scheduled tasks](declarations.md). Each command has
+to be a script of `package.json`, by its name or by what it holds: a line that cannot be
+taken is shown with its number and the reason, and the others are proposed.

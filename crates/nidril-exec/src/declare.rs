@@ -982,13 +982,6 @@ fn is_folder(text: &str) -> bool {
 
 /// What is said of a build, each thing once.
 fn recipe(settings: &[&str]) -> Option<Vec<(String, String)>> {
-    let is_command = |text: &str| {
-        text.len() <= 60
-            && text.starts_with(|c: char| c.is_ascii_alphanumeric())
-            && text
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b":._-".contains(&b))
-    };
     let mut given: Vec<(String, String)> = Vec::new();
     for setting in settings {
         let (name, value) = setting.split_once('=')?;
@@ -1050,8 +1043,17 @@ fn is_span(text: &str) -> bool {
     minutes.is_some()
 }
 
+/// The name of a script that is only ever given to npm, pnpm or yarn.
+pub(crate) fn is_command(text: &str) -> bool {
+    text.len() <= 60
+        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b":._-".contains(&b))
+}
+
 /// The name of a script, which is also part of the name of a unit.
-fn is_script(text: &str) -> bool {
+pub(crate) fn is_script(text: &str) -> bool {
     text.len() <= 40
         && text.starts_with(|c: char| c.is_ascii_lowercase())
         && text

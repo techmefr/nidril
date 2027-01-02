@@ -51,6 +51,7 @@ mod declare;
 mod dns;
 mod figures;
 mod inbox;
+pub mod procfile;
 pub mod proposal;
 mod rules;
 mod script;

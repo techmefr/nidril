@@ -238,7 +238,8 @@ async function createFromRecipe(hosts) {
     const read = job?.state === 'succeeded' ? facts.proposal(job.output) : null
     if (!read) return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
     const needs = read.needs.length ? ['', t('recipeNeeds'), ...read.needs.map(({ name, text }) => `· ${name} ${text && `(${text})`}`)] : []
-    const text = [`${values.name} · ${values.agent}`, read.about, '', t('recipeDoes'), ...read.steps.map((step) => `· ${step}`), ...needs].join('\n')
+    const left = read.left.length ? ['', t('recipeLeft'), ...read.left.map(({ at, why }) => `· ${at}: ${t(`left_${why}`)}`)] : []
+    const text = [`${values.name} · ${values.agent}`, read.about, '', t('recipeDoes'), ...read.steps.map((step) => `· ${step}`), ...needs, ...left].join('\n')
     if (await ask(t('recipeOf'), t('recipeDo'), [], text)) await send(values.agent, read.action)
   } catch (error) {
     toast('failed', t('refused'), explain(error))

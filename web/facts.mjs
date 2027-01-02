@@ -1475,5 +1475,6 @@ export function proposal(output) {
   const action = lines.find((line) => line.startsWith('action=together '))?.slice('action='.length) ?? null
   if (!action) return null
   const needs = lines.map((line) => /^needs=([A-Z][A-Z0-9_]*) ?(.*)$/.exec(line)).filter(Boolean).map(([, name, text]) => ({ name, text }))
-  return { action, steps: action.split(' + ').slice(1), needs, about: lines.find((line) => line.startsWith('about='))?.slice('about='.length) ?? '' }
+  const left = lines.map((line) => /^left=(\d+) (line|type|script|pace|twice)$/.exec(line)).filter(Boolean).map(([, at, why]) => ({ at: Number(at), why }))
+  return { action, steps: action.split(' + ').slice(1), needs, left, about: lines.find((line) => line.startsWith('about='))?.slice('about='.length) ?? '' }
 }

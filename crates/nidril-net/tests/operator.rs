@@ -298,6 +298,54 @@ fn rights_are_given_listed_and_taken_back_and_each_change_is_in_the_audit() {
 }
 
 #[test]
+fn a_team_gives_its_rights_to_its_members_until_they_leave_it() {
+    let lab = Lab::new();
+    let ana = lab.administrator();
+    let (bob, eve) = (lab.registered("bob"), lab.registered("eve"));
+    assert_eq!(call(&ana, "place", place("host", "home")).0, 200);
+    lab.agent("host").run_once().unwrap();
+    let grant = |who: &str, verb: &str| json!({ "principal": who, "effect": "allow", "verb": verb, "organisation": "home" });
+    let who = |name: &str| json!({ "organisation": "home", "team": "web", "principal": name });
+    let sees = |operator: &Operator| call(operator, "agents", json!({})).1 != json!([]);
+
+    assert_eq!(call(&ana, "grant", grant("@web", "read")).0, 200);
+    assert!(!sees(&bob));
+    assert_eq!(call(&bob, "join", who("bob")).0, 403);
+    assert_eq!(call(&ana, "join", who("ana")).0, 403);
+    assert_eq!(call(&ana, "join", who("bob")).0, 200);
+    assert!(sees(&bob) && !sees(&eve));
+    assert_eq!(
+        call(&bob, "rules", json!({})).1[0]["principal"],
+        "@web",
+        "what one has through a team is told"
+    );
+    assert_eq!(call(&bob, "members", json!({})).1, json!([who("bob")]));
+    assert_eq!(call(&eve, "members", json!({})).1, json!([]));
+    assert_eq!(call(&bob, "join", who("eve")).0, 403);
+    // She holds no such right, so the team does not get it from her.
+    assert_eq!(call(&ana, "grant", grant("@web", "deploy")).0, 403);
+
+    assert_eq!(call(&ana, "leave", who("bob")).0, 200);
+    assert!(!sees(&bob));
+    let (_, audit) = call(&ana, "audit", json!({ "actor": "ana" }));
+    assert_eq!(audit[0]["verb"], "leave");
+    assert_eq!(audit[0]["reference"], "bob of home");
+
+    for bad in [
+        json!({ "organisation": "home", "team": "@web", "principal": "bob" }),
+        json!({ "organisation": "home", "team": "web", "principal": "@ops" }),
+        json!({ "organisation": "", "team": "web", "principal": "bob" }),
+    ] {
+        assert_eq!(call(&ana, "join", bad).0, 400);
+    }
+    let (_, certificate) = lab.operator("@web");
+    assert!(lab
+        .controller
+        .add_operator(&certificate, "@web", now() + 3600)
+        .is_err());
+}
+
+#[test]
 fn a_malformed_call_changes_nothing() {
     let lab = Lab::new();
     let ana = lab.administrator();
@@ -537,7 +585,10 @@ fn the_published_schema_names_every_call_and_matches_what_is_answered() {
             "health",
             "job",
             "jobs",
+            "join",
+            "leave",
             "me",
+            "members",
             "place",
             "reconcile",
             "revoke",

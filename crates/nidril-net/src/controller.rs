@@ -3,9 +3,10 @@ mod api;
 use crate::{inventory, wire};
 use aws_lc_rs::digest::{digest, SHA256};
 use nidril_core::{
-    access::{decide, may_add, Effect, Object, Rule, Verb},
+    access::{decide, Effect, Object, Rule, Verb},
     approval::{approve, Plan},
     job::{JobState, Observation},
+    teams::{expand, may_give, may_join, may_leave, Member},
 };
 use nidril_exec::{shown, Action, Step};
 use nidril_pki::{Authority, Role, Validity};
@@ -80,6 +81,11 @@ impl From<StoreError> for ControllerError {
 pub struct Caller<'a> {
     pub principal: &'a str,
     pub now: u64,
+}
+
+/// The rules as each operator has them, by themselves or by their teams.
+fn held(store: &Store) -> Result<Vec<Rule>, ControllerError> {
+    Ok(expand(&store.rules()?, &store.members()?))
 }
 
 /// The verb a queued action needs, and the resource it touches.
@@ -433,8 +439,8 @@ impl Controller {
     /// An operator hands out a right: never more than they hold.
     pub fn grant_as(&self, caller: Caller<'_>, rule: &Rule) -> Result<(), ControllerError> {
         let mut state = self.state();
-        let rules = state.store.rules()?;
-        let allowed = may_add(&rules, caller.principal, rule, caller.now);
+        let (rules, members) = (state.store.rules()?, state.store.members()?);
+        let allowed = may_give(&rules, &members, caller.principal, rule, caller.now);
         state.store.record_decision(&Decision {
             actor: caller.principal.into(),
             verb: "grant".into(),
@@ -491,7 +497,8 @@ impl Controller {
             effect,
             ..rule.clone()
         };
-        let allowed = may_add(&others, caller.principal, &opposite, caller.now);
+        let members = state.store.members()?;
+        let allowed = may_give(&others, &members, caller.principal, &opposite, caller.now);
         state.store.record_decision(&Decision {
             actor: caller.principal.into(),
             verb: "ungrant".into(),
@@ -508,6 +515,37 @@ impl Controller {
         Ok(())
     }
 
+    /// Put someone in a team, or take them out of it.
+    pub fn change_member_as(
+        &self,
+        caller: Caller<'_>,
+        member: &Member,
+        joins: bool,
+    ) -> Result<(), ControllerError> {
+        let mut state = self.state();
+        let (rules, members) = (state.store.rules()?, state.store.members()?);
+        let may = if joins { may_join } else { may_leave };
+        let allowed = may(&rules, &members, caller.principal, member, caller.now);
+        state.store.record_decision(&Decision {
+            actor: caller.principal.into(),
+            verb: if joins { "join" } else { "leave" }.into(),
+            target: String::new(),
+            resource: format!("@{}", member.team),
+            reference: format!("{} of {}", member.principal, member.organisation),
+            allowed,
+            at: 0,
+        })?;
+        if !allowed {
+            return Err(ControllerError::Refused);
+        }
+        if joins {
+            state.store.add_member(member)?;
+        } else {
+            state.store.remove_member(member)?;
+        }
+        Ok(())
+    }
+
     /// Decide and record, before anything is changed. An agent with no known
     /// place is refused.
     fn authorise(
@@ -519,7 +557,7 @@ impl Controller {
         reference: &str,
     ) -> Result<(), ControllerError> {
         let mut state = self.state();
-        let rules = state.store.rules()?;
+        let rules = held(&state.store)?;
         let allowed = state.store.place_of(agent)?.is_some_and(|place| {
             let object = Object {
                 organisation: place.organisation,
@@ -592,7 +630,7 @@ impl Controller {
         let mut state = self.state();
         let job = state.store.job(id)?;
         let (_, resource) = need(&job.action)?;
-        let rules = state.store.rules()?;
+        let rules = held(&state.store)?;
         let place = state.store.place_of(&job.target)?;
         let current = place.as_ref().map(|place| digest_of(&job, place));
         let approved = place.is_some_and(|place| {

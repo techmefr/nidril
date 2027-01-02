@@ -30,7 +30,7 @@ you do today instead.
 
 Keep these promises:
 
-- no secret in the repository, logs or artifacts;
+- no secret in the repository, logs or artifacts (`nix flake check` looks for them);
 - refused by default, and no general root shell;
 - never open a firewall port or change SSH on someone's behalf;
 - never report success without having checked it.

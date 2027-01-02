@@ -14,6 +14,7 @@
     });
     checks = forAllSystems (pkgs: {
       package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      secrets = import ./nix/tests/secrets.nix { inherit pkgs; source = self; };
       fleet = import ./nix/tests/fleet.nix {
         inherit pkgs;
         module = self.nixosModules.default;

@@ -388,6 +388,19 @@ async function changeRecipe({ agent, name, settings, given }) {
 const HOOK_BYTES = 32
 const inHex = (bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 
+// The secret is made here, leaves sealed for the host and is shown once, to be
+// copied into the forge.
+async function linkForge({ agent, key, application, name, host, settings }) {
+  const title = `${t('forgeLinkTitle')} · ${name}`
+  if (!(await ask(title, t('forgeLink'), [], t('forgeLinkHelp')))) return
+  const secret = inHex(crypto.getRandomValues(new Uint8Array(HOOK_BYTES)))
+  const sealed = await seal(key, application, 'SECRET', secret).catch(() => null)
+  if (!sealed) return toast('failed', t('refused'), t('notSealed'))
+  if (!(await changeVariable(agent, `set ${application} SECRET ${sealed}`, 'forgeLinked', 'forgeLinkedHelp'))) return
+  const steps = [t('forgeSteps'), settings, `${t('forgeAddress')} https://${host}/hooks/git`, `${t('forgeFormat')} application/json`, `${t('forgeSecret')} ${secret}`, t('forgeEvent')]
+  await ask(title, '', [], steps.join('\n\n'))
+}
+
 // Made here and shown once: the host only ever has its digest.
 async function addHook({ agent, name, host }) {
   const title = `${t('addHook')} · ${name}`
@@ -614,8 +627,10 @@ async function changeVariable(host, action, done, after = 'variableRestart') {
     else if (job?.state === AWAITING) toast('running', t(AWAITING), t('variableWaits'))
     else toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
     await load()
+    return job?.state === 'succeeded'
   } catch (error) {
     toast('failed', t('refused'), explain(error))
+    return false
   }
 }
 
@@ -809,6 +824,7 @@ const drawn = screens({
     sleep: changeSleep,
     attach: attachDatabase,
     addHook,
+    linkForge,
     recipe: changeRecipe,
     header: addHeader,
     stages: changeStages,

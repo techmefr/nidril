@@ -48,7 +48,8 @@ before it is served, see [publishing](publishing.md#before-a-release). `before s
 stops.
 
 An application is reached at `<name>.<services.nidril.domain>`, privately. Its
-webhook secret is made on the host, in `/var/lib/nidril-secrets/<name>/webhook`.
+webhook secret is made on the host, in `/var/lib/nidril-secrets/<name>/webhook`. The console
+replaces it with one it shows once, to [link the forge](variables.md).
 `remove <name>` stops serving it; its files and database stay.
 
 Whoever may deploy from the console can have the code of any repository built

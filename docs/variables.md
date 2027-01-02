@@ -44,6 +44,10 @@ value on its standard input and prints it sealed.
 [tells the forge](publishing.md#status-in-the-forge) what became of each commit. The
 application never receives it.
 
+`<application>@webhook` holds one variable, `SECRET`: what the forge signs its calls with. The
+console makes it, shows it once with what to fill in the forge, and it takes the place of the
+one the host made.
+
 `host@alerts` holds one variable, `URL`: where the host sends its [alerts](alerts.md). It
 takes the right to deploy `host`.
 

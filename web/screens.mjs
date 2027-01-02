@@ -412,7 +412,7 @@ export function screens({ t, element, button, when, soon, act }) {
       const target = { agent: row.agent, name: row.name }
       const freezing = freezesOf(data).some(isHere) ? null : box('div', 'actions', button(t('publishNow'), () => act.publish(target), 'primary'), button(t('freeze'), () => act.freeze(target)))
       const published = isBuilt ? [...freezesPanel(data, isHere), buildsPanel(data, buildsOf(data).filter(isHere), freezing), ...buildJournal(data, isHere)] : []
-      return [...pushPanel(data, row), ...published, ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
+      return [...pushPanel(data, row), ...forgeLinkPanel(data, row), ...published, ...hooksPanel(data, row), ...(canStage || plan ? [rolloutsPanel(data, isHere, settings)] : []), ...(canKeep || isKept ? [openPagesPanel(data, isHere, keeping)] : []), panel(t('changesMade'), changeTable(history), back)]
     },
     logs: (row, data) => {
       if (!row.readable) return [panel(t('logs'), nothing('notReadable'))]
@@ -780,6 +780,19 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('pushed'), ways, null, t('pushedNote')), panel(t('pushKeys'), table(t('pushKeys'), ['keyLabel', 'kind', ''], rows, 'noKey'), allow, t('pushKeysNote'))]
   }
 
+  // What makes a push publish: the forge calls an address, with a secret both know.
+  const forgeLinkPanel = (data, row) => {
+    const one = variablesOf(data).find((found) => found.agent === row.agent && found.application === `${row.name}${OF_WEBHOOK}`)
+    if (!one || !row.made?.source) return []
+    const route = facts.declared(data.readings.get(facts.readingKey(row.agent, 'declared'))?.output).routes.get(row.name)
+    const host = route?.domain ?? (row.url ? new URL(row.url).hostname : null)
+    const isLinked = one.variables.includes(WEBHOOK_SECRET)
+    const settings = facts.webhookSettings(row.made.source)
+    const join = one.key && host ? button(t(isLinked ? 'forgeRelink' : 'forgeLink'), () => act.linkForge({ agent: row.agent, key: one.key, application: one.application, name: row.name, host, settings })) : null
+    const state = pairs([[t('state'), element('span', t(isLinked ? 'forgeLinked' : 'forgeUnlinked'), `badge ${isLinked ? 'succeeded' : ''}`)], [t('source'), outside(row.made.source, row.made.source)]])
+    return [panel(t('forgeLinkTitle'), state, join, t(host ? 'forgeLinkNote' : 'hookNeedsAddress'))]
+  }
+
   const recipePanel = (data, row) => {
     const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
     const given = facts.declared(read('declared')).recipes.get(row.name) ?? {}
@@ -1038,12 +1051,15 @@ export function screens({ t, element, button, when, soon, act }) {
   const OF_PREVIEWS = '@previews'
   const OF_FORGE = '@forge'
   const OF_ALERTS = '@alerts'
+  const OF_WEBHOOK = '@webhook'
+  const WEBHOOK_SECRET = 'SECRET'
   const FORGE_TOKEN = 'TOKEN'
   const ALERT_ADDRESS = 'URL'
   const isOfAlerts = ({ application }) => application.endsWith(OF_ALERTS)
+  const isOfWebhook = ({ application }) => application.endsWith(OF_WEBHOOK)
   const isOfForge = ({ application }) => application.endsWith(OF_FORGE)
   const isOfPreviews = ({ application }) => application.endsWith(OF_PREVIEWS)
-  const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfForge(one) && !isOfPreviews(one)
+  const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
   const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
 
   const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application, more = []) => {
@@ -1097,7 +1113,7 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const secretsPage = (data) => {
-    const every = variablesOf(data).filter((one) => !isOfAlerts(one))
+    const every = variablesOf(data).filter((one) => !isOfAlerts(one) && !isOfWebhook(one))
     const forges = every.filter((one) => isOfForge(one) && act.matches([one.application, one.agent]))
     const all = every.filter((one) => !isOfForge(one))
     if (!every.length) return [nothing('neverMeasured')]

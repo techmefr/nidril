@@ -501,7 +501,7 @@ fn a_sealed_variable_is_passed_on_and_its_answer_told() {
     assert_eq!(import.parse::<Action>().unwrap().to_string(), import);
     assert_eq!(nidril_exec::shown(&import), "import shop A,B_2 …");
     // Those of its previews take the right to deploy the application itself.
-    for apart in ["shop@previews", "shop@forge", "shop@alerts"] {
+    for apart in ["shop@previews", "shop@forge", "shop@alerts", "shop@webhook"] {
         let text = format!("set {apart} TOKEN {sealed}");
         match text.parse::<Action>().unwrap() {
             Action::Variable(variable) => {

@@ -45,7 +45,9 @@ let
       Group = publisher name;
       UMask = "0022";
       ExecStart = "${cfg.package}/bin/nidril-publish serve ${settings name site} %d";
-      LoadCredential = [ "webhook:${site.secretsDirectory}/webhook" ];
+      LoadCredential = [ "webhook:${site.secretsDirectory}/webhook" "forge:${site.secretsDirectory}/given-webhook" ];
+      # Taken when nothing was given from the console: a comment.
+      SetCredential = [ "forge:#" ];
       # A build is the only thing heavy there: it gives way to what is served.
       MemoryMax = cfg.buildMemory;
       MemorySwapMax = 0;

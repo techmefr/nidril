@@ -352,6 +352,19 @@ pkgs.testers.runNixOSTest {
         assert "set api@previews STAGE" in told and "set api@previews TOKEN" not in told, told
         machine.wait_until_succeeds("curl -fsS -H 'Host: feat-x--api.localhost' http://127.0.0.1/ | grep -qx feat-x", timeout=60)
 
+    with subtest("the secret of the webhook is given from the console, and the one before no longer publishes"):
+        import hashlib, hmac
+        sign = lambda secret: hmac.new(secret.encode(), b"{}", hashlib.sha256).hexdigest()
+        deliver = lambda secret: machine.succeed(f"curl -s -o /dev/null -w '%{{http_code}}' -X POST -H 'X-Hub-Signature-256: sha256={sign(secret)}' -d '{{}}' http://127.0.0.1:8611/hooks/git")
+        made = machine.succeed("cat /var/lib/nidril-secrets/api/webhook").strip()
+        machine.wait_until_succeeds("curl -s -o /dev/null http://127.0.0.1:8611/", timeout=60)
+        assert deliver(made) == "204"
+        assert execute(f"set api@webhook SECRET {seal('api@webhook', 'SECRET', 'given-9b3-from-the-console')}").startswith("ok")
+        machine.wait_until_succeeds("systemctl show -P ActiveState nidril-ship-api | grep -qx active && curl -s -o /dev/null http://127.0.0.1:8611/", timeout=60)
+        assert deliver("given-9b3-from-the-console") == "204"
+        assert deliver(made) == "401"
+        machine.fail("grep -r given-9b3 /var/lib/nidril-secrets/api/env /var/lib/nidril-variables")
+
     with subtest("the token of the forge is given from the console, and the application never has it"):
         assert execute(f"set api@forge TOKEN {seal('api@forge', 'TOKEN', 'forge-5e1-token')}").startswith("ok")
         machine.succeed("grep -qx TOKEN=forge-5e1-token /var/lib/nidril-secrets/api/forge")

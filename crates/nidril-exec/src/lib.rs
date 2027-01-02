@@ -46,6 +46,7 @@ mod declare;
 mod dns;
 mod inbox;
 mod script;
+mod silence;
 mod stages;
 mod upgrade;
 mod variables;
@@ -54,6 +55,7 @@ pub use decisions::Decision;
 pub use declare::{Change, Kind, Plan};
 pub use dns::Dns;
 pub use script::Script;
+pub use silence::Silence;
 pub use stages::Step;
 pub use upgrade::Upgrade;
 pub use variables::Variable;
@@ -141,6 +143,10 @@ pub enum Action {
         group: String,
         to: String,
     },
+    /// What is not told for now, and until when.
+    Silences,
+    /// Keep quiet about something, or tell it again.
+    Silence(Silence),
     /// Move the whole system to other packages.
     Upgrade(Upgrade),
     /// Which databases may be opened or filled, and what was done of it.
@@ -298,6 +304,10 @@ impl FromStr for Action {
                 group: (*group).into(),
                 to: (*to).into(),
             }),
+            ["silences"] => Ok(Self::Silences),
+            words @ ["silence" | "unsilence", ..] => {
+                Silence::parse(words).map(Self::Silence).ok_or(Refused)
+            }
             ["script", words @ ..] => Script::parse(words).map(Self::Script).ok_or(Refused),
             ["upgrade", words @ ..] => Upgrade::parse(words).map(Self::Upgrade).ok_or(Refused),
             words @ ["point" | "unpoint", ..] => Dns::parse(words).map(Self::Point).ok_or(Refused),
@@ -402,6 +412,8 @@ impl fmt::Display for Action {
             Self::Resend(id) => write!(f, "resend {id}"),
             Self::Files(group) => write!(f, "files {group}"),
             Self::Mail { group, to } => write!(f, "mail {group} {to}"),
+            Self::Silences => f.write_str("silences"),
+            Self::Silence(asked) => asked.fmt(f),
             Self::Script(asked) => asked.fmt(f),
             Self::Upgrade(asked) => asked.fmt(f),
             Self::Point(asked) => asked.fmt(f),
@@ -472,6 +484,7 @@ pub struct Executor {
     events: Option<PathBuf>,
     files: Option<PathBuf>,
     mail: Option<PathBuf>,
+    silences: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
@@ -526,6 +539,7 @@ impl Executor {
             events: None,
             files: None,
             mail: None,
+            silences: None,
             variables: None,
             guard: None,
             updates: None,
@@ -692,6 +706,12 @@ impl Executor {
     /// Try the mail relays of this host through its service, by this directory.
     pub fn with_mail(mut self, directory: PathBuf) -> Self {
         self.mail = Some(directory);
+        self
+    }
+
+    /// Keep quiet about what is asked, through this directory.
+    pub fn with_silences(mut self, directory: PathBuf) -> Self {
+        self.silences = Some(directory);
         self
     }
 
@@ -1043,6 +1063,9 @@ impl Executor {
         if self.mail.is_some() {
             changes.push("mail");
         }
+        if self.silences.is_some() {
+            changes.push("silence");
+        }
         if self.scripts.is_some() {
             changes.push("script");
         }
@@ -1080,6 +1103,7 @@ impl Executor {
             + self.audit.as_ref().map_or("", |_| "\naudit=on")
             + self.disks.as_ref().map_or("", |_| "\ndisks=on")
             + self.space.as_ref().map_or("", |_| "\nspace=on")
+            + self.silences.as_ref().map_or("", |_| "\nsilences=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
@@ -1133,6 +1157,12 @@ impl Executor {
             Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
             Action::Audit => return Self::report(self.audit.as_deref(), STATUS),
             Action::Disks => return Self::report(self.disks.as_deref(), STATUS),
+            Action::Silences => return Self::report(self.silences.as_deref(), STATUS),
+            Action::Silence(asked) => {
+                let directory = self.silences.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&asked.to_string(), directory);
+            }
             Action::Space => return Self::report(self.space.as_deref(), STATUS),
             Action::Accounts => return Self::report(self.accounts.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
@@ -1252,6 +1282,8 @@ impl Executor {
             | Action::Audit
             | Action::Disks
             | Action::Space
+            | Action::Silences
+            | Action::Silence(_)
             | Action::Accounts
             | Action::Firewall
             | Action::Backups

@@ -923,6 +923,35 @@ async function watchAddress(agents) {
   await send(values.agent, `create watch ${values.name} ${values.watchAddress}`)
 }
 
+const SILENT_FOR = { hours_1: 1, hours_4: 4, hours_8: 8, hours_24: 24, hours_168: 168 }
+const SILENT_ON = { everyDay: 'mon,tue,wed,thu,fri,sat,sun', workDays: 'mon,tue,wed,thu,fri', weekEnd: 'sat,sun' }
+const whatToSilence = (names) => ({ name: 'silenceWhat', options: names, labels: { ...Object.fromEntries(names.map((name) => [name, name])), host: t('wholeHost') }, value: names[0] })
+
+async function silence({ agent, names }) {
+  const values = await ask(`${t('silenceOnce')} · ${agent}`, t('silenceOnce'), [whatToSilence(names), { name: 'silenceFor', options: Object.keys(SILENT_FOR), value: 'hours_1' }, { name: 'silenceWhy' }], t('silenceHelp'))
+  if (!values) return
+  if (!facts.isReason(values.silenceWhy)) return toast('failed', t('refused'), t('badWhy'))
+  await keepQuiet(agent, `silence ${values.silenceWhat} ${SILENT_FOR[values.silenceFor]}h ${values.silenceWhy.trim()}`, 'silenced', 'silencedHelp')
+}
+
+async function silenceWeekly({ agent, names }) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const values = await ask(`${t('silenceWeekly')} · ${agent}`, t('silenceWeekly'), [whatToSilence(names), { name: 'silenceDays', options: Object.keys(SILENT_ON), value: 'everyDay' }, { name: 'silenceHours', value: '02:00-04:00' }, { name: 'silenceWhy' }], `${t('silenceWeeklyHelp')}\n${zone}`)
+  if (!values) return
+  const span = values.silenceHours.replace(/\s/g, '')
+  if (!facts.isSpan(span)) return toast('failed', t('refused'), t('badSpan'))
+  if (!facts.isReason(values.silenceWhy)) return toast('failed', t('refused'), t('badWhy'))
+  await keepQuiet(agent, `silence ${values.silenceWhat} ${SILENT_ON[values.silenceDays]} ${span} ${zone} ${values.silenceWhy.trim()}`, 'silenced', 'silencedHelp')
+}
+
+const endSilence = ({ agent, name }) => keepQuiet(agent, `unsilence ${name}`, 'silenceOver', 'silenceOverHelp')
+
+async function keepQuiet(agent, action, done, after) {
+  if (!(await changeVariable(agent, action, done, after))) return
+  await settle(agent, 'silences').catch(() => null)
+  await load()
+}
+
 async function newPortal(agents) {
   const values = await ask(t('newPortal'), t('newPortal'), [{ name: 'name' }, { name: 'agent', options: agents, value: agents[0] }], t('portalsNote'))
   if (!values) return
@@ -1138,6 +1167,9 @@ const drawn = screens({
     giveFiles,
     newStatusPage,
     newPortal,
+    silence,
+    silenceWeekly,
+    endSilence,
     portalLink,
     watchAddress,
     announce,

@@ -52,6 +52,21 @@ the address is then [sealed for the host](variables.md), replaces the one of the
 configuration, and receives a first message at once. Without any, nothing is told, and what
 is still wrong is told once there is one.
 
+## Silences
+
+For planned work, from Observability or with
+
+    silence shop 4h moving the database
+    silence host sat,sun 22:00-02:00 Europe/Paris nightly work
+    unsilence shop
+
+`host` is everything this host tells. What is silenced is still looked at and noted: if it
+lasts when the silence ends, it is told then. An end before the start is on the next day. The
+first kind goes by itself, after seven days at most. Who asked, and why, stay in the history of
+the console and in the journal of `nidril-silences`.
+
+A new SSH key that opens an account is told whatever is silenced.
+
 ## When
 
 Checked every five minutes. A problem is sent once, and again when it is over.

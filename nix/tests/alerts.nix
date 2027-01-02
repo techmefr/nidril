@@ -46,6 +46,10 @@ pkgs.testers.runNixOSTest {
     security.pki.certificateFiles = [ "${certificate}/cert.pem" ];
     networking.hosts."127.0.0.1" = [ "hooks.slack.com" "discord.com" "api.telegram.org" "push.test" ];
     systemd.services.fragile.serviceConfig = { ExecStart = "${pkgs.coreutils}/bin/false"; };
+    services.nidril.enable = true;
+    services.nidril.controller.enable = true;
+    services.nidril.agent.enable = true;
+    services.nidril.executor = { enable = true; journals = [ "victim" ]; };
     services.nidril.sites.blog = {
       repository = "me/blog";
       source = "/var/lib/nowhere";
@@ -179,6 +183,41 @@ pkgs.testers.runNixOSTest {
     host.fail(check)
     host.succeed("systemctl start relay; sleep 2; systemctl reset-failed; " + check)
     assert "over: victim is not running" in host.succeed("cat /var/tmp/mailed")
+
+    # What is silenced is seen and noted, and told once the silence is over if it lasts.
+    host.succeed("printf 'URL=http://127.0.0.1:9999/servers\\n' > /var/lib/nidril-alerts/draft && mv /var/lib/nidril-alerts/draft /var/lib/nidril-alerts/channel; systemctl start victim; systemctl reset-failed; " + check)
+    host.succeed("rm -f /var/tmp/told")
+
+    def ask(action):
+        code = "import socket, sys; s = socket.socket(socket.AF_UNIX); s.connect('/run/nidril-executor/socket'); s.sendall(sys.argv[1].encode() + b'\\n'); print(s.makefile().read())"
+        return host.succeed(f'runuser -u nidril-agent -- ${pkgs.python3}/bin/python3 -c "{code}" "{action}"').strip()
+
+    kept = "/var/lib/nidril-silences/status"
+    for silence in ["silence victim 2h moving it", "silence host 1h moving it all", "silence victim mon,tue,wed,thu,fri,sat,sun 00:00-23:59 Europe/Paris nightly work"]:
+        assert "silenced" in ask(silence)
+        host.succeed("systemctl stop victim; " + check)
+        assert count("victim") == 0, silence
+        host.succeed("grep -q 'victim is not running' /var/lib/nidril-alerts/now")
+        ask("unsilence " + silence.split(" ")[1])
+        host.succeed(check)
+        assert count("victim is not running") == 1, silence
+        host.succeed("systemctl start victim; " + check)
+        assert count("over: victim is not running") == 1, silence
+        host.succeed("rm /var/tmp/told")
+    assert host.succeed(f"cat {kept}") == ""
+
+    # Another name, or another day, silences nothing. One that is over goes by itself.
+    other = host.succeed("LC_ALL=C TZ=UTC date -d '3 days' +%a").strip().lower()
+    assert "silenced" in ask(f"silence victim {other} 00:00-23:59 UTC another day")
+    assert "silenced" in ask("silence ictim 2h another name")
+    host.succeed(f"echo 'until victim 1000 long ago' >> {kept}; systemctl stop victim; " + check)
+    assert count("victim is not running") == 1
+    assert "silenced" in ask("silence other 1h anything")
+    host.fail(f"grep -q 'long ago' {kept}")
+    assert "no such time zone" in ask("silence victim mon 00:00-01:00 Nowhere/Else why")
+    assert "nothing is silenced" in ask("unsilence absent")
+    assert "silence" in next(line for line in ask("capabilities").splitlines() if line.startswith("changes="))
+    host.succeed("journalctl -u nidril-silences --no-pager | grep -q 'victim are silenced for 2 h: moving it'")
 
     # Something that is not an address is refused, and nobody is told elsewhere.
     host.succeed("rm -f /var/tmp/told; printf 'URL=file:///etc/shadow\\n' > /var/lib/nidril-alerts/channel; systemctl start victim")

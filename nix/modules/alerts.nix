@@ -65,6 +65,37 @@ let
     now=$(mktemp -d)
     trap 'rm -rf "$now"' EXIT
 
+    hushed=' '
+    ${lib.optionalString config.services.nidril.silences.enable ''
+      # What nobody wants to be told for now: it is looked at and noted all the same.
+      export TZDIR=${pkgs.tzdata}/share/zoneinfo LC_ALL=C.UTF-8
+      while read -r kind name when span zone _; do
+        case "$kind" in
+          until) [ "$when" -gt "$(date +%s)" ] || continue ;;
+          each)
+            day=$(TZ=$zone date +%a) before=$(TZ=$zone date -d 'yesterday 12:00' +%a) clock=$((10#$(TZ=$zone date +%H%M)))
+            from=''${span%-*} to=''${span#*-}
+            from=$((10#''${from/:/})) to=$((10#''${to/:/}))
+            is_day=0 was_day=0
+            [[ ",$when," != *",''${day,,},"* ]] || is_day=1
+            [[ ",$when," != *",''${before,,},"* ]] || was_day=1
+            if [ $from -lt $to ]; then
+              [ $is_day = 1 ] && [ $clock -ge $from ] && [ $clock -lt $to ] || continue
+            else
+              { [ $is_day = 1 ] && [ $clock -ge $from ]; } || { [ $was_day = 1 ] && [ $clock -lt $to ]; } || continue
+            fi ;;
+          *) continue ;;
+        esac
+        hushed+="$name "
+      done </var/lib/nidril-silences/status
+    ''}
+    # The name of a problem ends with what it is about, or with its unit.
+    is_hushed() {
+      local about=''${1##*_}
+      about=$(printf %s "$about" | sed -E 's/^(nidril-(app|site|ship|script|job)|podman|docker)-//')
+      [[ "$hushed" == *" host "* || "$hushed" == *" $about "* ]]
+    }
+
     # One file per problem: its name is what makes it the same problem later.
     problem() { printf '%s' "$2" > "$now/$(printf '%s' "$1" | tr '/ ' '__')"; }
 
@@ -141,6 +172,7 @@ let
     for new in "$now"/*; do
       [ -e "$new" ] || continue
       name=''${new##*/}
+      is_hushed "$name" && continue
       [ -e "${work}/open/$name" ] && continue
       # Remembered only once it has been told.
       if tell "$(cat "$new")"; then cp "$new" "${work}/open/$name"; else failed=1; fi
@@ -148,6 +180,7 @@ let
     for old in ${work}/open/*; do
       [ -e "$old" ] || continue
       [ -e "$now/''${old##*/}" ] && continue
+      is_hushed "''${old##*/}" && continue
       if tell "over: $(cat "$old")"; then rm "$old"; else failed=1; fi
     done
 

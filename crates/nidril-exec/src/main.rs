@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:disks=<directory>|:space=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:disks=<directory>|:space=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:silences=<directory>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const BACKUP: &str = ":backup=";
@@ -14,6 +14,7 @@ const SCRIPTS: &str = ":scripts=";
 const EVENTS: &str = ":events=";
 const FILES: &str = ":files=";
 const MAIL: &str = ":mail=";
+const SILENCES: &str = ":silences=";
 const LOGS: &str = ":logs=";
 const SIGNIN: &str = ":signin=";
 const METRICS: &str = ":metrics=";
@@ -90,6 +91,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         declarations.into_iter().partition(|d| d.starts_with(FILES));
     let (mail, declarations): (Vec<&String>, Vec<&String>) =
         declarations.into_iter().partition(|d| d.starts_with(MAIL));
+    let (silences, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(SILENCES));
     let (events, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(EVENTS));
@@ -181,6 +185,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = mail.first().and_then(|d| d.strip_prefix(MAIL)) {
         executor = executor.with_mail(PathBuf::from(directory));
+    }
+    if let Some(directory) = silences.first().and_then(|d| d.strip_prefix(SILENCES)) {
+        executor = executor.with_silences(PathBuf::from(directory));
     }
     if let Some(directory) = events.first().and_then(|d| d.strip_prefix(EVENTS)) {
         executor = executor.with_events(PathBuf::from(directory));

@@ -96,6 +96,40 @@ fn a_relay_is_tried_for_one_plain_address() {
 }
 
 #[test]
+fn a_silence_has_an_end_or_hours_and_a_reason() {
+    for text in [
+        "silences",
+        "silence shop 4h moving the database",
+        "silence host 168h été, à l'atelier",
+        "silence shop mon,fri 22:00-02:30 Europe/Paris nightly work",
+        "silence shop sun 02:00-04:00 UTC backup",
+        "unsilence shop",
+    ] {
+        assert_eq!(text.parse::<Action>().unwrap().to_string(), text);
+    }
+    for text in [
+        "silence shop",
+        "silence shop 4h",
+        "silence shop 0h why",
+        "silence shop 04h why",
+        "silence shop 169h why",
+        "silence shop 4h $(id)",
+        "silence shop 4h  ",
+        "silence shop mon 02:00-04:00 UTC",
+        "silence shop fri,mon 02:00-04:00 UTC why",
+        "silence shop mon,mon 02:00-04:00 UTC why",
+        "silence shop mon 02:00-02:00 UTC why",
+        "silence shop mon 24:00-02:00 UTC why",
+        "silence shop mon 2:00-04:00 UTC why",
+        "silence shop mon 02:00-04:00 ../etc why",
+        "silence Shop 4h why",
+        "unsilence shop now",
+    ] {
+        assert!(text.parse::<Action>().is_err(), "{text}");
+    }
+}
+
+#[test]
 fn a_space_for_files_is_given_to_one_group() {
     assert_eq!(
         "files photos".parse::<Action>().unwrap().to_string(),

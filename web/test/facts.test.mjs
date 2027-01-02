@@ -761,3 +761,19 @@ test('portals and links are told apart from applications', () => {
   assert.deepEqual(items.map(({ name }) => name), ['shop'])
   assert.deepEqual([...(among.get('wiki') ?? [])], ['editors'])
 })
+
+test('a silence is read until it is over, and a weekly one always', () => {
+  const output = 'until shop 2000 moving it\nuntil wiki 900 before\neach host mon,sun,odd 22:00-02:00 Europe/Paris night work'
+  assert.deepEqual(facts.silences(output, 1000), [
+    { name: 'shop', end: 2000, reason: 'moving it' },
+    { name: 'host', days: ['mon', 'sun'], span: '22:00-02:00', zone: 'Europe/Paris', reason: 'night work' },
+  ])
+  assert.deepEqual(facts.silences(undefined, 1000), [])
+})
+
+test('the hours and the reason of a silence are plain', () => {
+  for (const good of ['02:00-04:00', '23:30-00:10']) assert.ok(facts.isSpan(good), good)
+  for (const bad of ['', '2:00-4:00', '24:00-01:00', '02:00-02:00', '02:60-03:00']) assert.ok(!facts.isSpan(bad), bad)
+  assert.ok(facts.isReason("été, à l'atelier"))
+  for (const bad of ['', '  ', '$(id)', 'a\nb', 'é'.repeat(41)]) assert.ok(!facts.isReason(bad), bad)
+})

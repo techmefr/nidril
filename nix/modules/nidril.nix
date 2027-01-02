@@ -20,7 +20,7 @@ let
     UMask = "0027";
   };
 in {
-  imports = [ ./portal.nix ./alerts.nix ./signatures.nix ./events.nix ./files.nix ./mail.nix ./scripts.nix ./upgrade.nix ./disks.nix ./space.nix ./accounts.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
+  imports = [ ./portal.nix ./silences.nix ./alerts.nix ./signatures.nix ./events.nix ./files.nix ./mail.nix ./scripts.nix ./upgrade.nix ./disks.nix ./space.nix ./accounts.nix ./apps.nix ./dns.nix ./mariadb.nix ./lending.nix ./backup.nix ./containers.nix ./servers.nix ./previews.nix ./statuses.nix ./stages.nix ./pages.nix ./images.nix ./stores.nix ./builder.nix ./copies.nix ./sites.nix ./declare.nix ./vulnerabilities.nix ./explanations.nix ./probes.nix ./metrics.nix ./requests.nix ./standing.nix ./signin.nix ./logs.nix ./drain.nix ./traces.nix ./certificates.nix ./audit.nix ./firewall.nix ./variables.nix ./guard.nix ./registry.nix ./vault.nix ./traffic.nix ./push.nix ./updates.nix ];
 
   options.services.nidril = {
     enable = lib.mkEnableOption "the local Nidril publisher preview";
@@ -189,6 +189,7 @@ in {
               ++ lib.optional cfg.events.enable ":events=/var/lib/nidril-events"
               ++ lib.optional cfg.files.enable ":files=/var/lib/nidril-files"
               ++ lib.optional cfg.mail.enable ":mail=/var/lib/nidril-mail"
+              ++ lib.optional cfg.silences.enable ":silences=/var/lib/nidril-silences"
               ++ lib.optional (cfg.scripts.catalogue != { }) ":scripts=/var/lib/nidril-scripts"
               ++ [ "&${cfg.firewallReport}" ]
               ++ lib.optional cfg.variables.enable ":variables=/var/lib/nidril-variables"
@@ -225,6 +226,7 @@ in {
           ++ lib.optional cfg.upgrade.enable "/var/lib/nidril-upgrade"
           ++ lib.optional cfg.files.enable "/var/lib/nidril-files"
           ++ lib.optional cfg.mail.enable "/var/lib/nidril-mail"
+          ++ lib.optional cfg.silences.enable "/var/lib/nidril-silences"
           ++ lib.optional cfg.events.enable "/var/lib/nidril-events"
           ++ lib.optional (cfg.scripts.catalogue != { }) "/var/lib/nidril-scripts"
           ++ lib.concatLists (lib.mapAttrsToList (kind: apps: map (name: "/var/lib/nidril-${kind}/${name}/desk") (builtins.attrNames apps)) { inherit (cfg) servers sites; });

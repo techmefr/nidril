@@ -1412,12 +1412,37 @@ export function screens({ t, element, button, when, soon, act }) {
     ...channelTable(data, isOfTraces, (one) => act.setDrain(one, 'traceDrain'), 'traceDrainNote', 'traceDrain'),
   ]
 
+  const FIRST_MONDAY = Date.UTC(2024, 0, 1)
+  const DAY_MS = 86_400_000
+  const dayName = (day) => new Intl.DateTimeFormat(document.documentElement.lang, { weekday: 'short', timeZone: 'UTC' }).format(FIRST_MONDAY + ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].indexOf(day) * DAY_MS)
+
+  const silencesPanel = (data) => {
+    const now = Math.floor(Date.now() / 1000)
+    const hosts = data.agents.map(({ agent }) => agent).filter((agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('silence'))
+    if (!hosts.length) return []
+    const rows = hosts.flatMap((agent) => facts.silences(data.readings.get(facts.readingKey(agent, 'silences'))?.output, now).map((one) => {
+      const time = one.end ? `${t('silenceUntil')} ${when(one.end)}` : box('div', null, one.days.map(dayName).join(', '), element('small', `${one.span} · ${one.zone}`, 'muted block-text'))
+      const end = button(t('silenceEnd'), () => act.endSilence({ agent, name: one.name }))
+      return [element('b', one.name === 'host' ? t('wholeHost') : one.name), time, one.reason, agent, end]
+    }))
+    const places = hosts.map((agent) => {
+      const made = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output)
+      return { agent, names: ['host', ...made.items.map(({ name }) => name), ...made.watched.map(({ name }) => name)] }
+    })
+    const tools = box('div', 'actions', ...places.flatMap((place) => {
+      const label = (word) => (places.length > 1 ? `${t(word)} · ${place.agent}` : t(word))
+      return [button(label('silenceOnce'), () => act.silence(place)), button(label('silenceWeekly'), () => act.silenceWeekly(place))]
+    }))
+    return [panel(t('silences'), table(t('silences'), ['name', 'silenceFor', 'silenceWhy', 'agent', 'commands'], rows, 'noSilence'), tools, t('silencesNote'))]
+  }
+
   const observabilityPage = (data) => {
     const last = data.samples.at(-1) ?? { load: null, memory: null }
     const down = boardOf(data).filter((item) => item.level === 'bad')
     return [
       stats(stat('chart', t('load'), percent(last.load), t('allMachines')), stat('data', t('memory'), percent(last.memory), t('allMachines')), stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length), stat('warning', t('levelBad'), String(down.length), t('board'))),
       ...channelPanel(data),
+      ...silencesPanel(data),
       probesPanel(data),
       ...statusPagesPanel(data),
       trafficPanel(data),

@@ -123,6 +123,8 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Resend(_)) => Ok((Verb::Deploy, "host".into())),
         // Who may change how a relay is reached may try it.
         Ok(Action::Files(group) | Action::Mail { group, .. }) => Ok((Verb::Deploy, group)),
+        // Whoever deploys an application knows when it is expected to be down.
+        Ok(Action::Silence(asked)) => Ok((Verb::Deploy, asked.name().into())),
         Ok(Action::Scripts) => Ok((Verb::Read, "host".into())),
         // Each script has its own right: who may clean a disk may not do the rest.
         Ok(Action::Script(
@@ -154,6 +156,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Audit
             | Action::Disks
             | Action::Space
+            | Action::Silences
             | Action::Accounts
             | Action::System
             | Action::Firewall
@@ -1073,6 +1076,15 @@ mod tests {
             need("mail relay me@example.org").unwrap(),
             (Verb::Deploy, "relay".to_string())
         );
+        assert_eq!(
+            need("silence shop 4h moving it").unwrap(),
+            (Verb::Deploy, "shop".to_string())
+        );
+        assert_eq!(
+            need("unsilence host").unwrap(),
+            (Verb::Deploy, "host".to_string())
+        );
+        assert_eq!(need("silences").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("space").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("databases").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(lender("share company shop").as_deref(), Some("company"));

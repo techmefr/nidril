@@ -17,7 +17,12 @@ const RULES: &[(Builder, &[&str])] = &[
     (Builder::Dockerfile, &["Dockerfile"]),
     (
         Builder::Compose,
-        &["compose.yaml", "compose.yml", "docker-compose.yml"],
+        &[
+            "compose.yaml",
+            "compose.yml",
+            "docker-compose.yml",
+            "docker-compose.yaml",
+        ],
     ),
     (Builder::Railpack, &["railpack.json"]),
     (Builder::Nixpacks, &["nixpacks.toml"]),
@@ -33,12 +38,17 @@ pub enum Detection {
     Unknown,
 }
 
-pub fn detect(files: &[&str]) -> Detection {
-    let found: Vec<Builder> = RULES
+/// All that fit these files, in the order of the rules.
+pub fn fitting(files: &[&str]) -> Vec<Builder> {
+    RULES
         .iter()
         .filter(|(_, names)| names.iter().any(|name| files.contains(name)))
         .map(|(builder, _)| *builder)
-        .collect();
+        .collect()
+}
+
+pub fn detect(files: &[&str]) -> Detection {
+    let found = fitting(files);
     match found[..] {
         [] => Detection::Unknown,
         [one] => Detection::One(one),

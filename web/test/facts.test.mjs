@@ -1035,6 +1035,19 @@ test('what a repository asks for is shown step by step, and asked as it is', () 
   assert.deepEqual(facts.proposal(`about=Procfile\nleft=5 pace\nleft=6 other\naction=${action}`).left, [{ at: 5, why: 'pace' }])
 })
 
+test('what a repository is gives its plan, or the ways to choose from', () => {
+  const plan = (kind) => `together shop + create ${kind} shop https://forge.example/me/shop main`
+  const one = facts.recognised(`note=port\nkind=dockerfile 8080\naction=${plan('dockerfile')} 8080`)
+  assert.deepEqual(one, { kind: { kind: 'dockerfile', detail: '8080' }, choices: [], unhandled: [], notes: ['port'] })
+  const output = `unhandled=flake.nix\nnote=other\nchoice=procfile -\nabout=Procfile\nleft=3 type\nplan=${plan('node')}\nchoice=dockerfile 3000\nplan=${plan('dockerfile')} 3000`
+  const several = facts.recognised(output)
+  assert.equal(facts.proposal(output), null)
+  assert.deepEqual([several.kind, several.unhandled, several.notes], [null, ['flake.nix'], []])
+  assert.deepEqual(several.choices.map(({ kind, detail, plan }) => [kind, detail, plan.action]), [['procfile', '', plan('node')], ['dockerfile', '3000', `${plan('dockerfile')} 3000`]])
+  assert.deepEqual(several.choices.map((choice) => choice.plan.left), [[{ at: 3, why: 'type' }], []])
+  for (const wrong of ['choice=node -\nplan=remove shop', `choice=flake -\nplan=${plan('node')}`, '', null]) assert.deepEqual(facts.recognised(wrong).choices, [])
+})
+
 test('a protected service is told as such, and only it', () => {
   const made = facts.declared('shop node\nnotes database\nprotected=notes')
   assert.deepEqual([...made.guarded], ['notes'])

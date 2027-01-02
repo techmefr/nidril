@@ -1,11 +1,20 @@
-# A repository can say in `nidril.json` what it takes to run it. The file is read
-# here, by an account that has nothing, and told to the console: nothing is made.
+# A repository can say in `nidril.json` what it takes to run it; without one, its
+# files say what it is. They are read here, by an account that has nothing, and told
+# to the console: nothing is made, and nothing of the repository is run.
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
   own = cfg.proposals;
   state = "/var/lib/nidril-proposals";
   reader = "nidril-proposals";
+
+  composed = [ "compose.yaml" "compose.yml" "docker-compose.yml" "docker-compose.yaml" ];
+  # The names that tell what a repository is: nidril-executor says what of.
+  known = composed ++ [
+    "package.json" "package-lock.json" "pnpm-lock.yaml" "yarn.lock" "Procfile" "Dockerfile" "index.html" "flake.nix"
+    "railpack.json" "nixpacks.toml" "project.toml"
+    "requirements.txt" "pyproject.toml" "Pipfile" "setup.py" "go.mod" "Cargo.toml" "Gemfile" "composer.json" "pom.xml" "build.gradle" "build.gradle.kts"
+  ];
 
   fetch = pkgs.writeShellScript "nidril-proposal-fetch" ''
     set -euo pipefail
@@ -20,13 +29,23 @@ let
     }
     if within 16384 nidril.json; then
       git -C it cat-file blob it:nidril.json | nidril-executor recipe "$1" "$2" "$3"
-    elif within 16384 Procfile; then
-      within 60000 package.json || { echo "a Procfile is only read beside a package.json" >&2; exit 1; }
-      { git -C it cat-file blob it:Procfile; printf '\0'; git -C it cat-file blob it:package.json; } | nidril-executor procfile "$1" "$2" "$3"
-    else
-      echo "no nidril.json nor Procfile at the root of this branch" >&2
-      exit 1
+      exit
     fi
+    # Otherwise what is at its root says what it is. Links and folders are not there.
+    git -C it ls-tree it -- ${lib.escapeShellArgs known} | sed -n 's/^100[0-9]* blob [0-9a-f]*\t//p' >names
+    content() { ! grep -qxF "$2" names || { within "$1" "$2" || { echo "$2 is too long" >&2; exit 1; }; git -C it cat-file blob "it:$2"; }; }
+    content 60000 package.json >package
+    content 16384 Procfile >processes
+    content 16384 Dockerfile >dockerfile
+    : >services
+    for file in ${lib.escapeShellArgs composed}; do
+      grep -qxF "$file" names || continue
+      content 60000 "$file" >services.yaml
+      timeout 5 yq --input-format yaml --output-format json . services.yaml >services 2>/dev/null || : >services
+      [ "$(stat -c %s services)" -le 90000 ] || : >services
+      break
+    done
+    { cat names; printf '\0'; cat package; printf '\0'; cat processes; printf '\0'; cat dockerfile; printf '\0'; cat services; } | nidril-executor recognise "$1" "$2" "$3"
   '';
 
   receive = pkgs.writeShellScript "nidril-proposals" ''
@@ -59,7 +78,7 @@ in
       type = lib.types.bool;
       default = cfg.declare.enable;
       defaultText = "when applications are created from the console";
-      description = "Let the console read the nidril.json, or the Procfile, of a repository before creating an application from it.";
+      description = "Let the console read what a repository is, from its nidril.json or the files at its root, before creating an application from it.";
     };
     protocols = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ "https" ]; internal = true; };
   };
@@ -80,7 +99,7 @@ in
     systemd.services.nidril-proposals = {
       description = "Read what a repository asks for itself";
       startLimitIntervalSec = 0;
-      path = [ cfg.package pkgs.coreutils pkgs.findutils pkgs.gitMinimal pkgs.util-linux ];
+      path = [ cfg.package pkgs.coreutils pkgs.findutils pkgs.gitMinimal pkgs.gnugrep pkgs.gnused pkgs.util-linux pkgs.yq-go ];
       serviceConfig = {
         Type = "oneshot";
         ExecStart = receive;

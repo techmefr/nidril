@@ -1114,7 +1114,7 @@ fn is_directory(path: &str) -> bool {
 }
 
 /// The name of a service in a Compose file.
-fn is_entry(text: &str) -> bool {
+pub(crate) fn is_entry(text: &str) -> bool {
     text.len() <= 63
         && text.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
         && text

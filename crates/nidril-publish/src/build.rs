@@ -20,6 +20,9 @@ use std::{
 /// How often a build is asked whether it must go on.
 const ASKED: Duration = Duration::from_millis(500);
 
+/// Where the pages of a site that is not built are put together.
+const GATHERED: &str = ".nidril-pages";
+
 /// Someone asked for the build to stop.
 #[derive(Debug)]
 pub(crate) struct Halted;
@@ -223,6 +226,18 @@ fn found(tree: &Path, directory: &Path, script: Option<&str>) -> Outcome<Vec<Str
     Ok(detect::command_from(&files, script, above)?)
 }
 
+/// The pages of `directory` by themselves: what is hidden, the history first, is
+/// not one of them.
+fn gathered(directory: &Path) -> Outcome<PathBuf> {
+    let files = names(directory)?;
+    let output = directory.join(GATHERED);
+    fs::create_dir(&output)?;
+    for name in files.iter().filter(|name| !name.starts_with('.')) {
+        fs::rename(directory.join(name), output.join(name))?;
+    }
+    Ok(output)
+}
+
 /// Run the build; return the directory it produced.
 pub fn run(
     config: &Config,
@@ -233,6 +248,12 @@ pub fn run(
 ) -> Outcome<PathBuf> {
     let log = fs::File::create(log)?;
     let directory = within(tree, &tree.join(&config.directory))?;
+    let files = names(&directory)?;
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let is_asked = !config.build.is_empty() || config.script.is_some();
+    if !is_asked && detect::is_plain(&files) {
+        return gathered(&directory);
+    }
     let build = if config.build.is_empty() {
         found(tree, &directory, config.script.as_deref())?
     } else {

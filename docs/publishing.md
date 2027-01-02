@@ -36,8 +36,9 @@ branch is never built.
 
 `build` can be left out when the built directory holds `package.json` and
 exactly one of `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`: the matching
-frozen install and `run build` are used. Otherwise nothing runs and the job says
-why. `output` defaults to `dist`.
+frozen install and `run build` are used. A directory with an `index.html`
+and no `package.json` is published as it is, without its hidden files: whatever else it holds
+is public too. Otherwise nothing runs and the job says why. `output` defaults to `dist`.
 
 `directory` is where the site lives in the repository (the build runs there and
 `output` is relative to it). With `paths`, a push that changes none of them is

@@ -30,6 +30,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Traces of the Node applications and load of the host sent to an OpenTelemetry collector
 - [x] Scheduled tasks suspended and resumed, and tasks that only run on demand
 - [x] Workers, which run all the time beside an application
+- [x] What a repository is recognised from its files, with a choice when several ways fit
 - [x] The Procfile of a Node project, with what is left aside told line by line
 - [x] Tasks of a Dockerfile application, declared by its image
 - [x] Tasks that run elsewhere waited for, and told when they go silent

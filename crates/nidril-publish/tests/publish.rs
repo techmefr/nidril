@@ -544,6 +544,35 @@ fn a_secret_address_publishes_under_its_name_and_no_other_does() {
 }
 
 #[test]
+fn pages_written_by_hand_are_published_as_they_are_without_what_is_hidden() {
+    let lab = Lab::new();
+    let repo = lab.dir.join("repo");
+    fs::write(repo.join("index.html"), "by hand").unwrap();
+    fs::write(repo.join(".notes"), "for us").unwrap();
+    fs::create_dir(repo.join("about")).unwrap();
+    fs::write(repo.join("about/index.html"), "us").unwrap();
+    let commit = lab.commit("exit 9", "one");
+    let publish = |commit: &str| {
+        let mut config = lab.config();
+        config.build = Vec::new();
+        let publisher = Publisher::new(config, lab.secrets()).unwrap();
+        publish_commit(&publisher, commit)
+    };
+    let (state, report) = publish(&commit);
+    assert_eq!(state, JobState::Succeeded, "{report}");
+    assert_eq!(lab.live(), "by hand");
+    let current = lab.dir.join("root/current");
+    assert!(current.join("about/index.html").exists());
+    assert!(!current.join(".notes").exists() && !current.join(".git").exists());
+
+    fs::write(repo.join("package.json"), "{}").unwrap();
+    let (state, report) = publish(&lab.commit("exit 9", "two"));
+    assert_eq!(state, JobState::Failed, "{report}");
+    assert!(report.contains("lock file"), "{report}");
+    assert_eq!(lab.live(), "by hand");
+}
+
+#[test]
 fn a_package_of_a_larger_repository_is_built_with_the_lock_file_above_it() {
     let lab = Lab::new();
     let (repo, tools) = (lab.dir.join("repo"), lab.dir.join("tools"));

@@ -1711,6 +1711,24 @@ export function cloning(output) {
   return { actions, steps: actions.flatMap((action) => action.split(' + ').slice(1)), without: of('without=').filter((one) => LEFT_BEHIND.includes(one)) }
 }
 
+const SUPPOSED = ['lock', 'package', 'procfile', 'compose', 'port', 'more']
+const RECOGNISED = /^(site|node|dockerfile|compose|procfile) ([A-Za-z0-9._:-]+)$/
+// What the host says a repository is: one kind and its plan, or several to choose from.
+export function recognised(output) {
+  const lines = (output ?? '').split('\n')
+  const of = (key) => lines.filter((line) => line.startsWith(key)).map((line) => line.slice(key.length))
+  const kindOf = (text) => {
+    const [, kind, detail] = RECOGNISED.exec(text ?? '') ?? []
+    return kind ? { kind, detail: detail === '-' ? '' : detail } : null
+  }
+  const choices = (output ?? '').split(/^choice=/m).slice(1).map((part) => {
+    const [first, ...rest] = part.split('\n')
+    const plan = proposal(rest.join('\n').replace(/^plan=/m, 'action='))
+    return plan && kindOf(first) && { ...kindOf(first), plan }
+  }).filter(Boolean)
+  return { kind: kindOf(of('kind=')[0]), choices, unhandled: of('unhandled='), notes: of('note=').filter((one) => SUPPOSED.includes(one)) }
+}
+
 // What a repository asks for itself: shown, then asked as it is.
 export function proposal(output) {
   const lines = (output ?? '').split('\n')

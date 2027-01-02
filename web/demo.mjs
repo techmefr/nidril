@@ -230,7 +230,19 @@ function slice(action) {
   return `state=${isLive ? 'running' : 'failed'}\nfrom=${from}\nnext=${lines.length}\nlast=${lines.length}\nstep=fetch ${begun} ${begun + 2} succeeded\nstep=install ${begun + 2} ${begun + 13} succeeded\nstep=build ${begun + 13} ${end}\n\n${lines.slice(from).join('\n')}\n`
 }
 
+// A repository that can be run in two ways.
+const PROPOSED = /^propose (\S+) (\S+) (\S+)$/
+const proposed = (action) => {
+  const [, app, source, branch] = PROPOSED.exec(action)
+  return `unhandled=flake.nix\nchoice=node Next.js\nplan=together ${app} + create node ${app} ${source} ${branch}\nchoice=dockerfile 3000\nplan=together ${app} + create dockerfile ${app} ${source} ${branch} 3000`
+}
+
 export async function demo(name, body) {
+  if (name === 'submit' && PROPOSED.test(body?.action)) {
+    const id = 1000 + slices.size
+    slices.set(id, proposed(body.action))
+    return { id }
+  }
   if (name === 'submit' && WATCHED.test(body?.action)) {
     const id = 1000 + slices.size
     slices.set(id, slice(body.action))

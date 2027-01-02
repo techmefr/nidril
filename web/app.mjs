@@ -272,11 +272,23 @@ async function createFromRecipe(hosts) {
   toast('running', t('recipeReading'), values.source)
   try {
     const job = await settle(values.agent, `propose ${values.name} ${values.source} ${values.branch}`)
-    const read = job?.state === 'succeeded' ? facts.proposal(job.output) : null
+    const met = facts.recognised(job?.state === 'succeeded' ? job.output : '')
+    const named = ({ kind, detail }) => [kind === 'procfile' ? 'Procfile' : t(kind), detail].filter(Boolean).join(' · ')
+    const besides = [...(met.unhandled.length ? ['', t('recipeUnhandled'), ...met.unhandled.map((one) => `· ${one}`)] : []), ...(met.notes.length ? ['', t('recipeBesides'), ...met.notes.map((one) => `· ${t(`recognised_${one}`)}`)] : [])]
+    let read = job?.state === 'succeeded' ? facts.proposal(job.output) : null
+    let kind = met.kind
+    if (met.choices.length) {
+      const options = met.choices.map((_, at) => String(at))
+      const labels = Object.fromEntries(met.choices.map((choice, at) => [at, named(choice)]))
+      const chosen = await ask(t('recipeOf'), t('next'), [{ name: 'recipeWhich', options, labels, value: options[0] }], [t('recipeSeveral'), ...besides].join('\n'))
+      if (!chosen) return
+      kind = met.choices[Number(chosen.recipeWhich)]
+      read = kind.plan
+    }
     if (!read) return toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
     const needs = read.needs.length ? ['', t('recipeNeeds'), ...read.needs.map(({ name, text }) => `· ${name} ${text && `(${text})`}`)] : []
     const left = read.left.length ? ['', t('recipeLeft'), ...read.left.map(({ at, why }) => `· ${at}: ${t(`left_${why}`)}`)] : []
-    const text = [`${values.name} · ${values.agent}`, read.about, '', t('recipeDoes'), ...read.steps.map((step) => `· ${step}`), ...needs, ...left].join('\n')
+    const text = [`${values.name} · ${values.agent}`, kind ? `${t('recipeIs')} ${named(kind)}` : read.about, '', t('recipeDoes'), ...read.steps.map((step) => `· ${step}`), ...needs, ...left, ...(met.choices.length ? [] : besides)].join('\n')
     if (await ask(t('recipeOf'), t('recipeDo'), [], text)) await send(values.agent, read.action)
   } catch (error) {
     toast('failed', t('refused'), explain(error))

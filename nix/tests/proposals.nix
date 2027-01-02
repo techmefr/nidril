@@ -63,7 +63,7 @@ pkgs.testers.runNixOSTest {
         told = ask("propose greedy https://forge.test/me/greedy main")
         assert "refused" in told and "root" not in told, told
         machine.succeed("cd /srv/forge/me/sly && git rm -q nidril.json && git -c user.name=me -c user.email=me@example.org commit -qm none --allow-empty")
-        assert "no nidril.json nor Procfile" in ask("propose sly https://forge.test/me/sly main")
+        assert "nothing else this host knows" in ask("propose sly https://forge.test/me/sly main")
         assert "cannot be read" in ask("propose shop https://forge.test/me/shop other")
 
     with subtest("a Procfile becomes what the host knows, and the rest is told by its line"):
@@ -81,6 +81,34 @@ pkgs.testers.runNixOSTest {
         assert "left=5 pace" in told and "left=6 type" in told and "old" not in ask("declared"), told
         machine.succeed("cd /srv/forge/me/old && git rm -q package.json && git -c user.name=me -c user.email=me@example.org commit -qm none")
         assert "beside a package.json" in ask("propose old https://forge.test/me/old main")
+
+    with subtest("without either, its files say what it is, and a person chooses between several"):
+        def holds(name, **files):
+            machine.succeed(f"rm -rf /srv/forge/me/{name} && mkdir -p /srv/forge/me/{name} && cd /srv/forge/me/{name} && git init -q -b main")
+            for file, text in files.items():
+                path = {"package": "package.json", "lock": "package-lock.json", "page": "index.html", "compose": "compose.yaml", "flake": "flake.nix", "python": "requirements.txt"}.get(file, file)
+                machine.succeed(f"cat > /srv/forge/me/{name}/{path} <<'EOF'\n{text}\nEOF")
+            machine.succeed(f"cd /srv/forge/me/{name} && git add -A && git -c user.name=me -c user.email=me@example.org commit -qm files")
+            return ask(f"propose {name} https://forge.test/me/{name} main")
+
+        node = json.dumps({"scripts": {"preinstall": "touch /tmp/taken", "start": "next start"}, "dependencies": {"next": "16"}})
+        compose = "services:\n  web:\n    build: .\n    ports:\n      - 80:3000\n  db:\n    image: postgres\n"
+        for name, files, kind, made in [
+            ("plain", {"page": "<h1>hello</h1>"}, "site -", "site plain https://forge.test/me/plain main"),
+            ("next", {"package": node, "lock": "{}"}, "node Next.js", "node next https://forge.test/me/next main"),
+            ("boxed", {"Dockerfile": "FROM node\nEXPOSE 3000"}, "dockerfile 3000", "dockerfile boxed https://forge.test/me/boxed main 3000"),
+            ("stack", {"compose": compose}, "compose web:3000", "compose stack https://forge.test/me/stack main web 3000"),
+        ]:
+            told = holds(name, **files)
+            assert f"kind={kind}" in told and f"action=together {name} + create {made}" in told, told
+        told = holds("many", package=node, lock="{}", Dockerfile="FROM node\nEXPOSE 3000", compose=compose, flake="{ }")
+        assert told.count("choice=") == 3 and "unhandled=flake.nix" in told and "action=" not in told, told
+        told = holds("snake", python="flask", flake="{ }")
+        assert "flake.nix is not handled yet" in told and "Python is not handled yet" in told, told
+        machine.succeed("cd /srv/forge/me/plain && ln -sf /etc/shadow index.html && git add -A && git -c user.name=me -c user.email=me@example.org commit -qm link")
+        assert "nothing else this host knows" in ask("propose plain https://forge.test/me/plain main")
+        machine.fail("test -e /tmp/taken")
+        assert not any(name in ask("declared") for name in ["plain", "next", "boxed", "stack", "many", "snake"])
 
     with subtest("all of it is recorded in one go, or nothing is"):
         assert "recorded" in ask(plan)

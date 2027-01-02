@@ -6,6 +6,7 @@ fn each_type_is_detected_an_ambiguity_asks_and_the_plan_pins_the_builder() {
         ("flake.nix", Builder::Flake),
         ("Dockerfile", Builder::Dockerfile),
         ("compose.yaml", Builder::Compose),
+        ("docker-compose.yaml", Builder::Compose),
         ("railpack.json", Builder::Railpack),
         ("nixpacks.toml", Builder::Nixpacks),
         ("project.toml", Builder::Buildpacks),

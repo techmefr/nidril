@@ -1,4 +1,4 @@
-use nidril_exec::{bind, procfile, proposal, Executor};
+use nidril_exec::{bind, procfile, proposal, recognise, Executor};
 use std::{
     env,
     error::Error,
@@ -10,10 +10,9 @@ use std::{
 const USAGE: &str =
     "usage: nidril-executor recipe <name> <source> <branch> < nidril.json
        nidril-executor procfile <name> <source> <branch> < Procfile, a zero byte, package.json
+       nidril-executor recognise <name> <source> <branch> < names, package.json, Procfile, Dockerfile, Compose file as JSON, a zero byte between two
        nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:vouch|:disks=<directory>|:nas=<directory>|:proposals=<directory>|:space=<directory>|:accounts=<directory>|:support=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:silences=<directory>|:signals=<directory>|:network=<directory>|:domains=<directory>|:found=<directory>|:takes=<directory>|:uplink=<directory>|:mesh=<directory>|:readers=<directory>|:welcome|:rules=<socket>|:components=<directory>|:system=<directory>|:generations=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:shares=<name>,<name>...|:open=<port>,<port>...";
 
-/// A file or two, each no longer than what a recipe may be.
-const MOST_READ: u64 = 5 * proposal::MOST_BYTES;
 const OPEN: &str = ":open=";
 const SHARES: &str = ":shares=";
 const BACKUP: &str = ":backup=";
@@ -62,7 +61,9 @@ type Reader = fn(&str, &str, &str, &str) -> Result<String, String>;
 /// Say what the recipe read on the standard input asks for.
 fn tell(name: &str, source: &str, branch: &str, read: Reader) -> Result<(), Box<dyn Error>> {
     let mut text = String::new();
-    io::stdin().take(MOST_READ).read_to_string(&mut text)?;
+    io::stdin()
+        .take(recognise::MOST_READ)
+        .read_to_string(&mut text)?;
     println!("{}", read(&text, name, source, branch)?);
     Ok(())
 }
@@ -72,6 +73,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         let reader: Option<Reader> = match word.as_str() {
             "recipe" => Some(proposal::read),
             "procfile" => Some(procfile::read),
+            "recognise" => Some(recognise::read),
             _ => None,
         };
         if let Some(reader) = reader {

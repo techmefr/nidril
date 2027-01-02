@@ -56,6 +56,7 @@ mod inbox;
 mod journal;
 pub mod procfile;
 pub mod proposal;
+pub mod recognise;
 mod rules;
 mod script;
 mod silence;

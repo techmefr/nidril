@@ -211,7 +211,7 @@ in {
               ++ lib.optional cfg.vulnerabilities.enable "!/var/lib/nidril-scan/reports"
               ++ lib.optional (cfg.vulnerabilities.enable && cfg.vulnerabilities.components) ":components=/var/lib/nidril-scan/components"
               ++ lib.optional cfg.vulnerabilities.enable ":decisions=/var/lib/nidril-decisions"
-              ++ lib.optional cfg.explanations.enable "?/var/lib/nidril-explain/answers"
+              ++ lib.optional (cfg.explanations.enable || cfg.explanations.fromConsole) "?/var/lib/nidril-explain/answers"
               ++ lib.optional cfg.probes.enable "^/var/lib/nidril-probes"
               ++ lib.optional cfg.signin.enable ":signin=${cfg.signinReport}"
               ++ lib.optional cfg.logs.enable ":logs=/run/nidril-logs.socket"

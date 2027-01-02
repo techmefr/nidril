@@ -1053,6 +1053,24 @@ async function setChannel({ agent, key, application, name, relays = [] }) {
   }
 }
 
+const MODEL_NAME = /^[A-Za-z0-9._:/-]+$/
+const MODEL_ADDRESS = /^https?:\/\/[^\s@"'\\]+$/
+const MODEL_KEY = /^[\x21-\x7e]*$/
+const LANGUAGES_SPOKEN = { fr: 'French', en: 'English', de: 'German', es: 'Spanish', it: 'Italian', pt: 'Portuguese', ja: 'Japanese', ko: 'Korean', zh: 'Chinese', ar: 'Arabic' }
+
+// One sealed value holds it all: taking it away leaves nothing behind.
+async function setAssistant({ agent, key, application, name }) {
+  const title = `${t('assistant')} · ${agent}`
+  const values = await ask(title, t('saveVariable'), [{ name: 'modelAddress', value: 'http://127.0.0.1:11434/v1' }, { name: 'modelName' }, { name: 'modelKey', type: 'password', optional: true }], t('assistantHelp'))
+  if (!values) return
+  const [address, model, secret] = [values.modelAddress, values.modelName, values.modelKey ?? ''].map((text) => text.trim())
+  if (!MODEL_ADDRESS.test(address) || !MODEL_NAME.test(model) || !MODEL_KEY.test(secret)) return toast('failed', t('refused'), t('badAssistant'))
+  const language = LANGUAGES_SPOKEN[document.documentElement.lang] ?? LANGUAGES_SPOKEN.en
+  const sealed = await seal(key, application, name, [address, model, language, secret || '-'].join(' ')).catch(() => null)
+  if (!sealed) return toast('failed', t('refused'), t('notSealed'))
+  await changeVariable(agent, `set ${application} ${name} ${sealed}`, 'channelSaved', 'assistantSaved')
+}
+
 const SIGNING_BYTES = 32
 
 // The secret is made here and shown once: whoever receives checks the signature with it.
@@ -1527,6 +1545,7 @@ const drawn = screens({
     resend,
     importVariables,
     unsetVariable,
+    setAssistant,
     newGroup,
     setRelay,
     tryRelay,

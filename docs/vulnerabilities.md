@@ -84,6 +84,18 @@ a scan finds its fix. Each report also says how many flaws have one, `fixable=`.
 
 ## An explanation by a model
 
+Nidril needs no model: every function works without one, and none is asked until you
+choose it. On the Security screen, **Assistant** takes the address of a model, its name
+and, for a provider, a key that is sealed in the browser. It is used at once. Removing it
+erases the key and the answers.
+
+The other kind of assistant acts from outside, as an [operator](api.md): it reads and does
+only what its rules allow. `nidril-fleet operator-revoke` removes its access, its teams and
+everything it was allowed. What it was denied stays written.
+
+The model may be chosen in the configuration instead, and the console then no longer
+changes it:
+
     services.nidril.explanations = {
       enable = true;
       model = "<name of the model>";

@@ -1512,6 +1512,7 @@ export function screens({ t, element, button, when, soon, act }) {
   const OF_JOURNALS = '@journals'
   const OF_TRACES = '@traces'
   const OF_EVENTS = '@events'
+  const OF_ASSISTANT = '@assistant'
   const WEBHOOK_SECRET = 'SECRET'
   const RELAY_NAMES = ['SMTP_HOST', 'SMTP_FROM']
   const FORGE_TOKEN = 'TOKEN'
@@ -1520,13 +1521,14 @@ export function screens({ t, element, button, when, soon, act }) {
   const isOfJournals = ({ application }) => application.endsWith(OF_JOURNALS)
   const isOfTraces = ({ application }) => application.endsWith(OF_TRACES)
   const isOfEvents = ({ application }) => application.endsWith(OF_EVENTS)
+  const isOfAssistant = ({ application }) => application.endsWith(OF_ASSISTANT)
   const isOfWebhook = ({ application }) => application.endsWith(OF_WEBHOOK)
   const isOfForge = ({ application }) => application.endsWith(OF_FORGE)
   const isOfPreviews = ({ application }) => application.endsWith(OF_PREVIEWS)
   // What the host holds for itself is no group to take.
   const isShared = (one) => one.isGroup && !one.application.includes('@')
   const isRelay = (one) => RELAY_NAMES.every((name) => one.variables.includes(name))
-  const isConfigured = (one) => !one.isGroup && !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfEvents(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
+  const isConfigured = (one) => !one.isGroup && !isOfAssistant(one) && !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfEvents(one) && !isOfWebhook(one) && !isOfForge(one) && !isOfPreviews(one)
   const ownerOf = (one) => (isOfPreviews(one) ? one.application.slice(0, -OF_PREVIEWS.length) : one.application)
 
   const variablesPanel = (one, title = isOfPreviews(one) ? `${ownerOf(one)} · ${t('previews')}` : one.application, more = []) => {
@@ -1586,7 +1588,7 @@ export function screens({ t, element, button, when, soon, act }) {
   }
 
   const secretsPage = (data) => {
-    const every = variablesOf(data).filter((one) => !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfEvents(one) && !isOfWebhook(one))
+    const every = variablesOf(data).filter((one) => !isOfAssistant(one) && !isOfAlerts(one) && !isOfJournals(one) && !isOfTraces(one) && !isOfEvents(one) && !isOfWebhook(one))
     const forges = every.filter((one) => isOfForge(one) && act.matches([one.application, one.agent]))
     const all = every.filter((one) => !isOfForge(one))
     if (!every.length) return [nothing('neverMeasured')]
@@ -1679,6 +1681,8 @@ export function screens({ t, element, button, when, soon, act }) {
     ...channelTable(data, isOfJournals, (one) => act.setDrain(one, 'logDrain'), 'logDrainNote', 'logDrain'),
     ...channelTable(data, isOfTraces, (one) => act.setDrain(one, 'traceDrain'), 'traceDrainNote', 'traceDrain'),
   ]
+
+  const assistantPanel = (data) => channelTable(data, isOfAssistant, act.setAssistant, 'assistantNote', 'assistant')
 
   const FIRST_MONDAY = Date.UTC(2024, 0, 1)
   const DAY_MS = 86_400_000
@@ -1927,7 +1931,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const mayDecide = (agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).canDecide
     const scanners = data.rows.filter((row) => row.unit === SCAN && row.managed)
     const scan = scanners.map((row) => button(scanners.length > 1 ? `${t('scanNow')} · ${row.agent}` : t('scanNow'), () => act.change(row, `start ${SCAN}`, 'scanNow'), 'primary'))
-    if (!reports.length) return [...hardeningPanel(data), ...accountsPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan)]
+    if (!reports.length) return [...hardeningPanel(data), ...accountsPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan), ...assistantPanel(data)]
     const isImage = (item) => data.rows.some((row) => row.agent === item.agent && row.name === item.name && row.kind === 'image')
     const many = (level) => String(items.filter((item) => item.urgency === level).length)
     const matching = items.filter((item) => act.matches([item.id, item.package, item.name, item.agent]))
@@ -1963,6 +1967,7 @@ export function screens({ t, element, button, when, soon, act }) {
       flaws('flawsToTreat', matching.filter(facts.isActionable), emptyOf(items.length ? 'noFlawToTreat' : 'noFlaw'), 'flawsToTreatNote'),
       flaws('flawsWaiting', matching.filter((item) => !facts.isActionable(item)), emptyOf('noFlawWaiting'), 'flawsWaitingNote'),
       ...(data.agents.some(({ agent }) => mayDecide(agent)) ? [panel(t('aside'), box('div', 'prose', table(t('aside'), ['flaw', 'service', 'decision', 'untilDate', ''], put, 'noAside')), null, t('asideNote'))] : []),
+      ...assistantPanel(data),
       panel(t('opinion'), box('div', null, ...(opinions.length ? opinions : [nothing('opinionOff')])), null, t('opinionNote')),
       panel(t('scanned'), pairs(seen), null, t('scannedNote')),
     ]
@@ -2132,7 +2137,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const given = (isOfIt, name, page) => variablesOf(data).filter(isOfIt).map((one) => [element('b', t(name)), one.agent, element('span', t(one.variables.includes(ALERT_ADDRESS) ? 'channelGiven' : 'channelMissing'), `badge ${one.variables.includes(ALERT_ADDRESS) ? 'succeeded' : ''}`), link(t('integrationSee'), page)])
     const zones = data.agents.flatMap(({ agent }) => facts.dns(data.readings.get(facts.readingKey(agent, 'dns'))?.output).zones.map((zone) => [element('b', `DNS · ${zone.name}`), agent, zone.provider, link(t('integrationSee'), '#network')]))
     const forges = variablesOf(data).filter(isOfForge).map((one) => [element('b', `${t('integrationForge')} · ${one.application.slice(0, -OF_FORGE.length)}`), one.agent, element('span', t(one.variables.includes(FORGE_TOKEN) ? 'channelGiven' : 'channelMissing'), `badge ${one.variables.includes(FORGE_TOKEN) ? 'succeeded' : ''}`), link(t('integrationSee'), '#secrets')])
-    const others = [...given(isOfAlerts, 'alertChannel', '#observability'), ...given(isOfJournals, 'logDrain', '#observability'), ...given(isOfTraces, 'traceDrain', '#observability'), ...zones, ...forges]
+    const others = [...given(isOfAlerts, 'alertChannel', '#observability'), ...given(isOfJournals, 'logDrain', '#observability'), ...given(isOfTraces, 'traceDrain', '#observability'), ...given(isOfAssistant, 'assistant', '#security'), ...zones, ...forges]
     return [
       ...channelTable(data, isOfEvents, act.setReceiver, 'eventReceiverNote', 'eventReceiver'),
       panel(t('eventReceivers'), table(t('eventReceivers'), ['destination', 'state', 'eventSignature', 'eventLast', 'agent'], receivers, 'eventNobody'), null, t('eventReceiversNote')),

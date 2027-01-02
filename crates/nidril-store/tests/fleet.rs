@@ -1,4 +1,7 @@
-use nidril_core::access::{Effect, Rule, Scope, Verb};
+use nidril_core::{
+    access::{Effect, Rule, Scope, Verb},
+    teams::Member,
+};
 use nidril_store::{Place, Store, StoreError};
 
 #[test]
@@ -78,4 +81,48 @@ fn an_enrolment_ends_on_its_date_and_a_rule_can_be_removed() {
     assert_eq!(store.remove_rule(&rule).unwrap(), 1);
     assert!(store.rules().unwrap().is_empty());
     std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn an_operator_who_is_removed_leaves_no_right_to_find_again() {
+    let path = std::env::temp_dir().join(format!("nidril-removed-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let rule = |principal: &str, effect, verb| Rule {
+        principal: principal.into(),
+        effect,
+        verb,
+        scope: Scope {
+            organisation: "home".into(),
+            ..Scope::default()
+        },
+        not_before: None,
+        expires_at: None,
+    };
+    let member = |principal: &str| Member {
+        organisation: "home".into(),
+        team: "helpers".into(),
+        principal: principal.into(),
+    };
+    let mut store = Store::open(&path).unwrap();
+    for name in ["helper", "ana"] {
+        store
+            .enrol_operator(name.as_bytes(), name, 100, None)
+            .unwrap();
+        store
+            .add_rule(&rule(name, Effect::Allow, Verb::Read))
+            .unwrap();
+        store
+            .add_rule(&rule(name, Effect::Deny, Verb::Deploy))
+            .unwrap();
+        store.add_member(&member(name)).unwrap();
+    }
+    store.revoke_operator("helper").unwrap();
+    assert_eq!(store.operators().unwrap(), [("ana".to_string(), 100)]);
+    assert_eq!(store.members().unwrap(), [member("ana")]);
+    let left = store.rules().unwrap();
+    assert_eq!(left.len(), 3);
+    assert!(left.contains(&rule("helper", Effect::Deny, Verb::Deploy)));
+    assert!(!left.contains(&rule("helper", Effect::Allow, Verb::Read)));
+    drop(store);
+    let _ = std::fs::remove_file(&path);
 }

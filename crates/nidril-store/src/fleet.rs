@@ -197,9 +197,18 @@ impl Store {
             .transpose()?)
     }
 
+    /// Their access and what they were allowed go together, so that nobody finds
+    /// it again under the same name. What they were denied stays denied.
     pub fn revoke_operator(&mut self, principal: &str) -> Result<(), StoreError> {
-        self.connection
-            .execute("DELETE FROM operators WHERE principal = ?1", [principal])?;
+        let allowed = word(&EFFECTS, Effect::Allow)?;
+        let tx = self.write()?;
+        tx.execute("DELETE FROM operators WHERE principal = ?1", [principal])?;
+        tx.execute("DELETE FROM members WHERE principal = ?1", [principal])?;
+        tx.execute(
+            "DELETE FROM rules WHERE principal = ?1 AND effect = ?2",
+            params![principal, allowed],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 

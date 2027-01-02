@@ -52,6 +52,26 @@ pkgs.testers.runNixOSTest {
     };
   };
 
+  # As installed: nobody chose a model, though one answers on this very host.
+  nodes.plain = {
+    imports = [ module ];
+    systemd.tmpfiles.rules = [
+      "d /var/lib/secrets 0700 root root -"
+      "f /var/lib/secrets/webhook 0600 root root - canary-in-a-secret-for-the-test"
+      "d /var/lib/model 0755 root root -"
+    ];
+    systemd.services.model = { wantedBy = [ "multi-user.target" ]; serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${model}"; };
+    services.nidril = {
+      enable = true;
+      controller.enable = true;
+      agent.enable = true;
+      executor = { enable = true; journals = [ "nidril-scan" ]; };
+      variables.enable = true;
+      servers.canary-open = server 8300 true;
+      vulnerabilities = { enable = true; scanner = "${scanner}"; database = "echo 2026-01-01"; };
+    };
+  };
+
   testScript = ''
     import json
 
@@ -122,5 +142,47 @@ pkgs.testers.runNixOSTest {
         scan()
         machine.fail(f"test -e {ANSWERS}/canary-inside")
         machine.succeed(f"test -s {ANSWERS}/canary-open")
+
+    def ask(action):
+        code = "import socket, sys; s = socket.socket(socket.AF_UNIX); s.connect('/run/nidril-executor/socket'); s.sendall(sys.argv[1].encode() + b'\\n'); print(s.makefile().read())"
+        return plain.succeed(f"runuser -u nidril-agent -- ${pkgs.python3}/bin/python3 -c \"{code}\" '{action}'").strip()
+
+    def give(value):
+        public = plain.succeed("sed -n 's/^key=//p' /var/lib/nidril-variables/status").strip()
+        sealed = plain.succeed(f"printf '%s' '{value}' | nidril-variables seal {public} host@assistant URL").strip()
+        said = ask(f"set host@assistant URL {sealed}")
+        assert said.startswith("ok"), said
+
+    plain.wait_for_unit("multi-user.target")
+    plain.wait_for_unit("nidril-executor.service")
+    plain.wait_for_open_port(11434)
+
+    with subtest("no model is asked until one is chosen, and the reports are there"):
+        plain.succeed("root=/var/lib/nidril-servers/canary-open/root; mkdir -p $root/1.0 && echo 1.0 >$root/1.0/package && ln -sfn 1.0 $root/current")
+        plain.succeed("systemctl start nidril-scan.service")
+        plain.succeed("systemctl start nidril-explain.service")
+        assert "CVE-2021-44906" in ask("vulnerabilities canary-open")
+        plain.fail("test -e /var/lib/model/asked")
+
+    with subtest("one action gives an assistant, and only root reads its key"):
+        give("http://127.0.0.1:11434/v1 a-model French the-key-of-the-model")
+        plain.wait_until_succeeds(f"test -s {ANSWERS}/canary-open", timeout=60)
+        plain.succeed("grep -q 'Bearer the-key-of-the-model' /var/lib/model/asked")
+        assert "<Because exposure=public" in ask("explanation canary-open")
+        plain.succeed("test $(stat -c %U:%a /var/lib/nidril-assistant/given) = root:600")
+
+    with subtest("outside, nothing leaves without https"):
+        give("http://model.example.org/v1 a-model French -")
+        plain.wait_until_succeeds("journalctl -u nidril-explain | grep -q 'outside and not in https'", timeout=60)
+
+    with subtest("one action takes it away, and neither a key nor an answer is left"):
+        give("http://127.0.0.1:11434/v1 a-model French the-key-of-the-model")
+        plain.wait_until_succeeds(f"grep -q the-key-of-the-model /var/lib/nidril-assistant/given && test -s {ANSWERS}/canary-open", timeout=60)
+        assert ask("unset host@assistant URL").startswith("ok")
+        plain.wait_until_succeeds("! ls /var/lib/nidril-explain/answers/* /var/lib/nidril-explain/asked/* 2>/dev/null", timeout=60)
+        plain.fail("grep -r the-key-of-the-model /var/lib/nidril-assistant /var/lib/nidril-explain /var/lib/nidril-variables")
+        plain.fail("journalctl | grep -q the-key-of-the-model")
+        plain.succeed("rm /var/lib/model/asked; systemctl start nidril-scan.service; systemctl start nidril-explain.service")
+        plain.fail("test -e /var/lib/model/asked")
   '';
 }

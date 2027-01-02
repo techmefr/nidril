@@ -45,7 +45,14 @@ pkgs.testers.runNixOSTest {
     };
     security.pki.certificateFiles = [ "${certificate}/cert.pem" ];
     networking.hosts."127.0.0.1" = [ "hooks.slack.com" "discord.com" "api.telegram.org" "push.test" ];
+    systemd.services.broken.serviceConfig = { Type = "oneshot"; ExecStart = "${pkgs.coreutils}/bin/false"; };
+    specialisation.quiet.configuration.services.nidril.alerts.off = [ "memory" "load" "failures" ];
     systemd.services.fragile.serviceConfig = { ExecStart = "${pkgs.coreutils}/bin/false"; };
+    # Without its secret, the site would fail, and that would be told.
+    systemd.tmpfiles.rules = [
+      "d /var/lib/blog-secrets 0700 root root -"
+      "f /var/lib/blog-secrets/webhook 0600 root root - a-webhook-secret-for-the-test"
+    ];
     services.nidril.enable = true;
     services.nidril.controller.enable = true;
     services.nidril.agent.enable = true;
@@ -133,6 +140,21 @@ pkgs.testers.runNixOSTest {
     host.fail("systemctl start --wait fragile.service")
     host.succeed(check)
     assert count("fragile does not stay up") == 1
+
+    # What goes wrong on any host is told without having been asked for.
+    host.succeed("systemctl reset-failed fragile; " + check)
+    usual = ["broken has failed", "only 3 % of the memory is left", "the processors have had more to do"]
+    host.fail("systemctl start broken.service")
+    host.succeed("printf 'MemTotal: 1000 kB\\nMemAvailable: 30 kB\\n' > /var/tmp/memory; echo '0.10 0.20 64.5 1/99 1' > /var/tmp/load")
+    host.succeed("mount --bind /var/tmp/memory /proc/meminfo; mount --bind /var/tmp/load /proc/loadavg; " + check + "; " + check)
+    for one in usual:
+        assert count(one) == 1, one
+    host.succeed("/run/current-system/specialisation/quiet/bin/switch-to-configuration test >&2")
+    host.succeed(check)
+    for one in usual:
+        assert count("over: " + one) == 1, one
+    host.fail("grep -qE 'memory|processors|broken' /var/lib/nidril-alerts/now")
+    host.succeed("umount /proc/meminfo /proc/loadavg; /run/booted-system/bin/switch-to-configuration test >&2; systemctl reset-failed; " + check)
 
     # The last publication that ended counts, and the one of a branch does not.
     board = "/var/lib/nidril-sites/blog/builds/board"

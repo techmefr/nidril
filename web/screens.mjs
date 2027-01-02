@@ -1441,6 +1441,24 @@ export function screens({ t, element, button, when, soon, act }) {
   const DAY_MS = 86_400_000
   const dayName = (day) => new Intl.DateTimeFormat(document.documentElement.lang, { weekday: 'short', timeZone: 'UTC' }).format(FIRST_MONDAY + ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].indexOf(day) * DAY_MS)
 
+  const usualPanel = (data) => {
+    const hosts = data.agents.map(({ agent }) => agent).filter((agent) => {
+      const { changes } = facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output)
+      return changes.includes('warn') && changes.includes('silence')
+    })
+    if (!hosts.length) return []
+    const rows = hosts.flatMap((agent) => {
+      const { quiet } = facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output)
+      return facts.USUAL_ALERTS.map((rule) => {
+        const isOff = quiet.includes(rule)
+        const verb = isOff ? 'usualOn' : 'usualOff'
+        const turn = button(t(verb), () => act.change({ name: t(`usual_${rule}`), agent }, `warn ${rule} ${isOff ? 'on' : 'off'}`, verb), 'quiet')
+        return [box('div', null, element('b', t(`usual_${rule}`)), element('small', t(`usual_${rule}Help`), 'muted block-text')), element('span', t(isOff ? 'usualIsOff' : 'usualIsOn'), `badge ${isOff ? 'unknown' : 'succeeded'}`), agent, turn]
+      })
+    })
+    return [panel(t('usualAlerts'), table(t('usualAlerts'), ['name', 'state', 'agent', 'commands'], rows), null, t('usualAlertsNote'))]
+  }
+
   const silencesPanel = (data) => {
     const now = Math.floor(Date.now() / 1000)
     const hosts = data.agents.map(({ agent }) => agent).filter((agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes.includes('silence'))
@@ -1485,6 +1503,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('chart', t('load'), percent(last.load), t('allMachines')), stat('data', t('memory'), percent(last.memory), t('allMachines')), stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length), stat('warning', t('levelBad'), String(down.length), t('board'))),
       ...channelPanel(data),
+      ...usualPanel(data),
       ...silencesPanel(data),
       probesPanel(data),
       ...signalsPanel(data),

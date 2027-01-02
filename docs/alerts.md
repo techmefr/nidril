@@ -19,6 +19,21 @@ With the brick `probes`, so is one that runs and has not answered three calls in
 (`missedCalls`), an [address elsewhere](bricks.md#availability) that is watched, and the
 certificate of one that ends soon.
 
+## Usual alerts
+
+Four things are told of any host without having been asked for:
+
+| Rule | When | Option |
+| --- | --- | --- |
+| `disk` | a disk of `disks` is 90 % full | `diskPercent` |
+| `memory` | less than 5 % of the memory is left | `memoryPercent` |
+| `load` | the load over fifteen minutes is above twice the processors | `loadPerCore` |
+| `failures` | a service of the system has failed | |
+
+Observability lists them and turns each off or back on, as does `warn memory off`, with
+the right to deploy the resource `alerts`. `services.nidril.alerts.off = [ "load" ];` does
+it in the configuration, and the console cannot undo that one.
+
 ## Disks
 
 Every hour, each disk is asked how it is (SMART), the arrays of Linux whether one of their disks

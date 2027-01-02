@@ -365,11 +365,12 @@ in
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion =
         builtins.match "[a-z][a-z0-9-]{0,18}" name != null
-        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "group" "status" "watch" "signal" "portal" "link" ]
+        && lib.elem app.kind [ "site" "node" "dockerfile" "compose" "database" "image" "brick" "firewall" "alerts" "group" "status" "watch" "signal" "portal" "link" ]
         && (app.kind != "signal" || (builtins.match "[1-9][0-9]{0,3}[mhd]" app.every != null && builtins.match "[0-9a-f]{64}" app.digest != null))
         && (app.kind != "link" || builtins.match "https?://[A-Za-z0-9._~%:/-]{1,200}" app.address != null)
         && (app.kind != "watch" || builtins.match "(https?|tcp)://[A-Za-z0-9._~%:/-]{1,200}" app.address != null)
         && (app.kind != "firewall" || name == "firewall")
+        && (app.kind != "alerts" || name == "alerts")
         && (app.kind != "database" || lib.elem (app.tool or null) [ null "mariadb" ])
         && (app.kind != "brick" || lib.elem app.tool (roles.${name} or [ ]))
         && (app.kind != "image" || (
@@ -383,7 +384,7 @@ in
         && (app.kind != "compose" || (
           builtins.isInt app.inner && app.inner > 0 && app.inner < 65536
           && builtins.match "[a-z0-9][a-z0-9_-]*" app.entry != null))
-        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "group" "status" "watch" "signal" "portal" "link" ] || (
+        && (lib.elem app.kind [ "database" "image" "brick" "firewall" "alerts" "group" "status" "watch" "signal" "portal" "link" ] || (
           (builtins.match "https://[A-Za-z0-9._/-]+" app.source != null || (app.source == "push" && cfg.push.enable))
           && lib.all (key: lib.isString key && builtins.match "[a-z0-9@.-]+ [A-Za-z0-9+/]+=*" key != null) (builtins.attrValues (app.keys or { }))
           && lib.all (digest: lib.isString digest && builtins.match "[0-9a-f]{64}" digest != null) (builtins.attrValues (app.hooks or { }))
@@ -589,7 +590,11 @@ in
       ++ map (name: "nidril-next-${name}") (builtins.attrNames (lib.filterAttrs (_: app: app.stages or null != null) (of "node")))
       ++ map (name: "nidril-past-${name}") (builtins.attrNames (lib.filterAttrs (_: app: app.pages or null != null) (of "node")));
     services.nidril.executor.managed = units;
-    services.nidril.alerts = { enable = lib.mkDefault true; applications = units; };
+    services.nidril.alerts = {
+      enable = lib.mkDefault true;
+      applications = units;
+      off = lib.concatMap (app: app.off) (builtins.attrValues (of "alerts"));
+    };
 
     services.nidril.databases = madeBy null;
     services.nidril.mariadb.databases = madeBy "mariadb";

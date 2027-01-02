@@ -31,6 +31,9 @@ impl Kind {
 
 /// The one entry that holds the ports opened from the console.
 const FIREWALL: &str = "firewall";
+/// The one entry that holds which usual alerts of the host are off.
+const ALERTS: &str = "alerts";
+const USUAL: [&str; 4] = ["disk", "memory", "load", "failures"];
 const SIGNIN: &str = "signin";
 const MOST_CIRCLES: usize = 8;
 const MOST_REDIRECTS: usize = 20;
@@ -485,6 +488,11 @@ pub enum Change {
     Port {
         number: u16,
         is_open: bool,
+    },
+    /// Tell a usual problem of the host, or stop doing so.
+    Warn {
+        rule: String,
+        is_on: bool,
     },
     /// Take what the tag of an image points to now.
     Update(String),
@@ -1185,6 +1193,10 @@ impl Change {
                 number,
                 is_open: *word == "open",
             }),
+            ["warn", rule, word @ ("on" | "off")] if USUAL.contains(rule) => Some(Self::Warn {
+                rule: (*rule).into(),
+                is_on: *word == "on",
+            }),
             ["use", role, tool] if is_brick(role, tool) => Some(Self::Use {
                 role: (*role).into(),
                 tool: (*tool).into(),
@@ -1294,6 +1306,7 @@ impl Change {
             | Self::Update(name)
             | Self::Remove(name) => name,
             Self::Port { .. } => FIREWALL,
+            Self::Warn { .. } => ALERTS,
         }
     }
 
@@ -1891,6 +1904,25 @@ impl Change {
                     apps.insert(FIREWALL.into(), json!({ "kind": FIREWALL, "ports": ports }));
                 }
             }
+            Self::Warn { rule, is_on } => {
+                if apps.get(ALERTS).is_some_and(|app| app["kind"] != ALERTS) {
+                    return Err("this name is already taken".into());
+                }
+                let mut off = quiet(&apps);
+                if off.contains(rule) != *is_on {
+                    return Err("this is already so".into());
+                }
+                off.retain(|one| one != rule);
+                if !is_on {
+                    off.push(rule.clone());
+                }
+                off.sort_unstable();
+                if off.is_empty() {
+                    apps.remove(ALERTS);
+                } else {
+                    apps.insert(ALERTS.into(), json!({ "kind": ALERTS, "off": off }));
+                }
+            }
             Self::Use { role, tool } => {
                 if apps.get(role).is_some_and(|app| app["kind"] != "brick") {
                     return Err("this name is already taken".into());
@@ -2072,12 +2104,26 @@ fn reached<'a>(apps: &'a mut Map<String, Value>, name: &str) -> Result<&'a mut V
         .ok_or_else(|| "no application declared under this name".into())
 }
 
+/// The usual alerts that are off.
+fn quiet(apps: &Map<String, Value>) -> Vec<String> {
+    apps.get(ALERTS)
+        .filter(|app| app["kind"] == ALERTS)
+        .and_then(|app| app["off"].as_array())
+        .map(|off| {
+            off.iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// What is declared, and how the last application of it ended.
 pub(crate) fn list(file: &Path) -> Result<String, String> {
     let apps = read(file)?;
     let mut lines: Vec<String> = apps
         .iter()
-        .filter(|(_, app)| app["kind"] != FIREWALL)
+        .filter(|(_, app)| app["kind"] != FIREWALL && app["kind"] != ALERTS)
         .map(|(name, app)| {
             let kind = app["kind"].as_str().unwrap_or("unknown");
             match app["tool"].as_str() {
@@ -2108,6 +2154,8 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["kind"] == SIGNAL)
             .filter_map(|(name, app)| Some(format!("signal={name} {}", app["every"].as_str()?))),
     );
+    let off = quiet(&apps);
+    lines.extend((!off.is_empty()).then(|| format!("quiet={}", off.join(","))));
     lines.extend(
         apps.iter()
             .filter(|(_, app)| app["signin"] == true)
@@ -2483,6 +2531,9 @@ impl fmt::Display for Change {
             }
             Self::Port { number, is_open } => {
                 write!(f, "{} {number}", if *is_open { "open" } else { "close" })
+            }
+            Self::Warn { rule, is_on } => {
+                write!(f, "warn {rule} {}", if *is_on { "on" } else { "off" })
             }
             Self::Use { role, tool } => write!(f, "use {role} {tool}"),
             Self::Database(name) => write!(f, "create database {name}"),

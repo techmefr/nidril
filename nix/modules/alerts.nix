@@ -4,6 +4,7 @@
 let
   cfg = config.services.nidril.alerts;
   work = "/var/lib/nidril-alerts";
+  isOn = rule: !lib.elem rule cfg.off;
   channel = "${work}/channel";
   published = lib.mapAttrs (name: _: "/var/lib/nidril-servers/${name}") config.services.nidril.servers
     // lib.mapAttrs (name: _: "/var/lib/nidril-sites/${name}") config.services.nidril.sites;
@@ -120,10 +121,28 @@ let
         failed) problem ${lib.escapeShellArg "publication ${name}"} ${lib.escapeShellArg "the last publication of ${name} failed, the one before stays online"} ;;
       esac
     '') published)}
-    for path in ${lib.escapeShellArgs cfg.disks}; do
+    for path in ${lib.escapeShellArgs (lib.optionals (isOn "disk") cfg.disks)}; do
       used=$(df --output=pcent "$path" | tail -1 | tr -dc 0-9)
       [ "''${used:-100}" -lt ${toString cfg.diskPercent} ] || problem "disk $path" "disk $path is ''${used:-unreadable} % full"
     done
+    ${lib.optionalString (isOn "memory") ''
+      left=$(awk '$1 == "MemTotal:" { all = $2 } $1 == "MemAvailable:" { free = $2 } END { if (all) print int(100 * free / all) }' /proc/meminfo)
+      [ "''${left:-100}" -ge ${toString cfg.memoryPercent} ] || problem memory "only $left % of the memory is left"
+    ''}
+    ${lib.optionalString (isOn "load") ''
+      # The one of the last quarter of an hour: a build that ends is no news.
+      if awk -v cores="$(nproc --all)" '{ exit !($3 > cores * ${toString cfg.loadPerCore}) }' /proc/loadavg; then
+        problem load "the processors have had more to do than they can for a quarter of an hour"
+      fi
+    ''}
+    ${lib.optionalString (isOn "failures") ''
+      # What is told above, or by its own word, is not told twice.
+      while read -r unit _; do
+        name=''${unit%.service}
+        case "$name" in nidril-alerts* | nidril-backup* | nidril-next-* | nidril-past-*) continue ;; esac
+        [ -e "$now/$(printf 'unit %s' "$name" | tr '/ ' '__')" ] || problem "unit $name" "$name has failed"
+      done < <(systemctl list-units --all --plain --no-legend --state=failed)
+    ''}
     ${lib.optionalString config.services.nidril.disks.enable ''
       while read -r kind name state why _; do
         case "$state" in
@@ -239,6 +258,9 @@ in
     schedule = lib.mkOption { type = lib.types.str; default = "*:0/5"; };
     units = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; example = [ "nginx" ]; };
     disks = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ "/" ]; };
+    off = lib.mkOption { type = lib.types.listOf (lib.types.enum [ "disk" "memory" "load" "failures" ]); default = [ ]; description = "Usual alerts that are not sent. The console adds to these."; };
+    memoryPercent = lib.mkOption { type = lib.types.ints.between 1 99; default = 5; description = "Share of the memory still available below which it is a problem."; };
+    loadPerCore = lib.mkOption { type = lib.types.ints.positive; default = 2; description = "Load over fifteen minutes, for each processor, above which it is a problem."; };
     diskPercent = lib.mkOption { type = lib.types.ints.between 1 100; default = 90; };
     certificates = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; example = [ "/var/lib/acme/example.org/cert.pem" ]; };
     errorPercent = lib.mkOption { type = lib.types.nullOr (lib.types.ints.between 1 100); default = 5; description = "Share of answers in 5xx over the last ten minutes, for an application whose requests are counted."; };

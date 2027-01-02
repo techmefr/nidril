@@ -496,7 +496,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,public\n"
         ),
         "{told}"
     );
@@ -633,7 +633,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1565,5 +1565,32 @@ fn a_task_from_elsewhere_is_waited_for_by_the_digest_of_its_address() {
     assert!("create signal other 24h secret".parse::<Action>().is_err());
     run(&host, "remove night-copy").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("night-copy"));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_usual_alert_of_the_host_is_turned_off_and_back_on() {
+    let (file, host) = lab("usual");
+    assert!(run(&host, "warn memory on").is_err());
+    run(&host, "warn memory off").unwrap();
+    run(&host, "warn load off").unwrap();
+    assert!(run(&host, "warn load off").is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("quiet=load,memory"), "{told}");
+    assert!(!told.contains("alerts alerts"), "{told}");
+    run(&host, "warn memory on").unwrap();
+    run(&host, "warn load on").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("quiet="));
+    for wrong in [
+        "warn",
+        "warn memory",
+        "warn cpu off",
+        "warn memory maybe",
+        "warn load off now",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    run(&host, "create database alerts").unwrap();
+    assert!(run(&host, "warn load off").is_err());
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

@@ -810,3 +810,9 @@ test('a task from elsewhere is late once its time has passed, and never said to 
   const told = facts.declared('copy signal\nsignal=copy 24h\nshop node')
   assert.deepEqual([told.signals, told.items.map(({ name }) => name)], [['copy'], ['shop']])
 })
+
+test('the usual alerts that are off are told, and nothing else is taken for one', () => {
+  const told = facts.declared('shop node\nquiet=load,other,memory')
+  assert.deepEqual([told.quiet, told.items.length], [['load', 'memory'], 1])
+  assert.deepEqual(facts.declared(undefined).quiet, [])
+})

@@ -159,6 +159,16 @@ let
         esac
       done < <(grep -E '^(disk|array|volume) ' /var/lib/nidril-disks/status 2>/dev/null)
     ''}
+    ${lib.optionalString config.services.nidril.support.enable ''
+      while read -r _ state what version until who; do
+        since=", since $until"
+        [ "$until" != - ] || since=
+        case "$state" in
+          ended) problem "support ended $what $until $who" "$what $version no longer receives security fixes$since ($who): move to a later version" ;;
+          ending) problem "support ending $what $until $who" "$what $version receives security fixes until $until ($who): plan its update" ;;
+        esac
+      done < <(grep '^item ' /var/lib/nidril-support/status 2>/dev/null)
+    ''}
     ${lib.optionalString (config.services.nidril.nas != { }) ''
       for told in /var/lib/nidril-nas/*; do
         [ -f "$told" ] || continue

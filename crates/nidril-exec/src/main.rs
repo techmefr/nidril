@@ -10,7 +10,7 @@ use std::{
 const USAGE: &str =
     "usage: nidril-executor recipe <name> <source> <branch> < nidril.json
        nidril-executor procfile <name> <source> <branch> < Procfile, a zero byte, package.json
-       nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:vouch|:disks=<directory>|:nas=<directory>|:proposals=<directory>|:space=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:silences=<directory>|:signals=<directory>|:network=<directory>|:domains=<directory>|:found=<directory>|:takes=<directory>|:uplink=<directory>|:mesh=<directory>|:welcome|:rules=<socket>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:shares=<name>,<name>...|:open=<port>,<port>...";
+       nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:vouch|:disks=<directory>|:nas=<directory>|:proposals=<directory>|:space=<directory>|:accounts=<directory>|:support=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:events=<directory>|:files=<directory>|:mail=<directory>|:silences=<directory>|:signals=<directory>|:network=<directory>|:domains=<directory>|:found=<directory>|:takes=<directory>|:uplink=<directory>|:mesh=<directory>|:welcome|:rules=<socket>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:shares=<name>,<name>...|:open=<port>,<port>...";
 
 /// A file or two, each no longer than what a recipe may be.
 const MOST_READ: u64 = 5 * proposal::MOST_BYTES;
@@ -44,6 +44,7 @@ const AUDIT: &str = ":audit=";
 const DISKS: &str = ":disks=";
 const SPACE: &str = ":space=";
 const ACCOUNTS: &str = ":accounts=";
+const SUPPORT: &str = ":support=";
 const VARIABLES: &str = ":variables=";
 const GUARD: &str = ":guard=";
 const UPDATES: &str = ":updates=";
@@ -120,6 +121,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (accounts, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(ACCOUNTS));
+    let (support, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(SUPPORT));
     let (variables, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(VARIABLES));
@@ -335,6 +339,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = accounts.first().and_then(|d| d.strip_prefix(ACCOUNTS)) {
         executor = executor.with_accounts(PathBuf::from(directory));
+    }
+    if let Some(directory) = support.first().and_then(|d| d.strip_prefix(SUPPORT)) {
+        executor = executor.with_support(PathBuf::from(directory));
     }
     if let Some(directory) = variables.first().and_then(|d| d.strip_prefix(VARIABLES)) {
         executor = executor.setting(PathBuf::from(directory));

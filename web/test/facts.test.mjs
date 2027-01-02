@@ -672,6 +672,18 @@ test('the worst disk comes first, and an old reading vouches for none', () => {
   assert.equal(facts.disks(undefined, 1), null)
 })
 
+test('what no longer receives fixes comes first, and nothing unknown is said to be fine', () => {
+  const output = 'at=1000\ntable=900\nold=yes\ntotal=7\nunread=wiki,stock\nitem supported nuxt 4.2.1 - blog\nitem supported debian 12 2028-06-30 shop\nitem unknown system - - box\nitem ending nextjs 15.1.2 2027-01-31 shop\nitem ended node 20.19.1 2026-04-30 shop\nitem odd thing 1 - shop\nitem short'
+  const read = facts.support(output, 1060)
+  assert.deepEqual([read.at, read.table, read.isTableOld, read.unread, read.left], [1000, 900, true, ['wiki', 'stock'], 1])
+  assert.deepEqual(read.items.map((one) => [one.name, one.version, one.state]), [['Node.js', '20.19.1', 'ended'], ['Next.js', '15.1.2', 'ending'], [null, null, 'unknown'], ['thing', '1', 'unknown'], ['Nuxt', '4.2.1', 'supported'], ['Debian', '12', 'supported']])
+  assert.deepEqual([read.items[0].until, read.items[4].until], [Date.UTC(2026, 3, 30) / 1000, null])
+  assert.deepEqual(facts.support(output, 1000 + 86401).items.map((one) => one.state), ['ended', 'ending', 'unknown', 'unknown', 'unknown', 'unknown'])
+  assert.equal(facts.support(undefined, 1), null)
+  assert.ok(facts.measures('web-1', 'support=on').some(({ action }) => action === 'support'))
+  assert.ok(!facts.measures('web-1', 'audit=on').some(({ action }) => action === 'support'))
+})
+
 test('each key is told with its account, and what makes it doubtful', () => {
   const output = 'at=9\naccount root 0 locked root yes\nkey root ED25519 256 SHA256:a full configuration 5 laptop\nkey root RSA 2048 SHA256:b limited hand - -\nkey root unknown - - - - -\naccount ana 1000 odd - no'
   const { at, accounts: [root, ana] } = facts.accounts(output)

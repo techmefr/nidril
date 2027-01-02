@@ -1,0 +1,55 @@
+#!/bin/sh
+# Write again the table of the dates until which each system, language and
+# framework receives security fixes, from https://endoflife.date:
+#   scripts/support-dates >nix/support/dates
+# Read what changed before keeping it. No host runs this.
+set -eu
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# <name here> <name there>, a system under the ID of its /etc/os-release.
+while read -r name product; do
+  curl -fsS --proto '=https' -m 30 --retry 4 --retry-all-errors "https://endoflife.date/api/$product.json" >"$work/read"
+  jq -er --arg name "$name" '.[] | "\($name) \(.cycle) \(if .eol == false then "-" elif .eol == true then "past" else .eol end)"' "$work/read" >>"$work/dates"
+done <<LIST
+nixos nixos
+debian debian
+ubuntu ubuntu
+alpine alpine-linux
+fedora fedora
+rocky rocky-linux
+almalinux almalinux
+rhel rhel
+centos centos
+centos centos-stream
+ol oracle-linux
+amzn amazon-linux
+opensuse-leap opensuse
+node nodejs
+python python
+php php
+ruby ruby
+postgresql postgresql
+mariadb mariadb
+mysql MySQL
+redis redis
+valkey valkey
+nextjs nextjs
+nuxt nuxt
+angular angular
+laravel laravel
+symfony symfony
+django django
+rails rails
+LIST
+
+cat <<HEAD
+# Until when each version receives security fixes, from https://endoflife.date.
+# The free support of who makes it, not one that is paid for; for Debian, its long
+# term support. "-": no end is announced; "past": it ended, on a day not told.
+# Written again by scripts/support-dates.
+date $(date -u +%F)
+HEAD
+# The last word on a version told twice is the later date.
+sort -k1,1 -k2,2Vr -k3,3r "$work/dates" | awk '!seen[$1 " " $2]++'

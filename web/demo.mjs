@@ -42,6 +42,7 @@ const DATA = {
     { id: 43, agent: 'web-1', action: 'disks', key: 'aq', state: 'succeeded' },
     { id: 57, agent: 'web-1', action: 'nas grenier', key: 'nas', state: 'succeeded' },
     { id: 44, agent: 'web-1', action: 'accounts', key: 'ar', state: 'succeeded' },
+    { id: 70, agent: 'web-1', action: 'support', key: 'support', state: 'succeeded' },
     { id: 45, agent: 'web-1', action: 'system', key: 'as', state: 'succeeded' },
     { id: 46, agent: 'web-1', action: 'uses openssl', key: 'at', state: 'succeeded' },
     { id: 47, agent: 'web-1', action: 'scripts', key: 'au', state: 'succeeded' },
@@ -130,6 +131,7 @@ const DATA = {
 }
 
 const OUTPUTS = {
+  70: `at=${NOW - 900}\ntable=${NOW - 30 * 86400}\nold=no\ntotal=7\nunread=\nitem ended node 20.19.1 2026-04-30 shop\nitem ending nextjs 15.1.2 ${new Date((NOW + 40 * 86400) * 1000).toISOString().slice(0, 10)} shop\nitem unknown wolfi 20230201 - wiki\nitem supported nuxt 4.2.1 - blog\nitem supported nixos 26.11 2027-06-30 host\nitem supported debian 12 2028-06-30 wiki\nitem supported postgresql 17.7 2029-11-08 host`,
   63: 'stock node\nmesh mesh\nmeshed=10.91.0.2\npeer=web-1 10.91.0.1\nserved=stock 28600 web-1',
   61: `key=aGVsbG8gZnJvbSB0aGUgc2FtcGxlIGhvc3Qga2V5ISE=\nendpoint=example.org:51821\naddress=10.91.0.1\npeer web-2 10.91.0.2 ${NOW - 40}`,
   62: `key=aGVsbG8gZnJvbSB0aGUgb3RoZXIgaG9zdCBrZXkgISE=\nendpoint=two.example.org:51821\naddress=10.91.0.2\npeer web-1 10.91.0.1 ${NOW - 40}`,

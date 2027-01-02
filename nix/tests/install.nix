@@ -63,6 +63,8 @@ pkgs.testers.runNixOSTest {
         "nidril-found.timer",
         "nidril-space.service",
         "nidril-space.timer",
+        "nidril-support.service",
+        "nidril-support.timer",
     ], units(all)
     assert accounts(all) == ["nidril", "nidril-agent", "nidril-controller"], accounts(all)
 

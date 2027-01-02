@@ -202,6 +202,10 @@ clean-up would give back (`free <script> <days> <bytes>`). See [scripts](scripts
 `accounts`, with the same right, tells which accounts open a session and which SSH keys they accept:
 type, fingerprint, limits, origin and last use. See [the settings of a host](hardening.md#who-can-enter).
 
+`support`, with the same right, tells until when each system, language and framework receives security
+fixes: `item <state> <name> <version> <date> <application or host>`, where the state is `ended`, `ending`,
+`supported` or `unknown`. See [end of support](vulnerabilities.md#end-of-support).
+
 `uses <name>`, with the right on `vulnerabilities`, tells which applications hold a component whose
 name holds this text, 60 at most, after their total.
 

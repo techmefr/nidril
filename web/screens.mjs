@@ -1876,6 +1876,35 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('hostAccounts'), box('div', null, table(t('hostAccounts'), ['account', 'accountPassword', 'accountKeys', 'seen', 'agent'], people, 'noAccount'), table(t('accountKeys'), ['accountKey', 'account', 'keyType', 'keyReach', 'keyLast', 'agent'], keys, 'hostNoKey')), null, t('hostAccountsNote'))]
   }
 
+  const SUPPORT_BADGES = { ended: 'failed', ending: 'awaiting_approval', unknown: 'unknown', supported: 'succeeded' }
+  const supportPanel = (data) => {
+    const now = Date.now() / 1000
+    const day = (at) => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'medium', timeZone: 'UTC' }).format(at * 1000)
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const read = facts.support(data.readings.get(facts.readingKey(agent, 'support'))?.output, now)
+      return read ? [{ agent, ...read }] : []
+    })
+    if (!hosts.length) return []
+    const untilOf = (one) => {
+      if (one.until !== null) return day(one.until)
+      return one.state === 'supported' ? t('supportUndated') : '—'
+    }
+    const rows = hosts.flatMap(({ agent, at, items }) => items.map((one) => [
+      element('span', t(`support_${one.state}`), `badge ${SUPPORT_BADGES[one.state]}`),
+      box('div', null, element('b', one.name ?? t('hostSystem')), element('small', shown(one.version), 'muted block-text')),
+      untilOf(one),
+      one.holder === 'host' ? t('hostSystem') : one.holder,
+      when(at),
+      agent,
+    ]))
+    const told = hosts.flatMap(({ agent, table, isTableOld, unread, left }) => [
+      ...(isTableOld && table !== null ? [element('p', `${agent} : ${t('supportOld').replace('{date}', day(table))}`, 'notice')] : []),
+      ...(unread.length ? [element('p', `${agent} : ${t('supportUnread').replace('{names}', unread.join(', '))}`, 'notice calm')] : []),
+      ...(left > 0 ? [element('p', `${agent} : ${t('sysMore').replace('{count}', String(left))}`, 'notice calm')] : []),
+    ])
+    return [panel(t('support'), box('div', null, ...told, table(t('support'), ['state', 'supportWhat', 'untilDate', 'service', 'seen', 'agent'], rows, 'noMatch')), null, t('supportNote'))]
+  }
+
   const spacePanels = (data) => {
     const hosts = data.agents.flatMap(({ agent }) => {
       const one = facts.space(data.readings.get(facts.readingKey(agent, 'space'))?.output)
@@ -1961,7 +1990,7 @@ export function screens({ t, element, button, when, soon, act }) {
     const mayDecide = (agent) => facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).canDecide
     const scanners = data.rows.filter((row) => row.unit === SCAN && row.managed)
     const scan = scanners.map((row) => button(scanners.length > 1 ? `${t('scanNow')} · ${row.agent}` : t('scanNow'), () => act.change(row, `start ${SCAN}`, 'scanNow'), 'primary'))
-    if (!reports.length) return [...hardeningPanel(data), ...accountsPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan), ...assistantPanel(data)]
+    if (!reports.length) return [...hardeningPanel(data), ...supportPanel(data), ...accountsPanel(data), element('p', t(scanners.length ? 'neverScanned' : 'scanOff'), 'notice calm'), box('div', 'actions', ...scan), ...assistantPanel(data)]
     const isImage = (item) => data.rows.some((row) => row.agent === item.agent && row.name === item.name && row.kind === 'image')
     const many = (level) => String(items.filter((item) => item.urgency === level).length)
     const matching = items.filter((item) => act.matches([item.id, item.package, item.name, item.agent]))
@@ -1990,6 +2019,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('warning', t('urgency_now'), many('now'), t('urgencyNowNote')), stat('bell', t('urgency_soon'), many('soon'), t('urgencySoonNote')), stat('shield', t('exploited'), String(items.filter((item) => item.isExploited).length), t('whyExploited'))),
       ...hardeningPanel(data),
+      ...supportPanel(data),
       ...accountsPanel(data),
       ...(reports.some((one) => one.hidesExploited) ? [element('p', t('hidesExploited'), 'notice')] : []),
       searchBar(t('search'), matching.length, ...scan),

@@ -213,6 +213,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      support = import ./nix/tests/support.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       disks = import ./nix/tests/disks.nix {
         inherit pkgs;
         module = self.nixosModules.default;

@@ -52,6 +52,12 @@ disk that sleeps is not woken. Observability shows it, and an alert names the di
 
 `services.nidril.disks.enable = false` stops it.
 
+## End of support
+
+A system, a language or a framework that no longer receives security fixes is told, and so is one
+whose last fixes come within three months, with the date. See
+[end of support](vulnerabilities.md#end-of-support).
+
 ## Where it is told
 
 Recognised by its address:

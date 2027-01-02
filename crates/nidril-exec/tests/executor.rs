@@ -398,6 +398,21 @@ fn a_report_is_shown_from_its_start_in_whole_lines() {
     assert!(run("accounts").is_err());
     assert!("accounts root".parse::<Action>().is_err());
 
+    fs::write(
+        dir.join("status"),
+        "at=1\nitem ended node 20.1.0 2026-04-30 shop\n",
+    )
+    .unwrap();
+    let dated = Executor::new([]).unwrap().with_support(dir.clone());
+    let asked = |text: &str| dated.execute(&text.parse().unwrap());
+    assert_eq!(
+        asked("support").unwrap(),
+        "at=1\nitem ended node 20.1.0 2026-04-30 shop"
+    );
+    assert!(asked("capabilities").unwrap().ends_with("\nsupport=on"));
+    assert!(run("support").is_err());
+    assert!("support node".parse::<Action>().is_err());
+
     let walled = Executor::new([]).unwrap().walled(dir.clone());
     assert!(walled.execute(&"firewall".parse().unwrap()).is_ok());
     assert!(run("firewall").is_err());

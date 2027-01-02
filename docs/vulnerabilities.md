@@ -51,6 +51,39 @@ The same list is kept as a CycloneDX document (an SBOM) in
 `/var/lib/nidril-scan/documents/<name>.cdx.json`, which only root can read, for whoever asks
 for it. `services.nidril.vulnerabilities.components = false` turns this off.
 
+## End of support
+
+A version without a known flaw today is a risk once nobody corrects it. Every hour, the
+host compares its system, languages, databases and frameworks to a table of dates, and the
+Security screen shows each one, the most urgent first:
+
+| State | Meaning |
+| --- | --- |
+| `ended` | no more security fixes, since that date |
+| `ending` | the last fixes come within three months (`services.nidril.support.days`) |
+| `unknown` | the table does not have this version, or an image does not say its system |
+| `supported` | fixes still come, until that date or with no end announced |
+
+The [alerts](alerts.md) tell the first two. An unknown version is never said to be fine.
+
+| Read from | What |
+| --- | --- |
+| the running system | NixOS, Node.js, Python, PHP, Ruby, PostgreSQL, MariaDB, MySQL, Redis, Valkey |
+| the configuration | the Node.js that runs each application |
+| what each application is made of, listed above | the system of an image, the same languages and databases, Next.js, Nuxt, Angular, Laravel, Symfony, Django, Rails |
+
+Without the last one, the applications that were not looked at are named. What a
+distribution packages itself, such as the Python of Debian, follows that distribution and is
+not shown apart.
+
+The dates are those of [endoflife.date](https://endoflife.date), written in
+`nix/support/dates` with the day they were read: a host asks nothing of the network. After
+six months without a newer table, the console says so, and a version with no end announced
+becomes `unknown`. `services.nidril.support.table` gives another one. Support that is paid
+for is not counted; the long term support of Debian is.
+
+`services.nidril.support.enable = false` stops it.
+
 ## Who can reach it
 
 The same flaw does not have the same urgency everywhere. Each report says who can

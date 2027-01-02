@@ -131,6 +131,8 @@ pub enum Action {
     Space,
     /// Who can open a session on this host, and with which keys.
     Accounts,
+    /// Until when what runs here receives security fixes.
+    Support,
     /// What the firewall lets in.
     Firewall,
     /// What is backed up, when, and whether it was restored.
@@ -358,6 +360,7 @@ impl FromStr for Action {
             ["disks"] => Ok(Self::Disks),
             ["space"] => Ok(Self::Space),
             ["accounts"] => Ok(Self::Accounts),
+            ["support"] => Ok(Self::Support),
             ["firewall"] => Ok(Self::Firewall),
             ["backups"] => Ok(Self::Backups),
             ["restore", name, what] if is_name(name) && is_restorable(what) => Ok(Self::Restore {
@@ -506,6 +509,7 @@ impl fmt::Display for Action {
             Self::Disks => f.write_str("disks"),
             Self::Space => f.write_str("space"),
             Self::Accounts => f.write_str("accounts"),
+            Self::Support => f.write_str("support"),
             Self::Firewall => f.write_str("firewall"),
             Self::Backups => f.write_str("backups"),
             Self::Restore { name, what } => write!(f, "restore {name} {what}"),
@@ -600,6 +604,7 @@ pub struct Executor {
     disks: Option<PathBuf>,
     space: Option<PathBuf>,
     accounts: Option<PathBuf>,
+    support: Option<PathBuf>,
     firewall: Option<PathBuf>,
     backups: Option<PathBuf>,
     databases: Option<PathBuf>,
@@ -666,6 +671,7 @@ impl Executor {
             disks: None,
             space: None,
             accounts: None,
+            support: None,
             firewall: None,
             backups: None,
             databases: None,
@@ -817,6 +823,12 @@ impl Executor {
     /// Show who can open a session on this host, kept in this directory.
     pub fn with_accounts(mut self, results: PathBuf) -> Self {
         self.accounts = Some(results);
+        self
+    }
+
+    /// Show until when what runs here receives security fixes, kept in this directory.
+    pub fn with_support(mut self, results: PathBuf) -> Self {
+        self.support = Some(results);
         self
     }
 
@@ -1408,6 +1420,7 @@ impl Executor {
             + self.found.as_ref().map_or("", |_| "\nfound=on")
             + self.rules.as_ref().map_or("", |_| "\nrules=on\ndraws=on")
             + self.accounts.as_ref().map_or("", |_| "\naccounts=on")
+            + self.support.as_ref().map_or("", |_| "\nsupport=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
             + self.databases.as_ref().map_or("", |_| "\ndatabases=on")
@@ -1487,6 +1500,7 @@ impl Executor {
             }
             Action::Space => return Self::report(self.space.as_deref(), STATUS),
             Action::Accounts => return Self::report(self.accounts.as_deref(), STATUS),
+            Action::Support => return Self::report(self.support.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
             Action::Backups => return Self::report(self.backups.as_deref(), STATUS),
             Action::Restore { name, .. } => {
@@ -1631,6 +1645,7 @@ impl Executor {
             | Action::Adopt { .. }
             | Action::Silence(_)
             | Action::Accounts
+            | Action::Support
             | Action::Firewall
             | Action::Backups
             | Action::Restore { .. }

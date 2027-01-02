@@ -1064,3 +1064,60 @@ textarea.masked {
   font-family: monospace;
   -webkit-text-security: disc;
 }
+
+/* On a phone a row is a card, each value under the name of its column. */
+@media (max-width: 48rem) {
+  .scroll,
+  .board {
+    max-height: none;
+    overflow: visible;
+  }
+  .scroll :is(table, tbody, tr, th, td) {
+    display: block;
+  }
+  .scroll thead {
+    display: none;
+  }
+  .scroll tbody tr {
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .scroll tbody :is(th, td),
+  #screen .scroll tbody :is(th, td) {
+    min-width: 0;
+    padding: 0.25rem 1rem;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .scroll tbody :is(th, td):empty {
+    display: none;
+  }
+  .scroll td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  td .actions {
+    min-width: 0;
+  }
+  td button {
+    margin-block: 0.25rem;
+  }
+  #screen :is(th, td, li, dd, h3) a,
+  #screen a.quiet,
+  #screen summary {
+    display: inline-flex;
+    align-items: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  #screen summary {
+    display: flex;
+  }
+  #screen .project-services a {
+    min-width: 2.75rem;
+    justify-content: center;
+  }
+}

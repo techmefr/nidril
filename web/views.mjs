@@ -93,8 +93,8 @@ export function usage(agents) {
 export function alerts(agents, jobs, seen = []) {
   const places = new Map(agents.map((agent) => [agent.agent, agent.place?.environment]))
   const list = []
-  const add = (id, level, event, resource, agent, job) =>
-    list.push({ id, level, event, resource, environment: places.get(agent), job })
+  const add = (id, level, event, resource, agent, job, unit) =>
+    list.push({ id, level, event, resource, environment: places.get(agent), job, agent, unit })
   for (const agent of agents) {
     if (!agent.online) add(`offline:${agent.agent}:${agent.seen_at}`, 'attention', 'alertOffline', agent.agent, agent.agent)
     const free = Number(agent.inventory?.disk_free_percent || 100)
@@ -103,7 +103,7 @@ export function alerts(agents, jobs, seen = []) {
   }
   const EVENTS = { unknown: ['verify', 'alertUnknown'], awaiting_approval: ['verify', 'alertApproval'], failed: ['attention', 'alertFailed'] }
   for (const agent of agents)
-    for (const unit of crashed(agent)) add(`unit:${agent.agent}:${unit}`, 'attention', 'boardCrashed', `${unit} · ${agent.agent}`, agent.agent)
+    for (const unit of crashed(agent)) add(`unit:${agent.agent}:${unit}`, 'attention', 'boardCrashed', `${unit} · ${agent.agent}`, agent.agent, undefined, unit)
   for (const job of jobs) {
     if (!EVENTS[job.state]) continue
     const [level, event] = EVENTS[job.state]

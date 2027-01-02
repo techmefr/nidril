@@ -135,6 +135,7 @@ export function screens({ t, element, button, when, soon, act }) {
       box('tr', null, ...cells.map((value, index) => {
         const cell = element(index ? 'td' : 'th')
         if (!index) cell.scope = 'row'
+        else if (columns[index]) cell.dataset.label = t(columns[index])
         cell.append(value)
         return cell
       })),

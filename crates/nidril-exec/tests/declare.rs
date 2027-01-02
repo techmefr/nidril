@@ -496,7 +496,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect,public\n"
         ),
         "{told}"
     );
@@ -633,7 +633,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,scrape,rule,indicate,protect\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -2051,4 +2051,38 @@ fn changes_made_together_are_all_written_or_none_is() {
     );
     assert!(run(&executor, &taken).is_err());
     assert_eq!(run(&executor, "declared").unwrap(), declared);
+}
+
+#[test]
+fn what_is_protected_is_neither_removed_nor_written_over() {
+    const REFUSAL: &str = "this is protected: lift the protection first";
+    let (file, _) = lab("protect");
+    let nowhere = file.with_file_name("nowhere");
+    let host = Executor::new([])
+        .unwrap()
+        .declaring(file)
+        .saved(nowhere.clone())
+        .lending(nowhere);
+    run(&host, "create database shop").unwrap();
+    assert!(run(&host, "protect other").is_err());
+    assert!(run(&host, "unprotect shop").is_err(), "already so");
+    run(&host, "protect shop").unwrap();
+    assert!(run(&host, "protect shop").is_err(), "already so");
+    assert!(run(&host, "declared").unwrap().contains("protected=shop"));
+    for refused in ["remove shop", "restore shop 1a2b3c4d", "load shop shop.sql"] {
+        assert_eq!(run(&host, refused).unwrap_err(), REFUSAL, "{refused}");
+    }
+    assert_ne!(run(&host, "restore other 1a2b3c4d").unwrap_err(), REFUSAL);
+    run(&host, "unprotect shop").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("protected="));
+    assert_ne!(run(&host, "load shop shop.sql").unwrap_err(), REFUSAL);
+    run(&host, "remove shop").unwrap();
+    for bad in [
+        "protect",
+        "protect shop now",
+        "protect Shop",
+        "unprotect ../shop",
+    ] {
+        assert!(bad.parse::<Action>().is_err(), "{bad}");
+    }
 }

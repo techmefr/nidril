@@ -17,6 +17,7 @@ use std::{
 };
 
 /// Where ports of declared applications start: two for each.
+const PROTECTED: &str = "this is protected: lift the protection first";
 const FIRST_PORT: u64 = 8600;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -478,6 +479,11 @@ pub enum Change {
         name: String,
         label: String,
         digest: Option<String>,
+    },
+    /// Neither removed, restored over nor loaded into, until this is lifted.
+    Protect {
+        name: String,
+        is_protected: bool,
     },
     /// What bears the same label is published together.
     Label {
@@ -1212,6 +1218,10 @@ impl Change {
                 label: (*label).into(),
                 digest: None,
             }),
+            [verb @ ("protect" | "unprotect"), name] if is_name(name) => Some(Self::Protect {
+                name: (*name).into(),
+                is_protected: *verb == "protect",
+            }),
             ["label", name, "none"] if is_name(name) => Some(Self::Label {
                 name: (*name).into(),
                 labels: Vec::new(),
@@ -1574,6 +1584,7 @@ impl Change {
             | Self::Mount { name, .. }
             | Self::Hook { name, .. }
             | Self::Label { name, .. }
+            | Self::Protect { name, .. }
             | Self::Recipe { name, .. }
             | Self::Header { name, .. }
             | Self::Maintain { name, .. }
@@ -1697,7 +1708,19 @@ impl Change {
                     change.apply(apps, allowed)?;
                 }
             }
+            Self::Protect { name, is_protected } => {
+                let app = apps
+                    .get_mut(name)
+                    .ok_or("nothing declared under this name")?;
+                if (app["protected"] == true) == *is_protected {
+                    return Err("this is already so".into());
+                }
+                app["protected"] = json!(is_protected);
+            }
             Self::Remove(name) => {
+                if apps.get(name).is_some_and(|app| app["protected"] == true) {
+                    return Err(PROTECTED.into());
+                }
                 if name == SIGNIN && apps.values().any(|app| app["signin"] == true) {
                     return Err("applications still ask for this sign-in".into());
                 }
@@ -2675,6 +2698,15 @@ fn free_port(apps: &Map<String, Value>) -> u64 {
         .map_or(FIRST_PORT, |port| port + 2)
 }
 
+/// Refused when nothing may overwrite what this application keeps.
+pub(crate) fn overwritable(file: &Path, name: &str) -> Result<(), String> {
+    let apps = read(file)?;
+    match apps.get(name).is_some_and(|app| app["protected"] == true) {
+        true => Err(PROTECTED.into()),
+        false => Ok(()),
+    }
+}
+
 fn read(file: &Path) -> Result<Map<String, Value>, String> {
     let text = match fs::read_to_string(file) {
         Ok(text) => text,
@@ -2957,6 +2989,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             redirects(app).map(move |one| format!("redirect={name} {one}"))
         }),
     );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["protected"] == true)
+            .map(|(name, _)| format!("protected={name}")),
+    );
     lines.extend(apps.iter().filter_map(|(name, app)| {
         let labels = labels_of(app);
         (!labels.is_empty()).then(|| format!("labels={name} {}", labels.join(",")))
@@ -3194,6 +3231,14 @@ impl fmt::Display for Change {
                 Some(digest) => write!(f, "hook {name} {label} {digest}"),
                 None => write!(f, "unhook {name} {label}"),
             },
+            Self::Protect { name, is_protected } => {
+                let verb = if *is_protected {
+                    "protect"
+                } else {
+                    "unprotect"
+                };
+                write!(f, "{verb} {name}")
+            }
             Self::Label { name, labels } if labels.is_empty() => write!(f, "label {name} none"),
             Self::Label { name, labels } => write!(f, "label {name} {}", labels.join(",")),
             Self::Attach { name, database } => match database {

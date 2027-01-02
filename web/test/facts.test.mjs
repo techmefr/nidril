@@ -976,3 +976,10 @@ test('what a repository asks for is shown step by step, and asked as it is', () 
   assert.deepEqual(read, { action, about: 'A shop', needs: [{ name: 'API_KEY', text: 'of the mailer' }, { name: 'TOKEN', text: '' }], steps: ['create node shop https://forge.example/me/shop main', 'schedule shop clean daily'] })
   assert.equal(facts.proposal('about=x\naction=remove shop'), null)
 })
+
+test('a protected service is told as such, and only it', () => {
+  const made = facts.declared('shop node\nnotes database\nprotected=notes')
+  assert.deepEqual([...made.guarded], ['notes'])
+  assert.equal(facts.declared('shop node').guarded.size, 0)
+  assert.ok(facts.capabilities('changes=remove,protect').changes.includes('protect'))
+})

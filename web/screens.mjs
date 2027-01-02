@@ -509,8 +509,12 @@ export function screens({ t, element, button, when, soon, act }) {
     const about = [row.project, row.environment, t(row.kind)].filter(Boolean).join(' · ')
     const commands = row.managed ? ['restart', ['stopped', 'asleep'].includes(row.state) ? 'start' : 'stop'].map((verb) => button(t(verb), () => act.change(row, `${verb} ${row.unit}`, verb), verb === 'stop' ? 'danger' : '')) : []
     if (row.declared && row.kind === 'image') commands.push(button(t('update'), () => act.change(row, `update ${row.name}`, 'update')))
-    if (row.declared) commands.push(button(t('remove'), () => act.change(row, `remove ${row.name}`, 'remove'), 'danger'))
-    const head = box('div', 'service-head', initial(row.name), box('div', 'grow-text', box('p', 'service-title', element('strong', row.name), stateBadge(row.state)), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const isGuarded = facts.declared(read('declared')).guarded.has(row.name)
+    const guard = isGuarded ? 'unprotect' : 'protect'
+    if (row.declared && facts.capabilities(read('capabilities')).changes.includes('protect')) commands.push(button(t(guard), () => act.change(row, `${guard} ${row.name}`, guard)))
+    if (row.declared && !isGuarded) commands.push(button(t('remove'), () => act.change(row, `remove ${row.name}`, 'remove'), 'danger'))
+    const head = box('div', 'service-head', initial(row.name), box('div', 'grow-text', box('p', 'service-title', element('strong', row.name), stateBadge(row.state), isGuarded ? element('span', t('guarded'), 'badge succeeded') : ''), element('p', about, 'muted')), box('div', 'actions', ...commands, measureButton()))
     const bar = box('nav', 'tabs shown', ...tabs.map((one) => {
       const node = link(t(one), serviceHref(row, one))
       if (one === active) node.setAttribute('aria-current', 'page')

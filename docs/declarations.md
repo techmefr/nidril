@@ -67,6 +67,10 @@ application: see [groups](variables.md#groups).
 `create status open` makes a page that tells whether the applications given to it by
 `announce open shop` answer: see [status pages](bricks.md#status-pages).
 
+`protect shop` keeps a service from a mistake: it is neither removed, restored over nor loaded
+into, whoever asks and from wherever, until `unprotect shop`. What is refused stays in the
+journal of jobs. A database that several applications share is protected under its own name.
+
 ## An address
 
     route shop www.example.org private

@@ -426,7 +426,8 @@ impl FromStr for Action {
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit" | "maintain" | "before" | "proxy" | "header"
             | "unheader" | "key" | "unkey" | "sleep" | "attach" | "detach" | "hook"
-            | "unhook" | "recipe" | "label" | "forward" | "unforward", ..]
+            | "unhook" | "recipe" | "label" | "protect" | "unprotect" | "forward"
+            | "unforward", ..]
             | ["measure" | "audience", _, _]
             | ["remove" | "together", ..]) => {
                 Change::parse(words).map(Self::Declare).ok_or(Refused)
@@ -1159,6 +1160,13 @@ impl Executor {
             })
     }
 
+    fn overwritable(&self, name: &str) -> Result<(), String> {
+        match &self.declarations {
+            Some(file) => declare::overwritable(file, name),
+            None => Ok(()),
+        }
+    }
+
     fn previews(&self) -> Result<String, String> {
         let is_label = |name: &String| {
             !name.is_empty()
@@ -1236,7 +1244,7 @@ impl Executor {
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
                 "before", "proxy", "sleep", "attach", "hook", "recipe", "suspend", "audience",
                 "announce", "forward", "label", "warn", "mount", "cache", "scrape", "rule",
-                "indicate",
+                "indicate", "protect",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
@@ -1387,7 +1395,8 @@ impl Executor {
             Action::Accounts => return Self::report(self.accounts.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
             Action::Backups => return Self::report(self.backups.as_deref(), STATUS),
-            Action::Restore { .. } => {
+            Action::Restore { name, .. } => {
+                self.overwritable(name)?;
                 let directory = self.backups.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&action.to_string(), directory);
@@ -1435,6 +1444,9 @@ impl Executor {
             Action::Database(database) => {
                 let directory = self.databases.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
+                if let Database::Load { name, .. } = database {
+                    self.overwritable(name)?;
+                }
                 return inbox::pass(&database.to_string(), directory);
             }
             Action::Variables => return Self::report(self.variables.as_deref(), STATUS),

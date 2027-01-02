@@ -170,6 +170,7 @@ settled before the application and before the sign-in.
 
 `measure <application> on` lets its pages say
 [how fast they showed](publishing.md#speed-for-visitors); `off` stops it.
+`audience <application> on` lets them say [that they were seen](publishing.md#audience).
 
 The webhook of the forge is not counted, and is refused like the rest to a refused
 address. The probes do not pass there. Visitors behind one address, an office for

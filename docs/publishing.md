@@ -413,6 +413,24 @@ connections to its own address. Previews are not measured. Otherwise:
 
     services.nidril.requests.speed.shop.public = true;
 
+### Audience
+
+`audience <application> on`, or Follow the audience in its summary, lets the pages of an
+application say that they were seen. Then add this line to their head:
+
+    <script defer src="/_nidril/visits.js"></script>
+
+The script sends the path of the page and the name of the site that led there, also when the
+application changes page by itself. The query is left out, and a part of the path that looks
+like an identifier, a key or an address is sent as `*`. The console shows the pages seen over
+seven days, the fifteen most seen and the ten sites that lead there most.
+
+There is no cookie, and nginx notes neither the address of the visitor nor anything that links
+two visits: pages are counted, not people. As with the speed, the numbers come from browsers,
+and anyone who can open the application can send false ones. Outside private networks:
+
+    services.nidril.requests.audience.shop.public = true;
+
 ### Its domain
 
 `domain` is where it answers, `redirectFrom` the other names sent there. With a

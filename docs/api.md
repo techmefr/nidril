@@ -121,7 +121,11 @@ application the visits measured, then the main content and the answer to a gestu
 milliseconds and the page shift in thousandths, as three visits in four do at least; then
 the main content day by day. `-` is unknown. See [publishing](publishing.md#speed-for-visitors).
 
-`certificates`, with the same right, tells which certificate the host serves for
+`visits <application>`, with the right to read the application, tells the pages seen over seven
+days, in total and day by day, then the most seen of them and the sites visitors came from.
+See [publishing](publishing.md#audience).
+
+`certificates`, with the same right as `requests`, tells which certificate the host serves for
 each HTTPS address: `valid`, `expired`, `untrusted` (a browser warns) or `absent`,
 and its end.
 

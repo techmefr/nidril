@@ -3,6 +3,7 @@
 //! Never an address, a page or a visitor.
 
 pub mod speed;
+pub mod visits;
 
 use serde::{Deserialize, Serialize};
 use std::{

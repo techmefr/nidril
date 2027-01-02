@@ -102,6 +102,8 @@ pub enum Action {
     /// The branches shown beside each application, and where.
     /// The latest publications of an application.
     Builds(String),
+    /// The pages seen of an application, and from where.
+    Visits(String),
     /// The end of the journal of one of them, once what looks like a secret is masked.
     Build {
         name: String,
@@ -200,6 +202,7 @@ impl FromStr for Action {
             ["backups"] => Ok(Self::Backups),
             ["blocked"] => Ok(Self::Blocked),
             ["updates"] => Ok(Self::Updates),
+            ["visits", name] if is_name(name) => Ok(Self::Visits((*name).into())),
             ["builds", name] if is_name(name) => Ok(Self::Builds((*name).into())),
             ["build", name, id] if is_name(name) => Ok(Self::Build {
                 name: (*name).into(),
@@ -245,7 +248,7 @@ impl FromStr for Action {
             | ["limit" | "refuse" | "admit" | "maintain" | "before" | "proxy" | "header"
             | "unheader" | "key" | "unkey" | "sleep" | "attach" | "detach" | "hook"
             | "unhook" | "recipe", ..]
-            | ["measure", _, _]
+            | ["measure" | "audience", _, _]
             | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
@@ -284,6 +287,7 @@ impl fmt::Display for Action {
             Self::Backups => f.write_str("backups"),
             Self::Blocked => f.write_str("blocked"),
             Self::Updates => f.write_str("updates"),
+            Self::Visits(name) => write!(f, "visits {name}"),
             Self::Builds(name) => write!(f, "builds {name}"),
             Self::Build { name, id } => write!(f, "build {name} {id}"),
             Self::Previews => f.write_str("previews"),
@@ -539,6 +543,12 @@ impl Executor {
             .read_to_end(&mut text)
             .map_err(|e| format!("report unreadable: {e}"))?;
         Ok(first_lines(&String::from_utf8_lossy(&text)))
+    }
+
+    /// Where the pages seen of each application are told, once one is followed.
+    fn visits(&self) -> Option<PathBuf> {
+        let directory = self.requests.as_ref()?.join("visits");
+        directory.is_dir().then_some(directory)
     }
 
     /// The applications that have a file in this directory.
@@ -800,7 +810,7 @@ impl Executor {
             changes.extend([
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
                 "stages", "pages", "images", "copies", "share", "measure", "redirect", "maintain",
-                "before", "proxy", "sleep", "attach", "hook", "recipe", "suspend",
+                "before", "proxy", "sleep", "attach", "hook", "recipe", "suspend", "audience",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
@@ -829,6 +839,9 @@ impl Executor {
             + self.metrics.as_ref().map_or("", |_| "\nmetrics=on")
             + self.requests.as_ref().map_or("", |_| "\nrequests=on")
             + self.requests.as_ref().filter(|at| at.join(SPEED).is_file()).map_or("", |_| "\nspeed=on")
+            + &self.visits().map_or(String::new(), |at| {
+                format!("\nvisited={}", Self::reported(Some(&at)).join(","))
+            })
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
             + self.audit.as_ref().map_or("", |_| "\naudit=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
@@ -885,6 +898,7 @@ impl Executor {
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&action.to_string(), directory);
             }
+            Action::Visits(name) => return Self::report(self.visits().as_deref(), name),
             Action::Builds(name) => {
                 return self
                     .published(name, "board")
@@ -942,6 +956,7 @@ impl Executor {
             | Action::Backups
             | Action::Blocked
             | Action::Updates
+            | Action::Visits(_)
             | Action::Builds(_)
             | Action::Build { .. }
             | Action::Previews

@@ -88,9 +88,9 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         return Ok((Verb::Read, "host".into()));
     }
     match action.parse::<Action>() {
-        Ok(Action::Status(application) | Action::Builds(application)) => {
-            Ok((Verb::Read, application))
-        }
+        Ok(
+            Action::Status(application) | Action::Builds(application) | Action::Visits(application),
+        ) => Ok((Verb::Read, application)),
         // A right of its own: reading a status is not reading journals.
         Ok(Action::Logs(_) | Action::Find { .. } | Action::Build { .. }) => {
             Ok((Verb::Read, "logs".into()))

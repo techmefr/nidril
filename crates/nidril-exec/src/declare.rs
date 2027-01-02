@@ -391,6 +391,11 @@ pub enum Change {
         name: String,
         notice: Option<String>,
     },
+    /// Let the pages say that they were seen, or stop doing so.
+    Audience {
+        name: String,
+        is_followed: bool,
+    },
     /// Let the pages say how fast they showed, or stop doing so.
     Measure {
         name: String,
@@ -863,6 +868,10 @@ impl Change {
                     notice: Some(notice.join(" ")),
                 })
             }
+            ["audience", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Audience {
+                name: (*name).into(),
+                is_followed: *word == "on",
+            }),
             ["measure", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Measure {
                 name: (*name).into(),
                 is_measured: *word == "on",
@@ -964,6 +973,7 @@ impl Change {
             | Self::Share { name, .. }
             | Self::Limit { name, .. }
             | Self::Measure { name, .. }
+            | Self::Audience { name, .. }
             | Self::Before { name, .. }
             | Self::Proxy { name, .. }
             | Self::Key { name, .. }
@@ -1429,6 +1439,13 @@ impl Change {
                 }
                 app["maintenance"] = json!(notice);
             }
+            Self::Audience { name, is_followed } => {
+                let app = reached(&mut apps, name)?;
+                if (app["audience"] == true) == *is_followed {
+                    return Err("this is already so".into());
+                }
+                app["audience"] = json!(is_followed);
+            }
             Self::Measure { name, is_measured } => {
                 let app = reached(&mut apps, name)?;
                 if (app["measured"] == true) == *is_measured {
@@ -1733,6 +1750,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .map(|(name, _)| format!("measured={name}")),
     );
     lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["audience"] == true)
+            .map(|(name, _)| format!("audience={name}")),
+    );
+    lines.extend(
         apps.iter().flat_map(|(name, app)| {
             redirects(app).map(move |one| format!("redirect={name} {one}"))
         }),
@@ -1935,6 +1957,10 @@ impl fmt::Display for Change {
                 Some("") => write!(f, "maintain {name} on"),
                 Some(notice) => write!(f, "maintain {name} on {notice}"),
             },
+            Self::Audience { name, is_followed } => {
+                let word = if *is_followed { "on" } else { "off" };
+                write!(f, "audience {name} {word}")
+            }
             Self::Measure { name, is_measured } => {
                 let word = if *is_measured { "on" } else { "off" };
                 write!(f, "measure {name} {word}")

@@ -80,6 +80,8 @@ fn only_a_plain_declaration_is_an_action() {
         "redirect blog www.example.org",
         "unredirect blog www.example.org",
         "measure blog on",
+        "audience blog on",
+        "audience blog off",
         "measure blog off",
         "limit blog 60",
         "limit blog none",
@@ -268,6 +270,8 @@ fn only_a_plain_declaration_is_an_action() {
         "redirect blog www.example.org;",
         "measure blog",
         "measure blog yes",
+        "audience blog",
+        "audience blog yes",
         "measure Blog on",
         "limit blog",
         "limit blog 0",
@@ -441,7 +445,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,public\n"
         ),
         "{told}"
     );
@@ -522,6 +526,10 @@ fn what_a_visitor_may_do_is_kept_and_told_for_each_application() {
     assert!(run(&host, "measure blog on").is_err());
     assert!(run(&host, "declared").unwrap().contains("\nmeasured=blog"));
     run(&host, "measure blog off").unwrap();
+    assert!(run(&host, "audience blog off").is_err());
+    run(&host, "audience blog on").unwrap();
+    assert!(run(&host, "declared").unwrap().contains("\naudience=blog"));
+    run(&host, "audience blog off").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("measured"));
 
     run(&host, "limit blog 60").unwrap();
@@ -574,7 +582,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();

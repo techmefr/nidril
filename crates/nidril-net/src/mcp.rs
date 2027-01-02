@@ -1,5 +1,6 @@
 //! A Model Context Protocol server over standard input, for one operator. It
-//! only reads: what it may see is what that operator may see.
+//! only reads, unless it is started to act: then it offers every call of the API.
+//! Either way the controller decides, as for anything else that operator asks.
 
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -8,6 +9,54 @@ use std::time::Duration;
 pub type Call<'a> = dyn FnMut(&str, &str) -> Result<(u16, String), String> + 'a;
 
 const PATIENCE: u32 = 60;
+const SCHEMA: &str = include_str!("../openapi.json");
+
+/// What changes nothing, among the calls of the API.
+const READS: [&str; 9] = [
+    "schema", "me", "health", "agents", "jobs", "job", "rules", "members", "audit",
+];
+
+/// A tool for each call of the API, read from its own description: none is forgotten.
+fn api_tools() -> Vec<Value> {
+    let api: Value = serde_json::from_str(SCHEMA).unwrap_or_default();
+    let Some(paths) = api["paths"].as_object() else {
+        return Vec::new();
+    };
+    paths
+        .values()
+        .map(|path| {
+            let call = &path["post"];
+            let asked = &call["requestBody"]["content"]["application/json"]["schema"];
+            let named = asked["$ref"]
+                .as_str()
+                .and_then(|name| name.strip_prefix('#'));
+            let schema = named.and_then(|name| api.pointer(name)).unwrap_or(asked);
+            let name = call["operationId"].as_str().unwrap_or_default();
+            let is_read = READS.contains(&name);
+            json!({
+                "name": name,
+                "description": call["summary"],
+                "inputSchema": schema,
+                "annotations": { "readOnlyHint": is_read, "destructiveHint": !is_read },
+            })
+        })
+        .collect()
+}
+
+fn offered(is_acting: bool) -> Value {
+    let mut all = tools();
+    let Some(list) = all.as_array_mut().filter(|_| is_acting) else {
+        return all;
+    };
+    let calls = api_tools();
+    list.retain(|tool| calls.iter().all(|call| call["name"] != tool["name"]));
+    list.extend(calls);
+    all
+}
+
+fn is_call(name: &str) -> bool {
+    api_tools().iter().any(|call| call["name"] == name)
+}
 
 fn tools() -> Value {
     let none = json!({ "type": "object", "properties": {} });
@@ -103,7 +152,13 @@ fn read(
 
 /// Answer one message. Notifications get no answer. `key` must be new for each
 /// message, so that reading twice reads twice.
-pub fn mcp_message(line: &str, key: &str, wait: Duration, call: &mut Call<'_>) -> Option<String> {
+pub fn mcp_message(
+    line: &str,
+    key: &str,
+    wait: Duration,
+    is_acting: bool,
+    call: &mut Call<'_>,
+) -> Option<String> {
     let Ok(message) = serde_json::from_str::<Value>(line) else {
         return Some(failure(&Value::Null, -32700, "not JSON"));
     };
@@ -117,7 +172,7 @@ pub fn mcp_message(line: &str, key: &str, wait: Duration, call: &mut Call<'_>) -
             "serverInfo": { "name": "nidril", "version": env!("CARGO_PKG_VERSION") },
         }),
         Some("ping") => json!({}),
-        Some("tools/list") => json!({ "tools": tools() }),
+        Some("tools/list") => json!({ "tools": offered(is_acting) }),
         Some("tools/call") => {
             let params = &message["params"];
             let done = match params["name"].as_str() {
@@ -125,6 +180,10 @@ pub fn mcp_message(line: &str, key: &str, wait: Duration, call: &mut Call<'_>) -
                     tool @ ("logs" | "inspect" | "ports" | "capabilities" | "vulnerabilities"
                     | "decisions" | "stages" | "pages" | "copies"),
                 ) => read(call, tool, &params["arguments"], key, wait),
+                Some(name) if is_acting && is_call(name) => {
+                    let body = params.get("arguments").cloned().unwrap_or(json!({}));
+                    ask(call, name, &body).map(|answer| answer.to_string())
+                }
                 Some(name @ ("agents" | "jobs" | "audit")) => {
                     ask(call, name, &json!({})).map(|answer| answer.to_string())
                 }

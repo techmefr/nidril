@@ -73,6 +73,15 @@ test('every word the screens use exists in both languages', () => {
   for (const word of [...words, ...marked, ...SERVICE_TABS, ...VERBS, ...KINDS, 'approveHelp']) assert.ok(word in messages.fr, word)
 })
 
+test('the console uses every call of the API', () => {
+  const api = JSON.parse(readFileSync(new URL('../../crates/nidril-net/openapi.json', import.meta.url), 'utf8'))
+  const app = readFileSync(new URL('../app.mjs', import.meta.url), 'utf8')
+  const gathered = /Promise\.all\(\[([^\]]*)\]\.map\(\(name\) => call\(name\)/.exec(app)[1]
+  const used = new Set([...`${gathered}`.matchAll(/'(\w+)'/g), ...app.matchAll(/(?:\bcall\(|\bchange\(|call: )'(\w+)'/g)].map(([, name]) => name))
+  const calls = Object.keys(api.paths).map((path) => path.replace('/api/', ''))
+  assert.deepEqual(calls.filter((name) => !used.has(name)), ['schema'])
+})
+
 test('the console serves every page file', () => {
   const served = readFileSync(new URL('../../crates/nidril-net/src/console.rs', import.meta.url), 'utf8')
   const files = readdirSync(new URL('..', import.meta.url)).filter((name) => /\.(mjs|css|html)$/.test(name))

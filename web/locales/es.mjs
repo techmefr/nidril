@@ -639,6 +639,7 @@ export default {
   variableValue: "Valor",
   hiddenValue: "Oculto",
   noVariable: "Ninguna variable",
+  mcpAct: "Con «act» al final del comando, el asistente también puede actuar, con sus derechos y aprobaciones. Dele su propio operador, limitado a lo necesario.",
   teams: "Equipos",
   teamsHelp: "Un derecho dado a un equipo vale para cada uno de sus miembros.",
   team: "Equipo",

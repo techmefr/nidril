@@ -94,10 +94,17 @@ risk of showing a secret, it does not remove it.
 
 ## MCP
 
-    nidril-fleet mcp <operator-dir> <controller-address>
+    nidril-fleet mcp <operator-dir> <controller-address> [act]
 
 Serves the tools `agents`, `jobs`, `audit` and `logs` on standard input and
 output, with the rights of that operator. Nothing it offers changes a host.
+
+Started with `act`, it offers every call of this API as well: an assistant can then submit,
+cancel, approve or grant, as far as that operator may. Each is refused, left waiting for an
+approval and written in the audit as if it came from the console. What it reads, a journal
+for one, may hold text written to mislead it. So give it an operator of its own, with the
+rights it needs and no other, and protect the environments that matter: it can never approve
+what it asked for.
 
 ## Inspection
 

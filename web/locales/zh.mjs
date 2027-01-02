@@ -639,6 +639,7 @@ export default {
   variableValue: "值",
   hiddenValue: "已隐藏",
   noVariable: "没有变量",
+  mcpAct: "在命令末尾加上“act”，助手还可以在您的权限和审批范围内执行操作。请为它单独设置一个仅有必要权限的操作员。",
   teams: "团队",
   teamsHelp: "授予团队的权限适用于其每位成员。",
   team: "团队",

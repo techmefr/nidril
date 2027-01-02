@@ -639,6 +639,7 @@ export default {
   variableValue: "값",
   hiddenValue: "숨김",
   noVariable: "변수 없음",
+  mcpAct: "명령 끝에 “act”를 붙이면 어시스턴트가 귀하의 권한과 승인 범위에서 작업도 할 수 있습니다. 필요한 권한만 가진 전용 운영자를 만들어 주세요.",
   teams: "팀",
   teamsHelp: "팀에 준 권한은 모든 구성원에게 적용됩니다.",
   team: "팀",

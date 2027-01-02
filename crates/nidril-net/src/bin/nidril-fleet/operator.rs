@@ -125,8 +125,9 @@ pub fn console(dir: &Path, address: &str, port: u16) -> Outcome {
     Ok(())
 }
 
-/// Serve an assistant on standard input and output, as this operator.
-pub fn mcp(dir: &Path, address: &str) -> Outcome {
+/// Serve an assistant on standard input and output, as this operator. It acts
+/// only when told so at start.
+pub fn mcp(dir: &Path, address: &str, is_acting: bool) -> Outcome {
     let operator = connect(dir, address)?;
     let mut call = |name: &str, body: &str| operator.call(name, body).map_err(|e| e.to_string());
     let started = std::time::SystemTime::now()
@@ -136,7 +137,7 @@ pub fn mcp(dir: &Path, address: &str) -> Outcome {
     for (number, line) in std::io::stdin().lines().enumerate() {
         let key = format!("mcp-{started}-{number}");
         let wait = std::time::Duration::from_millis(500);
-        if let Some(reply) = nidril_net::mcp_message(&line?, &key, wait, &mut call) {
+        if let Some(reply) = nidril_net::mcp_message(&line?, &key, wait, is_acting, &mut call) {
             writeln!(out, "{reply}")?;
             out.flush()?;
         }

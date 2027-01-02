@@ -9,7 +9,7 @@ Nothing until an option is set.
 | `services.nidril.enable` | none | `nidril` |
 | `controller.enable` | `nidril-controller` | `nidril-controller` |
 | `agent.enable` | `nidril-agent-keys`, `nidril-agent` | `nidril-agent` |
-| `executor.enable` | `nidril-executor` | group `nidril-exec` |
+| `executor.enable` | `nidril-executor`, `nidril-audit` and its timer | group `nidril-exec` |
 
 The controller listens on `127.0.0.1:7443` unless told otherwise. The module
 opens no firewall port and does not touch SSH.

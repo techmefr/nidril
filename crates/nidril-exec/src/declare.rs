@@ -42,6 +42,9 @@ const MOST_REDIRECTS: usize = 20;
 const MOST_REQUESTS: u32 = 100_000;
 const MOST_HEADERS: usize = 30;
 const MOST_MOVED: usize = 200;
+/// Paths kept by one application, and for how long at most: thirty days.
+const MOST_CACHED: usize = 20;
+const MOST_CACHED_SECONDS: u32 = 30 * 24 * 3600;
 /// Everything under a path, and not this path alone.
 const BELOW: &str = "/*";
 /// What the host answers itself under the address of an application.
@@ -488,6 +491,14 @@ pub enum Change {
         name: String,
         is_followed: bool,
     },
+    /// Keep the answers of some paths for so many seconds, or ask each time again.
+    Cache {
+        name: String,
+        path: String,
+        seconds: Option<u32>,
+    },
+    /// Forget the answers kept so far: what is asked next is asked of the application.
+    Purge(String),
     /// Ask visitors for a certificate of the authority of the host, or stop doing so.
     Vouch {
         name: String,
@@ -1232,6 +1243,19 @@ impl Change {
                 name: (*name).into(),
                 is_followed: *word == "on",
             }),
+            ["uncache", name, path] if is_name(name) && is_moved(path) => Some(Self::Cache {
+                name: (*name).into(),
+                path: (*path).into(),
+                seconds: None,
+            }),
+            ["cache", name, path, delay] if is_name(name) && is_moved(path) => Some(Self::Cache {
+                name: (*name).into(),
+                path: (*path).into(),
+                seconds: Some(delay.parse().ok().filter(|number: &u32| {
+                    (1..=MOST_CACHED_SECONDS).contains(number) && number.to_string() == *delay
+                })?),
+            }),
+            ["purge", name] if is_name(name) => Some(Self::Purge((*name).into())),
             ["vouch", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Vouch {
                 name: (*name).into(),
                 is_asked: *word == "on",
@@ -1346,6 +1370,8 @@ impl Change {
             | Self::Measure { name, .. }
             | Self::Audience { name, .. }
             | Self::Vouch { name, .. }
+            | Self::Cache { name, .. }
+            | Self::Purge(name)
             | Self::Forward { name, .. }
             | Self::Before { name, .. }
             | Self::Proxy { name, .. }
@@ -1959,6 +1985,36 @@ impl Change {
                 }
                 app["audience"] = json!(is_followed);
             }
+            Self::Cache {
+                name,
+                path,
+                seconds,
+            } => {
+                let app = reached(&mut apps, name)?;
+                if app["kind"] == "site" {
+                    return Err("a static site is already served from its files".into());
+                }
+                let mut kept = app["cached"].as_object().cloned().unwrap_or_default();
+                let wanted = seconds.map(Value::from);
+                if kept.get(path) == wanted.as_ref() {
+                    return Err("this is already so".into());
+                }
+                match wanted {
+                    Some(_) if !kept.contains_key(path) && kept.len() >= MOST_CACHED => {
+                        return Err("too many paths kept for this application".into());
+                    }
+                    Some(delay) => kept.insert(path.clone(), delay),
+                    None => kept.remove(path),
+                };
+                app["cached"] = json!(kept);
+            }
+            Self::Purge(name) => {
+                let app = reached(&mut apps, name)?;
+                if app["cached"].as_object().is_none_or(Map::is_empty) {
+                    return Err("no path of this application is kept".into());
+                }
+                app["purged"] = json!(app["purged"].as_u64().unwrap_or(0) + 1);
+            }
             Self::Vouch { name, is_asked } => {
                 if *is_asked && !allowed.has_authority {
                     return Err("this host has no authority to ask certificates of".into());
@@ -2295,6 +2351,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["vouched"] == true)
             .map(|(name, _)| format!("vouched={name}")),
     );
+    lines.extend(apps.iter().flat_map(|(name, app)| {
+        let kept = app["cached"].as_object().cloned().unwrap_or_default();
+        kept.into_iter()
+            .map(move |(path, delay)| format!("cached={name} {path} {delay}"))
+    }));
     let off = quiet(&apps);
     lines.extend((!off.is_empty()).then(|| format!("quiet={}", off.join(","))));
     lines.extend(
@@ -2672,6 +2733,15 @@ impl fmt::Display for Change {
                 let word = if *is_followed { "on" } else { "off" };
                 write!(f, "audience {name} {word}")
             }
+            Self::Cache {
+                name,
+                path,
+                seconds,
+            } => match seconds {
+                Some(delay) => write!(f, "cache {name} {path} {delay}"),
+                None => write!(f, "uncache {name} {path}"),
+            },
+            Self::Purge(name) => write!(f, "purge {name}"),
             Self::Vouch { name, is_asked } => {
                 write!(f, "vouch {name} {}", if *is_asked { "on" } else { "off" })
             }

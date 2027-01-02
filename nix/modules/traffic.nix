@@ -3,7 +3,7 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.nidril;
-  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null || one.proxy != null || one.headers != { } || one.authority != null || one.moved != { }) cfg.traffic;
+  applications = lib.filterAttrs (_: one: one.limit != null || one.refused != [ ] || one.maintenance != null || one.proxy != null || one.headers != { } || one.authority != null || one.cached != { } || one.moved != { }) cfg.traffic;
   word = builtins.replaceStrings [ "-" ] [ "_" ];
   # Read from the address as it was sent: decoded, it could hold another line.
   # What is below is kept, without a second slash that would name another site.
@@ -53,6 +53,13 @@ in
         };
         headers = lib.mkOption { type = lib.types.attrsOf (lib.types.strMatching "[] !\"#%-[^-~]+"); default = { }; example = { X-Frame-Options = "DENY"; }; description = "Added to every answer, in place of those of the application."; };
         authority = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; description = "Who signs the certificates of the visitors: without one, everything is answered 403 but the webhook of the forge."; };
+        cached = lib.mkOption {
+          type = lib.types.attrsOf (lib.types.ints.between 1 2592000);
+          default = { };
+          example = { "/assets/*" = 3600; };
+          description = "Seconds for which the answers of these paths are kept and given to everyone who may come. One that ends with /* takes all there is below it.";
+        };
+        turn = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9: -]*"; default = ""; description = "Another word here, and nothing kept before is given."; };
         private = lib.mkOption { type = lib.types.bool; default = true; description = "Who is not in a private network is not told where a path is sent."; };
         moved = lib.mkOption {
           default = { };
@@ -75,8 +82,14 @@ in
     assertions = lib.mapAttrsToList (name: one: {
       assertion = lib.all (from: builtins.match "(/[A-Za-z0-9._~%-]+)+(/\\*)?" from != null) (lib.attrNames one.moved);
       message = "services.nidril.traffic: a path of ${name} sent elsewhere is not acceptable.";
+    }) applications ++ lib.mapAttrsToList (name: one: {
+      assertion = lib.all (path: builtins.match "(/[A-Za-z0-9._~%-]+)+(/\\*)?" path != null && builtins.match "/(hooks|oauth2|_nidril|\\.well-known)(/.*)?" path == null) (lib.attrNames one.cached)
+        && (one.cached == { } || (config.services.nginx.virtualHosts.${one.domain}.locations."/" or { proxyPass = null; }).proxyPass != null);
+      message = "services.nidril.traffic: the paths kept for ${name} have to be its own, and it has to answer itself.";
     }) applications;
-    services.nginx.commonHttpConfig = ''
+    services.nginx.commonHttpConfig = lib.optionalString (lib.any (one: one.cached != { }) (lib.attrValues applications)) ''
+      proxy_cache_path /var/cache/nginx/nidril-answers levels=1:2 keys_zone=nidril_answers:10m max_size=1g inactive=30d use_temp_path=off;
+    '' + ''
       # A forge sends what it signs when it likes: it is not counted.
       map $uri $nidril_visitor {
         default $binary_remote_addr;
@@ -140,7 +153,22 @@ in
         error_page 503 /_nidril/maintenance;
       '';
       # Apart from the requests counted: it is not a failure of the application.
-      locations."= /_nidril/maintenance" = lib.mkIf (one.maintenance != null) {
+      locations = lib.mapAttrs' (path: seconds: lib.nameValuePair (if lib.hasSuffix below path then "^~ ${trimmed path}/" else "= ${path}") {
+        # Whoever may not come is stopped before: only the answer is shared.
+        inherit (config.services.nginx.virtualHosts.${one.domain}.locations."/") proxyPass proxyWebsockets;
+        extraConfig = config.services.nginx.virtualHosts.${one.domain}.locations."/".extraConfig + ''
+          proxy_cache nidril_answers;
+          proxy_cache_key "${name} ${one.turn} $proxy_host $request_uri";
+          proxy_cache_valid 200 301 308 ${toString seconds}s;
+          proxy_cache_lock on;
+          proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+          # An answer made for one person is asked each time, and never kept.
+          proxy_cache_bypass $http_authorization;
+          proxy_no_cache $http_authorization;
+          add_header_inherit merge;
+          add_header X-Nidril-Cache $upstream_cache_status;
+        '';
+      }) one.cached // { "= /_nidril/maintenance" = lib.mkIf (one.maintenance != null) {
         alias = "${page name one.maintenance}";
         extraConfig = ''
           internal;
@@ -150,7 +178,7 @@ in
           add_header Cache-Control no-store always;
           add_header Retry-After 600 always;
         '';
-      };
+      }; };
     }) applications;
   };
 }

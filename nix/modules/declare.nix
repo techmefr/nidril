@@ -87,7 +87,7 @@ let
   };
   joined = lib.filterAttrs (_: app: app.signin or false) reached;
   # These add to an address that another part of Nidril serves.
-  guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null || app.proxy or null != null || app.headers or { } != { } || app.vouched or false || app.moved or { } != { }) reached;
+  guarded = lib.filterAttrs (_: app: app.limit or null != null || app.refused or [ ] != [ ] || app.maintenance or null != null || app.proxy or null != null || app.headers or { } != { } || app.vouched or false || app.cached or { } != { } || app.moved or { } != { }) reached;
   addresses = lib.mapAttrsToList domainOf (images // pages) ++ map (one: one.from) sent
     ++ lib.concatMap (app: [ app.domain ] ++ app.redirectFrom) (lib.attrValues cfg.sites ++ lib.attrValues cfg.servers)
     ++ map (app: app.domain) (lib.filter (app: app.enable) (lib.attrValues cfg.apps));
@@ -369,6 +369,9 @@ in
         && lib.all (value: lib.isString value && builtins.match "[] !\"#%-[^-~]{1,1000}" value != null) (builtins.attrValues (app.headers or { }))
         && (app.maintenance or null == null || (lib.isString app.maintenance && !lib.hasInfix "\n" app.maintenance && lib.stringLength app.maintenance < 1000))
         && lib.all (path: builtins.match "(/[A-Za-z0-9._~%-]+)+(/\\*)?" path != null) (builtins.attrNames (app.moved or { }))
+        && lib.all (path: builtins.match "(/[A-Za-z0-9._~%-]+)+(/\\*)?" path != null && builtins.match "/(hooks|oauth2|_nidril|\\.well-known)(/.*)?" path == null) (builtins.attrNames (app.cached or { }))
+        && lib.all (delay: lib.isInt delay && delay >= 1 && delay <= 2592000) (builtins.attrValues (app.cached or { }))
+        && (app.cached or { } == { } || app.kind != "site") && lib.isInt (app.purged or 0)
         && lib.all (one: lib.isBool one.permanent && lib.isString one.to && one.to != "" && builtins.match "(https://[a-z0-9.-]+)?(/[A-Za-z0-9._~%-]+)*(/|/\\*)?" one.to != null) (builtins.attrValues (app.moved or { }))
         && lib.all (address: lib.isString address && builtins.match "[0-9a-f.:]+(/[0-9]+)?" address != null) (app.refused or [ ]);
       message = "services.nidril.declare: what the visitors of ${name} may do is not acceptable.";
@@ -543,7 +546,7 @@ in
     networking.firewall.allowedTCPPorts = own.openedPorts;
 
     # A role held by a tool that can be changed for another.
-    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; authority = if app.vouched or false == true then own.clientAuthority else null; headers = app.headers or { }; moved = app.moved or { }; private = !isPublic app; }) guarded;
+    services.nidril.traffic = lib.mapAttrs (name: app: { domain = domainOf name app; limit = app.limit or null; refused = app.refused or [ ]; maintenance = app.maintenance or null; proxy = app.proxy or null; authority = if app.vouched or false == true then own.clientAuthority else null; cached = app.cached or { }; turn = "${app.digest or "-"} ${toString (app.purged or 0)}"; headers = app.headers or { }; moved = app.moved or { }; private = !isPublic app; }) guarded;
     services.nidril.statusPages = lib.mapAttrs (name: page: route name page // { applications = page.shown or [ ]; }) statuses;
     services.nidril.portals = lib.mapAttrs route portals;
     services.nidril.signals.expected = lib.mapAttrs (_: one: { inherit (one) every digest; }) signals;

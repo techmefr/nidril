@@ -836,3 +836,9 @@ test('the applications that ask for a certificate are told', () => {
   assert.deepEqual([...facts.declared('wiki image\nshop node\nvouched=wiki').vouched], ['wiki'])
   assert.equal(facts.declared(undefined).vouched.size, 0)
 })
+
+test('the paths whose answers are kept are told and checked', () => {
+  assert.deepEqual(facts.declared('wiki image\ncached=wiki /assets/* 60').cached, [{ name: 'wiki', path: '/assets/*', seconds: 60 }])
+  assert.ok(facts.isCached('/assets/*', '2592000') && facts.isCached('/logo.svg', '1'))
+  for (const [path, seconds] of [['/*', '5'], ['/', '5'], ['/a', '0'], ['/a', '2592001'], ['/hooks/*', '5'], ['a', '5']]) assert.ok(!facts.isCached(path, seconds), path)
+})

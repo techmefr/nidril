@@ -254,6 +254,24 @@ Outside the console, the same is `runtime = "dockerfile"` in
 `services.nidril.servers.<name>`, with `inner`, `data` and `memory`. A database
 or a cache are not available there yet.
 
+## Answers kept for a time
+
+    cache wiki /assets/* 86400
+    cache wiki /logo.svg 3600
+    uncache wiki /logo.svg
+    purge wiki
+
+The answers of these paths are kept by the host for so many seconds, at most thirty days,
+and given again without asking the application, even while it is down. The networks, the
+sign-in and the limits of the address still decide who may come first. Keep only what is
+the same for everyone. What the application says of an answer wins: one marked private or
+with a shorter life, or that sets a cookie, is not kept beyond it, and neither is that of
+a request with an `Authorization` header.
+
+`purge` forgets them all. A new version of an image starts afresh by itself; after a
+release built from a repository, purge when the names of the files do not change. Up to 20
+paths for an application, and 1 GB in all on a host. A static site has no need of this.
+
 ## A certificate asked of visitors
 
     vouch wiki on

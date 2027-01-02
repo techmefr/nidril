@@ -463,6 +463,15 @@ async function movePath({ agent, name, move }) {
   await send(agent, `forward ${name} ${from} ${to} ${values.movedFor === 'movedForNow' ? 'temporary' : 'permanent'}`)
 }
 
+async function cachePath({ agent, name, path, seconds }) {
+  const fields = [...(path ? [] : [{ name: 'cachedPath', value: '/assets/*' }]), { name: 'cachedSeconds', value: String(seconds ?? 3600) }]
+  const values = await ask(`${t('cachePath')} · ${name}${path ? ` ${path}` : ''}`, t('cachePath'), fields, t('cacheHelp'))
+  if (!values) return
+  const [wanted, delay] = [path ?? values.cachedPath.trim(), values.cachedSeconds.trim()]
+  if (!facts.isCached(wanted, delay)) return toast('failed', t('refused'), t('badCached'))
+  await send(agent, `cache ${name} ${wanted} ${delay}`)
+}
+
 async function addHeader({ agent, name, header, value }) {
   const values = await ask(`${t('header')} · ${name}`, t('header'), [{ name: 'headerName', value: header ?? '' }, { name: 'headerValue', value: value ?? '' }], t('headerHelp'))
   if (!values) return
@@ -1200,7 +1209,7 @@ const drawn = screens({
     linkForge,
     recipe: changeRecipe,
     header: addHeader,
-    movePath,
+    movePath, cachePath,
     stages: changeStages,
     advance: advanceRollout,
     abandon: abandonRollout,

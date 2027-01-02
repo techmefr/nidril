@@ -604,6 +604,12 @@ export function screens({ t, element, button, when, soon, act }) {
     return seconds < MINUTE ? `${seconds} s` : `${Math.floor(seconds / MINUTE)} min ${String(seconds % MINUTE).padStart(2, '0')} s`
   }
 
+  // In the largest unit that says it whole, as the language writes it.
+  const held = (seconds) => {
+    const [unit, length] = [['day', 86400], ['hour', 3600], ['minute', MINUTE], ['second', 1]].find(([, size]) => seconds % size === 0)
+    return new Intl.NumberFormat(document.documentElement.lang, { style: 'unit', unit, unitDisplay: 'long' }).format(seconds / length)
+  }
+
   const buildsOf = (data) => {
     const now = Date.now() / 1000
     return data.agents
@@ -973,21 +979,26 @@ export function screens({ t, element, button, when, soon, act }) {
 
   const answersPanel = (data, row) => {
     const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
-    const { proxied, headers, moved } = facts.declared(read('declared'))
+    const { proxied, headers, moved, cached } = facts.declared(read('declared'))
     const { changes } = facts.capabilities(read('capabilities'))
     const canChange = ROUTED.includes(row.made?.kind) && changes.includes('proxy')
     const canMove = ROUTED.includes(row.made?.kind) && changes.includes('forward')
     const away = moved.filter((one) => one.name === row.name)
     const bounds = proxied.get(row.name) ?? null
     const own = headers.filter((one) => one.name === row.name)
-    if (!canChange && !bounds && !own.length && !away.length) return []
+    const kept = cached.filter((one) => one.name === row.name)
+    const canHold = ROUTED.includes(row.made?.kind) && row.made.kind !== 'site' && changes.includes('cache')
+    if (!canChange && !bounds && !own.length && !away.length && !kept.length) return []
     const target = { agent: row.agent, name: row.name }
     const forget = bounds && canChange ? [button(t('usualBounds'), () => act.change(row, `proxy ${row.name} none`, 'usualBounds'))] : []
     const limits = pairs([[t('bodySize'), bounds ? `${number(bounds.body)} ${t('megabytes')}` : t('usual')], [t('answerDelay'), bounds ? lasting(bounds.seconds) : t('usual')]])
     const rows = own.map(({ header, value }) => [element('b', header), element('code', value), canChange ? box('div', 'actions', button(t('configure'), () => act.header({ ...target, header, value })), button(t('unheader'), () => act.change(row, `unheader ${row.name} ${header}`, 'unheader'), 'danger')) : ''])
+    const holds = kept.map(({ path, seconds }) => [element('code', path), held(seconds), canHold ? box('div', 'actions', button(t('configure'), () => act.cachePath({ ...target, path, seconds })), button(t('removeVariable'), () => act.change(row, `uncache ${row.name} ${path}`, 'uncache'), 'danger')) : ''])
+    const holding = [button(t('cachePath'), () => act.cachePath(target)), ...(kept.length ? [button(t('purge'), () => act.change(row, `purge ${row.name}`, 'purge'))] : [])]
     const moves = away.map((move) => [element('code', move.from), element('code', move.to), t(move.isPermanent ? 'movedForGood' : 'movedForNow'), canMove ? box('div', 'actions', button(t('configure'), () => act.movePath({ ...target, move })), button(t('removeVariable'), () => act.change(row, `unforward ${row.name} ${move.from}`, 'unforward'), 'danger')) : ''])
     return [
       ...(canMove || away.length ? [panel(t('movedPaths'), table(t('movedPaths'), ['movedFrom', 'movedTo', 'movedFor', 'commands'], moves, 'noMove'), canMove ? button(t('forward'), () => act.movePath(target)) : null, t('movedPathsNote'))] : []),
+      ...(canHold || kept.length ? [panel(t('cachedPaths'), table(t('cachedPaths'), ['cachedPath', 'cachedFor', 'commands'], holds, 'noCached'), canHold ? box('div', 'actions', ...holding) : null, t('cachedNote'))] : []),
       panel(t('proxy'), limits, canChange ? box('div', 'actions', button(t('configure'), () => act.proxy({ ...target, bounds })), ...forget) : null, t('proxyNote')),
       panel(t('headers'), table(t('headers'), ['headerName', 'headerValue', ''], rows, 'noHeader'), canChange ? button(t('header'), () => act.header(target)) : null, t('headersNote')),
     ]

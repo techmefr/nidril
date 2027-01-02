@@ -496,7 +496,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache,public\n"
         ),
         "{told}"
     );
@@ -633,7 +633,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,recipe,suspend,audience,announce,forward,label,warn,mount,cache\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1723,6 +1723,45 @@ fn a_certificate_is_asked_only_where_the_host_knows_its_authority() {
         "vouch wiki yes",
         "vouch ../x on",
         "vouch wiki on now",
+    ] {
+        assert!(wrong.parse::<Action>().is_err(), "{wrong}");
+    }
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn the_answers_of_some_paths_are_kept_for_a_time() {
+    let (file, host) = lab("cached");
+    run(&host, "create image wiki ghcr.io/me/wiki:1 80").unwrap();
+    assert!(run(&host, "purge wiki").is_err());
+    run(&host, "cache wiki /assets/* 3600").unwrap();
+    assert!(run(&host, "cache wiki /assets/* 3600").is_err());
+    run(&host, "cache wiki /assets/* 60").unwrap();
+    run(&host, "cache wiki /logo.svg 5").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("cached=wiki /assets/* 60") && told.contains("cached=wiki /logo.svg 5"));
+    run(&host, "purge wiki").unwrap();
+    run(&host, "purge wiki").unwrap();
+    assert!(fs::read_to_string(&file).unwrap().contains("\"purged\":2"));
+    run(&host, "uncache wiki /logo.svg").unwrap();
+    assert!(run(&host, "uncache wiki /logo.svg").is_err());
+    for number in 1..20 {
+        run(&host, &format!("cache wiki /{number} 5")).unwrap();
+    }
+    assert!(run(&host, "cache wiki /more 5").is_err());
+    run(&host, "create database notes").unwrap();
+    assert!(run(&host, "cache notes /a 5").is_err());
+    for wrong in [
+        "cache wiki /* 5",
+        "cache wiki / 5",
+        "cache wiki /a 0",
+        "cache wiki /a 05",
+        "cache wiki /a 2592001",
+        "cache wiki /../a 5",
+        "cache wiki /oauth2/* 5",
+        "cache wiki /a;b 5",
+        "cache wiki /a",
+        "purge wiki now",
     ] {
         assert!(wrong.parse::<Action>().is_err(), "{wrong}");
     }

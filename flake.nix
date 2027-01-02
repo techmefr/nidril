@@ -52,6 +52,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      budget = import ./nix/tests/budget.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       signals = import ./nix/tests/signals.nix {
         inherit pkgs;
         module = self.nixosModules.default;

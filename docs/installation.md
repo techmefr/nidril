@@ -14,6 +14,22 @@ Nothing until an option is set.
 The controller listens on `127.0.0.1:7443` unless told otherwise. The module
 opens no firewall port and does not touch SSH.
 
+## What it takes of the host
+
+On a host with 1 GB of memory, one site declared and every page counted once:
+
+| Part | Measured at rest | Never more than |
+| --- | --- | --- |
+| Controller | 4 MB | 20 MB |
+| Agent | 3 MB | 15 MB |
+| Executor | 1 MB | 10 MB |
+| nginx | 9 MB | 30 MB |
+| Programs on the disk | | 400 MB |
+
+A machine test measures them again with each change, at rest and after some use, and fails
+beyond the last column. Each tool that takes a role (measures, logs, probes) adds its own.
+These figures are those of x86-64: on ARM64 Nidril is built, not measured.
+
 ## Checking
 
     nidril-fleet doctor /var/lib/nidril-controller 127.0.0.1:7443

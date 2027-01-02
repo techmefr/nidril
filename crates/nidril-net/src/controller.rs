@@ -111,6 +111,8 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Service { name, .. }) => Ok((Verb::Deploy, name)),
         // What is written since the copy is set aside, then erased.
         Ok(Action::Restore { name, .. }) => Ok((Verb::Deploy, name)),
+        // Whoever deploys an application already runs what reads its database.
+        Ok(Action::Database(database)) => Ok((Verb::Deploy, database.name().into())),
         Ok(Action::Inspect(_) | Action::Ports | Action::Capabilities) => {
             Ok((Verb::Read, "host".into()))
         }
@@ -132,6 +134,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Audit
             | Action::Firewall
             | Action::Backups
+            | Action::Databases
             | Action::Blocked
             | Action::Updates
             | Action::Previews
@@ -1009,6 +1012,9 @@ mod tests {
         );
         assert_eq!(need("restore shop 1a2b3c4d").unwrap(), deploy);
         assert!(need("restore shop latest").is_err());
+        assert_eq!(need("recall shop").unwrap(), deploy);
+        assert_eq!(need("load shop old.sql").unwrap(), deploy);
+        assert_eq!(need("databases").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(lender("share company shop").as_deref(), Some("company"));
         assert_eq!(lender("announce open shop").as_deref(), Some("open"));
         assert_eq!(lender("attach shop ledger").as_deref(), Some("ledger"));

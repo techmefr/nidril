@@ -39,11 +39,13 @@ const SENSITIVE: [&str; 6] = [
     "apikey",
 ];
 
+mod databases;
 mod decisions;
 mod declare;
 mod inbox;
 mod stages;
 mod variables;
+pub use databases::Database;
 pub use decisions::Decision;
 pub use declare::{Change, Kind, Plan};
 pub use stages::Step;
@@ -103,6 +105,10 @@ pub enum Action {
         name: String,
         what: String,
     },
+    /// Which databases may be opened or filled, and what was done of it.
+    Databases,
+    /// Open one for a while, shut it, or fill it from a file.
+    Database(Database),
     /// Which images in use have a newer version.
     Updates,
     /// The branches shown beside each application, and where.
@@ -217,6 +223,10 @@ impl FromStr for Action {
                 name: (*name).into(),
                 what: (*what).into(),
             }),
+            ["databases"] => Ok(Self::Databases),
+            words @ ["lend" | "recall" | "load", ..] => {
+                Database::parse(words).map(Self::Database).ok_or(Refused)
+            }
             ["blocked"] => Ok(Self::Blocked),
             ["updates"] => Ok(Self::Updates),
             ["visits", name] if is_name(name) => Ok(Self::Visits((*name).into())),
@@ -303,6 +313,8 @@ impl fmt::Display for Action {
             Self::Firewall => f.write_str("firewall"),
             Self::Backups => f.write_str("backups"),
             Self::Restore { name, what } => write!(f, "restore {name} {what}"),
+            Self::Databases => f.write_str("databases"),
+            Self::Database(database) => database.fmt(f),
             Self::Blocked => f.write_str("blocked"),
             Self::Updates => f.write_str("updates"),
             Self::Visits(name) => write!(f, "visits {name}"),
@@ -325,6 +337,7 @@ pub fn shown(action: &str) -> String {
     match action.split(' ').collect::<Vec<_>>().as_slice() {
         ["set", name, variable, _] => format!("set {name} {variable} …"),
         ["import", name, variables, _] => format!("import {name} {variables} …"),
+        ["lend", name, mode, hours, _] => format!("lend {name} {mode} {hours} …"),
         _ => action.into(),
     }
 }
@@ -356,6 +369,7 @@ pub struct Executor {
     audit: Option<PathBuf>,
     firewall: Option<PathBuf>,
     backups: Option<PathBuf>,
+    databases: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
@@ -399,6 +413,7 @@ impl Executor {
             audit: None,
             firewall: None,
             backups: None,
+            databases: None,
             variables: None,
             guard: None,
             updates: None,
@@ -529,6 +544,12 @@ impl Executor {
     pub fn saved(mut self, report: PathBuf) -> Self {
         self.backups = Some(report);
         self.allowed.has_backup = true;
+        self
+    }
+
+    /// Have databases opened and filled, through this directory.
+    pub fn lending(mut self, directory: PathBuf) -> Self {
+        self.databases = Some(directory);
         self
     }
 
@@ -838,6 +859,9 @@ impl Executor {
             changes.extend((!self.allowed.ports.is_empty()).then_some("open"));
         }
         changes.extend(self.allowed.has_backup.then_some("restore"));
+        if self.databases.is_some() {
+            changes.extend(["lend", "load"]);
+        }
         let changes = changes.join(",");
         format!(
             "applications={}\nservices={}\nreads=status,logs,inspect,ports\nchanges={changes}\nmanaged={}",
@@ -866,6 +890,7 @@ impl Executor {
             + self.audit.as_ref().map_or("", |_| "\naudit=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
+            + self.databases.as_ref().map_or("", |_| "\ndatabases=on")
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
             + self.guard.as_ref().map_or("", |_| "\nguard=on")
             + self.updates.as_ref().map_or("", |_| "\nupdates=on")
@@ -909,6 +934,12 @@ impl Executor {
                 let directory = self.backups.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&action.to_string(), directory);
+            }
+            Action::Databases => return Self::report(self.databases.as_deref(), STATUS),
+            Action::Database(database) => {
+                let directory = self.databases.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&database.to_string(), directory);
             }
             Action::Variables => return Self::report(self.variables.as_deref(), STATUS),
             Action::Variable(variable) => {
@@ -980,6 +1011,8 @@ impl Executor {
             | Action::Firewall
             | Action::Backups
             | Action::Restore { .. }
+            | Action::Databases
+            | Action::Database(_)
             | Action::Blocked
             | Action::Updates
             | Action::Visits(_)

@@ -7,6 +7,7 @@ import { found, opens, step } from './palette.mjs'
 import { COPY_DELAYS, screens } from './screens.mjs'
 import { readDotenv } from './dotenv.mjs'
 import { isValue, isVariable, seal } from './seal.mjs'
+import { PORTS, SOCKETS, digestFor } from './lend.mjs'
 import * as views from './views.mjs'
 import { wizard } from './wizard.mjs'
 
@@ -489,8 +490,10 @@ async function orderRollout(agent, action, reading = 'stages') {
     } else if (job?.state === AWAITING) toast('running', t(AWAITING), t('rolloutWaits'))
     else toast('failed', t(job?.state ?? 'unconfirmed'), job?.output ?? t('noOutput'))
     await load()
+    return job?.state ?? null
   } catch (error) {
     toast('failed', t('refused'), explain(error))
+    return null
   }
 }
 
@@ -525,6 +528,39 @@ async function restoreData({ agent, name, copies }) {
 async function decideRestore({ agent, name, what }) {
   const verb = what === 'undo' ? 'restoreUndo' : 'restoreKeep'
   if (await ask(`${t(verb)} · ${name}`, t(verb), [], `${name} · ${agent}\n${t(`${verb}Help`)}`)) await orderRollout(agent, `restore ${name} ${what}`, 'backups')
+}
+
+const LENT_FOR = { hours_1: '1', hours_4: '4', hours_8: '8', hours_24: '24' }
+const LENT_TO = { lent_read: 'read', lent_write: 'write' }
+const SCHEMES = { postgresql: 'postgresql', mariadb: 'mysql' }
+
+// The password is drawn here and shown once: the host only ever has its digest.
+async function lendDatabase({ agent, name, engine, user, own }) {
+  const title = `${t('lend')} · ${name}`
+  const fields = [
+    { name: 'lentTo', options: Object.keys(LENT_TO), value: 'lent_read' },
+    { name: 'lentFor', options: Object.keys(LENT_FOR), value: 'hours_1' },
+  ]
+  const values = await ask(title, t('lend'), fields, `${name} · ${agent}\n${t('lendHelp')}`)
+  if (!values) return
+  const secret = inHex(crypto.getRandomValues(new Uint8Array(HOOK_BYTES)))
+  const digest = await digestFor(engine, secret).catch(() => null)
+  if (!digest) return toast('failed', t('refused'), t('notSealed'))
+  const state = await orderRollout(agent, `lend ${name} ${LENT_TO[values.lentTo]} ${LENT_FOR[values.lentFor]} ${digest}`, 'databases')
+  if (state !== 'succeeded' && state !== AWAITING) return
+  const port = PORTS[engine]
+  const steps = [t('lentOnce'), `ssh -N -L ${port}:${SOCKETS[engine]} root@${agent}`, t('lentThen'), `${SCHEMES[engine]}://${user}:${secret}@127.0.0.1:${port}/${own}`, t('lentEnd')]
+  await ask(title, '', [], steps.join('\n\n'))
+}
+
+async function recallDatabase({ agent, name }) {
+  if (await ask(`${t('recall')} · ${name}`, t('recall'), [], `${name} · ${agent}\n${t('recallHelp')}`)) await orderRollout(agent, `recall ${name}`, 'databases')
+}
+
+async function fillDatabase({ agent, name, dumps }) {
+  const field = { name: 'dump', options: dumps.map((one) => one.name), value: dumps[0].name, isRaw: true }
+  const values = await ask(`${t('fill')} · ${name}`, t('fill'), [field], `${name} · ${agent}\n${t('fillHelp')}`)
+  if (values) await orderRollout(agent, `load ${name} ${values.dump}`, 'databases')
 }
 
 async function freezeBuilds({ agent, name }) {
@@ -897,6 +933,9 @@ const drawn = screens({
     freeze: freezeBuilds,
     restoreData,
     decideRestore,
+    lend: lendDatabase,
+    recall: recallDatabase,
+    fill: fillDatabase,
     thaw: thawBuilds,
     publish: publishNow,
     copies: changeCopies,

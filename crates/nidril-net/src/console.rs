@@ -44,6 +44,7 @@ const PAGES: &[(&str, &str, &[u8])] = &[
     page!("templates.mjs", SCRIPT),
     page!("screens.mjs", SCRIPT),
     page!("seal.mjs", SCRIPT),
+    page!("lend.mjs", SCRIPT),
     page!("dotenv.mjs", SCRIPT),
     page!("wizard.mjs", SCRIPT),
     page!("api.mjs", SCRIPT),

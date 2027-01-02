@@ -212,6 +212,14 @@ A scheduled task runs in the live release, with the same variables:
 `every` takes `hourly`, `daily`, `weekly`, `15min` or a systemd calendar. Start
 one at once with `systemctl start nidril-job-<name>-<task>`, or from the Tasks tab.
 
+A worker, which takes jobs from a queue for one, never ends:
+
+    schedules.queue = { every = "always"; run = "npm run queue"; };
+
+It is started and restarted with the application, by itself when it stops, and the alerts
+tell when it does not stay up. It gets 30 seconds to finish what it does when it is asked to
+stop (`SIGTERM`). It has no address and no port.
+
 With a Dockerfile, a task is a command that the image itself declares:
 
     LABEL nidril.task.clean="/app/tool clean --old"

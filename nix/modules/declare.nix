@@ -339,7 +339,8 @@ in
     }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.schedules or { } == { } || (lib.elem app.kind tasked
         && lib.all (script: builtins.match "[a-z][a-z0-9-]{0,39}" script != null) (builtins.attrNames app.schedules)
-        && lib.all (every: lib.elem every [ "5min" "15min" "30min" "hourly" "daily" "weekly" "monthly" "never" ]) (lib.attrValues app.schedules)
+        && lib.all (every: lib.elem every [ "5min" "15min" "30min" "hourly" "daily" "weekly" "monthly" "never" "always" ]) (lib.attrValues app.schedules)
+        && (app.sleep or null == null || !(lib.elem "always" (lib.attrValues app.schedules)))
         && lib.all (script: app.schedules ? ${script}) (app.suspended or [ ]));
       message = "services.nidril.declare: the scheduled tasks of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {

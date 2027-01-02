@@ -1399,6 +1399,7 @@ export default {
   collectorToken: "Token",
   badCollector: "O endereço deve começar por http:// ou https://, e o token não conter espaços nem aspas.",
   pace_never: "A pedido",
+  pace_always: "Sempre, ao lado da aplicação",
   suspendTask: "Suspender",
   resumeTask: "Retomar",
   suspendedTask: "Suspensa",

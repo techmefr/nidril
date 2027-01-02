@@ -43,7 +43,9 @@ the qualities, then the other hosts accepted, if any. `images shop off` stops.
 application, with its variables and its database: every `5min`, `15min`, `30min`,
 `hourly`, `daily`, `weekly` or `monthly`. `unschedule shop clean` stops it.
 `suspend shop clean` lets its times pass until `resume shop clean`, and `never` in place of
-a pace makes a task that only runs when asked, such as a one-off command. The Tasks
+a pace makes a task that only runs when asked, such as a one-off command. `always` makes a
+worker: it runs beside the application, starts again five seconds after it ends, and is
+restarted with each release. An application that sleeps has none. The Tasks
 tab of the application shows how each ended, its journal, and runs one at once.
 For a Dockerfile, `clean` is a command that the image declares with
 `LABEL nidril.task.clean="<command>"`, see [publishing](publishing.md); one it does not

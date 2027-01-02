@@ -152,11 +152,21 @@ const CONFIGURED: [&str; 5] = ["site", "node", "dockerfile", "compose", "image"]
 const BY_HAND: &str = "by-hand";
 /// How often a task can be run.
 const MOST_TOGETHER: usize = 20;
-const PACES: [&str; 8] = [
-    "5min", "15min", "30min", "hourly", "daily", "weekly", "monthly", ON_DEMAND,
+const PACES: [&str; 9] = [
+    "5min",
+    "15min",
+    "30min",
+    "hourly",
+    "daily",
+    "weekly",
+    "monthly",
+    ON_DEMAND,
+    ALL_THE_TIME,
 ];
 /// The pace of a task that only runs when someone asks.
 const ON_DEMAND: &str = "never";
+/// That of a worker: it runs beside the application, and is started again when it ends.
+const ALL_THE_TIME: &str = "always";
 
 /// What the host lets the console do beyond private applications.
 #[derive(Clone, Debug, Default)]
@@ -2151,6 +2161,11 @@ impl Change {
                     .get_mut(name)
                     .filter(|app| TASKED.iter().any(|kind| app["kind"] == *kind))
                     .ok_or("only a Node application or a Dockerfile has scheduled tasks")?;
+                if pace.as_deref() == Some(ALL_THE_TIME) && !app["sleep"].is_null() {
+                    return Err(
+                        "an application that sleeps has no task running all the time".into(),
+                    );
+                }
                 let mut tasks = app["schedules"].as_object().cloned().unwrap_or_default();
                 let was = match pace {
                     Some(pace) => tasks.insert(script.clone(), json!(pace)),
@@ -2326,6 +2341,12 @@ impl Change {
                     .get_mut(name)
                     .filter(|app| app["kind"] == "node")
                     .ok_or("only a Node application sleeps without visitors")?;
+                let paces = app["schedules"].as_object();
+                let is_worked =
+                    paces.is_some_and(|paces| paces.values().any(|pace| pace == ALL_THE_TIME));
+                if minutes.is_some() && is_worked {
+                    return Err("one of its tasks runs all the time".into());
+                }
                 let is_asked = app["indicators"].as_object().is_some_and(|i| !i.is_empty());
                 if minutes.is_some() && is_asked {
                     return Err("its tile shows figures, which would wake it each time".into());

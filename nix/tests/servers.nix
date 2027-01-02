@@ -58,6 +58,7 @@ pkgs.testers.runNixOSTest {
       domain = "web.test";
       previews = { enable = true; checkPort = 8302; max = 2; };
       schedules.note = { every = "daily"; run = "cat page > /tmp/x && echo \"ran $(cat /tmp/x) $GREETING\""; };
+      schedules.queue = { every = "always"; run = "echo \"at work on $(cat page) $GREETING\"; exec sleep 600"; };
     };
     services.nidril.servers.kit = {
       runtime = "node";
@@ -151,6 +152,16 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl list-timers --all | grep -q nidril-job-web-note")
         machine.succeed("systemctl start nidril-job-web-note.service")
         machine.succeed("journalctl -u nidril-job-web-note.service | grep -q 'ran three salut'")
+
+    with subtest("a worker follows each release, and starts again when it stops"):
+        worker = "nidril-job-web-queue.service"
+        machine.fail(f"systemctl list-timers --all | grep -q {worker}")
+        machine.wait_until_succeeds(f"journalctl -u {worker} | grep -q 'at work on three salut'", timeout=60)
+        machine.succeed(f"journalctl -u {worker} | grep -q 'at work on one salut'")
+        before = machine.succeed(f"systemctl show -P MainPID {worker}").strip()
+        machine.succeed(f"systemctl kill -s KILL {worker}")
+        machine.wait_until_succeeds(f"systemctl is-active {worker} && test $(systemctl show -P MainPID {worker}) != {before}", timeout=30)
+        machine.succeed("curl -fsS http://web.test/ | grep -q 'three salut'")
 
     with subtest("a Node project needs only its runtime"):
         api = "runuser -u nidril-ship-api -- git -C /var/lib/api-source -c user.name=t -c user.email=t@example.invalid "

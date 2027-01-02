@@ -58,6 +58,7 @@ fn only_a_plain_declaration_is_an_action() {
         "schedule shop clean-up daily",
         "unschedule shop clean-up",
         "schedule shop clean-up never",
+        "schedule shop queue always",
         "suspend shop clean-up",
         "resume shop clean-up",
         "previews shop off",
@@ -1393,6 +1394,23 @@ fn a_task_is_suspended_without_losing_its_times() {
     run(&host, "suspend shop clean").unwrap();
     run(&host, "unschedule shop clean").unwrap();
     assert!(!run(&host, "declared").unwrap().contains("suspended="));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_task_that_runs_all_the_time_is_not_for_an_application_that_sleeps() {
+    let (file, host) = lab("always");
+    run(&host, "create node shop https://forge.test/me/all main").unwrap();
+    run(&host, "schedule shop queue always").unwrap();
+    let told = run(&host, "declared").unwrap();
+    assert!(told.contains("\nschedule=shop queue always"), "{told}");
+    assert!(run(&host, "sleep shop 15").is_err());
+    run(&host, "suspend shop queue").unwrap();
+    assert!(run(&host, "sleep shop 15").is_err());
+    run(&host, "unschedule shop queue").unwrap();
+    run(&host, "sleep shop 15").unwrap();
+    assert!(run(&host, "schedule shop queue always").is_err());
+    run(&host, "schedule shop queue daily").unwrap();
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }
 

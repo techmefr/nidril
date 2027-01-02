@@ -1399,6 +1399,7 @@ export default {
   collectorToken: "الرمز",
   badCollector: "يجب أن يبدأ العنوان بـ http:// أو https://، وألا يحتوي الرمز على مسافات أو علامات اقتباس.",
   pace_never: "عند الطلب",
+  pace_always: "طوال الوقت، إلى جانب التطبيق",
   suspendTask: "تعليق",
   resumeTask: "استئناف",
   suspendedTask: "معلّقة",

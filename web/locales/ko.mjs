@@ -1399,6 +1399,7 @@ export default {
   collectorToken: "토큰",
   badCollector: "주소는 http:// 또는 https://로 시작해야 하며, 토큰에는 공백이나 따옴표가 없어야 합니다.",
   pace_never: "요청 시",
+  pace_always: "항상, 애플리케이션과 함께",
   suspendTask: "중단",
   resumeTask: "재개",
   suspendedTask: "중단됨",

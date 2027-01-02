@@ -450,7 +450,23 @@ let
     title = "Scheduled task ${j.title}";
     root = "${base j.name}/root";
     inherit (j.schedule) run timeoutSeconds;
-  } // { unitConfig.ConditionPathExists = "${base j.name}/root/current"; })) jobs);
+  } // { unitConfig.ConditionPathExists = "${base j.name}/root/current"; })) (lib.filter (j: !(isAlways j)) jobs)
+  ++ map (j: lib.nameValuePair j.unit (lib.recursiveUpdate (task j.unit j.app j.name {
+    title = "Worker ${j.title}";
+    root = "${base j.name}/root";
+    inherit (j.schedule) run;
+    timeoutSeconds = 90;
+  }) {
+    # It follows the application: each release, and each change of its variables.
+    wantedBy = [ "multi-user.target" "${service j.name}.service" ];
+    partOf = [ "${service j.name}.service" ];
+    after = [ "${service j.name}.service" ] ++ (stores j.name j.app).units;
+    startLimitIntervalSec = 0;
+    # One that is suspended is changed by it, which is what stops it.
+    unitConfig.ConditionPathExists = [ "${base j.name}/root/current" ] ++ lib.optional j.schedule.suspended "!/";
+    serviceConfig = { Type = "exec"; Restart = "always"; RestartSec = 5; TimeoutStopSec = 30; };
+  })) (lib.filter isAlways jobs));
+  isAlways = j: j.schedule.every == "always";
 
   preparing = lib.filterAttrs (_: app: app.before.run != null) apps;
   before = name: "nidril-before-${name}";
@@ -477,7 +493,7 @@ let
       if builtins.match "[0-9]+(s|min|h)" j.schedule.every != null
       then { OnActiveSec = j.schedule.every; OnUnitActiveSec = j.schedule.every; AccuracySec = "1s"; }
       else { OnCalendar = j.schedule.every; Persistent = true; };
-  }) (lib.filter (j: j.schedule.every != "never" && !j.schedule.suspended) jobs));
+  }) (lib.filter (j: !(lib.elem j.schedule.every [ "never" "always" ]) && !j.schedule.suspended) jobs));
 
   # Its own certificate from the authority, or one the host already has.
   tls = app:
@@ -607,7 +623,7 @@ in
           description = "Tasks run in the live release.";
           type = lib.types.attrsOf (lib.types.submodule {
             options = {
-              every = lib.mkOption { type = lib.types.str; example = "daily"; description = "hourly, daily, weekly, 15min, a systemd calendar, or never: it then only runs when asked."; };
+              every = lib.mkOption { type = lib.types.str; example = "daily"; description = "hourly, daily, weekly, 15min, a systemd calendar, never: it then only runs when asked, or always: it then runs beside the application, and starts again when it ends."; };
               suspended = lib.mkOption { type = lib.types.bool; default = false; description = "Lets its times pass. It can still be asked for."; };
               run = lib.mkOption { type = lib.types.str; example = "npm run clean"; description = "For a Dockerfile, the name of a task its image declares: LABEL nidril.task.<name>."; };
               timeoutSeconds = lib.mkOption { type = lib.types.ints.positive; default = 3600; };
@@ -676,8 +692,8 @@ in
       message = "services.nidril.servers.${name}: a task of an image is the name of one of its nidril.task labels.";
     }) boxed
     ++ lib.mapAttrsToList (name: app: {
-      assertion = app.sleep.port != null && !(building ? ${name});
-      message = "services.nidril.servers.${name}: to sleep, it needs a port of its own and not to be a container.";
+      assertion = app.sleep.port != null && !(building ? ${name}) && lib.all (one: one.every != "always") (lib.attrValues app.schedules);
+      message = "services.nidril.servers.${name}: to sleep, it needs a port of its own, not to be a container, and no task that always runs.";
     }) sleepers
     ++ lib.mapAttrsToList (name: app: {
       assertion = app.entry != "";

@@ -7,8 +7,8 @@ let
     cat > $out/Dockerfile <<'EOF'
     FROM scratch
     COPY busybox /bin/busybox
-    COPY page start count migrate /
-    LABEL nidril.task.count="/bin/busybox sh /count" nidril.task.stuck="/bin/busybox sleep 600" nidril.task.migrate="/bin/busybox sh /migrate"
+    COPY page start count migrate work /
+    LABEL nidril.task.count="/bin/busybox sh /count" nidril.task.stuck="/bin/busybox sleep 600" nidril.task.migrate="/bin/busybox sh /migrate" nidril.task.work="/bin/busybox sh /work"
     RUN ["/bin/busybox", "sh", "-c", "/bin/busybox mkdir -p /www /data && /bin/busybox cp /page /www/index.html && /bin/busybox id -u > /www/builder"]
     CMD ["/bin/busybox", "sh", "/start"]
     EOF
@@ -22,6 +22,10 @@ let
     $b id > /www/id
     $b ip link > /www/links
     exec $b httpd -f -p "$PORT" -h /www
+    EOF
+    cat > $out/work <<'EOF'
+    /bin/busybox echo "at work on $(/bin/busybox cat /page), $GREETING"
+    exec /bin/busybox sleep 600
     EOF
     cat > $out/count <<'EOF'
     b=/bin/busybox
@@ -59,6 +63,7 @@ pkgs.testers.runNixOSTest {
         count = { every = "never"; run = "count"; };
         stuck = { every = "never"; run = "stuck"; timeoutSeconds = 5; };
         other = { every = "never"; run = "other"; };
+        work = { every = "always"; run = "work"; };
       };
       previews = { enable = true; checkPort = 8302; max = 2; environmentFile = "/var/lib/web-secrets/previews.env"; };
     };
@@ -139,6 +144,10 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"grep -qx counted {data}/counted")
         machine.succeed("curl -fsS http://web.test/ | grep -q four")
         machine.fail("podman container exists nidril-job-web-count")
+
+    with subtest("a worker runs the image in service, and no other once replaced"):
+        machine.wait_until_succeeds("journalctl -u nidril-job-web-work.service | grep -q 'at work on four, salut'", timeout=60)
+        assert machine.succeed("podman ps --filter name=nidril-job-web-work --format '{{.Image}}'").split() == ["localhost/nidril/web:live"]
 
     with subtest("a task the image does not declare is refused, and one without end is cut"):
         machine.fail("systemctl start nidril-job-web-other.service")

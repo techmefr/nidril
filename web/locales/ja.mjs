@@ -1399,6 +1399,7 @@ export default {
   collectorToken: "トークン",
   badCollector: "アドレスは http:// または https:// で始まり、トークンに空白や引用符は使えません。",
   pace_never: "必要時のみ",
+  pace_always: "常時、アプリケーションと並行して",
   suspendTask: "停止",
   resumeTask: "再開",
   suspendedTask: "停止中",

@@ -469,7 +469,10 @@ export function screens({ t, element, button, when, soon, act }) {
         const unit = `nidril-job-${row.name}-${script}`
         const { state, at } = facts.lastRun(read(`inspect ${unit}`))
         const last = box('div', null, state === 'unmeasured' ? stateBadge(state) : element('span', t(state), `badge ${state}`), at === null ? '' : element('small', when(at), 'muted block-text'))
-        const run = button(t('runNow'), () => act.change({ name: script, agent: row.agent }, `start ${unit}`, 'runNow'))
+        const isWorker = pace === 'always'
+        const verb = isWorker ? 'restart' : 'start'
+        const word = isWorker ? 'restart' : 'runNow'
+        const run = isWorker && isSuspended ? '' : button(t(word), () => act.change({ name: script, agent: row.agent }, `${verb} ${unit}`, word))
         const logs = button(t('logs'), () => act.read(row.agent, `logs ${unit}`))
         const stop = button(t('unschedule'), () => act.change({ name: script, agent: row.agent }, `unschedule ${row.name} ${script}`, 'unschedule'), 'danger')
         const turn = isSuspended ? 'resume' : 'suspend'

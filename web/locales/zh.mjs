@@ -1399,6 +1399,7 @@ export default {
   collectorToken: "令牌",
   badCollector: "地址必须以 http:// 或 https:// 开头，令牌不能包含空格或引号。",
   pace_never: "按需",
+  pace_always: "始终运行，与应用并行",
   suspendTask: "暂停",
   resumeTask: "恢复",
   suspendedTask: "已暂停",

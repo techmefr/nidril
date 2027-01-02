@@ -25,6 +25,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Journals sent as they are written to a collector chosen from the console
 - [x] Traces of the Node applications and load of the host sent to an OpenTelemetry collector
 - [x] Scheduled tasks suspended and resumed, and tasks that only run on demand
+- [x] Workers, which run all the time beside an application
 - [x] Tasks of a Dockerfile application, declared by its image
 - [x] Tasks that run elsewhere waited for, and told when they go silent
 - [x] The memory and the disk Nidril takes, measured with each change

@@ -513,6 +513,7 @@ in
       ++ map (name: "nidril-next-${name}") (builtins.attrNames (lib.filterAttrs (_: app: app.stages or null != null) (of "node")))
       ++ map (name: "nidril-past-${name}") (builtins.attrNames (lib.filterAttrs (_: app: app.pages or null != null) (of "node")));
     services.nidril.executor.managed = units;
+    services.nidril.alerts = { enable = lib.mkDefault true; applications = units; };
 
     services.nidril.databases = map (builtins.replaceStrings [ "-" ] [ "_" ]) (builtins.attrNames (of "database"));
 

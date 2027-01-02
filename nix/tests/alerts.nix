@@ -1,4 +1,11 @@
 { pkgs, module }:
+let
+  certificate = pkgs.runCommand "certificate" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+    mkdir $out
+    openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=hooks.slack.com -keyout $out/key.pem -out $out/cert.pem \
+      -days 3650 -addext "subjectAltName=DNS:hooks.slack.com,DNS:discord.com"
+  '';
+in
 pkgs.testers.runNixOSTest {
   name = "nidril-alerts";
 
@@ -15,16 +22,40 @@ pkgs.testers.runNixOSTest {
       serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${pkgs.writeText "receiver.py" ''
         from http.server import BaseHTTPRequestHandler, HTTPServer
         class Handler(BaseHTTPRequestHandler):
+            # Its own journal would hold the addresses the test looks for.
+            def log_message(self, *_):
+                pass
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 with open("/var/tmp/told", "ab") as told:
                     told.write(body + b"\n")
+                with open("/var/tmp/asked", "a") as asked:
+                    asked.write(f"{self.headers['Host']}{self.path} {self.headers['Content-Type']}\n")
                 self.send_response(200)
+                self.send_header("Content-Length", "0")
                 self.end_headers()
+        import ssl, threading
+        secure = HTTPServer(("127.0.0.1", 443), Handler)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain("${certificate}/cert.pem", "${certificate}/key.pem")
+        secure.socket = context.wrap_socket(secure.socket, server_side=True)
+        threading.Thread(target=secure.serve_forever, daemon=True).start()
         HTTPServer(("127.0.0.1", 9999), Handler).serve_forever()
       ''}";
     };
+    security.pki.certificateFiles = [ "${certificate}/cert.pem" ];
+    networking.hosts."127.0.0.1" = [ "hooks.slack.com" "discord.com" ];
+    systemd.services.fragile.serviceConfig = { ExecStart = "${pkgs.coreutils}/bin/false"; };
+    services.nidril.sites.blog = {
+      repository = "me/blog";
+      source = "/var/lib/nowhere";
+      build = [ "true" ];
+      secretsDirectory = "/var/lib/blog-secrets";
+      hookPort = 8320;
+      checkPort = 8321;
+    };
     services.nidril.alerts = {
+      applications = [ "fragile" ];
       enable = true;
       url = "http://127.0.0.1:9999/servers";
       schedule = "yearly";
@@ -35,6 +66,8 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import json
+
     host.wait_for_unit("victim.service")
     host.wait_for_open_port(9999)
     certify = "openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=t -keyout /var/tmp/key.pem -out /var/tmp/cert.pem -days {}"
@@ -72,5 +105,44 @@ pkgs.testers.runNixOSTest {
     host.succeed("systemctl reset-failed; " + check)
     assert count("victim is not running") == 3
     assert "could not be sent" not in host.fail("nidril-alerts-status")
+
+    # An application is told about when it fails, not because it is stopped.
+    host.succeed("systemctl start victim; " + check)
+    assert count("fragile") == 0
+    host.fail("systemctl start --wait fragile.service")
+    host.succeed(check)
+    assert count("fragile does not stay up") == 1
+
+    # The last publication that ended counts, and the one of a branch does not.
+    board = "/var/lib/nidril-sites/blog/builds/board"
+    host.succeed("systemctl stop nidril-site-blog.service")
+    write = lambda lines: host.succeed(f"mkdir -p $(dirname {board}) && printf '{lines}' > {board}")
+    write("4 running live - 1 1 -\\n3 failed feat-x - 1 1 1\\n2 succeeded live - 1 1 1\\n")
+    host.succeed(check)
+    assert count("publication of blog") == 0
+    write("5 failed live - 1 1 1\\n2 succeeded live - 1 1 1\\n")
+    host.succeed(check + "; " + check)
+    assert count("last publication of blog failed") == 1
+    write("6 succeeded live - 1 1 1\\n5 failed live - 1 1 1\\n")
+    host.succeed(check)
+    assert count("over: the last publication of blog failed") == 1
+
+    # The address given from the console comes first, is told it works, and
+    # receives the shape it expects.
+    for address, field in [("https://hooks.slack.com/services/T0/B0/hidden-7d2", "text"), ("https://discord.com/api/webhooks/1/hidden-7d2", "content")]:
+        host.succeed("rm -f /var/tmp/told /var/tmp/asked")
+        host.succeed(f"printf 'URL={address}\\n' > /var/lib/nidril-alerts/draft && mv /var/lib/nidril-alerts/draft /var/lib/nidril-alerts/channel")
+        host.wait_until_succeeds("test -s /var/tmp/asked", timeout=30)
+        told = json.loads(host.succeed("cat /var/tmp/told"))
+        assert told[field] == "host: alerts are sent here from now on", told
+        assert host.succeed("cat /var/tmp/asked").strip() == address.removeprefix("https://") + " application/json"
+    host.succeed("systemctl stop victim; " + check)
+    assert count("victim is not running") == 1
+    host.fail("journalctl --no-pager | grep -F hidden-7d2")
+
+    # Something that is not an address is refused, and nobody is told elsewhere.
+    host.succeed("rm -f /var/tmp/told; printf 'URL=file:///etc/shadow\\n' > /var/lib/nidril-alerts/channel; systemctl start victim")
+    host.fail(check)
+    host.fail("test -e /var/tmp/told")
   '';
 }

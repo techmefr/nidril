@@ -570,6 +570,25 @@ async function pointAddress({ agent, name, mark, zone, now, want, isWild }) {
   if (await ask(`${t('pointHere')} · ${name}`, t('pointHere'), [], lines.join('\n'))) await orderRollout(agent, `point ${name} ${mark}`, 'dns')
 }
 
+const SYSTEM = 'system'
+
+async function prepareSystem({ agent }) {
+  if (await ask(`${t('sysPrepare')} · ${agent}`, t('sysPrepare'), [], t('sysPrepareHelp'))) await orderRollout(agent, 'upgrade prepare', SYSTEM)
+}
+
+async function applySystem({ agent, ready, count }) {
+  const lines = [t('sysApplyCount').replace('{count}', String(count)), t('sysApplyHelp'), ...(ready.mustRestart ? [t('sysKernel')] : [])]
+  if (await ask(`${t('sysApply')} · ${agent}`, t('sysApply'), [], lines.join('\n'))) await orderRollout(agent, `upgrade apply ${ready.id}`, SYSTEM)
+}
+
+async function returnSystem({ agent, back }) {
+  if (await ask(`${t('sysBack')} · ${agent}`, t('sysBack'), [], `${t('sysDated').replace('{date}', when(back))}\n${t('sysBackHelp')}`)) await orderRollout(agent, 'upgrade back', SYSTEM)
+}
+
+async function restartHost({ agent }) {
+  if (await ask(`${t('sysRestart')} · ${agent}`, t('sysRestart'), [], t('sysRestartHelp'))) await orderRollout(agent, 'upgrade restart', SYSTEM)
+}
+
 async function unpointAddress({ agent, name }) {
   if (await ask(`${t('unpoint')} · ${name}`, t('unpoint'), [], `${name} · ${agent}\n${t('unpointHelp')}`)) await orderRollout(agent, `unpoint ${name}`, 'dns')
 }
@@ -958,6 +977,10 @@ const drawn = screens({
     lend: lendDatabase,
     point: pointAddress,
     unpoint: unpointAddress,
+    prepareSystem,
+    applySystem,
+    returnSystem,
+    restartHost,
     recall: recallDatabase,
     fill: fillDatabase,
     thaw: thawBuilds,

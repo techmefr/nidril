@@ -45,12 +45,14 @@ mod declare;
 mod dns;
 mod inbox;
 mod stages;
+mod upgrade;
 mod variables;
 pub use databases::Database;
 pub use decisions::Decision;
 pub use declare::{Change, Kind, Plan};
 pub use dns::Dns;
 pub use stages::Step;
+pub use upgrade::Upgrade;
 pub use variables::Variable;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -115,6 +117,10 @@ pub enum Action {
     Dns,
     /// Have one point here, or where it did before.
     Point(Dns),
+    /// Which packages the system runs, and which newer ones were prepared.
+    System,
+    /// Move the whole system to other packages.
+    Upgrade(Upgrade),
     /// Which databases may be opened or filled, and what was done of it.
     Databases,
     /// Open one for a while, shut it, or fill it from a file.
@@ -236,6 +242,8 @@ impl FromStr for Action {
                 what: (*what).into(),
             }),
             ["dns"] => Ok(Self::Dns),
+            ["system"] => Ok(Self::System),
+            ["upgrade", words @ ..] => Upgrade::parse(words).map(Self::Upgrade).ok_or(Refused),
             words @ ["point" | "unpoint", ..] => Dns::parse(words).map(Self::Point).ok_or(Refused),
             ["databases"] => Ok(Self::Databases),
             words @ ["lend" | "recall" | "load", ..] => {
@@ -330,6 +338,8 @@ impl fmt::Display for Action {
             Self::Backups => f.write_str("backups"),
             Self::Restore { name, what } => write!(f, "restore {name} {what}"),
             Self::Dns => f.write_str("dns"),
+            Self::System => f.write_str("system"),
+            Self::Upgrade(asked) => asked.fmt(f),
             Self::Point(asked) => asked.fmt(f),
             Self::Databases => f.write_str("databases"),
             Self::Database(database) => database.fmt(f),
@@ -391,6 +401,7 @@ pub struct Executor {
     backups: Option<PathBuf>,
     databases: Option<PathBuf>,
     dns: Option<PathBuf>,
+    system: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
@@ -438,6 +449,7 @@ impl Executor {
             backups: None,
             databases: None,
             dns: None,
+            system: None,
             variables: None,
             guard: None,
             updates: None,
@@ -586,6 +598,12 @@ impl Executor {
     /// Have addresses pointed here, through this directory.
     pub fn pointing(mut self, directory: PathBuf) -> Self {
         self.dns = Some(directory);
+        self
+    }
+
+    /// Have the packages of the system moved, through this directory.
+    pub fn upgrading(mut self, directory: PathBuf) -> Self {
+        self.system = Some(directory);
         self
     }
 
@@ -904,6 +922,9 @@ impl Executor {
         if self.dns.is_some() {
             changes.push("point");
         }
+        if self.system.is_some() {
+            changes.push("upgrade");
+        }
         if self.databases.is_some() {
             changes.extend(["lend", "load"]);
         }
@@ -939,6 +960,7 @@ impl Executor {
             + self.backups.as_ref().map_or("", |_| "\nbackups=on")
             + self.databases.as_ref().map_or("", |_| "\ndatabases=on")
             + self.dns.as_ref().map_or("", |_| "\ndns=on")
+            + self.system.as_ref().map_or("", |_| "\nsystem=on")
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
             + self.guard.as_ref().map_or("", |_| "\nguard=on")
             + self.updates.as_ref().map_or("", |_| "\nupdates=on")
@@ -988,6 +1010,12 @@ impl Executor {
             Action::Dns => return Self::report(self.dns.as_deref(), STATUS),
             Action::Point(asked) => {
                 let directory = self.dns.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&asked.to_string(), directory);
+            }
+            Action::System => return Self::report(self.system.as_deref(), STATUS),
+            Action::Upgrade(asked) => {
+                let directory = self.system.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
                 return inbox::pass(&asked.to_string(), directory);
             }
@@ -1071,6 +1099,8 @@ impl Executor {
             | Action::Restore { .. }
             | Action::Dns
             | Action::Point(_)
+            | Action::System
+            | Action::Upgrade(_)
             | Action::Databases
             | Action::Database(_)
             | Action::Blocked

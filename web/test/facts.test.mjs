@@ -683,3 +683,18 @@ test('each key is told with its account, and what makes it doubtful', () => {
   assert.deepEqual([ana.password, ana.rights, ana.hasSsh, ana.keys], ['unknown', null, false, []])
   assert.equal(facts.accounts(undefined), null)
 })
+
+test('a prepared system is told with what changes, and how the last attempt ended', () => {
+  const output = 'at=9\nversion=26.11.1\ndated=3\nnewer=5\ndoing=-\nended=restored 8\nrestarts=off\nrestart=yes\nback=2\nready=abc restart 5\ncount=90\nchange curl 1.0 1.1,1.2\nchange new - 1.0\nchange odd\ngeneration 7 4 26.11.1 current\ngeneration 6 1 - booted'
+  const seen = facts.system(output)
+  assert.deepEqual([seen.version, seen.dated, seen.newer, seen.isLatest, seen.doing, seen.back], ['26.11.1', 3, 5, false, null, 2])
+  assert.deepEqual(seen.ended, { word: 'restored', at: 8, isFailed: true })
+  assert.deepEqual([seen.canRestart, seen.mustRestart, seen.count], [false, true, 90])
+  assert.deepEqual(seen.ready, { id: 'abc', mustRestart: true, dated: 5 })
+  assert.deepEqual(seen.changes, [{ name: 'curl', from: '1.0', to: '1.1,1.2' }, { name: 'new', from: null, to: '1.0' }])
+  assert.deepEqual(seen.generations.map((one) => [one.number, one.isCurrent, one.isBooted]), [[7, true, false], [6, false, true]])
+  const quiet = facts.system('at=9\nnewer=none\ndoing=apply\nended=invented 3')
+  assert.deepEqual([quiet.isLatest, quiet.newer, quiet.doing, quiet.ended, quiet.ready], [true, null, 'apply', null, null])
+  assert.equal(facts.system(undefined), null)
+  assert.ok(facts.measures('web-1', 'system=on').some((one) => one.action === 'system'))
+})

@@ -113,6 +113,8 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Restore { name, .. }) => Ok((Verb::Deploy, name)),
         // A right of its own: deploying an application never gives this one.
         Ok(Action::Point(_)) => Ok((Verb::Deploy, "dns".into())),
+        // Neither does it give the whole host.
+        Ok(Action::Upgrade(_)) => Ok((Verb::Deploy, "system".into())),
         // Whoever deploys an application already runs what reads its database.
         Ok(Action::Database(database)) => Ok((Verb::Deploy, database.name().into())),
         Ok(Action::Inspect(_) | Action::Ports | Action::Capabilities) => {
@@ -136,6 +138,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Audit
             | Action::Disks
             | Action::Accounts
+            | Action::System
             | Action::Firewall
             | Action::Backups
             | Action::Dns
@@ -1024,6 +1027,11 @@ mod tests {
             (Verb::Deploy, "dns".to_string())
         );
         assert_eq!(need("dns").unwrap(), (Verb::Read, "host".to_string()));
+        assert_eq!(need("system").unwrap(), (Verb::Read, "host".to_string()));
+        let whole = (Verb::Deploy, "system".to_string());
+        assert_eq!(need("upgrade prepare").unwrap(), whole);
+        assert_eq!(need("upgrade restart").unwrap(), whole);
+        assert!(need("upgrade apply latest").is_err());
         assert_eq!(need("accounts").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("disks").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("databases").unwrap(), (Verb::Read, "host".to_string()));

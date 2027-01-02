@@ -983,6 +983,43 @@ export function screens({ t, element, button, when, soon, act }) {
     ]
   }
 
+  const CHANGES_SHOWN = 60
+  const versions = (text) => element('span', text === null ? '—' : text.replaceAll(',', ', '), 'mono')
+  const systemState = (one) => {
+    if (one.doing) return box('div', null, element('span', t(`sysDoing_${one.doing}`), 'badge awaiting_approval'), element('small', t('sysDoingNote'), 'muted block-text'))
+    const badges = []
+    if (one.ready) badges.push(element('span', t('sysEnd_ready'), 'badge awaiting_approval'))
+    else if (one.isLatest) badges.push(element('span', t('sysLatest'), 'badge succeeded'))
+    else badges.push(element('span', one.newer === null ? t('sysNewerUnknown') : t('sysNewer').replace('{date}', when(one.newer)), 'badge unknown'))
+    if (one.mustRestart) badges.push(element('span', t('sysMustRestart'), 'badge awaiting_approval'))
+    if (one.ended && one.ended.word !== 'ready') badges.push(element('small', `${t(`sysEnd_${one.ended.word}`)} · ${when(one.ended.at)}`, one.ended.isFailed ? 'badge failed' : 'muted block-text'))
+    return box('div', null, ...badges)
+  }
+  const systemPanels = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const one = facts.system(data.readings.get(facts.readingKey(agent, 'system'))?.output)
+      return one ? [{ agent, one }] : []
+    })
+    if (!hosts.length) return []
+    const rows = hosts.map(({ agent, one }) => {
+      const go = one.doing ? [] : [
+        ...(one.ready ? [button(t('sysApply'), () => act.applySystem({ agent, ...one }))] : []),
+        ...(one.isLatest && !one.ready ? [] : [button(t(one.ready ? 'sysPrepareAgain' : 'sysPrepare'), () => act.prepareSystem({ agent }))]),
+        ...(one.mustRestart && one.canRestart ? [button(t('sysRestart'), () => act.restartHost({ agent }), 'danger')] : []),
+        ...(one.back === null ? [] : [button(t('sysBack'), () => act.returnSystem({ agent, back: one.back }), 'danger')]),
+      ]
+      return [element('b', agent), box('div', null, element('span', shown(one.version), 'mono'), element('small', one.dated === null ? '—' : t('sysDated').replace('{date}', when(one.dated)), 'muted block-text')), systemState(one), box('div', 'actions', ...go)]
+    })
+    const ready = hosts.filter(({ one }) => one.ready).map(({ agent, one }) => {
+      const changes = one.changes.slice(0, CHANGES_SHOWN).map((change) => [element('b', change.name), versions(change.from), versions(change.to)])
+      const more = one.count > changes.length ? [element('p', t('sysMore').replace('{count}', String(one.count - changes.length)), 'notice calm')] : []
+      const kernel = one.ready.mustRestart ? [element('p', t('sysKernel'), 'notice')] : []
+      return panel(`${t('sysChanges')} · ${agent}`, box('div', null, ...kernel, table(`${t('sysChanges')} ${agent}`, ['name', 'sysFrom', 'sysTo'], changes, 'sysNoChange'), ...more))
+    })
+    const kept = hosts.flatMap(({ agent, one }) => one.generations.map((each) => [String(each.number), when(each.at), element('span', shown(each.version), 'mono'), each.isCurrent ? element('span', t('sysCurrent'), 'badge succeeded') : each.isBooted ? element('span', t('sysBooted'), 'badge') : '—', agent]))
+    return [panel(t('sysUpdates'), table(t('sysUpdates'), ['agent', 'version', 'state', 'commands'], rows), null, t('sysUpdatesNote')), ...ready, panel(t('sysGenerations'), table(t('sysGenerations'), ['sysNumber', 'createdAt', 'version', 'state', 'agent'], kept), null, t('sysGenerationsNote'))]
+  }
+
   const nixosPage = (data) => {
     const hosts = data.agents.map((agent) => [element('b', agent.agent), shown(agent.inventory.kernel), shown(agent.inventory.arch), shown(agent.inventory.version), badge(agent.online ? 'online' : 'offline')])
     const all = data.agents.flatMap((agent) => {
@@ -991,7 +1028,7 @@ export function screens({ t, element, button, when, soon, act }) {
       const { items, status } = facts.declared(reading.output)
       return [[element('b', agent.agent), items.map((item) => item.name).join(', ') || '—', shown(status)]]
     })
-    return [panel(t('system'), table(t('system'), ['agent', 'kernel', 'architecture', 'version', 'state'], hosts)), panel(t('fromConsole'), table(t('fromConsole'), ['agent', 'services', 'lastApply'], all))]
+    return [panel(t('system'), table(t('system'), ['agent', 'kernel', 'architecture', 'version', 'state'], hosts)), ...systemPanels(data), panel(t('fromConsole'), table(t('fromConsole'), ['agent', 'services', 'lastApply'], all))]
   }
 
   const PREVIEWED = ['site', 'node', 'dockerfile', 'compose']

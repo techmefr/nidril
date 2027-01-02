@@ -79,6 +79,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] A flaw put off or accepted, and told again when what was known changes
 - [x] Security settings of each host, read and scored
 - [x] Health of the disks, arrays and volumes of each host, with an alert
+- [x] Newer packages for NixOS prepared, shown, applied and taken back from the console
 - [x] Accounts and SSH keys that open a session on each host, and an alert on a new one
 - [x] Vulnerabilities of the packages of the system
 - [x] Availability of applications, by a tool that can be changed

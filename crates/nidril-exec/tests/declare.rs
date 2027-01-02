@@ -64,6 +64,8 @@ fn only_a_plain_declaration_is_an_action() {
         "sleep shop off",
         "attach shop ledger",
         "detach shop",
+        "hook shop cms b4d87524393b45e7793e23f192e6a85a10bae6fb2679e996a7acb8ca60b4c88d",
+        "unhook shop cms",
         "create site blog push main",
         "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
         "unkey shop ana",
@@ -214,6 +216,10 @@ fn only_a_plain_declaration_is_an_action() {
         "sleep shop",
         "sleep shop 0",
         "attach shop",
+        "hook shop cms",
+        "hook shop cms abc",
+        "hook shop CMS b4d87524393b45e7793e23f192e6a85a10bae6fb2679e996a7acb8ca60b4c88d",
+        "hook shop cms B4D87524393B45E7793E23F192E6A85A10BAE6FB2679E996A7ACB8CA60B4C88D",
         "attach shop ledger other",
         "detach shop ledger",
         "sleep shop 1441",
@@ -417,7 +423,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook,public\n"
         ),
         "{told}"
     );
@@ -550,7 +556,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,attach,hook\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1121,5 +1127,25 @@ fn a_database_created_apart_is_given_to_applications_and_taken_back() {
     assert!(run(&host, "remove ledger").is_err());
     run(&host, "remove till").unwrap();
     run(&host, "remove ledger").unwrap();
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_secret_address_is_kept_as_a_digest_under_a_name_of_its_own() {
+    let (file, host) = lab("hook");
+    let digest = "b4d87524393b45e7793e23f192e6a85a10bae6fb2679e996a7acb8ca60b4c88d";
+    run(&host, "create database ledger").unwrap();
+    run(&host, "create site blog https://forge.test/me/blog main").unwrap();
+    assert!(run(&host, &format!("hook ledger cms {digest}")).is_err());
+    assert!(run(&host, "unhook blog cms").is_err());
+    run(&host, &format!("hook blog cms {digest}")).unwrap();
+    assert!(run(&host, &format!("hook blog cms {digest}")).is_err());
+    let told = run(&host, "declared").unwrap();
+    assert!(
+        told.contains("\nhook=blog cms") && !told.contains(digest),
+        "{told}"
+    );
+    run(&host, "unhook blog cms").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("hook="));
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

@@ -589,7 +589,8 @@ test('an application stopped for want of visitors is asleep, not stopped', () =>
 })
 
 test('the database given to each application is read from the declarations', () => {
-  const { items, attached } = facts.declared('ledger database\nshop node\nattached=shop ledger')
+  const { items, attached, hooks } = facts.declared('ledger database\nshop node\nattached=shop ledger\nhook=shop cms')
+  assert.deepEqual(hooks, [{ name: 'shop', label: 'cms' }])
   assert.deepEqual([...attached], [['shop', 'ledger']])
   assert.equal(items.length, 2)
 })

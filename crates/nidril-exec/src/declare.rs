@@ -339,6 +339,12 @@ pub enum Change {
         label: String,
         key: Option<String>,
     },
+    /// Let a secret address publish an application: only its SHA-256 is kept.
+    Hook {
+        name: String,
+        label: String,
+        digest: Option<String>,
+    },
     /// Give an application a database created apart, or take it back.
     Attach {
         name: String,
@@ -555,6 +561,11 @@ fn is_entry(text: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
+/// The SHA-256 of something, in lowercase hexadecimal.
+fn is_digest(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// The name of a script, which is also part of the name of a unit.
 fn is_script(text: &str) -> bool {
     text.len() <= 40
@@ -663,6 +674,20 @@ impl Change {
                 name: (*name).into(),
                 label: (*label).into(),
                 key: None,
+            }),
+            ["hook", name, label, digest]
+                if is_name(name) && is_script(label) && is_digest(digest) =>
+            {
+                Some(Self::Hook {
+                    name: (*name).into(),
+                    label: (*label).into(),
+                    digest: Some((*digest).into()),
+                })
+            }
+            ["unhook", name, label] if is_name(name) && is_script(label) => Some(Self::Hook {
+                name: (*name).into(),
+                label: (*label).into(),
+                digest: None,
             }),
             ["attach", name, database] if is_name(name) && is_name(database) => {
                 Some(Self::Attach {
@@ -874,6 +899,7 @@ impl Change {
             | Self::Key { name, .. }
             | Self::Sleep { name, .. }
             | Self::Attach { name, .. }
+            | Self::Hook { name, .. }
             | Self::Header { name, .. }
             | Self::Maintain { name, .. }
             | Self::Follow { name, .. }
@@ -1040,6 +1066,29 @@ impl Change {
                     return Err("too many tasks are scheduled already".into());
                 }
                 app["schedules"] = tasks.into();
+            }
+            Self::Hook {
+                name,
+                label,
+                digest,
+            } => {
+                let app = apps
+                    .get_mut(name)
+                    .filter(|app| app["source"].is_string())
+                    .ok_or("only an application built from its code is published this way")?;
+                let mut hooks = app["hooks"].as_object().cloned().unwrap_or_default();
+                let was = match digest {
+                    Some(digest) => hooks.insert(label.clone(), json!(digest)),
+                    None => hooks.remove(label),
+                };
+                // A name already told to someone is not given to someone else.
+                if was.is_some() == digest.is_some() {
+                    return Err("this name is taken, or not known".into());
+                }
+                if hooks.len() > MOST_KEYS {
+                    return Err("too many addresses are allowed already".into());
+                }
+                app["hooks"] = hooks.into();
             }
             Self::Attach { name, database } => {
                 let is_database =
@@ -1560,6 +1609,15 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
         let database = app["attached"].as_str()?;
         Some(format!("attached={name} {database}"))
     }));
+    lines.extend(
+        apps.iter()
+            .filter_map(|(name, app)| Some((name, app["hooks"].as_object()?)))
+            .flat_map(|(name, hooks)| {
+                hooks
+                    .keys()
+                    .map(move |label| format!("hook={name} {label}"))
+            }),
+    );
     let pushed = || apps.iter().filter(|(_, app)| app["source"] == PUSHED);
     lines.extend(pushed().filter_map(|(name, app)| {
         let branch = app["branch"].as_str()?;
@@ -1677,6 +1735,14 @@ impl fmt::Display for Change {
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })
             }
+            Self::Hook {
+                name,
+                label,
+                digest,
+            } => match digest {
+                Some(digest) => write!(f, "hook {name} {label} {digest}"),
+                None => write!(f, "unhook {name} {label}"),
+            },
             Self::Attach { name, database } => match database {
                 Some(database) => write!(f, "attach {name} {database}"),
                 None => write!(f, "detach {name}"),

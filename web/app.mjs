@@ -245,8 +245,10 @@ async function send(agent, action) {
     await call('submit', { agent, key: crypto.randomUUID(), action })
     toast('succeeded', t('sent'), t('sentHelp'))
     await load()
+    return true
   } catch (error) {
     toast('failed', t('refused'), explain(error))
+    return false
   }
 }
 
@@ -366,6 +368,21 @@ async function allowKey({ agent, name }) {
   const key = facts.publicKey(values.publicKey)
   if (!facts.isScript(values.keyLabel) || !key) return toast('failed', t('refused'), t('badKey'))
   await send(agent, `key ${name} ${values.keyLabel} ${key}`)
+}
+
+const HOOK_BYTES = 32
+const inHex = (bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+
+// Made here and shown once: the host only ever has its digest.
+async function addHook({ agent, name, host }) {
+  const title = `${t('addHook')} · ${name}`
+  const values = await ask(title, t('addHook'), [{ name: 'hookLabel' }], t('addHookHelp'))
+  if (!values) return
+  if (!facts.isScript(values.hookLabel)) return toast('failed', t('refused'), t('badHook'))
+  const secret = inHex(crypto.getRandomValues(new Uint8Array(HOOK_BYTES)))
+  const digest = inHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))
+  if (!(await send(agent, `hook ${name} ${values.hookLabel} ${digest}`))) return
+  await ask(title, '', [], `${t('hookOnce')}\n\ncurl -X POST 'https://${host}/hooks/git?deploy=${secret}'`)
 }
 
 async function attachDatabase({ agent, name, databases }) {
@@ -776,6 +793,7 @@ const drawn = screens({
     allowKey,
     sleep: changeSleep,
     attach: attachDatabase,
+    addHook,
     header: addHeader,
     stages: changeStages,
     advance: advanceRollout,

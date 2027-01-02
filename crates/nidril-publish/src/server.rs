@@ -2,6 +2,7 @@
 
 use crate::{
     access::Access,
+    digest,
     events::{pages_to_make, Event, Rejected},
     pipeline::Publisher,
     Outcome,
@@ -12,7 +13,7 @@ use std::{
     net::{TcpListener, TcpStream},
     sync::Arc,
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -22,6 +23,8 @@ const EXPIRY: Duration = Duration::from_secs(60);
 const DESK: Duration = Duration::from_millis(300);
 /// How often a rollout is looked at.
 const LOOK: Duration = Duration::from_secs(5);
+/// The address of the forge, already let through everywhere, with a secret.
+const ASKED: &str = "/hooks/git?deploy=";
 const MAX_HEAD: u64 = 8 * 1024;
 /// The largest delivery GitHub makes.
 const MAX_BODY: usize = 25 * 1024 * 1024;
@@ -111,9 +114,38 @@ fn refresh(publisher: &Publisher, request: &Request) -> (&'static str, String) {
     }
 }
 
+/// A publication asked for by a secret address, in the log under its name only.
+fn asked(publisher: &Publisher, token: &str) -> (&'static str, String) {
+    let given = digest(token.as_bytes());
+    let hooks = &publisher.config.hooks;
+    // Compared as digests: the time taken says nothing of the secret.
+    let Some((name, _)) = hooks.iter().find(|(_, known)| **known == given) else {
+        return ("401 Unauthorized", String::new());
+    };
+    if publisher.config.manual {
+        return ("204 No Content", String::new());
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let seed = format!("{name}-{}", now.unwrap_or_default().as_secs());
+    match publisher.accept_by(&Event::Content(seed), &format!("hook:{name}")) {
+        Ok((id, _)) => ("202 Accepted", format!("job {id}")),
+        Err(e) => {
+            eprintln!("event lost: {e}");
+            ("500 Internal Server Error", String::new())
+        }
+    }
+}
+
 fn respond(publisher: &Publisher, request: &Request) -> (&'static str, String) {
     if request.path == "/hooks/pages" {
         return refresh(publisher, request);
+    }
+    if let Some((_, token)) = request
+        .path
+        .split_once(ASKED)
+        .filter(|(before, _)| before.is_empty())
+    {
+        return asked(publisher, token);
     }
     let event = match request.path.as_str() {
         "/hooks/git" => match request.gitlab_token.as_deref() {

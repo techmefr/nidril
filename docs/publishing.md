@@ -315,6 +315,27 @@ time the visitor takes to receive the answer. Webhooks and previews are not coun
 visit redirected to HTTPS counts for two requests, and a check through the public address
 is a visit like another. Nothing is kept beyond a day.
 
+### Speed for visitors
+
+`measure <application> on`, or Measure speed in its summary, lets the pages of an
+application say how fast they showed. Then add this line to their head:
+
+    <script defer src="/_nidril/speed.js"></script>
+
+Nidril does not change the pages itself. The script sends three numbers, once, when the
+page is left: when the main content was shown (LCP), how long the slowest answers to a
+gesture took (INP), and how much the page moved by itself (CLS). The console shows what
+three visits in four do at least as well as, over seven days, and the main content day by
+day. A browser that does not know one of these measures leaves it out.
+
+nginx notes the date, the application and these numbers: never the page, the address of the
+visitor or anything else that was sent. There is no cookie. The numbers come from
+browsers, so anyone who can open the application can send false ones; an address may send
+sixty in a minute. A page with a content security policy must allow scripts and
+connections to its own address. Previews are not measured. Otherwise:
+
+    services.nidril.requests.speed.shop.public = true;
+
 ### Its domain
 
 `domain` is where it answers, `redirectFrom` the other names sent there. With a

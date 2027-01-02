@@ -515,3 +515,13 @@ test('publications are read with the time they took, and a wrong line is left ou
   assert.deepEqual(facts.builds(undefined, 1), [])
   assert.ok(facts.measures('web', 'applications=\nservices=\nbuilds=shop').some(({ action }) => action === 'builds shop'))
 })
+
+test('the speed seen by visitors is graded, and a day without visits stays unknown', () => {
+  const [shop, quiet] = facts.speeds('at=1\nweek shop 12 2600 180 300\ndays shop -,-,3000,2500,-,2400,2600\nweek quiet 0 - - -\ndays quiet -,-')
+  assert.deepEqual([shop.visits, shop.main, shop.days.filter((day) => day === null).length], [12, 2600, 3])
+  assert.deepEqual(['main', 'gesture', 'moved'].map((kind) => facts.speedGrade(kind, shop[kind])), ['fair', 'good', 'poor'])
+  assert.deepEqual([quiet.visits, quiet.main, quiet.days, facts.speedGrade('main', null)], [0, null, null, null])
+  assert.deepEqual(facts.speeds(undefined), [])
+  assert.ok(facts.measures('web', 'speed=on').some(({ action }) => action === 'speed'))
+  assert.ok(facts.declared('shop node\nmeasured=shop').measured.has('shop'))
+})

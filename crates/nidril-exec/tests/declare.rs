@@ -53,6 +53,8 @@ fn only_a_plain_declaration_is_an_action() {
         "unschedule shop clean-up",
         "previews shop off",
         "hold wiki",
+        "measure blog on",
+        "measure blog off",
         "limit blog 60",
         "limit blog none",
         "refuse blog 203.0.113.9",
@@ -188,6 +190,9 @@ fn only_a_plain_declaration_is_an_action() {
         "schedule shop --help daily",
         "unschedule shop",
         "previews ../shop on",
+        "measure blog",
+        "measure blog yes",
+        "measure Blog on",
         "limit blog",
         "limit blog 0",
         "limit blog 060",
@@ -360,7 +365,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,public\n"
         ),
         "{told}"
     );
@@ -435,6 +440,14 @@ fn what_a_visitor_may_do_is_kept_and_told_for_each_application() {
     assert!(run(&host, "refuse absent 203.0.113.9").is_err());
     assert!(run(&host, "limit blog none").is_err());
 
+    assert!(run(&host, "measure shop on").is_err());
+    assert!(run(&host, "measure blog off").is_err());
+    run(&host, "measure blog on").unwrap();
+    assert!(run(&host, "measure blog on").is_err());
+    assert!(run(&host, "declared").unwrap().contains("\nmeasured=blog"));
+    run(&host, "measure blog off").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("measured"));
+
     run(&host, "limit blog 60").unwrap();
     assert!(run(&host, "limit blog 60").is_err());
     run(&host, "refuse blog 203.0.113.9").unwrap();
@@ -485,7 +498,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();

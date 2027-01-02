@@ -1,4 +1,4 @@
-use nidril_requests::{replace, Counts};
+use nidril_requests::{replace, speed::Speeds, Counts};
 use std::{
     env,
     error::Error,
@@ -7,22 +7,40 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const USAGE: &str = "usage: nidril-requests <journal> <directory> <application>...";
+const USAGE: &str = "usage: nidril-requests [speed] <journal> <directory> <application>...";
+
+fn now() -> Result<u64, Box<dyn Error>> {
+    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
+}
+
+fn measure(journal: &Path, directory: &Path, names: &[&str]) -> Result<(), Box<dyn Error>> {
+    let now = now()?;
+    let kept = directory.join("speeds");
+    let mut speeds = Speeds::load(&kept);
+    speeds.read(journal, names, now)?;
+    speeds.save(&kept)?;
+    replace(&directory.join("speed"), speeds.report(now).as_bytes())?;
+    Ok(())
+}
+
+fn count(journal: &Path, directory: &Path, names: &[&str]) -> Result<(), Box<dyn Error>> {
+    let now = now()?;
+    let kept = directory.join("counts");
+    let mut counts = Counts::load(&kept);
+    counts.read(journal, names, now)?;
+    counts.save(&kept)?;
+    replace(&directory.join("status"), counts.report(now).as_bytes())?;
+    Ok(())
+}
 
 fn run(args: &[&str]) -> Result<(), Box<dyn Error>> {
-    let [journal, directory, names @ ..] = args else {
-        return Err(USAGE.into());
-    };
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let kept = Path::new(directory).join("counts");
-    let mut counts = Counts::load(&kept);
-    counts.read(Path::new(journal), names, now)?;
-    counts.save(&kept)?;
-    replace(
-        &Path::new(directory).join("status"),
-        counts.report(now).as_bytes(),
-    )?;
-    Ok(())
+    match args {
+        ["speed", journal, directory, names @ ..] => {
+            measure(Path::new(journal), Path::new(directory), names)
+        }
+        [journal, directory, names @ ..] => count(Path::new(journal), Path::new(directory), names),
+        _ => Err(USAGE.into()),
+    }
 }
 
 fn main() -> ExitCode {

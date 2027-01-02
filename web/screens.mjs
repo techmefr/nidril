@@ -14,6 +14,8 @@ const SHOWN_BUILDS = 20
 const BUILD_BADGES = { queued: 'queued', running: 'running', succeeded: 'succeeded', skipped: 'unknown', failed: 'failed', cancelled: 'cancelled', unknown: 'unknown' }
 const SHOWN_RECENT = 5
 const SHORT_REVISION = 7
+const MILLISECONDS = 1000
+const SPEED_LINE = '<script defer src="/_nidril/speed.js"></script>'
 const MINUTE = 60
 const WHOLE = 100
 const NEEDS_ATTENTION = ['failed', 'offline']
@@ -387,6 +389,7 @@ export function screens({ t, element, button, when, soon, act }) {
           stat('upload', t('version'), row.release.current?.slice(0, SHORT_REVISION) ?? '—', t('live')),
         ),
         ...trafficOf(data, row),
+        ...speedOf(data, row),
         ...loadOf(data, row),
         box('div', 'split even', panel(t('configuration'), configuration(row)), recent(history, serviceHref(row, 'deployments'))),
       ]
@@ -719,6 +722,37 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('visits'), box('div', null, ...graphs, details), graphs.length ? graphChoice() : null, t('visitsNote'))]
   }
 
+  const SPEEDS = [['main', 'speedMain', (value) => `${(value / MILLISECONDS).toFixed(1)} s`], ['gesture', 'speedGesture', (value) => `${number(value)} ms`], ['moved', 'speedMoved', (value) => (value / MILLISECONDS).toFixed(2)]]
+  const GRADE_BADGES = { good: 'succeeded', fair: 'unknown', poor: 'failed' }
+  const speedsOf = (data, agent) => facts.speeds(data.readings.get(facts.readingKey(agent, 'speed'))?.output)
+  const graded = (one, kind, told) => {
+    const grade = facts.speedGrade(kind, one[kind])
+    return grade === null ? '—' : element('span', `${told(one[kind])} · ${t(`speed_${grade}`)}`, `badge ${GRADE_BADGES[grade]}`)
+  }
+
+  const speedPanel = (data) => {
+    const rows = data.agents.flatMap(({ agent }) => speedsOf(data, agent).map((one) => [link(one.name, serviceHref({ agent, name: one.name })), ...SPEEDS.map(([kind, , told]) => graded(one, kind, told)), number(one.visits), agent]))
+    return panel(t('speed'), table(t('speed'), ['service', ...SPEEDS.map(([, word]) => word), 'speedVisits', 'agent'], rows, 'noSpeed'), null, t('speedNote'))
+  }
+
+  const speedOf = (data, row) => {
+    const read = (action) => data.readings.get(facts.readingKey(row.agent, action))?.output
+    const isMeasured = facts.declared(read('declared')).measured.has(row.name)
+    const canChange = ROUTED.includes(row.made?.kind) && facts.capabilities(read('capabilities')).changes.includes('measure')
+    const one = speedsOf(data, row.agent).find(({ name }) => name === row.name)
+    if (!isMeasured && !canChange && !one) return []
+    const word = isMeasured ? 'measureOff' : 'measureOn'
+    const change = canChange ? button(t(word), () => act.change(row, `measure ${row.name} ${isMeasured ? 'off' : 'on'}`, word)) : null
+    if (!isMeasured && !one) return [panel(t('speed'), nothing('speedOff'), change, t('speedNote'))]
+    const toAdd = one?.visits ? [] : [box('div', null, element('p', t('speedLine'), 'muted'), element('pre', SPEED_LINE, 'terminal'))]
+    const most = Math.max(...(one?.days ?? []), 1)
+    const [[, mainWord, toldMain]] = SPEEDS
+    const isPlotted = Boolean(one?.visits && one.days)
+    const graph = isPlotted ? [plotted(t(mainWord), t('perDay'), one.days.map((value) => (value === null ? null : (value / most) * PERCENT)), toldMain(one.main), [toldMain(most), '', '0'], 'week')] : []
+    const details = one?.visits ? [pairs([...SPEEDS.map(([kind, title, told]) => [t(title), graded(one, kind, told)]), [t('speedVisits'), number(one.visits)]])] : []
+    return [panel(t('speed'), box('div', null, ...toAdd, ...graph, ...details), change, t('speedNote'))]
+  }
+
   const cataloguePage = (data) => {
     const models = MODELS.filter((model) => act.matches([t(model.kind), t(model.help)]))
     const cards = models.map((model) => {
@@ -997,6 +1031,7 @@ export function screens({ t, element, button, when, soon, act }) {
       stats(stat('chart', t('load'), percent(last.load), t('allMachines')), stat('data', t('memory'), percent(last.memory), t('allMachines')), stat('server', t('hosts'), String(data.agents.filter((agent) => agent.online).length), t('hostsNote'), data.agents.length), stat('warning', t('levelBad'), String(down.length), t('board'))),
       probesPanel(data),
       trafficPanel(data),
+      speedPanel(data),
       metricsPanel(data),
       loadsPanel(data),
       resources(data),

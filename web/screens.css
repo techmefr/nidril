@@ -687,6 +687,14 @@ tbody tr:hover {
 .led-plot.day i {
   width: calc(100% / 24);
 }
+.led-plot.week {
+  --column: max(var(--row), round(down, (100% - 2.6rem) / 7, var(--row)));
+  flex: none;
+  width: calc(7 * var(--column));
+}
+.led-plot.week i {
+  width: calc(100% / 7);
+}
 .curve-plot {
   border-bottom: 1px solid var(--line);
   background: repeating-linear-gradient(to bottom, var(--soft) 0 1px, transparent 1px 50%);

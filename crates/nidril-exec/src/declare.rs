@@ -284,6 +284,11 @@ pub enum Change {
         name: String,
         rate: Option<u32>,
     },
+    /// Let the pages say how fast they showed, or stop doing so.
+    Measure {
+        name: String,
+        is_measured: bool,
+    },
     /// Refuse an address or a network before the application, or stop doing so.
     Visitor {
         name: String,
@@ -549,6 +554,10 @@ impl Change {
                 name: (*name).into(),
                 is_followed: *word == "follow",
             }),
+            ["measure", name, word @ ("on" | "off")] if is_name(name) => Some(Self::Measure {
+                name: (*name).into(),
+                is_measured: *word == "on",
+            }),
             ["limit", name, "none"] if is_name(name) => Some(Self::Limit {
                 name: (*name).into(),
                 rate: None,
@@ -644,6 +653,7 @@ impl Change {
             | Self::Join { name, .. }
             | Self::Share { name, .. }
             | Self::Limit { name, .. }
+            | Self::Measure { name, .. }
             | Self::Follow { name, .. }
             | Self::Previews { name, .. }
             | Self::Stages { name, .. }
@@ -875,6 +885,13 @@ impl Change {
                     return Err("this is already so".into());
                 }
                 app["limit"] = json!(rate);
+            }
+            Self::Measure { name, is_measured } => {
+                let app = reached(&mut apps, name)?;
+                if (app["measured"] == true) == *is_measured {
+                    return Err("this is already so".into());
+                }
+                app["measured"] = json!(is_measured);
             }
             Self::Visitor {
                 name,
@@ -1155,6 +1172,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
             .filter(|(_, app)| app["follow"] == true)
             .map(|(name, _)| format!("follow={name}")),
     );
+    lines.extend(
+        apps.iter()
+            .filter(|(_, app)| app["measured"] == true)
+            .map(|(name, _)| format!("measured={name}")),
+    );
     lines.extend(apps.iter().filter_map(|(name, app)| {
         let rate = app["limit"].as_u64()?;
         Some(format!("limit={name} {rate}"))
@@ -1224,6 +1246,10 @@ impl fmt::Display for Change {
             },
             Self::Follow { name, is_followed } => {
                 write!(f, "{} {name}", if *is_followed { "follow" } else { "hold" })
+            }
+            Self::Measure { name, is_measured } => {
+                let word = if *is_measured { "on" } else { "off" };
+                write!(f, "measure {name} {word}")
             }
             Self::Limit { name, rate } => match rate {
                 Some(rate) => write!(f, "limit {name} {rate}"),

@@ -15,6 +15,9 @@ let
         for found in re.findall(r"""(?:src|href)="([^"#]+)"|url\(['"]?([^'")]+)|(?<!['"])(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"]+)['"]""", body.decode()):
             ref = next(filter(None, found))
             assert not re.match(r"(?:[a-z]+:)?//", ref), (name, ref)
+            # Shown to be copied: an application serves it, not the console.
+            if ref.startswith("/_nidril/"):
+                continue
             todo.append(posixpath.normpath(posixpath.join(posixpath.dirname(name), ref)))
     assert {"app.mjs", "app.css", "i18n.mjs", "views.mjs"} <= seen and len(seen) > 30, sorted(seen)
   '';

@@ -87,6 +87,8 @@ pub enum Action {
     Metrics,
     /// What visitors asked of each application over the last day.
     Requests,
+    /// How fast pages showed to those who visited them.
+    Speed,
     /// The certificate served for each address, and its end.
     Certificates,
     /// What the security of this host looks like, and what lowers it.
@@ -191,6 +193,7 @@ impl FromStr for Action {
             ["signin"] => Ok(Self::Signin),
             ["metrics"] => Ok(Self::Metrics),
             ["requests"] => Ok(Self::Requests),
+            ["speed"] => Ok(Self::Speed),
             ["certificates"] => Ok(Self::Certificates),
             ["audit"] => Ok(Self::Audit),
             ["firewall"] => Ok(Self::Firewall),
@@ -240,6 +243,7 @@ impl FromStr for Action {
             | ["schedule" | "unschedule", ..]
             | ["follow" | "hold", ..]
             | ["limit" | "refuse" | "admit", ..]
+            | ["measure", _, _]
             | ["remove", ..]) => Change::parse(words).map(Self::Declare).ok_or(Refused),
             ["rollback", name, from] if is_name(name) => Ok(Self::Rollback {
                 application: (*name).into(),
@@ -271,6 +275,7 @@ impl fmt::Display for Action {
             Self::Signin => f.write_str("signin"),
             Self::Metrics => f.write_str("metrics"),
             Self::Requests => f.write_str("requests"),
+            Self::Speed => f.write_str("speed"),
             Self::Certificates => f.write_str("certificates"),
             Self::Audit => f.write_str("audit"),
             Self::Firewall => f.write_str("firewall"),
@@ -778,7 +783,7 @@ impl Executor {
         if self.declarations.is_some() {
             changes.extend([
                 "create", "update", "remove", "route", "limit", "refuse", "previews", "schedule",
-                "stages", "pages", "images", "copies", "share",
+                "stages", "pages", "images", "copies", "share", "measure",
             ]);
             changes.extend(self.allowed.has_signin.then_some("join"));
             changes.extend(self.allowed.has_backup.then_some("follow"));
@@ -805,6 +810,7 @@ impl Executor {
             + self.signin.as_ref().map_or("", |_| "\nsignin=on")
             + self.metrics.as_ref().map_or("", |_| "\nmetrics=on")
             + self.requests.as_ref().map_or("", |_| "\nrequests=on")
+            + self.requests.as_ref().filter(|at| at.join(SPEED).is_file()).map_or("", |_| "\nspeed=on")
             + self.certificates.as_ref().map_or("", |_| "\ncertificates=on")
             + self.audit.as_ref().map_or("", |_| "\naudit=on")
             + self.firewall.as_ref().map_or("", |_| "\nfirewall=on")
@@ -843,6 +849,7 @@ impl Executor {
             Action::Signin => return Self::report(self.signin.as_deref(), STATUS),
             Action::Metrics => return Self::report(self.metrics.as_deref(), STATUS),
             Action::Requests => return Self::report(self.requests.as_deref(), STATUS),
+            Action::Speed => return Self::report(self.requests.as_deref(), SPEED),
             Action::Certificates => return Self::report(self.certificates.as_deref(), STATUS),
             Action::Audit => return Self::report(self.audit.as_deref(), STATUS),
             Action::Firewall => return Self::report(self.firewall.as_deref(), STATUS),
@@ -903,6 +910,7 @@ impl Executor {
             | Action::Signin
             | Action::Metrics
             | Action::Requests
+            | Action::Speed
             | Action::Certificates
             | Action::Audit
             | Action::Firewall
@@ -988,6 +996,7 @@ const LONG: [&str; 3] = [
     "nidril-backup-trial",
 ];
 const STATUS: &str = "status";
+const SPEED: &str = "speed";
 
 const PROPERTIES: [&str; 10] = [
     "ActiveState",

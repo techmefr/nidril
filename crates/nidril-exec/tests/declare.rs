@@ -60,6 +60,8 @@ fn only_a_plain_declaration_is_an_action() {
         "before shop none",
         "proxy shop 50 60",
         "proxy shop none",
+        "sleep shop 15",
+        "sleep shop off",
         "create site blog push main",
         "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
         "unkey shop ana",
@@ -207,6 +209,9 @@ fn only_a_plain_declaration_is_an_action() {
         "maintain blog",
         "before shop",
         "proxy shop 50",
+        "sleep shop",
+        "sleep shop 0",
+        "sleep shop 1441",
         "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
         "key shop ana ssh-rsa AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
         "key shop ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\"",
@@ -407,7 +412,7 @@ fn an_address_is_given_once_and_opened_only_where_the_host_allows_it() {
     let told = run(&open, "capabilities").unwrap();
     assert!(
         told.contains(
-            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,public\n"
+            "remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep,public\n"
         ),
         "{told}"
     );
@@ -540,7 +545,7 @@ fn a_host_says_whether_it_takes_declarations() {
     let (_, open) = lab("capabilities");
     let told = run(&open, "capabilities").unwrap();
     assert!(told.contains(
-        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy\n"
+        "changes=rollback,create,update,remove,route,limit,refuse,previews,schedule,stages,pages,images,copies,share,measure,redirect,maintain,before,proxy,sleep\n"
     ));
     let closed = Executor::new([]).unwrap();
     let told = run(&closed, "capabilities").unwrap();
@@ -1056,5 +1061,30 @@ fn an_application_pushed_to_has_the_keys_it_was_given() {
     assert!(run(&host, &format!("key blog k20 {ANA}")).is_err());
     run(&host, "unkey blog ana").unwrap();
     assert!(!run(&host, "declared").unwrap().contains(" ana "));
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_node_application_sleeps_behind_a_port_of_its_own() {
+    let (file, host) = lab("sleep");
+    run(&host, "create site blog https://forge.test/me/blog main").unwrap();
+    run(&host, "create node shop https://forge.test/me/shop main").unwrap();
+    assert!(run(&host, "sleep blog 15").is_err());
+    assert!(run(&host, "sleep shop off").is_err());
+    run(&host, "sleep shop 15").unwrap();
+    assert!(run(&host, "sleep shop 15").is_err());
+    run(&host, "sleep shop 30").unwrap();
+    assert!(run(&host, "declared").unwrap().contains("\nsleep=shop 30"));
+    run(&host, "create site other https://forge.test/me/other main").unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    let apps = serde_json::from_str::<serde_json::Value>(&text).unwrap()["apps"].clone();
+    let ports = [
+        &apps["shop"]["port"],
+        &apps["shop"]["sleep"]["port"],
+        &apps["other"]["port"],
+    ];
+    assert!(ports[0] != ports[1] && ports[1] != ports[2], "{text}");
+    run(&host, "sleep shop off").unwrap();
+    assert!(!run(&host, "declared").unwrap().contains("sleep="));
     fs::remove_dir_all(file.parent().unwrap()).unwrap();
 }

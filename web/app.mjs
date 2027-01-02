@@ -368,6 +368,15 @@ async function allowKey({ agent, name }) {
   await send(agent, `key ${name} ${values.keyLabel} ${key}`)
 }
 
+const SLEEPS = { sleep_5: '5', sleep_15: '15', sleep_60: '60', sleep_360: '360' }
+
+async function changeSleep({ agent, name, minutes }) {
+  const options = [...Object.keys(SLEEPS), ...(minutes ? ['sleep_off'] : [])]
+  const value = Object.keys(SLEEPS).find((one) => SLEEPS[one] === minutes) ?? 'sleep_15'
+  const values = await ask(`${t('sleep')} · ${name}`, t('configure'), [{ name: 'sleepAfter', options, value }], t('sleepHelp'))
+  if (values) await send(agent, `sleep ${name} ${SLEEPS[values.sleepAfter] ?? 'off'}`)
+}
+
 async function changeProxy({ agent, name, bounds }) {
   const fields = [{ name: 'bodySize', value: String(bounds?.body ?? 10) }, { name: 'answerDelay', value: String(bounds?.seconds ?? 60) }]
   const values = await ask(`${t('proxy')} · ${name}`, t('configure'), fields, t('proxyHelp'))
@@ -746,6 +755,7 @@ const drawn = screens({
     maintain: closeService,
     proxy: changeProxy,
     allowKey,
+    sleep: changeSleep,
     header: addHeader,
     stages: changeStages,
     advance: advanceRollout,

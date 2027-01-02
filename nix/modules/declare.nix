@@ -286,6 +286,12 @@ in
         && (app.stages.minutes == null || (builtins.isInt app.stages.minutes && app.stages.minutes > 0)));
       message = "services.nidril.declare: the steps of ${name} are not acceptable.";
     }) reached ++ lib.mapAttrsToList (name: app: {
+      assertion = app.sleep or null == null || (
+        app.kind == "node"
+        && builtins.isInt app.sleep.port && app.sleep.port > 1023 && app.sleep.port < 65536
+        && builtins.isInt app.sleep.minutes && app.sleep.minutes > 0 && app.sleep.minutes <= 1440);
+      message = "services.nidril.declare: the sleep of ${name} is not acceptable.";
+    }) reached ++ lib.mapAttrsToList (name: app: {
       assertion = app.pages or null == null || (
         app.kind == "node"
         && builtins.isInt app.pages.port && app.pages.port > 1023 && app.pages.port < 65536
@@ -359,6 +365,8 @@ in
       before.run = if app.before or null == null then null else "npm run ${app.before}";
     } // branched name app // lib.optionalAttrs (app.stages or null != null) {
       stages = { enable = true; inherit (app.stages) port steps minutes; };
+    } // lib.optionalAttrs (app.sleep or null != null) {
+      sleep = { enable = true; inherit (app.sleep) port minutes; };
     } // lib.optionalAttrs (app.pages or null != null) {
       pages = { enable = true; inherit (app.pages) port minutes; };
     } // resized app // copied app // route name app) (of "node") // lib.mapAttrs (name: app: {

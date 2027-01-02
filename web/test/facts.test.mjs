@@ -658,3 +658,15 @@ test('an application opens to some groups, or to whoever signs in', () => {
   assert.deepEqual(facts.circles(''), [])
   for (const wrong of ['Editors', 'a&b', '-a', 'a b c d e f g h i']) assert.equal(facts.circles(wrong), null)
 })
+
+test('the worst disk comes first, and an old reading vouches for none', () => {
+  const output = 'at=1000\ndisk sda good - 34 100 - Maker_One\ndisk sdb worn pending:8,odd:1 - - - -\narray md0 bad missing:1\ndisk vda unknown - - - - -\ndisk sdc strange - - - - -'
+  const { at, found } = facts.disks(output, 1060)
+  assert.equal(at, 1000)
+  assert.deepEqual(found.map((one) => [one.name, one.state]), [['md0', 'bad'], ['sdb', 'worn'], ['vda', 'unknown'], ['sdc', 'unknown'], ['sda', 'good']])
+  assert.deepEqual(found[0].signs, [{ sign: 'missing', count: 1 }])
+  assert.deepEqual(found[1].signs, [{ sign: 'pending', count: 8 }])
+  assert.deepEqual([found[4].heat, found[4].hours, found[4].used, found[4].model], [34, 100, null, 'Maker One'])
+  assert.deepEqual(facts.disks(output, 1000 + 86401).found.map((one) => one.state), ['bad', 'worn', 'unknown', 'unknown', 'unknown'])
+  assert.equal(facts.disks(undefined, 1), null)
+})

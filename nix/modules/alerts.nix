@@ -11,7 +11,7 @@ let
   backup = config.services.nidril.backup.enable;
   isCounted = config.services.nidril.requests.applications != { };
 
-  path = lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.gnused pkgs.curl pkgs.jq pkgs.openssl config.systemd.package ];
+  path = lib.makeBinPath [ pkgs.coreutils pkgs.gawk pkgs.gnugrep pkgs.gnused pkgs.curl pkgs.jq pkgs.openssl config.systemd.package ];
 
   # Where it is told. The address of a webhook is a secret: it goes by the
   # standard input, never as an argument others could read.
@@ -78,6 +78,14 @@ let
       used=$(df --output=pcent "$path" | tail -1 | tr -dc 0-9)
       [ "''${used:-100}" -lt ${toString cfg.diskPercent} ] || problem "disk $path" "disk $path is ''${used:-unreadable} % full"
     done
+    ${lib.optionalString config.services.nidril.disks.enable ''
+      while read -r kind name state why _; do
+        case "$state" in
+          bad) problem "health $kind $name" "$kind $name is failing or lost one of its own ($why): replace it" ;;
+          worn) problem "health $kind $name" "$kind $name shows signs of wear ($why): check its backups" ;;
+        esac
+      done < <(grep -E '^(disk|array|volume) ' /var/lib/nidril-disks/status 2>/dev/null)
+    ''}
     for file in ${lib.escapeShellArgs cfg.certificates}; do
       openssl x509 -noout -checkend ${toString (cfg.certificateDays * 86400)} -in "$file" >/dev/null 2>&1 \
         || problem "certificate $file" "certificate $file expires within ${toString cfg.certificateDays} days or cannot be read"

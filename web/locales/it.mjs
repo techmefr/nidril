@@ -604,6 +604,8 @@ export default {
   unread: "Nessuna risposta",
   notStarted: "Non iniziata",
   frozenNow: "Congelata",
+  kept_cold: "Cartelle, servizio fermo",
+  kept_coldNote: "Un servizio esterno a Nidril, fermato durante la copia e poi riavviato",
   vouched: "Certificato del visitatore",
   vouchedNote: "L'indirizzo risponde solo ai dispositivi che presentano un certificato firmato dall'autorità scelta nella configurazione della macchina. La regola resta anche se l'indirizzo diventa pubblico.",
   vouchOn: "Esigere un certificato",

@@ -38,6 +38,16 @@ pkgs.testers.runNixOSTest {
       ''}";
       serviceConfig.PrivateTmp = false;
     };
+    # Writes without a pause, so that a copy taken while it runs is never whole.
+    systemd.services.ledger = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig.StateDirectory = "ledger";
+      path = [ pkgs.coreutils ];
+      script = ''
+        trap 'echo closed >> /var/lib/ledger/book; exit 0' TERM
+        while true; do echo open >> /var/lib/ledger/book; sleep 0.1 || true; done
+      '';
+    };
     environment.systemPackages = [ pkgs.socat ];
     environment.etc."notify-token".text = "test-token";
     # Read everything, so that any damage is found at once.
@@ -56,6 +66,7 @@ pkgs.testers.runNixOSTest {
       backup = {
         enable = true;
         paths = [ "/srv/data" ];
+        cold.ledger = { unit = "ledger.service"; paths = [ "/var/lib/ledger" ]; };
         objectives.shop = { rpoHours = 24; rtoHours = 4; };
         notify = { url = "http://127.0.0.1:9999/backups"; tokenFile = "/etc/notify-token"; };
       };
@@ -158,6 +169,38 @@ pkgs.testers.runNixOSTest {
         host.succeed("runuser -u nidril -g nidril-exec -- cat /var/lib/nidril-backup-report/status")
         host.fail("runuser -u nobody -- cat /var/lib/nidril-backup-report/status")
         host.succeed("nidril-restore-drill /tmp/apps && grep -qx canary-wiki /tmp/apps/var/lib/nidril-containers/wiki/page")
+
+    with subtest("a service nidril does not run is copied while stopped, then runs again"):
+        host.wait_for_unit("ledger.service")
+        before = host.succeed("systemctl show -p InvocationID --value ledger")
+        host.succeed("systemctl start restic-backups-nidril.service")
+        host.succeed("systemctl is-active ledger")
+        assert host.succeed("systemctl show -p InvocationID --value ledger") != before
+        host.fail("test -e /var/lib/nidril-backup/stopped/ledger.service")
+        assert "cold ledger" in report()
+        host.succeed("nidril-restore-drill /tmp/cold")
+        held = "/tmp/cold/var/lib/nidril-backup/staging/cold/ledger/var/lib/ledger/book"
+        size = int(host.succeed(f"stat -c %s {held}"))
+        # Nothing was written between its last line and its copy.
+        assert host.succeed(f"tail -1 {held}").strip() == "closed"
+        kept = host.succeed(f"sha256sum < {held}")
+        assert host.succeed(f"head -c {size} /var/lib/ledger/book | sha256sum") == kept
+
+    with subtest("it runs again after a copy that fails, and stays stopped when it was"):
+        before = host.succeed("systemctl show -p InvocationID --value ledger")
+        # Read from its start, this file always answers an error.
+        host.succeed("touch /var/lib/ledger/bad && mount --bind /proc/1/mem /var/lib/ledger/bad")
+        host.fail("systemctl start restic-backups-nidril.service")
+        host.succeed("umount /var/lib/ledger/bad && rm /var/lib/ledger/bad; systemctl reset-failed")
+        host.succeed("journalctl -u restic-backups-nidril | grep -q 'ledger/bad.*Input/output error'")
+        host.succeed("systemctl is-active ledger")
+        assert host.succeed("systemctl show -p InvocationID --value ledger") != before
+        host.succeed("systemctl stop ledger; mv /var/lib/ledger /var/lib/away")
+        host.fail("systemctl start restic-backups-nidril.service")
+        host.succeed("mv /var/lib/away /var/lib/ledger; systemctl reset-failed")
+        host.succeed("systemctl start restic-backups-nidril.service")
+        host.fail("systemctl is-active ledger")
+        host.succeed("systemctl start ledger")
 
     with subtest("a trial reads the backup back, databases included, and touches nothing"):
         host.succeed("echo newer > /var/lib/nidril-containers/wiki/page")

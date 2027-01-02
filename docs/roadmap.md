@@ -28,6 +28,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Tasks of a Dockerfile application, declared by its image
 - [x] Tasks that run elsewhere waited for, and told when they go silent
 - [x] A certificate asked of the visitors of an address
+- [x] Services outside Nidril copied while stopped, then started again
 - [x] Services of the host that Nidril does not manage, followed and never acted on
 - [x] Files of a container read by others, which cannot change them
 - [x] Usual alerts of a host, in place from the start and turned off one by one

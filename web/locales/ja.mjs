@@ -604,6 +604,8 @@ export default {
   unread: "応答なし",
   notStarted: "未開始",
   frozenNow: "凍結中",
+  kept_cold: "フォルダー（サービス停止中）",
+  kept_coldNote: "Nidril 外のサービス。コピーの間だけ停止し、その後再開します",
   vouched: "訪問者の証明書",
   vouchedNote: "ホストの構成で選んだ認証局が署名した証明書を示す端末にだけ応答します。アドレスを公開してもこの規則は残ります。",
   vouchOn: "証明書を必須にする",

@@ -875,7 +875,7 @@ export function variables(reading, agent, jobs) {
   return { key, applications: listed }
 }
 
-const KEPT = ['database', 'files', 'controller']
+const KEPT = ['database', 'files', 'cold', 'controller']
 const RESTORE_STATES = ['running', 'done', 'failed']
 const TRIAL_ENDS = ['ok', 'unreadable', 'space', 'restore', 'database']
 const LATE_HOURS = 26

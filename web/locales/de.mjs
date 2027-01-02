@@ -604,6 +604,8 @@ export default {
   unread: "Keine Antwort",
   notStarted: "Nicht begonnen",
   frozenNow: "Eingefroren",
+  kept_cold: "Ordner, Dienst angehalten",
+  kept_coldNote: "Ein Dienst außerhalb von Nidril, für die Kopie angehalten und danach wieder gestartet",
   vouched: "Zertifikat der Besucher",
   vouchedNote: "Die Adresse antwortet nur Geräten, die ein Zertifikat der in der Host-Konfiguration gewählten Stelle vorlegen. Die Regel bleibt, auch wenn die Adresse öffentlich wird.",
   vouchOn: "Zertifikat verlangen",

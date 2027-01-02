@@ -604,6 +604,8 @@ export default {
   unread: "응답 없음",
   notStarted: "시작되지 않음",
   frozenNow: "동결됨",
+  kept_cold: "폴더, 서비스 중지",
+  kept_coldNote: "Nidril 밖의 서비스로, 복사하는 동안 중지한 뒤 다시 시작합니다",
   vouched: "방문자 인증서",
   vouchedNote: "호스트 구성에서 정한 기관이 서명한 인증서를 제시하는 기기에만 응답합니다. 주소를 공개해도 규칙은 유지됩니다.",
   vouchOn: "인증서 요구",

@@ -604,6 +604,8 @@ export default {
   unread: "无响应",
   notStarted: "未开始",
   frozenNow: "已冻结",
+  kept_cold: "文件夹（服务已停止）",
+  kept_coldNote: "Nidril 之外的服务，复制期间停止，随后重新启动",
   vouched: "访客证书",
   vouchedNote: "该地址只响应出示由主机配置中所选机构签发证书的设备。即使地址公开，规则仍然有效。",
   vouchOn: "要求证书",

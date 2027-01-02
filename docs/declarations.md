@@ -80,7 +80,7 @@ covers the address, otherwise one asked from Let's Encrypt, which needs
 `security.acme.acceptTerms`. `services.nidril.certificate` is taken to cover one
 level under `services.nidril.domain`.
 
-Nothing is written in the DNS, and opening the port is [a step of its own](#a-port).
+Nothing is written in the [DNS](dns.md) unless it is asked, and opening the port is [a step of its own](#a-port).
 Until the DNS record
 points to the host and ports 80 and 443 are open, no certificate can be obtained: a
 temporary one is served, which browsers refuse, and the request is made again later.

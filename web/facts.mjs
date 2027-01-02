@@ -2,8 +2,8 @@ import { fullImage, memoryUsed, serviceTiles } from './views.mjs'
 
 const UNITS = ['nidril-app-', 'podman-', 'docker-']
 const PERCENT = 100
-const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'firewall', 'backups', 'databases', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
-const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
+const READINGS = ['capabilities', 'declared', 'ports', 'status', 'inspect', 'logs', 'find', 'vulnerabilities', 'explanation', 'decisions', 'probes', 'signin', 'metrics', 'requests', 'speed', 'visits', 'certificates', 'audit', 'firewall', 'backups', 'databases', 'dns', 'variables', 'blocked', 'updates', 'previews', 'stages', 'pages', 'copies', 'builds', 'build']
+const CHANGES = ['create', 'update', 'use', 'route', 'redirect', 'unredirect', 'join', 'leave', 'share', 'unshare', 'follow', 'hold', 'measure', 'audience', 'announce', 'withdraw', 'forward', 'unforward', 'maintain', 'before', 'proxy', 'header', 'unheader', 'push', 'key', 'unkey', 'sleep', 'suspend', 'resume', 'recipe', 'hook', 'unhook', 'attach', 'detach', 'limit', 'refuse', 'admit', 'previews', 'stages', 'advance', 'abandon', 'pages', 'drop', 'halt', 'rebuild', 'freeze', 'thaw', 'images', 'copies', 'refresh', 'schedule', 'unschedule', 'open', 'close', 'remove', 'restore', 'lend', 'recall', 'load', 'point', 'unpoint', 'rollback', 'start', 'stop', 'restart', 'unblock', 'postpone', 'accept', 'reopen']
 
 export const readingKey = (agent, action) => `${agent} ${action}`
 
@@ -37,7 +37,7 @@ const names = (text) => (text ?? '').split(',').filter(Boolean)
 
 export function capabilities(output) {
   const values = pairs(output)
-  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
+  return { applications: names(values.applications), services: names(values.services), managed: names(values.managed), changes: names(values.changes), scanned: names(values.scanned), explained: names(values.explained), built: names(values.builds), followed: names(values.visited), isProbed: values.probes === 'on', canFind: values.find === 'on', hasSignin: values.signin === 'on', isMeasured: values.metrics === 'on', isCounted: values.requests === 'on', isTimed: values.speed === 'on', isCertified: values.certificates === 'on', isAudited: values.audit === 'on', hasFirewall: values.firewall === 'on', isSaved: values.backups === 'on', isLending: values.databases === 'on', isPointing: values.dns === 'on', hasVariables: values.variables === 'on', hasGuard: values.guard === 'on', hasUpdates: values.updates === 'on', hasPreviews: values.previews === 'on', hasStages: values.stages === 'on', hasPages: values.pages === 'on', hasCopies: values.copies === 'on', canDecide: values.decisions === 'on' }
 }
 
 export const PACES = ['5min', '15min', '30min', 'hourly', 'daily', 'weekly', 'monthly', 'never']
@@ -367,7 +367,7 @@ export function wizardProblem(step, values) {
 export function measures(agent, output) {
   const can = capabilities(output)
   const units = [...new Set(can.services)]
-  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...can.built.map((name) => `builds ${name}`), ...can.followed.map((name) => `visits ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCounted ? ['requests'] : []), ...(can.isTimed ? ['speed'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.isAudited ? ['audit'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.isLending ? ['databases'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : []), ...(can.hasCopies ? ['copies'] : [])].map((action) => ({ agent, action }))
+  return [...units.map((unit) => `inspect ${unit}`), ...can.applications.map((name) => `status ${name}`), ...can.scanned.map((name) => `vulnerabilities ${name}`), ...can.explained.map((name) => `explanation ${name}`), ...can.built.map((name) => `builds ${name}`), ...can.followed.map((name) => `visits ${name}`), ...(can.isProbed ? ['probes'] : []), ...(can.hasSignin ? ['signin'] : []), ...(can.isMeasured ? ['metrics'] : []), ...(can.isCounted ? ['requests'] : []), ...(can.isTimed ? ['speed'] : []), ...(can.isCertified ? ['certificates'] : []), ...(can.isAudited ? ['audit'] : []), ...(can.hasFirewall ? ['firewall'] : []), ...(can.isSaved ? ['backups'] : []), ...(can.isLending ? ['databases'] : []), ...(can.isPointing ? ['dns'] : []), ...(can.hasVariables ? ['variables'] : []), ...(can.hasGuard ? ['blocked'] : []), ...(can.hasUpdates ? ['updates'] : []), ...(can.hasPreviews ? ['previews'] : []), ...(can.hasStages ? ['stages'] : []), ...(can.hasPages ? ['pages'] : []), ...(can.hasCopies ? ['copies'] : [])].map((action) => ({ agent, action }))
 }
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
@@ -784,6 +784,19 @@ export function backups(output, now) {
     known: words.filter(([kind, id, at]) => kind === 'copy' && /^[0-9a-f]{8,64}$/.test(id) && quantity(at) !== null).map(([, id, at]) => ({ id, at: quantity(at) })).sort((a, b) => b.at - a.at),
     asked: asked ? { name: asked[1], what: asked[2], state: asked[3], at: quantity(asked[4]) } : null,
     problem: problem(),
+  }
+}
+
+const ZONE_STATES = ['read', 'unset', 'unread']
+const POINTED = ['right', 'missing', 'elsewhere', 'mail']
+const records = (text) => (!text || text === '-' ? [] : text.split(',').map((one) => one.replace('=', ' ')))
+
+// Where each address of a host points, and where it should, as its zone said last.
+export function dns(output) {
+  const words = (output ?? '').split('\n').map((line) => line.split(' '))
+  return {
+    zones: words.filter(([kind, , , state]) => kind === 'zone' && ZONE_STATES.includes(state)).map(([, name, provider, state, at]) => ({ name, provider, state, at: quantity(at) })),
+    addresses: words.filter((line) => line[0] === 'address' && line.length === 9 && POINTED.includes(line[2])).map(([, name, state, mark, zone, from, now, want, back]) => ({ name, state, mark, zone, isWild: from === 'wild', now: records(now), want: records(want), canGoBack: back === 'back' })),
   }
 }
 

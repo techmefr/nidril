@@ -996,6 +996,8 @@ export function screens({ t, element, button, when, soon, act }) {
 
   const PREVIEWED = ['site', 'node', 'dockerfile', 'compose']
   const ROUTED = ['site', 'node', 'dockerfile', 'compose', 'image']
+  const DNS_BADGES = { right: 'succeeded', missing: 'unknown', elsewhere: 'unknown', mail: '' }
+
   const addressesPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => {
       const read = (action) => data.readings.get(facts.readingKey(agent, action))?.output
@@ -1024,6 +1026,20 @@ export function screens({ t, element, button, when, soon, act }) {
   const previewsPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => facts.previews(data.readings.get(facts.readingKey(agent, 'previews'))?.output).map(({ name, branch, url }) => [outside(branch, url), name, agent]))
     return panel(t('previews'), table(t('previews'), ['branch', 'service', 'agent'], rows, 'noPreview'), null, t('previewsNote'))
+  }
+
+  // Nothing is written in a zone unless it is asked here, one address at a time.
+  const dnsPanel = (data) => {
+    const told = data.agents.map(({ agent }) => ({ agent, can: facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output), ...facts.dns(data.readings.get(facts.readingKey(agent, 'dns'))?.output) }))
+    const unread = told.flatMap(({ agent, zones }) => zones.filter((one) => one.state !== 'read').map((one) => element('p', `${one.name} · ${agent} · ${t(`zone_${one.state}`)}`, 'notice')))
+    const listed = (values) => (values.length ? box('div', null, ...values.map((value) => element('div', value, 'mono'))) : '—')
+    const rows = told.flatMap(({ agent, can, addresses }) => addresses.map((one) => {
+      const isOffered = can.changes.includes('point')
+      const point = isOffered && ['missing', 'elsewhere'].includes(one.state) ? [button(t('pointHere'), () => act.point({ agent, ...one }))] : []
+      const back = isOffered && one.canGoBack ? [button(t('unpoint'), () => act.unpoint({ agent, name: one.name }), 'danger')] : []
+      return [box('div', null, element('b', one.name), element('small', agent, 'muted')), element('span', t(`dns_${one.state}`), `badge ${DNS_BADGES[one.state]}`), listed(one.now), listed(one.want), box('div', 'actions', ...point, ...back)]
+    }))
+    return panel(t('dns'), box('div', null, ...unread, table(t('dns'), ['address', 'state', 'dnsNow', 'dnsWanted', ''], rows, 'noZone')), null, t('dnsNote'))
   }
 
   const redirectsPanel = (data) => {
@@ -1091,6 +1107,7 @@ export function screens({ t, element, button, when, soon, act }) {
     return [
       stats(stat('globe', t('address'), String(tiles.length), t('servicesNote')), stat('plug', t('ports'), String(ports.length), t('allMachines')), stat('shield', t('exposedPorts'), String(open), t('firewallNote'))),
       addressesPanel(data),
+      dnsPanel(data),
       previewsPanel(data),
       redirectsPanel(data),
       refusedPanel(data),

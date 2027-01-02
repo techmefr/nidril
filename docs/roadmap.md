@@ -72,7 +72,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Certificates really served, and their end
 - [x] Firewall ports, among those the host leaves to the console
 - [x] Backups of application data, restore tried from the console
-- [ ] DNS records
+- [x] DNS records read, and changed one address at a time when asked (OVH, Cloudflare; simulated providers)
 - [x] Known vulnerabilities of applications and images, ordered by exposure
 - [x] Flaws explained by a local model or a provider
 - [x] A flaw put off or accepted, and told again when what was known changes

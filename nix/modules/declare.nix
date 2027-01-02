@@ -529,6 +529,8 @@ in
     services.nidril.statusPages = lib.mapAttrs (name: page: route name page // { applications = page.shown or [ ]; }) statuses;
     services.nidril.push.applications = lib.mapAttrs (_: app: { keys = app.keys or { }; }) (lib.filterAttrs (_: app: app.source == "push") published);
     services.nidril.requests.applications = lib.mapAttrs domainOf reached;
+    services.nidril.dns.addresses = lib.mapAttrs' (name: app: lib.nameValuePair (domainOf name app) { public = isPublic app; }) reached
+      // lib.listToAttrs (map (one: lib.nameValuePair one.from { public = isPublic one.app; }) sent);
     services.nidril.requests.speed = lib.mapAttrs (_: app: { public = app.public or false; }) (lib.filterAttrs (_: app: app.measured or false == true) reached);
     services.nidril.requests.audience = lib.mapAttrs (_: app: { public = app.public or false; }) (lib.filterAttrs (_: app: app.audience or false == true) reached);
     services.nidril.vault = {

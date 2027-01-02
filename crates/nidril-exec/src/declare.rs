@@ -567,7 +567,7 @@ fn is_visitor(text: &str) -> bool {
 }
 
 /// A full name of the DNS, in its plain form.
-fn is_domain(text: &str) -> bool {
+pub(crate) fn is_domain(text: &str) -> bool {
     let is_label = |label: &str| {
         (1..=63).contains(&label.len())
             && !label.starts_with('-')

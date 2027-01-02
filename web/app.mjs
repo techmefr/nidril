@@ -553,6 +553,17 @@ async function lendDatabase({ agent, name, engine, user, own }) {
   await ask(title, '', [], steps.join('\n\n'))
 }
 
+// What goes and what comes is said before it is asked, and the host refuses if the zone moved since.
+async function pointAddress({ agent, name, mark, zone, now, want, isWild }) {
+  const before = now.length && !isWild ? now : [t('dnsNothing')]
+  const lines = [`${name} · ${zone}`, `${t('dnsNow')} : ${before.join(', ')}`, `${t('dnsWanted')} : ${want.join(', ')}`, t('pointHereHelp')]
+  if (await ask(`${t('pointHere')} · ${name}`, t('pointHere'), [], lines.join('\n'))) await orderRollout(agent, `point ${name} ${mark}`, 'dns')
+}
+
+async function unpointAddress({ agent, name }) {
+  if (await ask(`${t('unpoint')} · ${name}`, t('unpoint'), [], `${name} · ${agent}\n${t('unpointHelp')}`)) await orderRollout(agent, `unpoint ${name}`, 'dns')
+}
+
 async function recallDatabase({ agent, name }) {
   if (await ask(`${t('recall')} · ${name}`, t('recall'), [], `${name} · ${agent}\n${t('recallHelp')}`)) await orderRollout(agent, `recall ${name}`, 'databases')
 }
@@ -934,6 +945,8 @@ const drawn = screens({
     restoreData,
     decideRestore,
     lend: lendDatabase,
+    point: pointAddress,
+    unpoint: unpointAddress,
     recall: recallDatabase,
     fill: fillDatabase,
     thaw: thawBuilds,

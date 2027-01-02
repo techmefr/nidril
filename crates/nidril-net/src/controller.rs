@@ -111,6 +111,8 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Service { name, .. }) => Ok((Verb::Deploy, name)),
         // What is written since the copy is set aside, then erased.
         Ok(Action::Restore { name, .. }) => Ok((Verb::Deploy, name)),
+        // A right of its own: deploying an application never gives this one.
+        Ok(Action::Point(_)) => Ok((Verb::Deploy, "dns".into())),
         // Whoever deploys an application already runs what reads its database.
         Ok(Action::Database(database)) => Ok((Verb::Deploy, database.name().into())),
         Ok(Action::Inspect(_) | Action::Ports | Action::Capabilities) => {
@@ -134,6 +136,7 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
             | Action::Audit
             | Action::Firewall
             | Action::Backups
+            | Action::Dns
             | Action::Databases
             | Action::Blocked
             | Action::Updates
@@ -1014,6 +1017,11 @@ mod tests {
         assert!(need("restore shop latest").is_err());
         assert_eq!(need("recall shop").unwrap(), deploy);
         assert_eq!(need("load shop old.sql").unwrap(), deploy);
+        assert_eq!(
+            need("point www.example.org 0123456789abcdef").unwrap(),
+            (Verb::Deploy, "dns".to_string())
+        );
+        assert_eq!(need("dns").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("databases").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(lender("share company shop").as_deref(), Some("company"));
         assert_eq!(lender("announce open shop").as_deref(), Some("open"));

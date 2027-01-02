@@ -122,6 +122,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      dns = import ./nix/tests/dns.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       lending = import ./nix/tests/lending.nix {
         inherit pkgs;
         module = self.nixosModules.default;

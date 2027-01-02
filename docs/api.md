@@ -161,6 +161,11 @@ type, fingerprint, limits, origin and last use. See [the settings of a host](har
 `uses <name>`, with the right on `vulnerabilities`, tells which applications hold a component whose
 name holds this text, 60 at most, after their total.
 
+`scripts`, with the right on `host`, tells which scripts the host offers, the values they ask for and
+how the last ones ended. `script run <name> [<value>=...]`, `script stop <name>`,
+`script suspend <name>` and `script resume <name>` take `deploy` on `nidril-script-<name>`. See
+[scripts](scripts.md).
+
 `system`, with the right on `host`, tells which packages the system runs, the newer ones prepared and the
 systems kept. `upgrade prepare`, `upgrade apply <mark>`, `upgrade back` and `upgrade restart` take
 `deploy` on `system`. See [updating the system](updates.md).

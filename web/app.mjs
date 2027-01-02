@@ -106,7 +106,7 @@ function ask(title, ok, fields = [], text = '') {
   $('dialog-ok').textContent = ok
   $('dialog-ok').hidden = !ok
   const inputs = fields.map((field) => {
-    const label = element('label', t(field.name))
+    const label = element('label', field.label ?? t(field.name))
     const input = element(field.options ? 'select' : field.type === 'area' ? 'textarea' : 'input')
     input.name = field.name
     if (field.options) {
@@ -589,6 +589,27 @@ async function restartHost({ agent }) {
   if (await ask(`${t('sysRestart')} · ${agent}`, t('sysRestart'), [], t('sysRestartHelp'))) await orderRollout(agent, 'upgrade restart', SYSTEM)
 }
 
+const SCRIPTS = 'scripts'
+
+async function runScript({ agent, item }) {
+  const fields = item.values.map(({ key, type, given, choices }) => ({ name: key, label: key, value: given ?? '', ...(choices ? { options: choices, isRaw: true } : { type: type === 'number' ? 'number' : 'text' }) }))
+  const limits = item.values.filter(({ min, max }) => min !== null || max !== null).map(({ key, min, max }) => `${key} : ${min ?? '…'} – ${max ?? '…'}`)
+  const values = await ask(`${t('runNow')} · ${item.name} · ${agent}`, t('runNow'), fields, [item.text, ...limits, t('scriptRunHelp')].filter(Boolean).join('\n'))
+  if (!values) return
+  const action = facts.scriptAction(item, values)
+  if (!action) return toast('failed', t('refused'), t('scriptBadValue'))
+  await orderRollout(agent, action, SCRIPTS)
+}
+
+async function stopScript({ agent, item }) {
+  if (await ask(`${t('scriptStop')} · ${item.name} · ${agent}`, t('scriptStop'), [], t('scriptStopHelp'))) await orderRollout(agent, `script stop ${item.name}`, SCRIPTS)
+}
+
+async function turnScript({ agent, item }) {
+  const verb = item.isSuspended ? 'resume' : 'suspend'
+  if (await ask(`${t(`${verb}Task`)} · ${item.name} · ${agent}`, t(`${verb}Task`), [], t('scriptTurnHelp'))) await orderRollout(agent, `script ${verb} ${item.name}`, SCRIPTS)
+}
+
 async function unpointAddress({ agent, name }) {
   if (await ask(`${t('unpoint')} · ${name}`, t('unpoint'), [], `${name} · ${agent}\n${t('unpointHelp')}`)) await orderRollout(agent, `unpoint ${name}`, 'dns')
 }
@@ -981,6 +1002,9 @@ const drawn = screens({
     applySystem,
     returnSystem,
     restartHost,
+    runScript,
+    stopScript,
+    turnScript,
     recall: recallDatabase,
     fill: fillDatabase,
     thaw: thawBuilds,
@@ -1038,7 +1062,7 @@ function lead() {
   if (!call || page === 'service') return []
   if (!isDrawn(page)) return [...PAGES[page].toolbar(), button(t('refresh'), load)]
   const creates = ['home', 'projects', 'services', 'deployments', 'data']
-  const measures = ['services', 'nixos', 'network', 'observability', 'security', 'catalogue', 'backupsPage', 'secrets']
+  const measures = ['services', 'nixos', 'network', 'observability', 'security', 'catalogue', 'backupsPage', 'secrets', 'automation']
   return [
     ...(page === 'machines' ? [button(t('place'), () => place()), button(t('enrol'), enrol, 'primary')] : []),
     ...(measures.includes(page) ? [drawn.measureButton()] : []),
@@ -1086,7 +1110,7 @@ async function attention() {
 // announced and not built yet.
 const GROUPS = {
   infrastructure: ['machines', 'nixos', 'network', 'data', 'secrets', 'backupsPage'],
-  operations: ['observability', 'security', 'logs', 'jobs', 'alerts', 'automation*'],
+  operations: ['observability', 'security', 'logs', 'jobs', 'alerts', 'automation'],
   administration: ['rights', 'teams', 'audit', 'mcp', 'integrations*', 'settings'],
 }
 

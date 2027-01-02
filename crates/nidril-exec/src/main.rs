@@ -2,7 +2,7 @@ use nidril_exec::{bind, Executor};
 use std::{env, error::Error, path::PathBuf, process::ExitCode};
 
 const USAGE: &str =
-    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:disks=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
+    "usage: nidril-executor [--allow-uid <uid>] <socket> <name>=<deployment-root>|@<unit>|+<unit>|%<declarations>|!<reports>|?<explanations>|^<probes>|~<certificates>|&<firewall>|:public|:disks=<directory>|:accounts=<directory>|:backup=<report>|:databases=<directory>|:dns=<directory>|:scripts=<directory>|:components=<directory>|:system=<directory>|:logs=<socket>|:signin=<report>|:metrics=<report>|:requests=<report>|:audit=<report>|:variables=<directory>|:guard=<directory>|:updates=<report>|:decisions=<directory>|:preview=<name>=<directory>=<address>|:stages=<name>=<directory>|:pages=<name>=<directory>|:copies=<name>=<directory>|:open=<port>,<port>...";
 
 const OPEN: &str = ":open=";
 const BACKUP: &str = ":backup=";
@@ -10,6 +10,7 @@ const DATABASES: &str = ":databases=";
 const DNS: &str = ":dns=";
 const COMPONENTS: &str = ":components=";
 const SYSTEM: &str = ":system=";
+const SCRIPTS: &str = ":scripts=";
 const LOGS: &str = ":logs=";
 const SIGNIN: &str = ":signin=";
 const METRICS: &str = ":metrics=";
@@ -79,6 +80,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (components, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(COMPONENTS));
+    let (scripts, declarations): (Vec<&String>, Vec<&String>) = declarations
+        .into_iter()
+        .partition(|d| d.starts_with(SCRIPTS));
     let (system, declarations): (Vec<&String>, Vec<&String>) = declarations
         .into_iter()
         .partition(|d| d.starts_with(SYSTEM));
@@ -158,6 +162,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if let Some(directory) = backups.first().and_then(|d| d.strip_prefix(BACKUP)) {
         executor = executor.saved(PathBuf::from(directory));
+    }
+    if let Some(directory) = scripts.first().and_then(|d| d.strip_prefix(SCRIPTS)) {
+        executor = executor.with_scripts(PathBuf::from(directory));
     }
     if let Some(directory) = system.first().and_then(|d| d.strip_prefix(SYSTEM)) {
         executor = executor.upgrading(PathBuf::from(directory));

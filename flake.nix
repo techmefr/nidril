@@ -119,6 +119,10 @@
         inherit pkgs;
         module = self.nixosModules.default;
       };
+      scripts = import ./nix/tests/scripts.nix {
+        inherit pkgs;
+        module = self.nixosModules.default;
+      };
       upgrade = import ./nix/tests/upgrade.nix {
         inherit pkgs;
         module = self.nixosModules.default;

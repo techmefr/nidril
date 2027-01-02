@@ -45,6 +45,7 @@ mod decisions;
 mod declare;
 mod dns;
 mod inbox;
+mod script;
 mod stages;
 mod upgrade;
 mod variables;
@@ -52,6 +53,7 @@ pub use databases::Database;
 pub use decisions::Decision;
 pub use declare::{Change, Kind, Plan};
 pub use dns::Dns;
+pub use script::Script;
 pub use stages::Step;
 pub use upgrade::Upgrade;
 pub use variables::Variable;
@@ -122,6 +124,10 @@ pub enum Action {
     Point(Dns),
     /// Which packages the system runs, and which newer ones were prepared.
     System,
+    /// Which scripts this host offers, and how the last ones ended.
+    Scripts,
+    /// Start, stop or put aside one of them.
+    Script(Script),
     /// Move the whole system to other packages.
     Upgrade(Upgrade),
     /// Which databases may be opened or filled, and what was done of it.
@@ -247,6 +253,8 @@ impl FromStr for Action {
             }),
             ["dns"] => Ok(Self::Dns),
             ["system"] => Ok(Self::System),
+            ["scripts"] => Ok(Self::Scripts),
+            ["script", words @ ..] => Script::parse(words).map(Self::Script).ok_or(Refused),
             ["upgrade", words @ ..] => Upgrade::parse(words).map(Self::Upgrade).ok_or(Refused),
             words @ ["point" | "unpoint", ..] => Dns::parse(words).map(Self::Point).ok_or(Refused),
             ["databases"] => Ok(Self::Databases),
@@ -344,6 +352,8 @@ impl fmt::Display for Action {
             Self::Restore { name, what } => write!(f, "restore {name} {what}"),
             Self::Dns => f.write_str("dns"),
             Self::System => f.write_str("system"),
+            Self::Scripts => f.write_str("scripts"),
+            Self::Script(asked) => asked.fmt(f),
             Self::Upgrade(asked) => asked.fmt(f),
             Self::Point(asked) => asked.fmt(f),
             Self::Databases => f.write_str("databases"),
@@ -408,6 +418,7 @@ pub struct Executor {
     databases: Option<PathBuf>,
     dns: Option<PathBuf>,
     system: Option<PathBuf>,
+    scripts: Option<PathBuf>,
     variables: Option<PathBuf>,
     guard: Option<PathBuf>,
     updates: Option<PathBuf>,
@@ -457,6 +468,7 @@ impl Executor {
             databases: None,
             dns: None,
             system: None,
+            scripts: None,
             variables: None,
             guard: None,
             updates: None,
@@ -605,6 +617,12 @@ impl Executor {
     /// Have addresses pointed here, through this directory.
     pub fn pointing(mut self, directory: PathBuf) -> Self {
         self.dns = Some(directory);
+        self
+    }
+
+    /// Have the scripts of the host started, through this directory.
+    pub fn with_scripts(mut self, directory: PathBuf) -> Self {
+        self.scripts = Some(directory);
         self
     }
 
@@ -935,6 +953,9 @@ impl Executor {
         if self.dns.is_some() {
             changes.push("point");
         }
+        if self.scripts.is_some() {
+            changes.push("script");
+        }
         if self.system.is_some() {
             changes.push("upgrade");
         }
@@ -975,6 +996,7 @@ impl Executor {
             + self.components.as_ref().map_or("", |_| "\ncomponents=on")
             + self.dns.as_ref().map_or("", |_| "\ndns=on")
             + self.system.as_ref().map_or("", |_| "\nsystem=on")
+            + self.scripts.as_ref().map_or("", |_| "\nscripts=on")
             + self.variables.as_ref().map_or("", |_| "\nvariables=on")
             + self.guard.as_ref().map_or("", |_| "\nguard=on")
             + self.updates.as_ref().map_or("", |_| "\nupdates=on")
@@ -1034,6 +1056,12 @@ impl Executor {
                 return inbox::pass(&asked.to_string(), directory);
             }
             Action::System => return Self::report(self.system.as_deref(), STATUS),
+            Action::Scripts => return Self::report(self.scripts.as_deref(), STATUS),
+            Action::Script(asked) => {
+                let directory = self.scripts.as_deref();
+                let directory = directory.ok_or("this is not enabled on this host")?;
+                return inbox::pass(&asked.to_string(), directory);
+            }
             Action::Upgrade(asked) => {
                 let directory = self.system.as_deref();
                 let directory = directory.ok_or("this is not enabled on this host")?;
@@ -1122,6 +1150,8 @@ impl Executor {
             | Action::Point(_)
             | Action::System
             | Action::Upgrade(_)
+            | Action::Scripts
+            | Action::Script(_)
             | Action::Databases
             | Action::Database(_)
             | Action::Blocked

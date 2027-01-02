@@ -8,7 +8,7 @@ use nidril_core::{
     job::{JobState, Observation},
     teams::{expand, may_give, may_join, may_leave, Member},
 };
-use nidril_exec::{shown, Action, Step};
+use nidril_exec::{shown, Action, Script, Step};
 use nidril_pki::{Authority, Role, Validity};
 use nidril_store::{Decision, Job, Store, StoreError};
 
@@ -118,6 +118,14 @@ fn need(action: &str) -> Result<(Verb, String), ControllerError> {
         Ok(Action::Point(_)) => Ok((Verb::Deploy, "dns".into())),
         // Neither does it give the whole host.
         Ok(Action::Upgrade(_)) => Ok((Verb::Deploy, "system".into())),
+        Ok(Action::Scripts) => Ok((Verb::Read, "host".into())),
+        // Each script has its own right: who may clean a disk may not do the rest.
+        Ok(Action::Script(
+            Script::Run { name, .. }
+            | Script::Stop(name)
+            | Script::Suspend(name)
+            | Script::Resume(name),
+        )) => Ok((Verb::Deploy, format!("nidril-script-{name}"))),
         // Whoever deploys an application already runs what reads its database.
         Ok(Action::Database(database)) => Ok((Verb::Deploy, database.name().into())),
         Ok(Action::Inspect(_) | Action::Ports | Action::Capabilities) => {
@@ -1039,6 +1047,11 @@ mod tests {
         assert_eq!(need("upgrade prepare").unwrap(), whole);
         assert_eq!(need("upgrade restart").unwrap(), whole);
         assert!(need("upgrade apply latest").is_err());
+        assert_eq!(need("scripts").unwrap(), (Verb::Read, "host".to_string()));
+        let clean = (Verb::Deploy, "nidril-script-clean-store".to_string());
+        assert_eq!(need("script run clean-store days=30").unwrap(), clean);
+        assert_eq!(need("script stop clean-store").unwrap(), clean);
+        assert!(need("script run clean-store days=$(id)").is_err());
         assert_eq!(need("accounts").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("disks").unwrap(), (Verb::Read, "host".to_string()));
         assert_eq!(need("databases").unwrap(), (Verb::Read, "host".to_string()));

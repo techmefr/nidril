@@ -1542,6 +1542,49 @@ export function screens({ t, element, button, when, soon, act }) {
     return [panel(t('keptLogs'), box('div', 'panel-body', shown()), look, t('keptLogsNote'))]
   }
 
+  // What each host offers to run, when it runs by itself, and how it ended.
+  const automationPage = (data) => {
+    const hosts = data.agents.flatMap(({ agent }) => {
+      const one = facts.scripts(data.readings.get(facts.readingKey(agent, 'scripts'))?.output)
+      return one ? [{ agent, one }] : []
+    })
+    if (!hosts.length) return [panel(t('automation'), nothing('scriptsNone'), null, t('scriptsNote'))]
+    const offered = hosts.flatMap(({ agent, one }) => one.items.map((item) => ({ agent, item, last: one.runs.find((run) => run.name === item.name) ?? null })))
+    const all = offered.filter(({ agent, item }) => act.matches([item.name, item.text, agent]))
+    const pace = (item) => {
+      if (item.after) return t('scriptAfter').replace('{name}', item.after)
+      if (!item.schedule) return t('scriptByHand')
+      return box('div', null, element('span', item.schedule, 'mono'), item.isSuspended ? element('span', t('suspendedTask'), 'badge') : element('small', item.next === null ? '—' : t('scriptNext').replace('{date}', when(item.next)), 'muted block-text'))
+    }
+    const state = (item, last) => {
+      if (item.since !== null) return box('div', null, element('span', t('running'), 'badge running'), element('small', when(item.since), 'muted block-text'))
+      return last ? box('div', null, element('span', t(last.end), `badge ${last.end === 'scriptLate' ? 'failed' : last.end}`), element('small', when(last.at), 'muted block-text')) : t('neverRun')
+    }
+    const rows = all.map(({ agent, item, last }) => {
+      const unit = `${facts.SCRIPT_UNIT}${item.name}`
+      const go = item.since === null ? button(t('runNow'), () => act.runScript({ agent, item })) : button(t('scriptStop'), () => act.stopScript({ agent, item }), 'danger')
+      const turn = item.schedule ? [button(t(item.isSuspended ? 'resumeTask' : 'suspendTask'), () => act.turnScript({ agent, item }))] : []
+      return [box('div', null, element('b', item.name), element('small', item.text ?? '', 'muted block-text')), pace(item), state(item, last), agent, box('div', 'actions', go, button(t('logs'), () => act.read(agent, `logs ${unit}`)), ...turn)]
+    })
+    const ran = hosts.flatMap(({ agent, one }) => one.runs.map((run) => ({ agent, ...run }))).sort((a, b) => b.at - a.at)
+    const history = ran.map((run) => [element('b', run.name), element('span', t(run.end), `badge ${run.end === 'scriptLate' ? 'failed' : run.end}`), run.from ? t('scriptAfter').replace('{name}', run.from) : t(`script_${run.why}`), run.values.length ? element('span', run.values.join(' '), 'mono') : '—', lasting(run.seconds), when(run.at), run.agent])
+    const read = all.flatMap(({ agent, item }) => {
+      const reading = data.readings.get(facts.readingKey(agent, `logs ${facts.SCRIPT_UNIT}${item.name}`))
+      if (!reading) return []
+      const log = element('pre', reading.output || t('noOutput'), 'terminal')
+      log.tabIndex = 0
+      return [panel(`${t('logs')} · ${item.name} · ${agent}`, box('div', 'panel-body', log))]
+    })
+    const left = hosts.reduce((sum, { one }) => sum + one.total - one.items.length, 0)
+    const more = left > 0 ? [element('p', t('sysMore').replace('{count}', String(left)), 'notice calm')] : []
+    return [
+      searchBar(t('search'), all.length),
+      panel(t('scriptsTitle'), box('div', null, table(t('scriptsTitle'), ['name', 'scriptWhen', 'state', 'agent', 'commands'], rows, 'scriptsNoMatch'), ...more), null, t('scriptsNote')),
+      ...read,
+      panel(t('scriptsRuns'), table(t('scriptsRuns'), ['name', 'state', 'scriptWhy', 'scriptValues', 'duration', 'date', 'agent'], history, 'scriptsNoRun'), null, t('scriptsRunsNote')),
+    ]
+  }
+
   const logsPage = (data, [agent, name]) => {
     const readable = data.rows.filter((row) => row.readable)
     if (!readable.length) return [nothing('neverMeasured')]
@@ -1590,6 +1633,7 @@ export function screens({ t, element, button, when, soon, act }) {
     observability: observabilityPage,
     security: securityPage,
     logs: logsPage,
+    automation: automationPage,
     mcp: mcpPage,
     settings: settingsPage,
     measureButton,

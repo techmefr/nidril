@@ -708,3 +708,17 @@ test('a component is looked for by its name only, and told with who holds it', (
   assert.deepEqual(items, [{ application: 'shop', name: 'lodash', version: '4.17.15', kind: 'npm' }, { application: 'host', name: 'openssl', version: '3.5.9', kind: null }])
   assert.deepEqual(facts.components(undefined), { total: 0, items: [] })
 })
+
+test('scripts are told with what they ask for, and started with values that suit them', () => {
+  const seen = facts.scripts('at=900\ncount=3\nrun clean 100 74 ok schedule days=30\nrun export 800 12 timeout after:clean month=12;format=csv\nrun odd 1 1 unheard asked -\nscript clean Sun_04:00 suspended 850 - 60 -\ntext clean Free the disk\nparam clean days number 30 1..365\nscript export - - - - 15 clean\nparam export format choice - csv,json')
+  const [clean, sent] = seen.items
+  assert.deepEqual([seen.total, clean.schedule, clean.isSuspended, clean.since, clean.text, sent.after, sent.text], [3, 'Sun 04:00', true, 850, 'Free the disk', 'clean', null])
+  assert.deepEqual(clean.values, [{ key: 'days', type: 'number', given: '30', choices: null, min: 1, max: 365 }])
+  assert.deepEqual(seen.runs.map(({ name, end, why, from }) => [name, end, why, from]), [['export', 'scriptLate', 'after', 'clean'], ['clean', 'succeeded', 'calendar', null]])
+  assert.equal(facts.scriptAction(clean, { days: '7' }), 'script run clean days=7')
+  for (const days of ['0', '366', 'x', '', '1;id', undefined]) assert.equal(facts.scriptAction(clean, { days }), null)
+  assert.equal(facts.scriptAction(sent, { format: 'xml' }), null)
+  assert.equal(facts.scriptAction({ name: 'plain', values: [] }, {}), 'script run plain')
+  assert.equal(facts.scripts(undefined), null)
+  assert.deepEqual(facts.capabilities('services=nidril-script-clean,podman-wiki').services, ['podman-wiki'])
+})

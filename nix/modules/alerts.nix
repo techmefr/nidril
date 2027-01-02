@@ -66,7 +66,11 @@ let
     # These may never have been published: only a failure counts.
     for unit in ${lib.escapeShellArgs cfg.applications}; do
       case "$(systemctl show -P ActiveState "$unit.service")/$(systemctl show -P SubState "$unit.service")" in
-        failed/* | */auto-restart*) problem "unit $unit" "$unit does not stay up" ;;
+        failed/* | */auto-restart*)
+          case "$unit" in
+            nidril-script-*) problem "unit $unit" "the last run of the script ''${unit#nidril-script-} failed" ;;
+            *) problem "unit $unit" "$unit does not stay up" ;;
+          esac ;;
       esac
     done
     ${lib.concatStrings (lib.mapAttrsToList (name: folder: ''

@@ -1,0 +1,58 @@
+use nidril_exec::{Action, Executor};
+use std::fs;
+
+#[test]
+fn only_a_named_script_and_plain_values_are_understood() {
+    for text in [
+        "scripts",
+        "script run clean-store",
+        "script run clean-store days=30",
+        "script run export month=2026-12 path=/srv/out/a+b",
+        "script stop clean-store",
+        "script suspend clean-store",
+        "script resume clean-store",
+    ] {
+        assert_eq!(text.parse::<Action>().unwrap().to_string(), text);
+    }
+    for text in [
+        "script",
+        "script run",
+        "script run ../etc",
+        "script run Clean",
+        "script run clean days",
+        "script run clean days=",
+        "script run clean =30",
+        "script run clean Days=30",
+        "script run clean days=$(id)",
+        "script run clean days=1;id",
+        "script run clean days='1'",
+        "script stop clean now=1",
+        "script edit clean",
+        "scripts all",
+    ] {
+        assert!(text.parse::<Action>().is_err(), "{text:?}");
+    }
+    let many: Vec<String> = (0..13).map(|n| format!("v{n}=1")).collect();
+    let many = format!("script run clean {}", many.join(" "));
+    assert!(many.parse::<Action>().is_err());
+}
+
+#[test]
+fn a_host_without_scripts_runs_none() {
+    let host = Executor::new([]).unwrap();
+    for text in ["scripts", "script run clean-store"] {
+        assert!(host.execute(&text.parse().unwrap()).is_err(), "{text}");
+    }
+    let can = host.execute(&"capabilities".parse().unwrap()).unwrap();
+    assert!(!can.contains("script"), "{can}");
+
+    let dir = std::env::temp_dir().join(format!("nidril-scripts-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("status"), "at=1\ncount=0\n").unwrap();
+    let host = Executor::new([]).unwrap().with_scripts(dir.clone());
+    let told = host.execute(&"scripts".parse().unwrap()).unwrap();
+    assert!(told.contains("count=0"), "{told}");
+    let can = host.execute(&"capabilities".parse().unwrap()).unwrap();
+    assert!(can.contains("\nscripts=on"), "{can}");
+    fs::remove_dir_all(dir).unwrap();
+}

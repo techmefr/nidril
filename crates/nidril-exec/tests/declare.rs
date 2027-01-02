@@ -1459,3 +1459,32 @@ fn what_is_watched_is_a_plain_address() {
         assert!(text.parse::<Action>().is_err(), "{text}");
     }
 }
+
+#[test]
+fn a_portal_takes_a_sign_in_and_shows_links() {
+    let (_, executor) = lab("portal");
+    run(&executor, "create link wiki https://wiki.example.org/a").unwrap();
+    run(
+        &executor,
+        "create link books https://books.example.org for editors,writers",
+    )
+    .unwrap();
+    let told = run(&executor, "declared").unwrap();
+    for line in [
+        "wiki link",
+        "link=wiki https://wiki.example.org/a",
+        "among=books editors,writers",
+    ] {
+        assert!(told.lines().any(|one| one == line), "{told}");
+    }
+    for text in [
+        "create link one tcp://mail.example.org:25",
+        "create link one https://example.org for",
+        "create link one https://example.org for A",
+        "create link one javascript:alert(1)",
+    ] {
+        assert!(text.parse::<Action>().is_err(), "{text}");
+    }
+    let text = "create link books https://books.example.org for editors,writers";
+    assert_eq!(text.parse::<Action>().unwrap().to_string(), text);
+}

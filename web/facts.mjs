@@ -158,10 +158,15 @@ export function declared(output) {
   const isGroup = (item) => item.kind === 'group'
   const isPage = (item) => item.kind === 'status'
   const isWatch = (item) => item.kind === 'watch'
-  const watched = lines.map((line) => /^watch=(\S+) (\S+)$/.exec(line)).filter(Boolean).map(([, name, address]) => ({ name, address }))
+  const isPortal = (item) => item.kind === 'portal'
+  const isLink = (item) => item.kind === 'link'
+  const addressed = (kind) => lines.map((line) => new RegExp(`^${kind}=(\\S+) (\\S+)$`).exec(line)).filter(Boolean).map(([, name, address]) => ({ name, address }))
+  const watched = addressed('watch')
+  const links = addressed('link')
+  const portals = items.filter(isPortal).map(({ name }) => name)
   const shown = lines.filter((line) => line.startsWith('shown=')).map((line) => line.slice('shown='.length).split(' '))
   const statusPages = items.filter(isPage).map(({ name }) => ({ name, applications: shown.filter(([page]) => page === name).map(([, application]) => application) }))
-  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item)), watched, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, sleeping, closed, limits, refused, redirects, status }
+  return { items: items.filter((item) => !isBrick(item) && !isGroup(item) && !isPage(item) && !isWatch(item) && !isPortal(item) && !isLink(item)), watched, portals, links, statusPages, moved, bricks: new Map(items.filter(isBrick).map((item) => [item.name, item.tool])), routes, joined, among, followed, previewed, staged, kept, resized, copied, schedules, measured, audience, before, proxied, headers, pushed, keys, recipes, hooks, attached, sleeping, closed, limits, refused, redirects, status }
 }
 
 export function openPorts(output) {

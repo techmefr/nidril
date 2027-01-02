@@ -923,6 +923,24 @@ async function watchAddress(agents) {
   await send(values.agent, `create watch ${values.name} ${values.watchAddress}`)
 }
 
+async function newPortal(agents) {
+  const values = await ask(t('newPortal'), t('newPortal'), [{ name: 'name' }, { name: 'agent', options: agents, value: agents[0] }], t('portalsNote'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  await send(values.agent, `create portal ${values.name}`)
+}
+
+async function portalLink(agents) {
+  const values = await ask(t('portalLink'), t('portalLink'), [{ name: 'name' }, { name: 'linkAddress' }, { name: 'circles', value: '', optional: true }, { name: 'agent', options: agents, value: agents[0] }], t('portalLinkHelp'))
+  if (!values) return
+  if (!facts.isName(values.name)) return toast('failed', t('refused'), t('badName'))
+  if (!facts.isCalled(values.linkAddress) || values.linkAddress.startsWith('tcp:')) return toast('failed', t('refused'), t('badLinkAddress'))
+  const groups = facts.circles(values.circles)
+  if (groups === null) return toast('failed', t('refused'), t('badCircles'))
+  const wanted = `create link ${values.name} ${values.linkAddress}`
+  await send(values.agent, groups.length ? `${wanted} for ${groups.join(',')}` : wanted)
+}
+
 async function newStatusPage(agents) {
   const values = await ask(t('newStatusPage'), t('newStatusPage'), [{ name: 'name' }, { name: 'agent', options: agents, value: agents[0] }], t('statusPagesNote'))
   if (!values) return
@@ -1119,6 +1137,8 @@ const drawn = screens({
     tryRelay,
     giveFiles,
     newStatusPage,
+    newPortal,
+    portalLink,
     watchAddress,
     announce,
     takeGroup,

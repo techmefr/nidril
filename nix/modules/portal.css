@@ -1,0 +1,25 @@
+:root { color-scheme: light dark; --bg: #f4f3f8; --surface: #ffffff; --line: #d5d2e3; --text: #211d30; --muted: #696377; --up: #1c7016; --late: #7a5200; --down: #a4231c; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111116; --surface: #181820; --line: #30313e; --text: #f4f3f8; --muted: #b1b1bf; --up: #44d62c; --late: #e6c27e; --down: #f0a2a3; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+main { max-width: 64rem; margin: 0 auto; padding: 2rem 1rem; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; margin: 0 0 1.5rem; }
+header p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; }
+h2 { margin: 2rem 0 0.75rem; font-size: 1.125rem; }
+ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+li { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface); }
+li:hover { border-color: var(--muted); }
+li.pinned { order: -1; }
+a { display: grid; flex: 1; grid-template-columns: auto 1fr; align-items: center; column-gap: 0.75rem; min-width: 0; padding: 0.875rem; border-radius: 0.75rem; color: inherit; text-decoration: none; }
+a b { overflow-wrap: anywhere; }
+.icon { display: grid; grid-row: 1 / span 2; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 0.625rem; background: var(--bg); font-weight: 700; }
+b:last-child { grid-row: 1 / span 2; }
+.state { color: var(--muted); font-size: 0.875rem; }
+.state.up { color: var(--up); }
+.state.down { color: var(--down); }
+button { min-width: 2.75rem; min-height: 2.75rem; border: 0; border-radius: 0.75rem; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+button[aria-pressed="true"] { color: var(--late); }
+a:focus-visible, button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.none { margin: 0; color: var(--muted); }
+ul:has(li) + .none, section:not(:has(li)) { display: none; }

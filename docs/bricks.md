@@ -143,6 +143,29 @@ differences:
 
 Accounts do not move from one tool to the other: invite people again after a change.
 
+### Portal
+
+A page of tiles for the people of the host, from the Network screen of the console or with
+
+    create portal home
+    create link wiki https://wiki.example.org
+    create link books https://books.example.org for editors,writers
+
+It is served at `home.<services.nidril.domain>`, behind the sign-in, and its address is
+changed like the one of an application. Each person sees the applications that ask for the
+sign-in and are open to their groups, the links meant for them, and nothing else: what a
+person may not open is taken out by the host before the page is sent. A tool of the host is
+shown only to the groups it names.
+
+The state is the one the [availability](#availability) brick saw, and the one of a link when
+the same address is watched. The star keeps a tile first, in that browser only. An
+application that does not ask for the sign-in is not shown: add a link to it.
+
+By hand:
+
+    services.nidril.portals.home.domain = "home.example.org";
+    services.nidril.links.books = { address = "https://books.example.org"; groups = [ "editors" ]; };
+
 ## Blocking
 
     services.nidril.guard = { enable = true; tries = 5; minutes = 60; };

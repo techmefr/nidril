@@ -88,6 +88,7 @@ Checked means present in `main` and covered by tests. Nothing is production-read
 - [x] Accounts and SSH keys that open a session on each host, and an alert on a new one
 - [x] Vulnerabilities of the packages of the system
 - [x] Availability of applications, by a tool that can be changed
+- [x] A portal where each person finds the applications and links open to them
 - [x] Addresses elsewhere watched from the console, with an alert when one stops answering
 - [x] One sign-in with passkeys before the tools without accounts
 - [x] The same before deployed applications

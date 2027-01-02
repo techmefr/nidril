@@ -295,7 +295,7 @@ in
   };
 
   config = lib.mkMerge [
-    { services.nidril.dns.addresses = lib.mkMerge (map served [ nidril.servers nidril.sites nidril.apps nidril.statusPages ]); }
+    { services.nidril.dns.addresses = lib.mkMerge (map served [ nidril.servers nidril.sites nidril.apps nidril.statusPages nidril.portals ]); }
     (lib.mkIf (cfg.zones != { }) {
       assertions = [
         { assertion = lib.all isNamed (lib.attrNames cfg.zones); message = "services.nidril.dns: a zone is a full name, in lowercase."; }

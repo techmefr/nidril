@@ -1,4 +1,5 @@
 use nidril_requests::{
+    portal::{self, Tiles},
     replace,
     speed::Speeds,
     standing::{publish, Pages, Standing},
@@ -14,7 +15,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const USAGE: &str = "usage: nidril-requests [speed|visits] <journal> <directory> <application>...\n       nidril-requests standing <probes> <pages> <directory> <public>";
+const USAGE: &str = "usage: nidril-requests [speed|visits] <journal> <directory> <application>...\n       nidril-requests standing <probes> <pages> <directory> <public>\n       nidril-requests portal <probes> <tiles> <public>";
 
 fn now() -> Result<u64, Box<dyn Error>> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
@@ -78,6 +79,13 @@ fn stand(
     Ok(())
 }
 
+fn open(probes: &Path, tiles: &Path, public: &Path) -> Result<(), Box<dyn Error>> {
+    let tiles: Tiles = serde_json::from_slice(&fs::read(tiles)?)?;
+    let said = fs::read_to_string(probes).unwrap_or_default();
+    portal::publish(&tiles, &said, now()?, public)?;
+    Ok(())
+}
+
 fn run(args: &[&str]) -> Result<(), Box<dyn Error>> {
     match args {
         ["standing", probes, pages, directory, public] => stand(
@@ -86,6 +94,9 @@ fn run(args: &[&str]) -> Result<(), Box<dyn Error>> {
             Path::new(directory),
             Path::new(public),
         ),
+        ["portal", probes, tiles, public] => {
+            open(Path::new(probes), Path::new(tiles), Path::new(public))
+        }
         ["speed", journal, directory, names @ ..] => {
             measure(Path::new(journal), Path::new(directory), names)
         }

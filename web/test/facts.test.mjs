@@ -754,3 +754,10 @@ test('only a page or a port of another machine is called', () => {
   for (const good of ['https://partner.example.org', 'https://partner.example.org/a/b', 'http://192.0.2.1:8080/', 'tcp://mail.example.org:25']) assert.ok(facts.isCalled(good), good)
   for (const bad of ['', 'partner.example.org', 'https://me:x@example.org', 'https://example.org/?a=1', 'tcp://example.org', 'file:///etc/passwd', 'https://localhost/']) assert.ok(!facts.isCalled(bad), bad)
 })
+
+test('portals and links are told apart from applications', () => {
+  const { portals, links, items, among } = facts.declared('shop node\nhome portal\njoin=home\nwiki link\nlink=wiki https://wiki.example.org\namong=wiki editors')
+  assert.deepEqual([portals, links], [['home'], [{ name: 'wiki', address: 'https://wiki.example.org' }]])
+  assert.deepEqual(items.map(({ name }) => name), ['shop'])
+  assert.deepEqual([...(among.get('wiki') ?? [])], ['editors'])
+})

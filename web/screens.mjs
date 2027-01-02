@@ -747,6 +747,25 @@ export function screens({ t, element, button, when, soon, act }) {
     return panel(t('role_signin'), table(t('role_signin'), ['service', 'access', 'address', 'tool'], rows, 'noSignin'), link(t('bricks'), '#catalogue', 'quiet'), t('signinNote'))
   }
 
+  const portalPanel = (data) => {
+    const made = data.agents.map(({ agent }) => ({ agent, can: facts.capabilities(data.readings.get(facts.readingKey(agent, 'capabilities'))?.output).changes, ...facts.declared(data.readings.get(facts.readingKey(agent, 'declared'))?.output) }))
+    const hosts = made.filter((one) => one.can.includes('create') && one.bricks.has('signin'))
+    const rows = hosts.flatMap(({ agent, can, portals, links, routes, among }) => {
+      const remove = (name) => button(t('removeVariable'), () => act.change({ name, agent }, `remove ${name}`, 'remove'), 'danger')
+      const pages = portals.map((name) => {
+        const route = routes.get(name) ?? { domain: null, isPublic: false }
+        const move = button(t('route'), () => act.route({ agent, name, kind: 'portal', ...route, mayPublish: can.includes('public') }))
+        const address = box('div', null, element('code', route.domain ?? t('defaultAddress')), element('small', t(route.isPublic ? 'reach_public' : 'reach_private'), 'muted block-text'))
+        return [element('b', name), address, t('everyoneIn'), agent, box('div', 'actions', move, remove(name))]
+      })
+      const shownLinks = links.map(({ name, address }) => [element('b', name), element('code', address), (among.get(name) ?? []).join(', ') || t('everyoneIn'), agent, box('div', 'actions', remove(name))])
+      return [...pages, ...shownLinks]
+    })
+    const names = hosts.map(({ agent }) => agent)
+    const tools = names.length ? box('div', 'actions', button(t('newPortal'), () => act.newPortal(names)), button(t('portalLink'), () => act.portalLink(names))) : link(t('bricks'), '#catalogue', 'quiet')
+    return panel(t('portals'), table(t('portals'), ['name', 'address', 'access', 'agent', 'commands'], rows, 'noPortal'), tools, t('portalsNote'))
+  }
+
   const metricsPanel = (data) => {
     const rows = data.agents.flatMap(({ agent }) => {
       const { tool, at, items } = facts.metrics(data.readings.get(facts.readingKey(agent, 'metrics'))?.output)
@@ -1167,6 +1186,7 @@ export function screens({ t, element, button, when, soon, act }) {
       redirectsPanel(data),
       refusedPanel(data),
       signinPanel(data),
+      portalPanel(data),
       certificatesPanel(data),
       firewallPanel(data),
       guardPanel(data),

@@ -2,6 +2,7 @@
 //! server keeps for this: a date, an application, a status, a duration and a size.
 //! Never an address, a page or a visitor.
 
+pub mod portal;
 pub mod speed;
 pub mod standing;
 pub mod visits;

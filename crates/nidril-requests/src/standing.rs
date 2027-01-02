@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, fmt::Write as _, fs, io, path::Path};
 const DAY: u64 = 86_400;
 const DAYS: u64 = 30;
 /// Beyond this, what the probes said tells nothing of the present.
-const FRESH: u64 = 180;
+pub(crate) const FRESH: u64 = 180;
 const SHOWN_OUTAGES: usize = 10;
 
 const UNKNOWN: &str = "unknown";
@@ -84,7 +84,7 @@ fn first(now: u64) -> u64 {
 }
 
 /// What the probes saw last, and when.
-fn seen(text: &str) -> (u64, BTreeMap<&str, bool>) {
+pub(crate) fn seen(text: &str) -> (u64, BTreeMap<&str, bool>) {
     let at = text.lines().find_map(|line| line.strip_prefix("at="));
     let states = text.lines().filter_map(|line| {
         let mut words = line.split(' ');
@@ -346,9 +346,9 @@ pub struct Words {
     some_unknown: &'static str,
     some_maintained: &'static str,
     none: &'static str,
-    up: &'static str,
-    down: &'static str,
-    unknown: &'static str,
+    pub(crate) up: &'static str,
+    pub(crate) down: &'static str,
+    pub(crate) unknown: &'static str,
     maintenance: &'static str,
     over_days: &'static str,
     outages: &'static str,

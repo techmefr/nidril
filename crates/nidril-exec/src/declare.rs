@@ -107,6 +107,8 @@ const MOST_MINUTES: u32 = 10_080;
 const GROUP: &str = "group";
 const STATUS_PAGE: &str = "status";
 const WATCH: &str = "watch";
+const PORTAL: &str = "portal";
+const LINK: &str = "link";
 const MOST_SHOWN: usize = 50;
 const MOST_ADDRESS: usize = 200;
 const MOST_GROUPS: usize = 8;
@@ -323,6 +325,14 @@ pub enum Change {
     },
     /// A page that tells anyone whether chosen applications answer.
     StatusPage(String),
+    /// A page of tiles, where each person finds what is open to them.
+    Portal(String),
+    /// An address the portal shows too, to everyone or to the groups named.
+    Link {
+        name: String,
+        address: String,
+        groups: Vec<String>,
+    },
     /// Call an address that is not one of this host, and tell when it stops answering.
     Watch {
         name: String,
@@ -607,6 +617,10 @@ fn is_called(text: &str) -> bool {
     text.len() <= MOST_ADDRESS && is_reached && (path.is_empty() || path == "/" || is_path(path))
 }
 
+fn is_linked(text: &str) -> bool {
+    is_called(text) && !text.starts_with("tcp://")
+}
+
 /// A full name of the DNS, in its plain form.
 pub(crate) fn is_domain(text: &str) -> bool {
     let is_label = |label: &str| {
@@ -846,6 +860,23 @@ impl Change {
                 Some(Self::Watch {
                     name: (*name).into(),
                     address: (*address).into(),
+                })
+            }
+            ["create", "portal", name] if is_name(name) => Some(Self::Portal((*name).into())),
+            ["create", "link", name, address] if is_name(name) && is_linked(address) => {
+                Some(Self::Link {
+                    name: (*name).into(),
+                    address: (*address).into(),
+                    groups: Vec::new(),
+                })
+            }
+            ["create", "link", name, address, "for", groups]
+                if is_name(name) && is_linked(address) =>
+            {
+                Some(Self::Link {
+                    name: (*name).into(),
+                    address: (*address).into(),
+                    groups: circles(groups)?,
                 })
             }
             ["create", "status", name] if is_name(name) => Some(Self::StatusPage((*name).into())),
@@ -1205,6 +1236,8 @@ impl Change {
             | Self::Group(name)
             | Self::StatusPage(name)
             | Self::Watch { name, .. }
+            | Self::Portal(name)
+            | Self::Link { name, .. }
             | Self::Update(name)
             | Self::Remove(name) => name,
             Self::Port { .. } => FIREWALL,
@@ -1279,7 +1312,7 @@ impl Change {
                     return Err("this address is already taken".into());
                 }
                 let app = match apps.get_mut(name) {
-                    Some(page) if page["kind"] == STATUS_PAGE => page,
+                    Some(page) if page["kind"] == STATUS_PAGE || page["kind"] == PORTAL => page,
                     _ => reached(&mut apps, name)?,
                 };
                 app["domain"] = json!(domain);
@@ -1812,6 +1845,22 @@ impl Change {
             Self::StatusPage(name) => {
                 apps.insert(name.clone(), json!({ "kind": STATUS_PAGE }));
             }
+            Self::Portal(name) => {
+                if !allowed.has_signin {
+                    return Err("there is no sign-in on this host".into());
+                }
+                apps.insert(name.clone(), json!({ "kind": PORTAL, "signin": true }));
+            }
+            Self::Link {
+                name,
+                address,
+                groups,
+            } => {
+                apps.insert(
+                    name.clone(),
+                    json!({ "kind": LINK, "address": address, "among": groups }),
+                );
+            }
             Self::Watch { name, address } => {
                 apps.insert(name.clone(), json!({ "kind": WATCH, "address": address }));
             }
@@ -1975,8 +2024,11 @@ pub(crate) fn list(file: &Path) -> Result<String, String> {
     }));
     lines.extend(
         apps.iter()
-            .filter(|(_, app)| app["kind"] == WATCH)
-            .filter_map(|(name, app)| Some(format!("watch={name} {}", app["address"].as_str()?))),
+            .filter(|(_, app)| app["kind"] == WATCH || app["kind"] == LINK)
+            .filter_map(|(name, app)| {
+                let kind = app["kind"].as_str()?;
+                Some(format!("{kind}={name} {}", app["address"].as_str()?))
+            }),
     );
     lines.extend(
         apps.iter()
@@ -2192,6 +2244,18 @@ impl fmt::Display for Change {
             }
             Self::Group(name) => write!(f, "create group {name}"),
             Self::StatusPage(name) => write!(f, "create status {name}"),
+            Self::Portal(name) => write!(f, "create portal {name}"),
+            Self::Link {
+                name,
+                address,
+                groups,
+            } => {
+                write!(f, "create link {name} {address}")?;
+                if groups.is_empty() {
+                    return Ok(());
+                }
+                write!(f, " for {}", groups.join(","))
+            }
             Self::Watch { name, address } => write!(f, "create watch {name} {address}"),
             Self::Announce {
                 page,
